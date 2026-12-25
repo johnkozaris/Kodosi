@@ -1,3 +1,5 @@
+//! What a call of Codex is, in words of the chat.
+
 use std::path::Path;
 
 use serde_json::Value;
@@ -37,12 +39,22 @@ pub(super) fn end(tool: &mut ChatTool, item: &Value, done: bool) {
 pub(super) fn state_of(item: &Value, done: bool) -> ToolState {
     match text(item, "status") {
         "completed" => ToolState::Done,
+        "failed" if found_nothing(item) => ToolState::Done,
         "failed" => ToolState::Failed,
         "declined" => ToolState::Denied,
         "interrupted" => ToolState::Stopped,
         "" if done && matches!(text(item, "type"), "webSearch" | "imageView") => ToolState::Done,
         _ => ToolState::Running,
     }
+}
+
+/// A search that finds nothing ends with 1 and says nothing.
+fn found_nothing(item: &Value) -> bool {
+    let mut actions = list(item, "commandActions").peekable();
+    item["exitCode"] == 1
+        && text(item, "aggregatedOutput").is_empty()
+        && actions.peek().is_some()
+        && actions.all(|action| text(action, "type") == "search")
 }
 
 pub(super) fn mcp_call(item: &Value) -> ToolDetail {

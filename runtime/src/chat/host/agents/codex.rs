@@ -1,12 +1,14 @@
 //! The chat of Codex.
 
 mod asks;
+mod facts;
+mod helpers;
 mod history;
 mod items;
 mod messages;
 mod threads;
 mod tools;
-mod workers;
+mod turn;
 
 use std::collections::{HashMap, VecDeque};
 
@@ -16,30 +18,25 @@ use super::{
     Agent, Route,
     bodies::{failed_note, tasks},
     calls::{Calls, outcome},
-    items::{Items, is_name},
+    items::Items,
 };
 use crate::{
     agents::AgentSettings,
     chat::{
-        facts::{ChatContext, ChatControl, ChatFacts, ChatMode, ChatNow},
+        facts::{ChatFacts, ChatNow},
         host::{
-            MOST_TARGET,
-            asks::{Ask, ask_name},
-            command::native_command,
             json::{list, number, text, words},
-            places::Places,
             state::{Chat, Doing},
         },
-        items::{ChatBody, ChatNote, ChatPerson, TurnEnd},
-        questions::AskBody,
-        steps::{ChatChild, ToolDetail, ToolKind, ToolState},
+        items::{ChatBody, ChatPerson},
     },
 };
 
-use history::HISTORY;
-use messages::Input;
-use threads::Startup;
-use tools::change;
+use facts::{limits, offer_commands, permissions, settings, used};
+use helpers::Child;
+use messages::{Handed, Input};
+use threads::{Follows, Startup};
+use turn::{Pause, Turn};
 
 pub(in crate::chat::host) use tools::{has_pictures, take_pictures};
 
@@ -69,102 +66,9 @@ pub(super) struct Codex {
     plan_mode: Option<Value>,
     loading_modes: bool,
     plan: Option<String>,
+    /// The terminal shows the question about its plan too.
+    asks_there: bool,
     now: Option<ChatNow>,
-}
-
-#[derive(Default)]
-struct Child {
-    name: String,
-    model: String,
-    state: Option<ToolState>,
-    text: String,
-}
-
-impl Child {
-    fn update(&mut self, state: ToolState) {
-        if state.is_open() && self.state != Some(state) {
-            self.text.clear();
-        }
-        self.state = Some(state);
-    }
-
-    fn shown(&self, id: &str) -> Option<ChatChild> {
-        Some(ChatChild {
-            id: id.to_owned(),
-            name: self.name.clone(),
-            model: self.model.clone(),
-            state: self.state?,
-            text: self.text.clone(),
-        })
-    }
-}
-
-#[derive(Default, Clone, Copy, PartialEq, Eq)]
-enum Follows {
-    #[default]
-    No,
-    Asked,
-    RetryAfterReply,
-    Yes,
-}
-
-#[derive(Default)]
-struct Turn {
-    id: Option<String>,
-    root: Option<String>,
-    review: bool,
-    stopped: bool,
-    refuses_messages: bool,
-    pause: Option<Pause>,
-}
-
-enum Pause {
-    Sleep(String),
-    Retry,
-}
-
-impl Turn {
-    fn review_root(&self, id: &str) -> bool {
-        self.review && self.root.as_deref() == Some(id)
-    }
-
-    fn includes(&self, id: &str) -> bool {
-        self.id.as_deref() == Some(id) || self.review_root(id)
-    }
-
-    fn observe_pause(&mut self, method: &str, params: &Value) {
-        match method {
-            "error" if params["willRetry"] == true => self.pause = Some(Pause::Retry),
-            "item/started" if text(&params["item"], "type") == "sleep" => {
-                let id = text(&params["item"], "id");
-                if !id.is_empty() && id.len() <= MOST_TARGET {
-                    self.pause = Some(Pause::Sleep(id.to_owned()));
-                }
-            }
-            "item/completed" => {
-                let item = &params["item"];
-                if matches!(&self.pause, Some(Pause::Sleep(id)) if id == text(item, "id"))
-                    || text(item, "type") == "agentMessage"
-                {
-                    self.pause = None;
-                }
-            }
-            "item/started"
-            | "item/agentMessage/delta"
-            | "item/plan/delta"
-            | "item/reasoning/summaryTextDelta"
-            | "turn/plan/updated" => self.pause = None,
-            _ => {}
-        }
-    }
-}
-
-/// The message that Codex has.
-struct Handed {
-    queued: String,
-    text: String,
-    /// It was for the turn that runs, and nobody knows yet whether that took it.
-    asks: bool,
 }
 
 impl Codex {
@@ -183,19 +87,7 @@ impl Codex {
             ..ChatFacts::default()
         };
         chat.greeted(true, facts);
-        let mut model = native_command("model");
-        model.opens = Some(ChatControl::Model);
-        let mut review = native_command("review");
-        review.hint = "[--uncommitted | --base main | --commit <sha>]".to_owned();
-        chat.set_commands([
-            native_command("compact"),
-            native_command("plan"),
-            native_command("rename"),
-            review,
-            model,
-            native_command("goal"),
-            native_command("skills"),
-        ]);
+        offer_commands(chat);
         self.calls
             .ask("collaborationMode/list", json!({}), |codex, _, _, modes| {
                 let mut modes = modes.into_iter().flat_map(|modes| list(modes, "data"));
@@ -219,13 +111,10 @@ impl Codex {
             });
     }
 
+    /// News of the server. It tells of every conversation that is open in this Codex.
     fn note(&mut self, chat: &mut Chat, event: &Value, at: u64) {
         let params = &event["p"];
-        let method = text(event, "m");
-        let ours = self.is_ours(params);
-        let turn_id = text(params, "turnId");
-        let current = self.accepts_turn(turn_id);
-        match method {
+        match text(event, "m") {
             "thread/started" => {
                 if let Some(thread) = params.get("thread") {
                     self.observed += 1;
@@ -233,59 +122,44 @@ impl Codex {
                 }
             }
             "account/rateLimits/updated" => limits(chat, params),
-            "thread/status/changed" if !ours => {
-                if text(&params["status"], "type") == "active" {
-                    self.look(text(params, "threadId"));
-                }
+            news if self.is_ours(params) => self.heard(chat, news, params, at),
+            // The person may have gone on in that one.
+            "thread/status/changed" if text(&params["status"], "type") == "active" => {
+                self.look(text(params, "threadId"));
             }
-            "thread/goal/cleared" if !ours => self.look(text(params, "threadId")),
-            _ if !ours => {}
+            "thread/goal/cleared" => self.look(text(params, "threadId")),
+            _ => {}
+        }
+    }
+
+    /// News of the conversation that the chat shows.
+    fn heard(&mut self, chat: &mut Chat, news: &str, params: &Value, at: u64) {
+        let turn = text(params, "turnId");
+        let current = self.accepts_turn(turn);
+        let item = &params["item"];
+        match news {
             "thread/reverted" => self.reverted(chat, text(params, "threadId"), at),
-            "thread/status/changed" => match text(&params["status"], "type") {
-                "active" => {
-                    if self.turn.is_none() || self.follows == Follows::No {
-                        self.activity_changed();
-                    }
-                    self.turn.get_or_insert_default();
-                }
-                "idle" if self.follows != Follows::Yes && self.turn.take().is_some() => {
-                    self.activity_changed();
-                }
-                _ if self.follows != Follows::Yes => self.turn = None,
-                _ => {}
-            },
+            "thread/status/changed" => self.status_changed(text(&params["status"], "type")),
+            "thread/tokenUsage/updated" => used(chat, &params["tokenUsage"]),
+            "thread/settings/updated" => {
+                settings(chat, &params["threadSettings"]);
+                self.saw_settings(&params["threadSettings"]);
+            }
             "turn/started" => self.turn_started(chat, &params["turn"]),
             "turn/completed" => self.turn_completed(chat, &params["turn"], at),
             "turn/plan/updated" if current => chat.tasks = tasks(list(params, "plan"), "step"),
-            "item/started" | "item/completed"
-                if text(&params["item"], "type") == "enteredReviewMode" =>
-            {
-                self.enter_review(turn_id);
+            "item/started" | "item/completed" if text(item, "type") == "enteredReviewMode" => {
+                self.enter_review(turn);
             }
-            "item/started" | "item/completed"
-                if text(&params["item"], "type") == "exitedReviewMode" =>
-            {
-                if let Some(active) = &mut self.turn
-                    && active.root.as_deref() == Some(turn_id)
-                {
-                    active.review = true;
-                }
+            "item/started" | "item/completed" if text(item, "type") == "exitedReviewMode" => {
+                self.leave_review(turn);
             }
             "item/started" if current => {
-                if let Some(turn) = words(params, "turnId") {
-                    let active = self.turn.get_or_insert_default();
-                    if !active.review_root(&turn) {
-                        active.id = Some(turn);
-                    }
-                }
-                self.item(chat, &params["item"], at, false);
+                self.works_in(words(params, "turnId"));
+                self.item(chat, item, at, false);
             }
-            "item/completed"
-                if current
-                    || (!self.reverted_turns.iter().any(|turn| turn == turn_id)
-                        && self.background_completion(chat, &params["item"])) =>
-            {
-                self.item(chat, &params["item"], at, true)
+            "item/completed" if current || self.ends_later(chat, turn, item) => {
+                self.item(chat, item, at, true);
             }
             "item/reasoning/summaryTextDelta" if current => self.summary_delta(chat, params, at),
             "item/fileChange/patchUpdated" if current => self.patched(chat, params, at),
@@ -294,181 +168,25 @@ impl Codex {
                     chat.mcp_progress(id, text(params, "message"));
                 }
             }
-            "item/agentMessage/delta" if current => self.piece(chat, method, params, at),
-            "item/plan/delta" if current => self.piece(chat, method, params, at),
-            "item/commandExecution/outputDelta" => self.piece(chat, method, params, at),
+            "item/agentMessage/delta" | "item/plan/delta" if current => {
+                self.piece(chat, news, params, at);
+            }
+            "item/commandExecution/outputDelta" => self.piece(chat, news, params, at),
             "serverRequest/resolved" => self.resolved(chat, &params["requestId"]),
-            "thread/tokenUsage/updated" => {
-                let usage = &params["tokenUsage"];
-                if let (Some(tokens), Some(window)) = (
-                    usage.pointer("/last/totalTokens").and_then(Value::as_u64),
-                    usage["modelContextWindow"].as_u64(),
-                ) {
-                    chat.change_facts(|facts| {
-                        facts.context = Some(ChatContext::of(tokens, window));
-                    });
-                }
-            }
-            "thread/settings/updated" => {
-                settings(chat, &params["threadSettings"]);
-                self.saw_settings(&params["threadSettings"]);
-            }
             _ => {}
         }
-        if ours
-            && let Some(turn) = &mut self.turn
-            && (turn.pause.is_some() || matches!(method, "error" | "item/started"))
-            && turn.includes(turn_id)
+        if let Some(active) = &mut self.turn
+            && (active.pause.is_some() || matches!(news, "error" | "item/started"))
+            && active.includes(turn)
         {
-            turn.observe_pause(method, params);
+            active.observe_pause(news, params);
         }
     }
 
-    /// The person took the conversation back to an earlier turn.
-    fn reverted(&mut self, chat: &mut Chat, thread: &str, at: u64) {
-        if let Some(turn) = self.turn.take() {
-            self.reverted_turns.extend(turn.id);
-            self.reverted_turns.extend(turn.root);
-        }
-        self.reverted_turns.extend(self.last_ended.take());
-        self.reverted_turns.retain_back(HISTORY);
-        self.keep_senders(chat);
-        self.reset_transcript(chat, thread);
-        chat.change_facts(|facts| facts.context = None);
-        chat.push(at, ChatNote::Reverted);
-        self.load_history(chat, thread, 0, None);
-    }
-
-    fn turn_started(&mut self, chat: &mut Chat, turn: &Value) {
-        if self.retired(text(turn, "id")) || self.retired(text(turn, "rootTurnId")) {
-            return;
-        }
-        if let Some(active) = &self.turn {
-            if active.review_root(text(turn, "id")) {
-                return;
-            }
-            if !active.review_root(text(turn, "rootTurnId")) {
-                self.turn = None;
-            }
-        }
-        self.identify_turn(turn);
-        self.now = None;
-        self.summary_part = None;
-        self.plan = None;
-        chat.queue.rests = false;
-        let plan = |ask: &Ask| matches!(ask.body, AskBody::Plan { .. });
-        chat.end_ask(plan, |_| (ToolState::Done, None));
-    }
-
-    fn turn_completed(&mut self, chat: &mut Chat, turn: &Value, at: u64) {
-        let id = text(turn, "id");
-        if !self.accepts_turn(id) {
-            return;
-        }
-        self.last_ended = words(turn, "id");
-        self.completed_items(chat, turn, at);
-        self.end_turn(chat, turn, at);
-        if let Some(read) = self.handed.take_if(|handed| !handed.asks) {
-            chat.queue.remove(&read.queued);
-        }
-        self.offer_plan(chat, turn);
-    }
-
-    /// What an edit changes, as far as Codex knows it while it waits or runs.
-    fn patched(&mut self, chat: &mut Chat, params: &Value, at: u64) {
-        let id = text(params, "itemId");
-        if !is_name(id) {
-            return;
-        }
-        let known = self.items.get(id);
-        if known.is_none_or(|row| {
-            chat.tool(row).is_some_and(|tool| {
-                tool.state == ToolState::Running
-                    && matches!(tool.kind, ToolKind::Edit | ToolKind::Write)
-            })
-        }) && let Some(tool) = change(params, &Places::of(chat))
-        {
-            if let Some(row) = known {
-                chat.put(row, tool);
-            } else {
-                self.items.show(chat, id, at, tool);
-            }
-        }
-    }
-
-    /// Somebody answered a question, here or in the terminal.
-    fn resolved(&self, chat: &mut Chat, request: &Value) {
-        let Some(ask) = ask_name(request) else {
-            return;
-        };
-        let stopped = self.turn.as_ref().is_some_and(|turn| turn.stopped);
-        chat.end_ask(
-            |open| open.id == ask,
-            |open| {
-                let state = match open.body {
-                    AskBody::Permission { .. } => ToolState::Running,
-                    AskBody::Question { .. } if stopped => ToolState::Stopped,
-                    _ => ToolState::Done,
-                };
-                (state, None)
-            },
-        );
-    }
-
-    fn end_turn(&mut self, chat: &mut Chat, turn: &Value, at: u64) {
-        let stopped = self.turn.take().is_some_and(|turn| turn.stopped);
-        self.now = None;
-        let end = match text(turn, "status") {
-            "interrupted" => TurnEnd::Stopped,
-            "failed" => TurnEnd::Failed,
-            _ => TurnEnd::Done,
-        };
-        let cancelling = stopped && end == TurnEnd::Stopped;
-        let mut cancelled = Vec::new();
-        chat.finish_open(!stopped && end == TurnEnd::Stopped, |id, tool| {
-            if tool.in_background() {
-                return false;
-            }
-            if cancelling && matches!(tool.detail, Some(ToolDetail::Command { .. })) {
-                cancelled.push(id.to_owned());
-            }
-            true
-        });
-        if cancelling {
-            self.end_commands(&cancelled);
-        }
-        if end == TurnEnd::Failed {
-            let error = turn.pointer("/error/message").and_then(Value::as_str);
-            chat.push(at, failed_note("", error.unwrap_or_default()));
-        }
-        let ms = number(turn, "durationMs");
-        chat.push(at, ChatBody::Turn { end, ms });
-        chat.close_asks(|_| true);
-    }
-
-    /// Ends the commands that a stopped turn leaves behind.
-    fn end_commands(&mut self, shown: &[String]) {
-        let items = self.items.iter().filter(|(_, item)| shown.contains(item));
-        let ended = items.map(|(id, _)| id.clone()).collect::<Vec<_>>();
-        let Some(thread) = self.thread.clone().filter(|_| !ended.is_empty()) else {
-            return;
-        };
-        let method = "thread/backgroundTerminals/list";
-        let params = json!({"threadId": thread});
-        self.calls.ask(method, params, move |codex, _, _, open| {
-            if codex.thread.as_ref() != Some(&thread) {
-                return;
-            }
-            let open = open.into_iter().flat_map(|open| list(open, "data"));
-            for process in open.filter(|open| ended.iter().any(|id| id == text(open, "itemId"))) {
-                let Some(process) = words(process, "processId") else {
-                    continue;
-                };
-                let method = "thread/backgroundTerminals/terminate";
-                let params = json!({"threadId": thread, "processId": process});
-                codex.calls.ask(method, params, |_, _, _, _| {});
-            }
-        });
+    /// Whether something ends now that went on after its turn.
+    fn ends_later(&self, chat: &Chat, turn: &str, item: &Value) -> bool {
+        !self.reverted_turns.iter().any(|gone| gone == turn)
+            && self.background_completion(chat, item)
     }
 }
 
@@ -481,6 +199,8 @@ impl Agent for Codex {
         AgentSettings {
             model: facts.model.clone(),
             effort: facts.effort.clone(),
+            // Its line does not tell them once it came back to a conversation.
+            permissions: permissions(facts.mode),
             ..AgentSettings::default()
         }
     }
@@ -506,6 +226,7 @@ impl Agent for Codex {
         self.turn = None;
         self.now = None;
         self.plan = None;
+        self.asks_there = false;
         self.handed = None;
         self.reverted_by.clear();
         self.children.clear();
@@ -558,6 +279,18 @@ impl Agent for Codex {
         self.calls.take()
     }
 
+    fn leaves_question(&mut self, chat: &Chat) -> bool {
+        chat.asks.is_empty() && std::mem::take(&mut self.asks_there)
+    }
+
+    fn change(&mut self, line: &str) -> Vec<Value> {
+        if self.change_settings(line) {
+            self.calls.take()
+        } else {
+            Vec::new()
+        }
+    }
+
     fn stop(&mut self, chat: &mut Chat) -> Option<Value> {
         let runs = |turn: &Turn| !turn.stopped && (turn.id.is_some() || turn.review);
         if !chat.refuse_asks() && self.turn.as_ref().is_some_and(runs) {
@@ -567,50 +300,8 @@ impl Agent for Codex {
     }
 }
 
-fn starts_review(turn: &Value) -> bool {
-    list(turn, "items").any(|item| text(item, "type") == "enteredReviewMode")
-}
-
-fn describe(chat: &mut Chat, thread: &Value) {
-    chat.change_facts(|facts| {
-        facts.model = words(thread, "model").or_else(|| facts.model.take());
-        facts.effort = words(thread, "reasoningEffort").or_else(|| facts.effort.take());
-        facts.folder = words(thread, "cwd").or_else(|| facts.folder.take());
-    });
-}
-
-fn settings(chat: &mut Chat, settings: &Value) {
-    let sandbox = settings
-        .get("sandboxPolicy")
-        .or_else(|| settings.get("sandbox"))
-        .unwrap_or(&Value::Null);
-    let effort = words(settings, "effort").or_else(|| words(settings, "reasoningEffort"));
-    let mode = if text(&settings["collaborationMode"], "mode") == "plan" {
-        Some(ChatMode::Plan)
-    } else if text(settings, "approvalsReviewer") != "user"
-        && !text(settings, "approvalsReviewer").is_empty()
-    {
-        Some(ChatMode::Auto)
-    } else {
-        match (text(settings, "approvalPolicy"), text(sandbox, "type")) {
-            ("never", "dangerFullAccess") => Some(ChatMode::Unrestricted),
-            ("never", _) => Some(ChatMode::Rules),
-            (_, "readOnly") => Some(ChatMode::Ask),
-            (_, "workspaceWrite") => Some(ChatMode::Edits),
-            _ => None,
-        }
-    };
-    chat.change_facts(|facts| {
-        facts.model = words(settings, "model").or_else(|| facts.model.take());
-        facts.effort = effort.or_else(|| facts.effort.take());
-        facts.folder = words(settings, "cwd").or_else(|| facts.folder.take());
-        facts.mode = mode.or(facts.mode);
-    });
-}
-
-fn limits(chat: &mut Chat, result: &Value) {
-    let limits = crate::agents::codex_limits(result);
-    if result.get("rateLimits").is_some() || result.get("rateLimitsByLimitId").is_some() {
-        chat.change_facts(|facts| facts.limits = limits);
-    }
+/// The words of Codex for something that it did not do.
+fn refused(error: &Value) -> ChatBody {
+    let error = words(error, "message").unwrap_or_else(|| text!("That did not work.").to_string());
+    failed_note(&error, "")
 }

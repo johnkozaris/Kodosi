@@ -20,6 +20,8 @@ struct ChatAskCard: View {
     let chat: SessionChat
     let ask: ChatAsk
     let agent: AgentKind
+    /// A field of the card has the keyboard.
+    let filling: FocusState<Bool>.Binding
     let showTerminal: () -> Void
 
     var body: some View {
@@ -32,7 +34,7 @@ struct ChatAskCard: View {
             case let .permission(tool, always, helper, reason):
                 ChatPermission(chat: chat, ask: ask, agent: agent, tool: tool, always: always, helper: helper, reason: reason)
             case let .question(questions):
-                ChatQuestions(chat: chat, ask: ask, agent: agent, questions: questions)
+                ChatQuestions(chat: chat, ask: ask, agent: agent, questions: questions, filling: filling)
             case let .plan(text, choices):
                 ChatPlan(chat: chat, ask: ask, agent: agent, text: text, choices: choices)
             }
@@ -172,6 +174,7 @@ private struct ChatQuestions: View {
     let ask: ChatAsk
     let agent: AgentKind
     let questions: [ChatQuestion]
+    let filling: FocusState<Bool>.Binding
     private var picked: [Int: [String]] {
         chat.picks(for: ask)
     }
@@ -180,15 +183,24 @@ private struct ChatQuestions: View {
         questions.count == 1 && !questions[0].multiple && !questions[0].optional
     }
 
+    private var hasField: Bool {
+        !direct && questions.contains(where: \.options.isEmpty)
+    }
+
     var body: some View {
-        ViewThatFits(in: .vertical) {
-            complete
-            VStack(alignment: .leading, spacing: AskRoom.gap) {
-                header
-                SteadyScrollView(upTo: AskRoom.text) { VStack(alignment: .leading, spacing: 14) { list } }
-                sendKey
-            }
+        if hasField {
+            // The keyboard takes room from the card. In another shape the field would be a new one, and the keyboard would go again.
             SteadyScrollView { complete }
+        } else {
+            ViewThatFits(in: .vertical) {
+                complete
+                VStack(alignment: .leading, spacing: AskRoom.gap) {
+                    header
+                    SteadyScrollView(upTo: AskRoom.text) { VStack(alignment: .leading, spacing: 14) { list } }
+                    sendKey
+                }
+                SteadyScrollView { complete }
+            }
         }
     }
 
@@ -224,6 +236,7 @@ private struct ChatQuestions: View {
                         set: { chat.pick([$0], at: index, for: ask) },
                     )) { EmptyView() }
                         .textFieldStyle(WellTextFieldStyle())
+                        .focused(filling)
                         .accessibilityLabel(Text(verbatim: label))
                         .accessibilityIdentifier("chat.ask.field.\(index)")
                 }

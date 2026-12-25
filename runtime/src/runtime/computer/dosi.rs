@@ -16,7 +16,7 @@ impl Here {
     /// Counts up for the devices that follow what Dosi writes here.
     fn note_dosi(&self, version: u64) {
         self.dosi_live
-            .send_if_modified(|told| std::mem::replace(told, version) != version);
+            .send_if_modified(|told| told.replace(version) != Some(version));
     }
 }
 

@@ -108,15 +108,13 @@ struct SessionTitle: View {
     }
 
     private enum Caption: Hashable {
-        case notice(String), state(String), activity, place(String?)
+        case notice(String), activity, place(String?)
     }
 
     private var captionKind: Caption {
-        // Without a connection the stage says so, with the key that tries again.
+        // The page below says how the connection is, with the key that tries again.
         if !session.unreachable, let notice = session.notice {
             .notice(notice)
-        } else if !session.isConnected {
-            .state(session.statusLabel)
         } else if session.activity != nil || session.progress != nil {
             .activity
         } else {
@@ -130,9 +128,6 @@ struct SessionTitle: View {
         case let .notice(notice):
             Text(notice)
                 .foregroundStyle(theme.colors.caution)
-        case let .state(label):
-            Text(label)
-                .foregroundStyle(session.isTroubled ? theme.colors.caution : theme.colors.inkFaint)
         case .activity:
             SessionActivityText(session: session)
                 .foregroundStyle(theme.colors.inkMuted)

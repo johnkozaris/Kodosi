@@ -172,6 +172,7 @@ impl Runtime {
         let attempt = Uuid::now_v7();
         let cancellation = CancellationToken::new();
         let run = self.remotes.run(id);
+        self.start_from_known(id);
         let view = self.views.reserve(id, run)?;
         view.phase = Phase::Opening(Opening {
             attempt,

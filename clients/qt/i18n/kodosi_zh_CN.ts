@@ -3661,6 +3661,10 @@
         <translation>邀请</translation>
     </message>
     <message>
+        <source>Invited</source>
+        <translation>已邀请</translation>
+    </message>
+    <message>
         <source>Add friends</source>
         <translation>添加好友</translation>
     </message>

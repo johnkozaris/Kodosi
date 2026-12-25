@@ -7,11 +7,12 @@ use std::{
 
 use ghostty_vt::ContextSignal;
 use kodosi_pty::KodosiPty;
-use tokio::time::Instant;
+use tokio::{sync::watch, time::Instant};
 
 use crate::{
     Error, Result,
     agents::{Agent, QuietHold},
+    chat::ChatAgent,
     terminal::{
         BlockedKind, NO_AGENT, ProgramState, ProgramStatus, TERMINAL_TITLE_MAX_BYTES,
         TerminalContext, agent_asks,
@@ -37,6 +38,7 @@ struct QuietAgent {
 
 pub(super) struct Program {
     status: ProgramStatusRecords,
+    chat: watch::Receiver<Option<ChatAgent>>,
     /// The process group that the status comes from.
     reporter: Option<u32>,
     /// The agent rested after its last stop, so it works on something new from then on.
@@ -52,9 +54,10 @@ pub(super) struct Program {
 }
 
 impl Program {
-    pub(super) fn new() -> Self {
+    pub(super) fn new(chat: watch::Receiver<Option<ChatAgent>>) -> Self {
         Self {
             status: ProgramStatusRecords::default(),
+            chat,
             reporter: None,
             rested: false,
             contexts: Contexts::default(),
@@ -83,8 +86,16 @@ impl Program {
         self.next_check = Instant::now() + PROGRAM_STARTS;
     }
 
+    /// What the program says about itself. It waits for a person too while its chat shows a
+    /// question that it does not report.
     pub(super) fn status(&self) -> Option<ProgramStatus> {
-        self.status.summary()
+        let mut status = self.status.summary()?;
+        let asks = self.chat.borrow().as_ref().is_some_and(|agent| agent.asks);
+        if asks && matches!(status.state, ProgramState::Idle | ProgramState::Done) {
+            status.state = ProgramState::Blocked;
+            status.kind = Some(BlockedKind::Question);
+        }
+        Some(status)
     }
 
     /// Where the program runs: in a container, on another machine, or here.

@@ -69,9 +69,10 @@ pub(super) struct Here {
     terminals_owner: Option<String>,
     sign_in_origin: Option<Origin>,
     cleanup: tokio_util::task::TaskTracker,
-    /// Count up with each change of the sessions and of what Dosi writes, for devices that ask.
-    details: watch::Sender<u64>,
-    dosi_live: watch::Sender<u64>,
+    /// The versions of what the sessions here tell and of what Dosi writes, for devices that ask.
+    /// What the sessions tell has none while some of them still come back after a start.
+    details: watch::Sender<Option<u64>>,
+    dosi_live: watch::Sender<Option<u64>>,
 }
 
 impl Here {
@@ -102,8 +103,8 @@ impl Here {
             dosi_canvas: dosi_canvas::DosiCanvas::load(root),
             sign_in_origin: None,
             cleanup: tokio_util::task::TaskTracker::new(),
-            details: watch::channel(0).0,
-            dosi_live: watch::channel(0).0,
+            details: watch::channel(None).0,
+            dosi_live: watch::channel(Some(0)).0,
             config,
         }
     }
@@ -300,6 +301,11 @@ impl Runtime {
 
     pub(super) fn catch_up_here(&mut self) {
         self.start_waiting_restores();
+        if !self.is_back() {
+            self.here
+                .details
+                .send_if_modified(|version| version.take().is_some());
+        }
     }
 
     pub(super) fn heard_here(&mut self, step: Step<Dosi>) {
@@ -421,7 +427,9 @@ impl Runtime {
         self.here.follow_agents(entries);
         self.sessions_changed_for_restart();
         self.here.tell_peers(entries);
-        self.here.note_details(&terminal::details(entries));
+        if self.is_back() {
+            self.here.note_details(&terminal::details(entries));
+        }
     }
 
     /// Takes over what the server lists of the sessions here.

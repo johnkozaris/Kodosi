@@ -155,7 +155,6 @@ public final class InMemoryTerminalSession: @unchecked Sendable {
     }
 
     static let receiveBufferCallback: ghostty_surface_receive_buffer_cb = { userdata, ptr, len in
-        guard len <= InMemoryTerminalSurfaceAccess.maximumPendingWriteBytes else { return }
         TerminalCallbackBridge.of(userdata)?.currentSession?.writeHandler(Data(bytes: ptr, count: len))
     }
 

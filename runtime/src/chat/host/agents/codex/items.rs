@@ -20,7 +20,7 @@ use crate::chat::{
         state::Chat,
     },
     items::ChatNote,
-    steps::ToolState,
+    steps::{ToolDetail, ToolKind, ToolState},
 };
 
 impl Codex {
@@ -131,26 +131,29 @@ impl Codex {
         if !is_name(id) {
             return;
         }
-        let kind = text(item, "type");
-        if kind == "agentMessage" {
-            self.message(chat, item, at, done);
-            return;
+        match text(item, "type") {
+            "agentMessage" => self.message(chat, item, at, done),
+            "reasoning" => self.summary(chat, item, at, done),
+            "subAgentActivity" if !done || self.items.knows(id) => {}
+            "subAgentActivity" => self.activity(chat, item, at),
+            _ => self.row(chat, item, at, done),
         }
-        if kind == "reasoning" {
-            self.summary(chat, item, at, done);
-            return;
-        }
-        if kind == "subAgentActivity" {
-            if done && !self.items.knows(id) {
-                self.activity(chat, item, at);
-            }
-            return;
-        }
+    }
+
+    /// What has a row of its own: a step, a message of the person, a plan or a note.
+    fn row(&mut self, chat: &mut Chat, item: &Value, at: u64, done: bool) {
+        let (id, kind) = (text(item, "id"), text(item, "type"));
         let detail = match kind {
             DELEGATION => Some(self.collab(chat, item)),
             "mcpToolCall" => Some(mcp_call(item)),
             _ => None,
         };
+        // It waits for its helpers, and each of them has a step of its own.
+        if matches!(&detail, Some(ToolDetail::Agent { name, children, .. })
+            if name == "wait" && children.is_empty())
+        {
+            return;
+        }
         let known = self.items.get(id).cloned();
         if done
             && let Some(shown) = &known
@@ -158,71 +161,20 @@ impl Codex {
         {
             self.now = None;
         }
-        let places = &Places::of(chat);
         let shown = match (kind, known) {
             ("userMessage", None) => self.said_by_person(chat, item, at),
-            ("contextCompaction", None) => {
-                self.now = (!done).then_some(ChatNow::Compacting);
-                done.then(|| {
-                    let shown = chat.push(at, ChatNote::Compacted);
-                    if self.turn.is_none() {
-                        self.command_tail = Some(shown.clone());
-                    }
-                    shown
-                })
-            }
+            ("contextCompaction", None) => self.compacts(chat, at, done),
             ("plan", None) => Some(chat.push(at, plan(text(item, "text"), done))),
             ("plan", Some(shown)) if done => {
                 chat.put(&shown, plan(text(item, "text"), true));
                 None
             }
             ("commandExecution" | "fileChange", known) if done || known.is_none() => {
-                let previous = known.as_deref().and_then(|id| chat.tool(id));
-                let mut tool = if kind == "fileChange" {
-                    let Some(file) = change(item, places).or_else(|| previous.cloned()) else {
-                        return;
-                    };
-                    file
-                } else {
-                    previous.cloned().unwrap_or_else(|| command(item, places))
-                };
-                end(&mut tool, item, done);
-                if previous.is_some_and(|old| old.state == ToolState::Stopped) {
-                    tool.state = ToolState::Stopped;
-                }
-                if let Some(shown) = known {
-                    chat.put(&shown, tool);
-                    None
-                } else {
-                    Some(chat.push(at, tool))
-                }
+                worked(chat, item, at, done, known)
             }
-            (kind, None) => other(kind, item, places, done).map(|mut tool| {
-                let (looked_at, for_person) = pictures_of(kind, item);
-                tool.pictures = looked_at;
-                tool.detail = detail;
-                let shown = chat.push(at, tool);
-                if done {
-                    show(chat, at, for_person, item);
-                }
-                shown
-            }),
-            (kind, Some(shown)) if done => {
-                let state = state_of(item, done);
-                let (looked_at, for_person) = pictures_of(kind, item);
-                chat.change_tool(&shown, |tool| {
-                    tool.state = state;
-                    if kind == "webSearch" && !text(item, "query").is_empty() {
-                        start_of(text(item, "query"), MOST_TARGET).clone_into(&mut tool.target);
-                    }
-                    if let Some(detail) = detail {
-                        tool.detail = Some(detail);
-                    }
-                    if !looked_at.is_empty() {
-                        tool.pictures = looked_at;
-                    }
-                });
-                show(chat, at, for_person, item);
+            (_, None) => began(chat, item, at, done, detail),
+            (_, Some(shown)) if done => {
+                ended(chat, item, at, &shown, detail);
                 None
             }
             _ => None,
@@ -235,7 +187,7 @@ impl Codex {
             }
             self.items.remember(chat, id, shown);
         }
-        if done && text(item, "type") == "plan" {
+        if done && kind == "plan" {
             self.plan = self.items.get(id).cloned();
         }
         if done
@@ -245,4 +197,104 @@ impl Codex {
             chat.set_sources(shown, at, sources(list(item, "results")));
         }
     }
+
+    /// What an edit changes, as far as Codex knows it while it waits or runs.
+    pub(super) fn patched(&mut self, chat: &mut Chat, params: &Value, at: u64) {
+        let id = text(params, "itemId");
+        if !is_name(id) {
+            return;
+        }
+        let known = self.items.get(id);
+        if known.is_none_or(|row| {
+            chat.tool(row).is_some_and(|tool| {
+                tool.state == ToolState::Running
+                    && matches!(tool.kind, ToolKind::Edit | ToolKind::Write)
+            })
+        }) && let Some(tool) = change(params, &Places::of(chat))
+        {
+            if let Some(row) = known {
+                chat.put(row, tool);
+            } else {
+                self.items.show(chat, id, at, tool);
+            }
+        }
+    }
+
+    fn compacts(&mut self, chat: &mut Chat, at: u64, done: bool) -> Option<String> {
+        self.now = (!done).then_some(ChatNow::Compacting);
+        let shown = done.then(|| chat.push(at, ChatNote::Compacted))?;
+        if self.turn.is_none() {
+            self.command_tail = Some(shown.clone());
+        }
+        Some(shown)
+    }
+}
+
+/// The step of a command or of changed files. Gives its name in the chat when it is new.
+fn worked(
+    chat: &mut Chat,
+    item: &Value,
+    at: u64,
+    done: bool,
+    known: Option<String>,
+) -> Option<String> {
+    let places = &Places::of(chat);
+    let before = known.as_deref().and_then(|id| chat.tool(id)).cloned();
+    let stopped = before
+        .as_ref()
+        .is_some_and(|tool| tool.state == ToolState::Stopped);
+    let mut tool = if text(item, "type") == "fileChange" {
+        change(item, places).or(before)?
+    } else {
+        before.unwrap_or_else(|| command(item, places))
+    };
+    end(&mut tool, item, done);
+    if stopped {
+        tool.state = ToolState::Stopped;
+    }
+    let Some(shown) = known else {
+        return Some(chat.push(at, tool));
+    };
+    chat.put(&shown, tool);
+    None
+}
+
+/// The new step of any other tool.
+fn began(
+    chat: &mut Chat,
+    item: &Value,
+    at: u64,
+    done: bool,
+    detail: Option<ToolDetail>,
+) -> Option<String> {
+    let kind = text(item, "type");
+    let mut tool = other(kind, item, &Places::of(chat), done)?;
+    let (looked_at, for_person) = pictures_of(kind, item);
+    tool.pictures = looked_at;
+    tool.detail = detail;
+    let shown = chat.push(at, tool);
+    if done {
+        show(chat, at, for_person, item);
+    }
+    Some(shown)
+}
+
+/// How the step of any other tool ended.
+fn ended(chat: &mut Chat, item: &Value, at: u64, shown: &str, detail: Option<ToolDetail>) {
+    let kind = text(item, "type");
+    let state = state_of(item, true);
+    let (looked_at, for_person) = pictures_of(kind, item);
+    chat.change_tool(shown, |tool| {
+        tool.state = state;
+        if kind == "webSearch" && !text(item, "query").is_empty() {
+            start_of(text(item, "query"), MOST_TARGET).clone_into(&mut tool.target);
+        }
+        if let Some(detail) = detail {
+            tool.detail = Some(detail);
+        }
+        if !looked_at.is_empty() {
+            tool.pictures = looked_at;
+        }
+    });
+    show(chat, at, for_person, item);
 }

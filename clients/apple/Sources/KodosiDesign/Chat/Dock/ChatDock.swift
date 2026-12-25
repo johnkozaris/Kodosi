@@ -40,6 +40,7 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
     @State private var settingsOpen = false
     @State private var talk = ChatTalk()
     @State private var mentions = MentionSearch()
+    @FocusState private var filling: Bool
 
     /// The person began a message that is not in the box yet.
     private var writes: Bool {
@@ -92,7 +93,8 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
             }
             question(ask)
             problems
-            writing
+            // A phone on its side has no room for both, the form that a person fills in and the message box.
+            if height != .compact || !filling { writing }
         }
         .padding(.horizontal, 10).padding(.top, 4).padding(.bottom, 8)
         .chatColumn()
@@ -136,7 +138,7 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
         if let ask {
             if !inline {
                 HeightLimit(questionLimit, minimum: Self.questionMinimum) {
-                    ChatAskCard(chat: chat, ask: ask, agent: agent, showTerminal: showTerminal)
+                    ChatAskCard(chat: chat, ask: ask, agent: agent, filling: $filling, showTerminal: showTerminal)
                         .disabled(!chat.canWrite)
                 }
                 .id(ask.id).transition(rise)

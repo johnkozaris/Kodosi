@@ -336,6 +336,9 @@ struct AgentLauncher: View {
 
     private var resumeKey: some View {
         Button {
+            if let provider = choice.agent.flatMap(Provider.init) {
+                deps.workbench.historyProvider = provider
+            }
             deps.workbench.overlay = .history
         } label: {
             HStack(spacing: 6) {

@@ -11,7 +11,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <utility>
 
 namespace kodosi {
 namespace {
@@ -51,7 +50,7 @@ void TerminalView::mouseReleaseEvent(QMouseEvent* event)
 
 bool TerminalView::pressMouse(const QMouseEvent& event)
 {
-    forceActiveFocus(Qt::MouseFocusReason);
+    pick(Qt::MouseFocusReason);
     m_pressedLink.reset();
     m_selecting = false;
     if (reportMouse(TerminalMouseAction::Press, mouseButton(event.button()), event.position(), event.modifiers(), true)) {

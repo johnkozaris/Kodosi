@@ -1,3 +1,5 @@
+//! What Codex asks, and what it hears for each answer.
+
 use serde_json::{Map, Value, json};
 
 use super::{Codex, IMPLEMENT, tools::plain};
@@ -6,7 +8,7 @@ use crate::chat::{
     host::{
         MOST_QUESTIONS,
         agents::bodies::question,
-        asks::{Ask, Fields, Filled, Reply, answers_all, refusal_words},
+        asks::{Ask, Fields, Filled, Reply, answers_all, ask_name, refusal_words},
         json::{list, text},
         state::Chat,
     },
@@ -44,6 +46,7 @@ impl Codex {
                 then: [ToolState::Done; 2],
                 ..Ask::new(&id, "", Some(item), body)
             });
+            self.asks_there = true;
         }
     }
 
@@ -105,6 +108,25 @@ impl Codex {
             stop: Some(json!({"decision": "cancel"})),
             ..Ask::new(&ask, "", Some(item), body)
         });
+    }
+
+    /// Somebody answered a question, here or in the terminal.
+    pub(super) fn resolved(&self, chat: &mut Chat, request: &Value) {
+        let Some(ask) = ask_name(request) else {
+            return;
+        };
+        let stopped = self.turn.as_ref().is_some_and(|turn| turn.stopped);
+        chat.end_ask(
+            |open| open.id == ask,
+            |open| {
+                let state = match open.body {
+                    AskBody::Permission { .. } => ToolState::Running,
+                    AskBody::Question { .. } if stopped => ToolState::Stopped,
+                    _ => ToolState::Done,
+                };
+                (state, None)
+            },
+        );
     }
 }
 

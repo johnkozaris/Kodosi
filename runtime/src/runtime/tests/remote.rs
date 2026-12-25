@@ -254,7 +254,8 @@ async fn a_late_answer_about_a_window_never_brings_back_the_right_to_control_it(
         mine: true,
         ..DesktopState::default()
     };
-    let known = |runtime: &Runtime| runtime.entry(id).unwrap().window?.revision;
+    let listed = |runtime: &Runtime| runtime.listing(runtime.entries()).sessions.remove(0);
+    let known = |runtime: &Runtime| listed(runtime).window?.revision;
     let mut question = async || {
         let asked = async {
             loop {
@@ -283,6 +284,13 @@ async fn a_late_answer_about_a_window_never_brings_back_the_right_to_control_it(
     complete_next_job(&mut runtime).await;
     assert_eq!(known(&runtime), Some(3));
 
+    runtime.change(SessionChange::There {
+        id,
+        instance,
+        told: Told::Stalled(true),
+    });
+    assert!(listed(&runtime).stalled);
+    assert_eq!(known(&runtime), Some(3), "it stays while an answer is late");
     runtime.follow_window_anew(id);
     assert_eq!(known(&runtime), Some(3), "it stays through a short loss");
     let anew = question().await.unwrap();

@@ -98,7 +98,6 @@ final class SelectedWords {
     }
 #else
     public struct SelectableTextSheet: View {
-        @Environment(\.theme) private var theme
         @Environment(\.dismiss) private var dismiss
         @Environment(\.chatCanvas) private var canvas
         @Environment(\.openURL) private var openURL

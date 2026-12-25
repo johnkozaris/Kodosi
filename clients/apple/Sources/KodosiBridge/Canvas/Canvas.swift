@@ -88,14 +88,6 @@ public enum CanvasShown: Equatable, Identifiable, Sendable {
         key
     }
 
-    public var changed: UInt64 {
-        switch self {
-        case let .item(item): item.changed
-        case let .browser(browser): browser.changed
-        case .screen: 0
-        }
-    }
-
     public var section: CanvasSection {
         switch self {
         case .item: .files

@@ -3,12 +3,12 @@
 use serde_json::{Value, json};
 use url::Url;
 
-use super::{Copilot, MOST_REQUESTS, helpers::helper_call, tools::change};
+use super::{Copilot, MOST_REQUESTS, helpers::helper_call};
 use crate::chat::{
     facts::ChatMode,
     host::{
         MOST_TEXT,
-        agents::form::Form,
+        agents::{diff, form::Form},
         asks::{Ask, Reply},
         cut::start_of,
         json::{list, text},
@@ -137,7 +137,7 @@ impl Copilot {
         if !chat.asks.has_room(ask) || call.is_empty() {
             return;
         }
-        let given = change(text(request, "diff"), text(request, "fileName"));
+        let given = diff::unified(text(request, "diff"), text(request, "fileName"));
         let (item, mut tool, helper) = if let Some(item) = self.items.get(call).cloned() {
             let Some(tool) = chat.tool(&item).cloned() else {
                 return;

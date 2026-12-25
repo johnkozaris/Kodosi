@@ -84,19 +84,6 @@ struct Glow: Hashable {
     }
 }
 
-private struct Bounce<Value: Equatable>: ViewModifier {
-    @Environment(\.theme) private var theme
-    let value: Value
-
-    func body(content: Content) -> some View {
-        if theme.motion.reduced {
-            content
-        } else {
-            content.symbolEffect(.bounce, value: value)
-        }
-    }
-}
-
 private struct Hop: ViewModifier {
     @Environment(\.theme) private var theme
     let on: Bool
@@ -147,10 +134,6 @@ public extension View {
 
     func arrive(delay: Double = 0, rise: CGFloat = 8) -> some View {
         modifier(Arrive(delay: delay, rise: rise))
-    }
-
-    func bounce(on value: some Equatable) -> some View {
-        modifier(Bounce(value: value))
     }
 
     func hop(when on: Bool) -> some View {

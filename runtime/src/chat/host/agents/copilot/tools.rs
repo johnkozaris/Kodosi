@@ -1,3 +1,5 @@
+//! What a call of Copilot is, in words of the chat.
+
 use serde_json::Value;
 
 use crate::chat::{
@@ -14,6 +16,11 @@ use crate::chat::{
 };
 
 pub(super) const DRAWS: &str = "image_generation";
+
+/// Whether the agent reads with it what a command printed that went on without it.
+pub(super) fn reads_shell(name: &str) -> bool {
+    matches!(name, "read_bash" | "read_powershell")
+}
 
 pub(super) fn described(data: &Value, places: &Places) -> ChatTool {
     let name = text(data, "toolName");
@@ -39,6 +46,7 @@ pub(super) fn described(data: &Value, places: &Places) -> ChatTool {
             )
         }
         "view" => (ToolKind::Read, file(), None),
+        name if reads_shell(name) => (ToolKind::Read, String::new(), None),
         "glob" | "grep" | "rg" => (
             ToolKind::Search,
             text(arguments, "pattern").to_owned(),
@@ -158,52 +166,6 @@ pub(super) fn is_picture(attached: &Value) -> bool {
             && [".png", ".jpg", ".jpeg", ".gif", ".webp"]
                 .iter()
                 .any(|kind| path.ends_with(kind))
-}
-
-pub(super) fn change(given: &str, path: &str) -> Option<ToolDetail> {
-    let mut files = Vec::new();
-    let mut current_path = None;
-    let mut current = diff::Change::default();
-    let mut in_hunk = false;
-    for line in given.lines() {
-        if let Some(rest) = line.strip_prefix("diff --git ") {
-            if !current.lines.is_empty() {
-                files.push(std::mem::take(&mut current).file(current_path.unwrap_or(path)));
-                if files.len() == diff::MOST_FILES {
-                    break;
-                }
-            }
-            in_hunk = false;
-            current_path = rest
-                .split_once(" b")
-                .map(|(_, b)| b)
-                .filter(|b| b.starts_with('/'));
-        } else if line.starts_with("@@") {
-            in_hunk = true;
-        } else if in_hunk {
-            current.hunk_line(line);
-        } else if let Some(file) = line.strip_prefix("+++ b")
-            && file.starts_with('/')
-        {
-            current_path = Some(file);
-        } else if let Some(file) = line.strip_prefix("+++ ")
-            && file != "/dev/null"
-        {
-            current_path = Some(file);
-        } else if let Some(file) = line.strip_prefix("--- a")
-            && file.starts_with('/')
-            && current_path.is_none()
-        {
-            current_path = Some(file);
-        }
-    }
-    if !current.lines.is_empty() {
-        files.push(current.file(current_path.unwrap_or(path)));
-    }
-    if files.len() == 1 && !path.is_empty() {
-        files[0].path = start_of(path, MOST_TARGET).to_owned();
-    }
-    diff::detail_many(files)
 }
 
 fn change_of(old: &str, new: &str, path: &str) -> Option<ToolDetail> {

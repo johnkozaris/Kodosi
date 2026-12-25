@@ -119,85 +119,27 @@ struct ChangedFilesExplorer: View {
     @State private var openedId: String?
     @State private var position = ScrollPosition()
 
+    private var filtered: [ChangedFileEntry] {
+        files.filter { file in
+            (scope.isEmpty || file.topDirectory == scope) &&
+                (filter.isEmpty || file.displayPath.localizedCaseInsensitiveContains(filter))
+        }
+    }
+
     var body: some View {
         if files.count == 1, let only = files.first {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 6) {
-                    Text(verbatim: only.displayPath).foregroundStyle(theme.colors.inkMuted).lineLimit(1).truncationMode(.middle)
-                    Spacer(minLength: 4)
-                    ChangeCount([only])
-                }
-                .appTextStyle(.monoCaption)
-                ChangeLines(lines: only.lines, most: ChangedFileEntry.maxShownLines)
-            }
+            ChangedFile(file: only)
         } else {
-            let dirs = Self.topDirectories(files)
-            let filtered = files.filter { file in
-                (scope.isEmpty || file.topDirectory == scope) &&
-                    (filter.isEmpty || file.displayPath.localizedCaseInsensitiveContains(filter))
-            }
             VStack(alignment: .leading, spacing: 6) {
-                if files.count > 8 {
-                    HStack(spacing: 6) {
-                        Image(icon: .search).font(mac: 10, ios: .caption).foregroundStyle(theme.colors.inkFaint)
-                        TextField(text: $filter) { Text("Filter \(files.count) files", bundle: .module) }
-                            .textFieldStyle(.plain).appTextStyle(.footnote)
-                        if !filter.isEmpty {
-                            Button { filter = "" } label: { Image(icon: .close).font(mac: 9, ios: .caption2) }
-                                .buttonStyle(.plain).foregroundStyle(theme.colors.inkFaint)
-                        }
-                    }
-                    .padding(.horizontal, 8).padding(.vertical, 5)
-                    .well(Radius.sm)
-                }
-
-                if dirs.count > 1 {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 2) {
-                            scopeButton(title: String(localized: "All \(files.count)", bundle: .module), value: "")
-                            ForEach(dirs, id: \.dir) { entry in
-                                scopeButton(title: "\(entry.dir) (\(entry.count))", value: entry.dir)
-                            }
-                        }
-                        .padding(3)
-                        .background(theme.colors.well, in: Capsule())
-                    }
-                }
-
+                if files.count > 8 { filterField }
+                let folders = Self.topDirectories(files)
+                if folders.count > 1 { scopes(folders) }
                 SteadyScrollView(upTo: 220) {
                     LazyVStack(alignment: .leading, spacing: 2) {
                         ForEach(filtered) { file in
-                            let expanded = openedId == file.id
-                            VStack(alignment: .leading, spacing: 4) {
-                                Button {
-                                    hold()
-                                    openedId = expanded ? nil : file.id
-                                } label: {
-                                    HStack(spacing: 6) {
-                                        HStack(spacing: 0) {
-                                            if !file.parentPath.isEmpty {
-                                                Text(verbatim: file.parentPath).foregroundStyle(theme.colors.inkFaint)
-                                            }
-                                            Text(verbatim: file.fileName).foregroundStyle(theme.colors.ink)
-                                        }
-                                        .lineLimit(1).truncationMode(.head)
-                                        Spacer(minLength: 4)
-                                        ChangeCount([file])
-                                    }
-                                    .appTextStyle(.monoCaption)
-                                    #if os(iOS)
-                                        .frame(minHeight: 38)
-                                    #else
-                                        .frame(minHeight: 26)
-                                    #endif
-                                        .padding(.leading, 6).padding(.trailing, 12)
-                                        .background(expanded ? theme.colors.raised : Color.clear, in: RoundedRectangle(cornerRadius: Radius.xs))
-                                        .contentShape(Rectangle())
-                                }
-                                .buttonStyle(.plain)
-                                if expanded, !file.lines.isEmpty {
-                                    ChangeLines(lines: file.lines, most: ChangedFileEntry.maxShownLines).padding(.bottom, 4)
-                                }
+                            ChangedFileRow(file: file, open: openedId == file.id) {
+                                hold()
+                                openedId = openedId == file.id ? nil : file.id
                             }
                         }
                     }
@@ -218,6 +160,33 @@ struct ChangedFilesExplorer: View {
                 openedId = hit.id
                 position.scrollTo(id: hit.id, anchor: .center)
             }
+        }
+    }
+
+    private var filterField: some View {
+        HStack(spacing: 6) {
+            Image(icon: .search).font(mac: 10, ios: .caption).foregroundStyle(theme.colors.inkFaint)
+            TextField(text: $filter) { Text("Filter \(files.count) files", bundle: .module) }
+                .textFieldStyle(.plain).appTextStyle(.footnote)
+            if !filter.isEmpty {
+                Button { filter = "" } label: { Image(icon: .close).font(mac: 9, ios: .caption2) }
+                    .buttonStyle(.plain).foregroundStyle(theme.colors.inkFaint)
+            }
+        }
+        .padding(.horizontal, 8).padding(.vertical, 5)
+        .well(Radius.sm)
+    }
+
+    private func scopes(_ folders: [(dir: String, count: Int)]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 2) {
+                scopeButton(title: String(localized: "All \(files.count)", bundle: .module), value: "")
+                ForEach(folders, id: \.dir) { entry in
+                    scopeButton(title: "\(entry.dir) (\(entry.count))", value: entry.dir)
+                }
+            }
+            .padding(3)
+            .background(theme.colors.well, in: Capsule())
         }
     }
 
@@ -251,5 +220,62 @@ struct ChangedFilesExplorer: View {
             counts[dir, default: 0] += 1
         }
         return order.prefix(6).map { ($0, counts[$0] ?? 0) }
+    }
+}
+
+/// The only file of a change, with its lines.
+private struct ChangedFile: View {
+    @Environment(\.theme) private var theme
+    let file: ChangedFileEntry
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Text(verbatim: file.displayPath).foregroundStyle(theme.colors.inkMuted).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 4)
+                ChangeCount([file])
+            }
+            .appTextStyle(.monoCaption)
+            ChangeLines(lines: file.lines, most: ChangedFileEntry.maxShownLines)
+        }
+    }
+}
+
+/// One of several files. It opens to show its lines.
+private struct ChangedFileRow: View {
+    @Environment(\.theme) private var theme
+    let file: ChangedFileEntry
+    let open: Bool
+    let toggle: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Button(action: toggle) {
+                HStack(spacing: 6) {
+                    HStack(spacing: 0) {
+                        if !file.parentPath.isEmpty {
+                            Text(verbatim: file.parentPath).foregroundStyle(theme.colors.inkFaint)
+                        }
+                        Text(verbatim: file.fileName).foregroundStyle(theme.colors.ink)
+                    }
+                    .lineLimit(1).truncationMode(.head)
+                    Spacer(minLength: 4)
+                    ChangeCount([file])
+                }
+                .appTextStyle(.monoCaption)
+                #if os(iOS)
+                    .frame(minHeight: 38)
+                #else
+                    .frame(minHeight: 26)
+                #endif
+                    .padding(.leading, 6).padding(.trailing, 12)
+                    .background(open ? theme.colors.raised : Color.clear, in: RoundedRectangle(cornerRadius: Radius.xs))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if open, !file.lines.isEmpty {
+                ChangeLines(lines: file.lines, most: ChangedFileEntry.maxShownLines).padding(.bottom, 4)
+            }
+        }
     }
 }
