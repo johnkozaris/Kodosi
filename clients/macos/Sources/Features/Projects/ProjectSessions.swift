@@ -236,7 +236,6 @@ struct ProjectSessions: View {
     }
 
     private func open(_ session: RuntimeSession) {
-        workspace.selectedTerminal = session.id
         deps.opener.open(session.id, inProject: projectId)
     }
 
@@ -247,7 +246,6 @@ struct ProjectSessions: View {
     private func share(_ session: RuntimeSession) {
         deps.commands.attempt {
             try await deps.projects.attach(session.audience, to: projectId, current: deps.session(session.id))
-            workspace.part = .sessions
             deps.opener.open(session.id, inProject: projectId)
         }
     }

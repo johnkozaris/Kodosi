@@ -65,11 +65,7 @@ struct ProjectConversationView: View {
             guard let id = Mentions.terminalId(in: url) else {
                 return ExternalOpen.openIfIsolated(url) ? .handled : .systemAction
             }
-            if deps.session(id) != nil {
-                workspace.part = .sessions
-                workspace.selectedTerminal = id
-                deps.opener.open(id, inProject: projectId)
-            }
+            if deps.session(id) != nil { deps.opener.open(id, inProject: projectId) }
             return .handled
         })
     }

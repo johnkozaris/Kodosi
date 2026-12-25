@@ -41,8 +41,9 @@ answer is handled where the question was asked, and a page shows beside it what 
 
 The Linux and Windows app has one line to the runtime, its `CommandSink`. An answer goes to the code
 that asked, once, and a question fails by itself when its answer was lost or the account changed. Each
-event has one model that hears it. The models in `presentation/` keep what the runtime said, and QML
-reads them as `Models.<name>` and keeps only what belongs to a view. `terminal/` draws terminals,
+event has one model that hears it. The models in `presentation/` keep what the runtime said and where
+the person is in the window, and QML reads them as `Models.<name>` and keeps only what belongs to a
+view. `terminal/` draws terminals,
 `canvas/` the pictures of the browser and the screen, and `platform/` holds what Linux and Windows do
 differently. The folders say which files belong to a part of the build.
 

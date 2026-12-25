@@ -29,7 +29,6 @@ extension AppDependencies {
         commands.attempt { [self] in
             try await projects.attach(target.audience, to: projectId, current: session(id))
             openProject(id: projectId)
-            workbench.workspace(of: projectId).part = .sessions
             opener.open(id, inProject: projectId)
         }
         return true

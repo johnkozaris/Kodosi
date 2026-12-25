@@ -86,9 +86,7 @@ Item {
                 ProjectConversation {
                     anchors.fill: parent
                     onTerminalRequested: id => {
-                        root.page.section = Models.ProjectPage.Sessions;
-                        Models.SessionOpener.activateInProject(id);
-                        if (root.narrow)
+                        if (Models.SessionOpener.activateInProject(id) && root.narrow)
                             root.page.showsChat = false;
                     }
                 }

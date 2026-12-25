@@ -163,7 +163,11 @@ final class WorkbenchState {
             selectedProjectId = projectId
         }
         stage.show(id, picked: picked, moves: moves)
-        if let projectId, stage.staged.contains(id) { workspace(of: projectId).selectedTerminal = id }
+        if let projectId, stage.staged.contains(id) {
+            let page = workspace(of: projectId)
+            page.part = .sessions
+            page.selectedTerminal = id
+        }
     }
 
     func showFriend(_ userId: String) {
