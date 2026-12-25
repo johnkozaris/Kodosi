@@ -1,5 +1,5 @@
 {"k":"mode","t":1795227341539,"mode":"plan"}
-{"k":"row","t":1795227341540,"door":"prompt","origin":{"kind":"plugin","name":"kodosi","asUser":true},"uuid":"97a5b22a-3bc5-4c19-9ad1-56ea0a447710","content":[{"type":"text","text":"I want you to implement that. Present the plan for my approval with the ExitPlanMode tool."}]}
+{"k":"row","t":1795227341540,"door":"prompt","n":1,"said":"I want you to implement that. Present the plan for my approval with the ExitPlanMode tool.","origin":{"kind":"composer"},"uuid":"97a5b22a-3bc5-4c19-9ad1-56ea0a447710","content":[{"type":"text","text":"I want you to implement that. Present the plan for my approval with the ExitPlanMode tool."}]}
 {"k":"turn","t":1795227341544}
 {"k":"did","t":1795227341544,"n":1}
 {"k":"step","t":1795227341547,"model":"claude-sonnet-5-5","effort":"medium"}

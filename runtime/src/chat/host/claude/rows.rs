@@ -73,7 +73,7 @@ impl Claude {
         }
         let helper = text(event, "agent");
         let door = text(event, "door");
-        if matches!(door, "prompt" | "delivery") && helper.is_empty() {
+        if door == "prompt" && helper.is_empty() {
             self.prompt(chat, event, at);
             return;
         }

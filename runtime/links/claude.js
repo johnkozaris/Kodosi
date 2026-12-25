@@ -9,6 +9,8 @@ const HISTORY_PART = 20
 const ASKED = 64
 const COMMAND_WORDS = 160
 const SHOWN_MS = 1500
+const ENTER_MS = 3000
+const MOST_WRITTEN = 64
 const PICKERS = new Set(['rewind'])
 const moved = []
 const asked = new Map()
@@ -24,6 +26,10 @@ let mode = ''
 let bypass = false
 let picking = 0
 let chosen = ''
+// What a person wrote, in the chat or in Claude's own prompt box, until the conversation has it.
+const written = []
+let entering
+let saying = Promise.resolve()
 
 function post($, path, body) {
   return $.http.fetch('http://kodosi' + path, {
@@ -192,6 +198,7 @@ function earlier(rows) {
 
 async function hello($, rewoundSession) {
   catalog += 1
+  written.length = 0
   const early = []
   greeting = early
   const [session, model, cwd, usage, disabled, commands, settings, rows] = await Promise.all([
@@ -290,39 +297,88 @@ async function set($, command) {
   settings($)
 }
 
-function run($, command) {
-  if (command.do === 'stop') stop($)
-  if (command.do === 'settings') settings($)
-  if (command.do === 'set') set($, command)
-  if (command.do !== 'prompt' && command.do !== 'change') return
-  if (picking) tell($, 'did', { n: picking })
-  picking = 0
-  const text = String(command.text)
-  const slash = !command.literal && /^\s*\/(\S+)\s*([\s\S]*)$/.exec(text)
-  const model = slash && slash[1] === 'model' ? slash[2].trim().toLowerCase() : ''
+// Claude names whoever submits a prompt as its author. So the words of a person go into Claude's own
+// prompt box, and Kodosi's terminal gives the Enter. Then the box has their draft again.
+async function enter($, n, text) {
+  const draft = await optional(() => $.prompt.read())
+  const filled = draft && await optional(() => $.prompt.fill({ text, cursor: 0 }))
+  if (!filled?.isFilled) return false
+  const entered = new Promise(resolve => { entering = { n, resolve } })
+  const pressed = await optional(() => post($, '/v1/enter', {}))
+  if (pressed?.ok) await Promise.race([entered, pause($, ENTER_MS)])
+  // A late Enter finds nothing, so the words cannot go in twice.
+  if (entering || draft.text) await optional(() => $.prompt.fill(draft))
+  const missed = Boolean(entering)
+  entering = undefined
+  return !missed
+}
+
+// Gives Claude the words, and says what became of the message of the chat that they are.
+async function submit($, words, send) {
+  if (written.push(words) > MOST_WRITTEN) written.shift()
+  words.enters = true
+  let result
+  let error
+  try {
+    result = await send()
+    words.text = result?.text ?? words.text
+    return result
+  } catch (failure) {
+    error = failure
+    throw failure
+  } finally {
+    words.enters = false
+    const drop = result?.drop && String(result.drop)
+    if ((drop || error) && written.includes(words)) written.splice(written.indexOf(words), 1)
+    if (words.n) tell($, 'did', { n: words.n, drop, error: error && reason(error) })
+  }
+}
+
+async function say($, { n, text }) {
+  if (await enter($, n, text)) return
+  await optional(() => submit($, { n, text }, () => $.prompt.submit({ text, asUser: true, wait: false })))
+}
+
+// What a person wrote, for the row that has it. Claude wraps what it reads while it works into a sentence of its own.
+function wordsOf(content) {
+  const text = typeof content === 'string' ? content : content?.find(block => block?.type === 'text')?.text ?? ''
+  const at = written.findIndex(words => words.enters || text.trim() === words.text.trim() || text.includes('\n' + words.text.trim() + '\n'))
+  return at < 0 ? undefined : written.splice(at, 1)[0]
+}
+
+function runCommand($, { n, text }) {
+  const [, name, args] = /^\s*\/(\S+)\s*([\s\S]*)$/.exec(text)
+  const model = name === 'model' ? args.trim().toLowerCase() : ''
   if (model) chosen = model
-  // asUser supplies bare words; Claude still records which plugin submitted them.
-  const sent = slash ? $.command.run({ command: slash[1], args: slash[2] }) : $.prompt.submit({ text, asUser: true, wait: false })
   let ended = false
-  sent.then(
+  $.command.run({ command: name, args }).then(
     result => {
       const drop = result && result.drop ? String(result.drop) : undefined
-      if (slash && !drop && ['reload-plugins', 'plugin', 'skills', 'mcp'].includes(slash[1])) refreshCommands($)
-      if (slash && PICKERS.has(slash[1]) && !drop) {
-        picking = command.n
-        tell($, 'waits', { n: command.n, picker: true })
-      } else tell($, 'did', { n: command.n, drop })
+      if (!drop && ['reload-plugins', 'plugin', 'skills', 'mcp'].includes(name)) refreshCommands($)
+      if (PICKERS.has(name) && !drop) {
+        picking = n
+        tell($, 'waits', { n, picker: true })
+      } else tell($, 'did', { n, drop })
     },
-    error => tell($, 'did', { n: command.n, error: reason(error) }),
+    error => tell($, 'did', { n, error: reason(error) }),
   ).finally(() => {
     ended = true
     if (model && chosen === model) chosen = ''
   })
-  if (slash) {
-    pause($, SHOWN_MS).then(elapsed => {
-      if (elapsed && !ended && !turn) tell($, 'waits', { n: command.n })
-    })
-  }
+  pause($, SHOWN_MS).then(elapsed => {
+    if (elapsed && !ended && !turn) tell($, 'waits', { n })
+  })
+}
+
+function run($, command) {
+  if (command.do === 'stop') stop($)
+  if (command.do === 'settings') settings($)
+  if (command.do === 'set') set($, command)
+  if (!['prompt', 'command', 'change'].includes(command.do)) return
+  if (picking) tell($, 'did', { n: picking })
+  picking = 0
+  if (command.do === 'prompt') saying = saying.then(() => say($, command))
+  else runCommand($, command)
 }
 
 function listen($) {
@@ -390,15 +446,27 @@ export function register(on) {
     return next(e)
   })
 
+  // The box was empty and nobody types, so what the Enter sends that this module waits for is its message.
+  on('prompt.submit', ($, e, next) => {
+    if (!socket || e.origin.kind !== 'composer' || e.command) return next(e)
+    const n = entering?.n
+    entering?.resolve()
+    entering = undefined
+    return submit($, { n, text: e.text }, () => next(e))
+  })
+
   on('session.append', async ($, e, next) => {
     const appended = await next(e)
     if (!appended.message) return appended
     const message = appended.message
-    const door = e.door === 'attachment' && message.name === 'queued_command' ? 'delivery' : e.door
-    if (door === 'prompt' || door === 'command' || door === 'response' || door === 'tool-result'
-      || (door === 'delivery' && e.origin?.kind === 'plugin' && e.origin.asUser)) {
+    const door = message.name === 'queued_command' ? 'prompt' : e.door
+    const people = e.origin?.kind === 'composer' || (e.origin?.kind === 'plugin' && e.origin.asUser)
+    if ((door === 'prompt' && people) || door === 'command' || door === 'response' || door === 'tool-result') {
+      const words = door === 'prompt' ? wordsOf(message.content) : undefined
       tell($, 'row', {
         door,
+        n: words?.n,
+        said: words?.text,
         origin: e.origin,
         uuid: appended.uuid,
         agent: e.agentId,

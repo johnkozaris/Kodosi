@@ -49,6 +49,13 @@ const GRACE: Duration = Duration::from_secs(3);
 const MOST_TAKEN: usize = 64;
 const MOST_RETIRED_LINKS: usize = 16;
 
+/// Asks the terminal for the Enter after words that the link of this agent put into its composer.
+pub(crate) struct Enter {
+    pub(crate) agent: crate::agents::Agent,
+    /// Hears whether it goes in.
+    pub(crate) pressed: oneshot::Sender<bool>,
+}
+
 /// The link that the chat follows, and what waits for it.
 struct Link {
     id: String,
@@ -74,6 +81,7 @@ struct Room {
     link: Option<Link>,
     retired: VecDeque<String>,
     process_session: Option<u32>,
+    enter: Option<mpsc::Sender<Enter>>,
     opens: Option<&'static str>,
     shown: Option<String>,
     told: Instant,

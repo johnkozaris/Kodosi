@@ -39,7 +39,7 @@ pub(crate) use copilot::{
 };
 pub(crate) use link::{Links, SessionChat, report_shown};
 pub(crate) use mention::Peer;
-pub(crate) use room::ChatHandle;
+pub(crate) use room::{ChatHandle, Enter};
 
 pub(crate) const CHAT_MODULE: &str = include_str!("../../links/chat.mjs");
 pub(crate) const LINK_VARIABLE: &str = "KODOSI_AGENT_LINK";

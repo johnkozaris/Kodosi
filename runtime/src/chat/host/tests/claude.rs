@@ -105,9 +105,10 @@ fn a_message_that_claude_gave_back_waits_and_one_that_it_may_have_does_not_go_ag
 
 #[tokio::test(start_paused = true)]
 async fn a_message_to_claude_is_read_when_its_own_row_comes_however_late() {
-    let row = |door: &str, plugin: &str, uuid: &str, text: &str| {
-        json!({"k":"row","door":door,"origin":{"kind":"plugin","name":plugin,"asUser":true},
-            "uuid":uuid,"content":[{"type":"text","text":text}]})
+    let row = |door: &str, n: Option<u64>, uuid: &str, text: &str| {
+        let wrapped = format!("The user sent a new message while you were working:\n{text}\n");
+        json!({"k":"row","door":door,"n":n,"said":text,"origin":{"kind":"composer"},
+            "uuid":uuid,"content":[{"type":"text","text":wrapped}]})
     };
     let minutes = |minutes| tokio::time::advance(Duration::from_mins(minutes));
     let mut play = Play::new("claude");
@@ -117,19 +118,19 @@ async fn a_message_to_claude_is_read_when_its_own_row_comes_however_late() {
     minutes(3).await;
     play.did(json!({}));
     minutes(3).await;
-    play.take(row("queue", "kodosi", "queued", "Follow up"));
-    play.take(row("prompt", "other", "other", "Follow up"));
+    play.take(row("queue", Some(1), "queued", "Follow up"));
+    play.take(row("prompt", None, "typed", "Follow up"));
     assert_eq!(
         play.waiting(),
         [("Follow up", false)],
-        "the tool of this turn runs long"
+        "somebody typed the same words, and the tool of this turn runs long"
     );
     for _ in 0..2 {
-        play.take(row("delivery", "kodosi", "read", "Follow up"));
+        play.take(row("prompt", Some(1), "read", "Follow up"));
     }
     assert_eq!(play.waiting(), []);
-    assert_eq!(play.words(), ["Follow up"]);
-    let read = &play.view.items[0];
+    assert_eq!(play.words(), ["Follow up", "Follow up"]);
+    let read = &play.view.items[1];
     assert_eq!(read.id, id);
     assert!(matches!(&read.body, ChatBody::Person { by, .. } if *by == Some(sam())));
 
@@ -144,9 +145,9 @@ async fn a_message_to_claude_is_read_when_its_own_row_comes_however_late() {
         "idle, and no row of it"
     );
     assert_eq!(texts(&play.says("Next")), ["Next"]);
-    play.take(row("prompt", "kodosi", "late", "Run once"));
+    play.take(row("prompt", Some(2), "late", "Run once"));
     assert_eq!(play.waiting(), [("Next", false)]);
-    assert_eq!(play.words(), ["Follow up", ".", "Run once"]);
+    assert_eq!(play.words(), ["Follow up", "Follow up", ".", "Run once"]);
 }
 
 #[test]

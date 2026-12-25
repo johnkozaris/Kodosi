@@ -377,6 +377,16 @@ impl Typing {
         }
     }
 
+    /// Presses Enter for words that nobody typed, unless somebody is at the keys or has a message
+    /// in the composer.
+    pub(super) fn enter(&mut self) -> Result<()> {
+        self.nobody_types()?;
+        if self.line.is_some_and(|(_, until)| Instant::now() < until) {
+            return Err(Error::Busy);
+        }
+        self.add(Bytes::from_static(b"\r"), None)
+    }
+
     /// Nothing comes between the keys of a person.
     pub(super) fn nobody_types(&self) -> Result<()> {
         match self.typed_at {

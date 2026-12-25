@@ -24,26 +24,22 @@ pub(super) fn between<'a>(row: &'a str, start: &str, end: &str) -> Option<&'a st
 }
 
 impl Claude {
+    /// Something that a person wrote is in the conversation. It has the number of a message when it
+    /// comes from the chat.
     pub(super) fn prompt(&mut self, chat: &mut Chat, event: &Value, at: u64) {
-        let origin = &event["origin"];
-        let from_chat = text(origin, "kind") == "plugin"
-            && text(origin, "name") == crate::agents::PLUGIN_NAME
-            && origin["asUser"] == true;
-        if !from_chat && (text(event, "door") != "prompt" || text(origin, "kind") != "composer") {
-            return;
-        }
-        let words = joined(
-            parts(event, "content", "text").map(|block| text(block, "text")),
-            "\n",
-            MOST_TEXT,
+        let words = event["said"].as_str().map_or_else(
+            || {
+                let blocks = parts(event, "content", "text");
+                joined(blocks.map(|block| text(block, "text")), "\n", MOST_TEXT)
+            },
+            |said| start_of(said, MOST_TEXT).to_owned(),
         );
         let pictures = pictures::all(parts(event, "content", "image"));
         if !words.is_empty() || !pictures.is_empty() {
-            let handed = if from_chat {
-                self.take_prompt(&words)
-            } else {
-                None
-            };
+            let handed = event["n"].as_u64().and_then(|n| {
+                let index = self.handed.iter().position(|handed| handed.n == n)?;
+                self.handed.remove(index)
+            });
             self.person_said(chat, &words, handed, pictures, at);
         }
     }
@@ -95,20 +91,6 @@ impl Claude {
             None
         };
         self.person_said(chat, words, handed, Vec::new(), at);
-    }
-
-    fn take_prompt(&mut self, words: &str) -> Option<Handed> {
-        // A hook can rewrite a prompt. A late echo, however, can only claim its exact words.
-        let index = self
-            .handed
-            .iter()
-            .position(|item| item.receipt != Receipt::Command && item.text == words)
-            .or_else(|| {
-                self.handed
-                    .iter()
-                    .position(|item| matches!(item.receipt, Receipt::Prompt | Receipt::Accepted(_)))
-            })?;
-        self.handed.remove(index)
     }
 
     fn person_said(

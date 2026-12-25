@@ -693,5 +693,6 @@
 "Clicking": "Klickt",
 "Typing": "Tippt",
 "Scrolling": "Scrollt",
-"Dragging": "Zieht"
+"Dragging": "Zieht",
+"Claude Code takes words that begin with / as a command. Put another word first.": "Claude Code liest Wörter, die mit / beginnen, als Befehl. Stell ein anderes Wort davor."
 }

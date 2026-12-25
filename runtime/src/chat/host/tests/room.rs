@@ -1,7 +1,7 @@
 use std::{path::PathBuf, sync::Arc, time::Duration};
 
 use base64::Engine as _;
-use tokio::sync::{oneshot, watch};
+use tokio::sync::{mpsc, oneshot, watch};
 
 use super::*;
 use crate::chat::{
@@ -193,7 +193,7 @@ async fn only_the_session_s_own_program_names_the_conversation_that_its_app_show
         room.chat
             .shows(Some("shown".to_owned()), None, Some(program))
     };
-    room.chat.runs_in(40).await;
+    room.chat.runs_in(Some(40), mpsc::channel(1).0).await;
     shows(41).await;
     assert_eq!(room.chat.app_conversation().await, None);
     shows(40).await;

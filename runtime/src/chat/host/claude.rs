@@ -14,16 +14,19 @@ use tokio::time::{Duration, Instant};
 
 use super::{
     MOST_CALLS, MOST_OUTPUT, MOST_QUEUED, MOST_TARGET,
-    agent::{Agent, list, number, text, words},
+    agent::{Agent, Route, is_command, list, number, text, words},
     cut::{ends_of, start_of},
     items::Items,
     mention::with_pictures,
     state::{Chat, Doing},
 };
-use crate::chat::{
-    facts::{ChatContext, ChatFacts, ChatNow},
-    items::{ChatBody, ChatGiven, ChatNote, TurnEnd},
-    steps::ToolState,
+use crate::{
+    chat::{
+        facts::{ChatContext, ChatFacts, ChatNow},
+        items::{ChatBody, ChatGiven, ChatNote, TurnEnd},
+        steps::ToolState,
+    },
+    text::Text,
 };
 
 use asks::{Ways, mode};
@@ -402,6 +405,17 @@ impl Agent for Claude {
         }
     }
 
+    /// Claude runs whatever begins with one of its commands.
+    fn route(&self, text: &str, literal: bool) -> Result<Route, Text> {
+        match is_command(text) {
+            true if literal => Err(text!(
+                "Claude Code takes words that begin with / as a command. Put another word first."
+            )),
+            true => Ok(Route::Command),
+            false => Ok(Route::Message),
+        }
+    }
+
     fn commands(&mut self, chat: &mut Chat) -> Vec<Value> {
         let mut commands = Vec::new();
         if self.awaiting_session.is_some() || self.compacting || !chat.asks.is_empty() {
@@ -423,10 +437,8 @@ impl Agent for Claude {
                 with_pictures(&next.said, &next.pictured)
             };
             self.sent += 1;
-            let mut prompt = json!({"do": "prompt", "n": self.sent, "text": text});
-            if next.literal || (!command && text.trim_start().starts_with('/')) {
-                prompt["literal"] = true.into();
-            }
+            let what = if command { "command" } else { "prompt" };
+            let prompt = json!({"do": what, "n": self.sent, "text": text});
             chat.queue.goes_out(&queued);
             let receipt = if command {
                 Receipt::Command

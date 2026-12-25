@@ -404,6 +404,7 @@ impl Asked {
                 chat.shows(shown, plan, process_session).await;
                 (204, None)
             }
+            "/v1/enter" => (if chat.enter(link).await { 204 } else { 409 }, None),
             "/v1/ask" => {
                 let Some(ask) = name(&self.body, "ask") else {
                     return Some((400, None));

@@ -15,7 +15,7 @@ use tokio::{
 };
 use tokio_util::sync::DropGuard;
 
-use super::{Room, STEPS};
+use super::{Enter, Room, STEPS};
 use crate::{
     Error,
     agents::PlanReading,
@@ -99,6 +99,7 @@ impl ChatHandle {
             link: None,
             retired: VecDeque::new(),
             process_session: None,
+            enter: None,
             opens: None,
             shown: None,
             told: Instant::now(),
@@ -189,10 +190,14 @@ impl ChatHandle {
         sent.ok_or(Error::Stopped)?.map_err(Error::Text)
     }
 
-    #[cfg(unix)]
-    pub(crate) async fn runs_in(&self, process_session: u32) {
-        self.step(move |room| room.process_session = Some(process_session))
-            .await;
+    /// The terminal of the agent: the session of its processes, if the system has such, and how to
+    /// ask for an Enter.
+    pub(crate) async fn runs_in(&self, process_session: Option<u32>, enter: mpsc::Sender<Enter>) {
+        self.step(move |room| {
+            room.process_session = process_session;
+            room.enter = Some(enter);
+        })
+        .await;
     }
 
     pub(crate) async fn opens_in(&self, agent: Option<&'static str>) {
@@ -276,6 +281,25 @@ impl ChatHandle {
         })
         .await;
         decision
+    }
+
+    /// Has the terminal send off what this link put into the composer of its agent. `false` when
+    /// it may not now.
+    pub(in crate::chat::host) async fn enter(&self, link: String) -> bool {
+        let asked = self.ask(move |room| {
+            room.heard_from(&link)?;
+            let agent = crate::agents::Agent::named(room.linked_agent()?.name())?;
+            let (pressed, hears) = oneshot::channel();
+            room.enter
+                .as_ref()?
+                .try_send(Enter { agent, pressed })
+                .ok()?;
+            Some(hears)
+        });
+        match asked.await.flatten() {
+            Some(hears) => hears.await.unwrap_or_default(),
+            None => false,
+        }
     }
 
     pub(in crate::chat::host) async fn gone(&self, link: String) {

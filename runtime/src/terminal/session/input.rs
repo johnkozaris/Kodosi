@@ -16,6 +16,7 @@ use super::{
 use crate::{
     Error, Result,
     agents::{Agent, QuietHold},
+    chat::Enter,
 };
 
 const START_PATIENCE: Duration = Duration::from_secs(3);
@@ -82,6 +83,17 @@ impl LocalActor {
             self.record.set_stopped(false);
         }
         self.typing.add_if(allowed, write);
+    }
+
+    /// The Enter for what the link of an agent put into its composer. Everything that keeps a
+    /// message out keeps it out too.
+    pub(super) fn take_enter(&mut self, enter: Enter) {
+        let there = self.program.takes_message(&self.pty, Some(enter.agent));
+        let goes_in = there.and_then(|_| self.typing.enter()).is_ok();
+        if goes_in {
+            self.record.set_stopped(false);
+        }
+        let _heard = enter.pressed.send(goes_in);
     }
 
     /// The line that lets a restored agent continue.
