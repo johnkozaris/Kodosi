@@ -62,7 +62,7 @@
     padding: 0.25rem 0 0;
   }
 
-  .column {
+  :is(.column, .head) {
     --inset: clamp(0.75rem, 2.5cqi, 1.5rem);
   }
 
