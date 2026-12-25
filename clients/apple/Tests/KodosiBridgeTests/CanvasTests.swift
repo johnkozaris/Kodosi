@@ -69,8 +69,8 @@ func canvasFile(_ name: String) throws -> CanvasItem {
 @Test func `editing an agent mention preserves the rest of the draft`() throws {
     let draft = "Ask 🧭 @Ma about @Other and café."
     let caret = try #require(draft.range(of: "@Ma")?.upperBound)
-    let target = ProjectMention(id: "m", name: "Map Agent", kind: .terminal(.codex))
-    let result = ProjectMentions.completion(in: draft, at: caret, with: target)
+    let target = MentionTarget(id: "m", name: "Map Agent", kind: .terminal(.codex))
+    let result = Mentions.completion(in: draft, at: caret, with: target)
     #expect(result.text == "Ask 🧭 @Map Agent about @Other and café.")
     #expect(String(result.text.dropFirst(result.offset)) == " about @Other and café.")
 }

@@ -61,7 +61,7 @@ private struct DosiTargetMark: View {
 struct DosiWork: View {
     @Environment(DosiPlace.self) private var place
     @Environment(\.theme) private var theme
-    @Environment(\.chatFindTarget) private var findTarget
+    @Environment(\.findTarget) private var findTarget
     let items: [DosiItem]
     let hold: () -> Void
     @State private var folds = TrailFolds()
@@ -298,7 +298,7 @@ struct DosiStepLine: View {
 struct DosiCanvasResult: View {
     @Environment(DosiPlace.self) private var place
     @Environment(\.theme) private var theme
-    @Environment(\.chatFindTarget) private var findTarget
+    @Environment(\.findTarget) private var findTarget
     let item: DosiItem
     let name: String
     let steps: [DosiItem]

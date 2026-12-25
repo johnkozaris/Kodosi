@@ -2,6 +2,16 @@ import KodosiBridge
 import KodosiLinks
 import SwiftUI
 
+public extension EnvironmentValues {
+    /// How many sessions stand beside each other.
+    @Entry var chatTileCount = 1
+}
+
+extension EnvironmentValues {
+    /// The chat whose view this is, for what is written in it now.
+    @Entry var chatDraft: SessionChat?
+}
+
 public struct SessionChatView<ModelKey: View, BarKey: View>: View {
     @Environment(\.theme) private var theme
     @Environment(\.onScreen) private var onScreen
@@ -137,7 +147,7 @@ public struct SessionChatView<ModelKey: View, BarKey: View>: View {
         .environment(\.proseFolder, chat.facts.folder)
         .environment(\.proseShown, openCanvas == nil ? [] : canvas?.items.map(\.key) ?? [])
         .environment(\.openURL, OpenURLAction { url in
-            if let session = ProjectMentions.terminalId(in: url) {
+            if let session = Mentions.terminalId(in: url) {
                 openSession?(session)
                 return .handled
             }
@@ -199,27 +209,5 @@ public struct SessionChatView<ModelKey: View, BarKey: View>: View {
             #endif
             focus.take()
         }
-    }
-}
-
-public enum ChatSymbol {
-    public static let mention = KodosiIcon.at
-    public static let handOff = KodosiIcon.turn
-}
-
-public struct SessionFaceSwitch: View {
-    @Binding var face: SessionFace
-    let identifier: String
-
-    public init(face: Binding<SessionFace>, identifier: String) {
-        _face = face
-        self.identifier = identifier
-    }
-
-    public var body: some View {
-        SegmentedPill(
-            selection: $face, options: [SessionFace.terminal, .chat].map { SegmentOption(value: $0, title: $0.label, symbol: $0.symbol) },
-            compact: true, symbolic: true, identifier: identifier,
-        )
     }
 }

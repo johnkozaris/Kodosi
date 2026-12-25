@@ -1,7 +1,7 @@
 import Foundation
 import KodosiBridge
 
-public struct ProjectMention: Identifiable, Equatable, Sendable {
+public struct MentionTarget: Identifiable, Equatable, Sendable {
     public enum Kind: Equatable, Sendable {
         case person(isSelf: Bool)
         case terminal(AgentKind)
@@ -33,11 +33,11 @@ public struct ProjectMention: Identifiable, Equatable, Sendable {
     }
 
     public var link: URL? {
-        isTerminal && !id.isEmpty ? ProjectMentions.terminalLink(id) : nil
+        isTerminal && !id.isEmpty ? Mentions.terminalLink(id) : nil
     }
 }
 
-public extension ProjectMention {
+public extension MentionTarget {
     init(peer: ChatPeer) {
         self.init(
             id: peer.terminal, name: peer.name, detail: peer.place.isEmpty ? nil : peer.place,
@@ -46,7 +46,7 @@ public extension ProjectMention {
     }
 }
 
-public enum ProjectMentions {
+public enum Mentions {
     static let scheme = "kodosi-project"
 
     public static func terminalLink(_ id: String) -> URL? {
@@ -63,15 +63,15 @@ public enum ProjectMentions {
         return id.isEmpty || id == "/" ? nil : id
     }
 
-    public static func targets(members: [ProjectMemberEntry], sessions: [RuntimeSession], userId: String?) -> [ProjectMention] {
+    public static func targets(members: [ProjectMemberEntry], sessions: [RuntimeSession], userId: String?) -> [MentionTarget] {
         let people = members.map { member in
-            ProjectMention(
+            MentionTarget(
                 id: member.userId, name: member.personName, detail: "@\(member.handle)", kind: .person(isSelf: member.userId == userId),
                 handle: member.handle,
             )
         }
         let terminals = sessions.map { session in
-            ProjectMention(
+            MentionTarget(
                 id: session.id, name: session.name, detail: session.agent.isAgent ? session.agent.label : session.hostLabel,
                 kind: .terminal(session.agent),
             )
@@ -81,20 +81,20 @@ public enum ProjectMentions {
 
     struct Named {
         let names: [[String]]
-        private let targets: [ProjectMention]
+        private let targets: [MentionTarget]
 
-        init(_ targets: [ProjectMention]) {
+        init(_ targets: [MentionTarget]) {
             self.targets = targets
             names = targets.map { [$0.name, $0.handle].compactMap(\.self) }
         }
 
-        func target(of run: ProseRun) -> ProjectMention? {
+        func target(of run: ProseRun) -> MentionTarget? {
             run.mention.flatMap { targets.indices.contains($0) ? targets[$0] : nil }
         }
     }
 
     @MainActor
-    public static func mentionsSelf(_ text: String, targets: [ProjectMention]) -> Bool {
+    public static func mentionsSelf(_ text: String, targets: [MentionTarget]) -> Bool {
         let named = Named(targets)
         return PersonWords.runs(of: text, names: named.names).contains { named.target(of: $0)?.isSelf == true }
     }
@@ -124,11 +124,11 @@ public enum ProjectMentions {
         return String.Index(utf16Index, within: text)
     }
 
-    public static func complete(_ draft: String, with target: ProjectMention) -> String {
+    public static func complete(_ draft: String, with target: MentionTarget) -> String {
         completion(in: draft, at: draft.endIndex, with: target).text
     }
 
-    public static func completion(in draft: String, at caret: String.Index, with target: ProjectMention) -> (text: String, offset: Int, utf16Offset: Int) {
+    public static func completion(in draft: String, at caret: String.Index, with target: MentionTarget) -> (text: String, offset: Int, utf16Offset: Int) {
         let lower = draft.index(caret, offsetBy: -42, limitedBy: draft.startIndex) ?? draft.startIndex
         guard let at = draft[lower ..< caret].lastIndex(of: "@") else {
             return (draft, draft.distance(from: draft.startIndex, to: caret), draft[..<caret].utf16.count)
@@ -146,7 +146,7 @@ public enum ProjectMentions {
         return draft + (draft.isEmpty || draft.hasSuffix(" ") || draft.hasSuffix("\n") ? "@" : " @")
     }
 
-    public static func suggestions(for query: String, in targets: [ProjectMention]) -> [ProjectMention] {
+    public static func suggestions(for query: String, in targets: [MentionTarget]) -> [MentionTarget] {
         let needle = query.lowercased()
         let candidates = targets.filter { !$0.isSelf }
         guard !needle.isEmpty else { return Array(candidates.prefix(6)) }
@@ -162,7 +162,7 @@ public enum ProjectMentions {
 
 public extension SessionChat {
     func mention(_ peer: ChatPeer) {
-        draft = ProjectMentions.complete(ProjectMentions.start(draft), with: ProjectMention(peer: peer))
+        draft = Mentions.complete(Mentions.start(draft), with: MentionTarget(peer: peer))
         drafted += 1
     }
 }

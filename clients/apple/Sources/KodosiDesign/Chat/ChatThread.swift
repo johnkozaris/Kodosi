@@ -109,11 +109,11 @@ private struct ChatTranscript: View {
     let me: String?
     let parts: [ChatPart]
     let starting: String?
-    let candidates: [ChatFindHit]
+    let candidates: [FindHit]
     @Binding var wantsNextTurn: Bool
     @Binding var finding: Bool
     @Binding var query: String
-    @State private var match: ChatFindSelection?
+    @State private var match: FindSelection?
     @State private var openedThought: String?
     @State private var following = true
     @State private var endShown = true
@@ -125,12 +125,12 @@ private struct ChatTranscript: View {
         let newest = parts.last { $0.lines.first?.person != nil }?.lines.first?.person
         let latest = parts.lazy.flatMap(\.lines).last(where: \.closesAnswer)?.id
         let hits = onScreen ? candidates.filter { $0.matches(query, in: chat) } : candidates
-        let hit = ChatFindSelection(hits, query: query, keeping: match)?.hit
+        let hit = FindSelection(hits, query: query, keeping: match)?.hit
         let reveal = hit.map { "\(tileCount):\($0.row):\($0.target):\(query)" }
         let found = hit.flatMap { hit in parts.first { $0.lines.contains { $0.id == hit.row } }?.id }
         return VStack(spacing: 0) {
             if finding {
-                ChatFindBar(query: $query, hits: hits, selection: $match, close: { finding = false })
+                FindBar(query: $query, hits: hits, selection: $match, close: { finding = false })
             }
             ScrollViewReader { reader in
                 SteadyScrollView(page: .top) {
@@ -140,9 +140,9 @@ private struct ChatTranscript: View {
                                 VStack(alignment: .leading, spacing: 0) {
                                     ForEach(part.lines) { line in
                                         lineView(line, waiting: line.id == starting, latest: line.id == latest)
-                                            .environment(\.chatFindQuery, hit?.row == line.id ? query : nil)
-                                            .environment(\.chatFindHit, hit?.row == line.id ? hit : nil)
-                                            .chatFindOutline(hit?.target == line.id)
+                                            .environment(\.findQuery, hit?.row == line.id ? query : nil)
+                                            .environment(\.findHit, hit?.row == line.id ? hit : nil)
+                                            .foundOutline(hit?.target == line.id)
                                     }
                                 }
                                 .keepsFoundLine(in: part.id, token: part.id == found ? reveal : nil, reached: $reached, position: $position)

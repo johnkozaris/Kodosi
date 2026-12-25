@@ -33,7 +33,7 @@ struct AgentTurnPart<Content: View>: View {
 
 struct ChatRowView: View, Equatable {
     @Environment(\.theme) private var theme
-    @Environment(\.chatFindTarget) private var findTarget
+    @Environment(\.findTarget) private var findTarget
     @Environment(\.chatDraft) private var chat
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     let row: ChatRow

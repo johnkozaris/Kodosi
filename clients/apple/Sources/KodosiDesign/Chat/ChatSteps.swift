@@ -67,7 +67,7 @@ private enum TrailRailEntry: Identifiable {
 
 struct ChatWork: View {
     @Environment(\.theme) private var theme
-    @Environment(\.chatFindHit) private var findHit
+    @Environment(\.findHit) private var findHit
     let items: [ChatItem]
     let trail: ChatTrail
     let hold: () -> Void
@@ -141,7 +141,7 @@ struct ChatWork: View {
                 switch entry {
                 case let .item(item):
                     ChatStepLine(item: item, reveal: item.id == folds.step || item.id == findHit?.target, hold: hold)
-                        .chatFindOutline(item.id == findHit?.target)
+                        .foundOutline(item.id == findHit?.target)
                 case let .fileBatch(_, batch, files):
                     ChatFileBatchLine(files: files, match: batch.contains { $0.id == findHit?.target } ? findHit : nil, hold: hold)
                 }

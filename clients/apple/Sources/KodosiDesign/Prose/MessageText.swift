@@ -3,9 +3,9 @@ import SwiftUI
 
 public struct MessageText: View {
     @Environment(\.theme) private var theme
-    @Environment(\.chatFindQuery) private var query
+    @Environment(\.findQuery) private var query
     let text: String
-    let targets: [ProjectMention]
+    let targets: [MentionTarget]
     @State private var expanded = false
 
     private static let maxInlineBytes = 1800
@@ -14,7 +14,7 @@ public struct MessageText: View {
     private static let previewBytes = 1400
     private static let plainThresholdBytes = 8192
 
-    public init(text: String, targets: [ProjectMention]) {
+    public init(text: String, targets: [MentionTarget]) {
         self.text = text
         self.targets = targets
     }
@@ -66,13 +66,13 @@ public struct MessageText: View {
     @ContentBuilder
     private func inlineBody(_ segment: String) -> some View {
         if text.utf8.count > Self.plainThresholdBytes {
-            ChatFindText(words: AttributedString(segment))
+            FoundText(words: AttributedString(segment))
         } else {
-            let named = ProjectMentions.Named(targets)
+            let named = Mentions.Named(targets)
             let runs = PersonWords.runs(of: segment, names: named.names)
             let code = theme.colors.ink.opacity(0.08)
             if runs.allSatisfy({ named.target(of: $0) == nil }) {
-                ChatFindText(words: runs.marked(code: code))
+                FoundText(words: runs.marked(code: code))
             } else {
                 words(runs, named: named, code: code).textRenderer(MentionRenderer())
             }
@@ -106,7 +106,7 @@ public struct MessageText: View {
         return head.isEmpty ? "…" : "\(head)\n…"
     }
 
-    private func words(_ runs: [ProseRun], named: ProjectMentions.Named, code: Color) -> Text {
+    private func words(_ runs: [ProseRun], named: Mentions.Named, code: Color) -> Text {
         var parts: [Text] = []
         var words: [ProseRun] = []
         for run in runs {
@@ -128,7 +128,7 @@ public struct MessageText: View {
         return Text("\(joined(parts[..<middle]))\(joined(parts[middle...]))")
     }
 
-    private func chip(_ words: String, _ target: ProjectMention) -> Text {
+    private func chip(_ words: String, _ target: MentionTarget) -> Text {
         let color = color(target)
         var label = AttributedString(words)
         label.swiftUI.foregroundColor = color
@@ -143,7 +143,7 @@ public struct MessageText: View {
         return Text(label).customAttribute(MentionChip(color: color))
     }
 
-    private func color(_ target: ProjectMention) -> Color {
+    private func color(_ target: MentionTarget) -> Color {
         switch target.kind {
         case let .person(isSelf):
             isSelf ? theme.colors.accentStrong : PersonTint.color(for: target.id).mix(with: theme.colors.ink, by: 0.25)
@@ -154,7 +154,7 @@ public struct MessageText: View {
 }
 
 private struct MessageChunks<Content: View>: View {
-    @Environment(\.chatFindQuery) private var query
+    @Environment(\.findQuery) private var query
     @State private var position = ScrollPosition(idType: Int.self)
     @State private var reached: String?
     let chunks: [String]
@@ -166,7 +166,7 @@ private struct MessageChunks<Content: View>: View {
         SteadyScrollView {
             LazyVStack(alignment: .leading, spacing: 2) {
                 ForEach(chunks.indices, id: \.self) { index in
-                    content(chunks[index]).environment(\.chatFindQuery, index == match ? query : nil)
+                    content(chunks[index]).environment(\.findQuery, index == match ? query : nil)
                         .keepsFoundLine(in: index, token: index == match ? findToken : nil, reached: $reached, position: $position)
                 }
             }
@@ -175,7 +175,7 @@ private struct MessageChunks<Content: View>: View {
             .goesToFoundPart(match, token: findToken, reached: $reached, position: $position)
         }
         .scrollPosition($position)
-        .preference(key: ChatFindLine.self, value: nil)
+        .preference(key: FoundLine.self, value: nil)
     }
 }
 

@@ -14,12 +14,20 @@ extension [ChatPeer] {
     }
 }
 
+struct ChatSessionOpener {
+    let open: (String) -> Void
+}
+
+extension EnvironmentValues {
+    @Entry var chatSessionOpener: ChatSessionOpener?
+}
+
 struct ChatRelayMessage: View {
     @Environment(\.theme) private var theme
     @Environment(\.chatSessionOpener) private var opener
     let said: ChatSaid
     let relay: ChatRelay
-    let targets: [ProjectMention]
+    let targets: [MentionTarget]
     let peers: [ChatPeer]
     let time: Date?
 
@@ -156,7 +164,7 @@ struct ChatRelayMessage: View {
 struct ChatOtherPerson: View {
     @Environment(\.theme) private var theme
     let said: ChatSaid
-    let targets: [ProjectMention]
+    let targets: [MentionTarget]
     let person: ChatPerson
     let time: Date?
 
@@ -210,9 +218,9 @@ struct ChatHandOffLine: View {
 }
 
 extension ChatSaid {
-    func targets(in peers: [ChatPeer]) -> [ProjectMention] {
+    func targets(in peers: [ChatPeer]) -> [MentionTarget] {
         mentions.map { mention in
-            ProjectMention(
+            MentionTarget(
                 id: peers.peer(named: mention.name)?.terminal ?? "", name: mention.name,
                 kind: .terminal(AgentKind(program: mention.agent)),
             )
