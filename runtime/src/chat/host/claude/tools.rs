@@ -62,7 +62,9 @@ pub(super) fn described(name: &str, input: &Value, places: &Places) -> ChatTool 
         }
         ToolKind::Read => (file.as_str(), None),
         ToolKind::Edit | ToolKind::Write if !path.is_empty() => {
-            let change = if kind == ToolKind::Write {
+            let change = if name == "NotebookEdit" {
+                diff::written(text(input, "new_source"))
+            } else if kind == ToolKind::Write {
                 diff::written(text(input, "content"))
             } else if input.get("edits").is_some_and(Value::is_array) {
                 list(input, "edits")
