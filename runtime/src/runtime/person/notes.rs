@@ -2,6 +2,7 @@
 
 pub(in crate::runtime) mod asks;
 mod gallery;
+mod targets;
 
 use notes::{Answer, Outside, Reach};
 use uuid::Uuid;

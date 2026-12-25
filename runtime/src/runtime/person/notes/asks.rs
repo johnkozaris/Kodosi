@@ -5,10 +5,11 @@ use std::{collections::HashSet, time::Duration};
 
 use base64::Engine as _;
 use bytes::Bytes;
-use notes::{Artwork, Asked, Doing, Outcome, Question, Target, ToView};
+use notes::{Artwork, Asked, Outcome, Question, ToView};
 use tokio::time::Instant;
 use uuid::Uuid;
 
+use super::targets::{DOSI, Targets, chat_id, session_of};
 use crate::runtime::{
     Client, Lease, Origin, Runtime,
     person::dosi::keep_all,
@@ -16,27 +17,23 @@ use crate::runtime::{
 };
 use crate::{
     Error, Result,
-    agents::{Agent, SessionFace, Spoken, no_answer},
-    dosi::{DosiAttachment, DosiComputer, DosiState},
+    agents::{Agent, Spoken, no_answer},
+    dosi::{DosiAttachment, DosiComputer},
     files::Attached,
     ids::parse_id,
     pipe::{BASE64, PipeEnds},
-    protocol::{SessionEntry, SessionStatus},
-    terminal::{self, Waiting},
+    terminal,
     text::Text,
 };
 
 const MOST_ASKS: usize = 16;
 /// How long the computer of an agent has to connect before a question goes out to it.
 const CONNECT_WAIT: Duration = Duration::from_secs(30);
-const DOSI: &str = "dosi";
 
 #[derive(Default)]
 pub(in crate::runtime) struct Asks {
     open: Vec<Ask>,
-    /// Who can be asked now, as the pages know it.
-    dosi: Option<Target>,
-    sessions: Vec<Target>,
+    pub(super) targets: Targets,
 }
 
 struct Ask {
@@ -103,10 +100,6 @@ impl Asks {
         (going.message == message).then_some(going)
     }
 
-    fn targets(&self) -> Vec<Target> {
-        self.dosi.iter().chain(&self.sessions).cloned().collect()
-    }
-
     pub(in crate::runtime) fn due(&self) -> Option<Instant> {
         let going = self.open.iter().filter_map(|ask| ask.going.as_ref());
         let due = going.filter_map(|going| match going.step {
@@ -116,34 +109,6 @@ impl Asks {
         });
         due.min()
     }
-}
-
-/// Names the chat of this agent in this run of the session, so no words for it reach another one.
-fn chat_id(entry: &SessionEntry, agent: Agent) -> String {
-    format!("{}:{}:{}", entry.id, entry.incarnation_id, agent.name())
-}
-
-fn target(entry: &SessionEntry) -> Option<Target> {
-    let agent = entry.program.as_deref().and_then(Agent::named)?;
-    let chats = entry.face.is_some() && entry.shown_face == SessionFace::Chat;
-    let runs = entry.status == SessionStatus::Running && entry.shown.can_open;
-    if !entry.is_owner || entry.hidden || !chats || !runs || entry.shown.unreachable {
-        return None;
-    }
-    let computer = entry.shown.host_label.iter().map(Text::to_string);
-    let about = std::iter::once(agent.label().to_owned()).chain(computer);
-    Some(Target {
-        id: chat_id(entry, agent),
-        session: Some(entry.id.clone()),
-        name: entry.name.clone(),
-        about: about.collect::<Vec<_>>().join(" · "),
-        doing: match entry.waiting {
-            _ if entry.working => Doing::Works,
-            _ if entry.needs_you => Doing::Waits,
-            Some(Waiting::Done) => Doing::Finished,
-            _ => Doing::Nothing,
-        },
-    })
 }
 
 async fn attached(ink: Option<String>) -> Result<Attached> {
@@ -191,41 +156,6 @@ async fn converse(
 }
 
 impl Runtime {
-    /// Tells the pages who can be asked, if that is another answer now.
-    pub(in crate::runtime) fn follow_targets(&mut self, sessions: &[SessionEntry]) {
-        let sessions = sessions.iter().filter_map(target).collect::<Vec<_>>();
-        if self.asks.sessions != sessions {
-            self.asks.sessions = sessions;
-            self.tell_targets();
-        }
-    }
-
-    pub(in crate::runtime) fn follow_dosi(&mut self) {
-        let status = self.dosi.status();
-        let dosi = status.takes_messages.then(|| Target {
-            id: DOSI.to_owned(),
-            session: None,
-            name: "Dosi".to_owned(),
-            about: status.line.to_string(),
-            doing: match status.state {
-                _ if status.questions > 0 => Doing::Waits,
-                DosiState::Working => Doing::Works,
-                _ => Doing::Nothing,
-            },
-        });
-        if self.asks.dosi != dosi {
-            self.asks.dosi = dosi;
-            self.tell_targets();
-        }
-    }
-
-    pub(super) fn tell_targets(&self) {
-        if let Some(notebook) = self.notes.state() {
-            let targets = self.asks.targets();
-            self.notes.tell(notebook, ToView::Targets { targets });
-        }
-    }
-
     pub(super) fn tell_asks(&self) {
         if let Some(notebook) = self.notes.state() {
             let asks = self.asks.open.iter().map(|ask| Asked {
@@ -249,14 +179,9 @@ impl Runtime {
         if self.asks.open.len() == MOST_ASKS {
             self.asks.open.remove(0);
         }
-        let target = |target: &Target| target.id == question.target;
+        let target = self.asks.targets.find(&question.target);
         self.asks.open.push(Ask {
-            name: self
-                .asks
-                .targets()
-                .into_iter()
-                .find(target)
-                .map_or_default(|target| target.name),
+            name: target.map_or_default(|target| target.name.clone()),
             question,
             outcome: Outcome::Working,
             going: None,
@@ -285,8 +210,7 @@ impl Runtime {
     }
 
     fn begin_asking(&mut self, target: &str) -> Result<Going> {
-        let offered = self.asks.targets().iter().any(|known| known.id == target);
-        offered.ok_or(Error::NotFound)?;
+        self.asks.targets.find(target).ok_or(Error::NotFound)?;
         let lease = Lease(Client::new(Origin::Command));
         let (to, canvas) = if target == DOSI {
             let computer = self.dosi_elsewhere();
@@ -518,12 +442,6 @@ impl Runtime {
         let sent = |ask: &Ask| ask.outcome == Outcome::Sent;
         self.asks.open.retain(|ask| !sent(ask));
     }
-}
-
-/// The session of a chat, unless it is that of Dosi.
-fn session_of(target: &str) -> Option<&str> {
-    let (session, _) = target.split_once(':')?;
-    Some(session)
 }
 
 fn failed(why: &Text) -> Outcome {
