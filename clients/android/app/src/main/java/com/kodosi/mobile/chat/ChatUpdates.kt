@@ -120,6 +120,19 @@ internal class Writings {
 
     fun clear() = open.clear()
 
+    /** The chat with the words that came since. It looks only for these few texts, because a long chat has thousands of others. */
+    fun into(chat: ChatSnapshot): ChatSnapshot {
+        var items = chat.items
+        for ((id, writing) in open) {
+            val index = items.indexOfLast { it.id == id }
+            val item = items.getOrNull(index) ?: continue
+            if (writing.text == item.body.growing) continue
+            val body = item.body.editText { writing.text } ?: continue
+            items = items.toMutableList().also { it[index] = item.copy(body = body) }
+        }
+        return if (items === chat.items) chat else chat.copy(items = items)
+    }
+
     /** Keeps the texts of [live], which is the words by the ID of their item. */
     fun follow(live: Map<String, String>) {
         open.keys.retainAll(live.keys)
@@ -150,14 +163,4 @@ internal fun Writings.grow(update: ChatUpdate): Boolean {
         }
     }
     return true
-}
-
-/** The chat with the words that came since. */
-internal fun Writings.into(chat: ChatSnapshot): ChatSnapshot {
-    val items = chat.items.map { item ->
-        val words = this[item.id]?.text
-        val body = if (words == null || words == item.body.growing) null else item.body.editText { words }
-        if (body == null) item else item.copy(body = body)
-    }
-    return if (items == chat.items) chat else chat.copy(items = items)
 }
