@@ -61,6 +61,8 @@ public:
     [[nodiscard]] bool attached() const { return m_terminal != nullptr; }
 
     [[nodiscard]] bool hasSelection() const;
+    /// The person picks this terminal, so it decides the size on every device. A keyboard that only comes back does not.
+    Q_INVOKABLE void pick(Qt::FocusReason reason = Qt::ShortcutFocusReason);
     Q_INVOKABLE void copySelectionToClipboard() { copySelection(QClipboard::Clipboard); }
     Q_INVOKABLE void pasteFromClipboard() { paste(QClipboard::Clipboard); }
     Q_INVOKABLE void answerClipboardRead(bool allowed);
