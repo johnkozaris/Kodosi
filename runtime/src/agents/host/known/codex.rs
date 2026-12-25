@@ -9,7 +9,7 @@ use crate::{
         Agent, AgentModels, Output, Permissions, UsageLimit,
         host::{
             CODEX_VARIABLE, CONTEXT_VARIABLE, Notes,
-            accounts::read_text,
+            accounts::read_json,
             manage::newest_release,
             models::{Cli, MOST_MODELS, every_level, model},
             server::Process,
@@ -147,6 +147,11 @@ pub(super) static KNOWN: Known = Known {
     model_line: Some(ModelLine::Together("--reasoning=", "")),
     resume: Some("resume"),
     questions: &["Implement this plan?"],
+    // By its own list of 0.180.0. Its server does not tell of them.
+    terminal_commands: "agents app approve archive cd clear config copy daemon daybreak delete diff exit \
+        experimental export feedback fork hooks ide import init keymap logout mcp memories \
+        mention new persistent pets plugins presets ps pwd raw rc recap resume side status \
+        statusline stop subagents theme title tui vim voice warnings",
     changes_any_time: true,
     lists_conversations: true,
     shown: codex_shown,
@@ -166,7 +171,7 @@ pub(super) static KNOWN: Known = Known {
 };
 
 fn identity(_: &Path, folder: &Path) -> Option<String> {
-    let account: Value = serde_json::from_str(&read_text(&folder.join("auth.json"))?).ok()?;
+    let account = read_json(&folder.join("auth.json"))?;
     let token = account["tokens"]["id_token"].as_str()?;
     let claims = URL_SAFE_NO_PAD_INDIFFERENT
         .decode(token.split('.').nth(1)?)

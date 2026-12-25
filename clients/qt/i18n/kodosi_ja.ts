@@ -3661,6 +3661,10 @@
         <translation>招待</translation>
     </message>
     <message>
+        <source>Invited</source>
+        <translation>招待済み</translation>
+    </message>
+    <message>
         <source>Add friends</source>
         <translation>フレンドを追加</translation>
     </message>

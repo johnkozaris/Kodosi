@@ -19,8 +19,9 @@ Item {
     readonly property string scrollHint: stage.contentHeight > stage.height ? qsTr("Scroll for more sessions") : ""
 
     signal keysGiven()
+    signal keysReturned()
 
-    /// The selected session takes the keyboard, because the person picked it or because nothing else has it.
+    /// The selected session takes the keyboard, because the person picked it.
     function takeKeys(): void {
         Qt.callLater(keysGiven);
     }
@@ -32,6 +33,14 @@ Item {
         if (!Models.Workbench.dosiTakesKeys)
             keysGiven();
     }
+    /// What had the keyboard is gone. It comes back to the selected session, and nobody picked the session by that.
+    function returnKeys(): void {
+        Qt.callLater(keysReturned);
+    }
+    function returnFreeKeys(): void {
+        if (!Models.Workbench.dosiTakesKeys)
+            keysReturned();
+    }
     function focusLauncher(): bool {
         return (overview.item as StageOverview)?.focusLauncher() === true;
     }
@@ -41,7 +50,7 @@ Item {
     Accessible.description: scrollHint
 
     onFocusModeChanged: offerKeys()
-    onInteractionEnabledChanged: offerKeys()
+    onInteractionEnabledChanged: Qt.callLater(returnFreeKeys)
 
     Connections {
         function onSelectedChanged() {
@@ -130,6 +139,9 @@ Item {
                         Connections {
                             function onKeysGiven() {
                                 tile.forceTerminalFocus();
+                            }
+                            function onKeysReturned() {
+                                tile.returnKeys();
                             }
 
                             target: root

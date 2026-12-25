@@ -107,7 +107,6 @@ struct LivePen {
         return font
     }
 
-    let look: LiveLook
     let lift: CGFloat
     let font: KodosiFont.Native
     private let faces: [KodosiFont.Native]
@@ -134,7 +133,6 @@ struct LivePen {
     }
 
     init(_ look: LiveLook, font: KodosiFont.Native, theme: AppTheme, leading: CGFloat = 0, tone: (Color) -> LiveTone) {
-        self.look = look
         self.font = font
         let weight: KodosiFont.Native.Weight = if case .heading = look { .semibold } else { .regular }
         let mono = KodosiFont.Native.monospacedSystemFont(ofSize: font.pointSize, weight: weight)

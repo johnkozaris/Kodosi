@@ -19,7 +19,7 @@ struct SessionControllerTests {
 
     @Test(arguments: [false, true])
     func `a session moves only to a restart of itself on the same computer of the same person`(ending: Bool) throws {
-        let controller = SessionController(sessionId: "s1", visits: model.visits, lock: model.lock, account: model.account)
+        let controller = SessionController(sessionId: "s1", visits: model.visits, lock: model.lock)
         controller.appear(active: true)
         try deliver("sessions.snapshot", ["sessions": [
             sessionEntry("elsewhere", host: "Air", restoredFrom: "s1"),

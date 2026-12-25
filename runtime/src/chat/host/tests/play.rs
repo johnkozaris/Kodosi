@@ -25,7 +25,7 @@ impl Play {
         Self {
             view: chat.snapshot(),
             chat,
-            agent: agent::named(name).expect("an agent"),
+            agent: agents::named(name).expect("an agent"),
             sent: Vec::new(),
             open: Vec::new(),
         }

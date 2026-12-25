@@ -44,8 +44,6 @@ pub(crate) use pace::{Backoff, Moment, stagger};
 #[cfg(test)]
 pub(crate) use remote::test_remote_connection;
 pub(crate) use remote::{RemoteConnection, RemoteControl, RemoteUpdate};
-#[cfg(test)]
-pub(crate) use terminal_connections::RemoteRequest as TestRemoteRequest;
 #[cfg(feature = "host")]
 pub(crate) use terminal_connections::{
     Answering, HostFile, HostRequest, PublicationOutput, PublishedFrame, PublishedStatus,
@@ -54,6 +52,8 @@ pub(crate) use terminal_connections::{
     CONTROL_TIMEOUT, Carried, CheckpointCut, LATE, RECONNECT_WAIT, STABLE_CONNECTION,
     TerminalControl, TypingLine, Words, is_too_old,
 };
+#[cfg(test)]
+pub(crate) use terminal_connections::{RemoteRequest as TestRemoteRequest, test_pipe_message};
 pub(crate) use wire::{Elsewhere, End as TerminalEnd, FileUse, TerminalNotice};
 
 #[derive(Clone)]

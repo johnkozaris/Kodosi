@@ -235,7 +235,7 @@ void ProjectsModel::leave()
 
 void ProjectsModel::invite(const QString& userId)
 {
-    change("project.invite"_L1, { { u"userId"_s, userId } });
+    change("project.invite"_L1, { { u"userId"_s, userId } }, [this, userId](const QString&) { emit invited(userId); });
 }
 
 void ProjectsModel::removeMember(const QString& userId)

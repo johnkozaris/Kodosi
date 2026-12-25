@@ -5,6 +5,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.kodosi.mobile.chat.dock.Queued
+import com.kodosi.mobile.chat.steps.Reasoning
 
 /** The body with other words. Null when it has no words that can grow, or when [edit] gives none. */
 internal inline fun ChatBody.editText(edit: (String) -> String?): ChatBody? = when (this) {

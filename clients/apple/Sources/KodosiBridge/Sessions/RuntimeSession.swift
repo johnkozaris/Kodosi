@@ -23,9 +23,6 @@ public func referred<Item>(_ reference: String, in items: [Item], id: KeyPath<It
 }
 
 public struct ProgramStatus: Decodable, Equatable, Sendable {
-    public enum Kind: String, Decodable, Sendable { case permission, question, auth }
-
-    public let kind: Kind?
     public let progress: Int?
     public let title: String?
     public let message: String?

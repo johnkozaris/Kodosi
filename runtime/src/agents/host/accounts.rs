@@ -6,13 +6,15 @@ use std::{
     path::{Component, Path, PathBuf},
 };
 
+use serde_json::Value;
+
 use super::{shell::Facts, shell_word, start::lacks};
 use crate::{
     agents::{Agent, AgentAccount, AgentPick},
     text::Text,
 };
 
-const MAX_ACCOUNT_FILE: u64 = 8 * 1024 * 1024;
+const MOST_FILE_BYTES: usize = 8 * 1024 * 1024;
 const MAX_HOME_ENTRIES: usize = 8_192;
 
 /// The agents that are installed on this computer.
@@ -298,11 +300,16 @@ fn is_empty(path: &Path) -> bool {
     std::fs::read_dir(path).is_ok_and(|mut entries| entries.next().is_none())
 }
 
+/// What an agent keeps in a file of its own, such as its settings, when the file has a usual size.
+pub(super) fn read_json(path: &Path) -> Option<Value> {
+    crate::saver::read_json(path, MOST_FILE_BYTES).ok()
+}
+
 pub(super) fn read_text(path: &Path) -> Option<String> {
     let mut text = String::new();
     std::fs::File::open(path)
         .ok()?
-        .take(MAX_ACCOUNT_FILE)
+        .take(MOST_FILE_BYTES as u64)
         .read_to_string(&mut text)
         .ok()?;
     Some(text)

@@ -37,7 +37,7 @@ private struct SessionScreenContent: View {
     @FocusState private var composing: Bool
 
     init(sessionId: String, in model: AppModel) {
-        _controller = State(initialValue: SessionController(sessionId: sessionId, visits: model.visits, lock: model.lock, account: model.account))
+        _controller = State(initialValue: SessionController(sessionId: sessionId, visits: model.visits, lock: model.lock))
     }
 
     private var compact: Bool {

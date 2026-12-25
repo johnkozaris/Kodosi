@@ -1,7 +1,7 @@
 package com.kodosi.mobile.projects
 
-import com.kodosi.mobile.chat.DraftPlace
-import com.kodosi.mobile.chat.UnsentWords
+import com.kodosi.mobile.chat.draft.DraftPlace
+import com.kodosi.mobile.chat.draft.UnsentWords
 import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.RuntimeEvent
 import com.kodosi.mobile.runtime.RuntimeFailure

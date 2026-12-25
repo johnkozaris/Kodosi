@@ -566,6 +566,7 @@
     <string name="chat">Chat</string>
     <string name="chat_message_agent">Nachricht an %1$s</string>
     <string name="chat_say_instead">Oder sag, was stattdessen zu tun ist</string>
+    <string name="chat_answer">Antwort</string>
     <string name="chat_allow">Einmal erlauben</string>
     <string name="chat_deny">Ablehnen</string>
     <string name="chat_always">Immer %1$s</string>

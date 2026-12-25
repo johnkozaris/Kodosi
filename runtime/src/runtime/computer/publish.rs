@@ -128,6 +128,7 @@ impl Runtime {
                 } else if !self.dosi_canvas_published(id, incarnation) {
                     self.publications.retire(id, true);
                 }
+                self.publish_locals();
             }
             Err(error) => {
                 tracing::debug!(%id, %error, "local session publication deferred");

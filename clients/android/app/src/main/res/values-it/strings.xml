@@ -571,6 +571,7 @@
     <string name="chat">Chat</string>
     <string name="chat_message_agent">Scrivi a %1$s</string>
     <string name="chat_say_instead">Oppure di’ cosa fare invece</string>
+    <string name="chat_answer">Risposta</string>
     <string name="chat_allow">Consenti una volta</string>
     <string name="chat_deny">Nega</string>
     <string name="chat_always">Sempre %1$s</string>

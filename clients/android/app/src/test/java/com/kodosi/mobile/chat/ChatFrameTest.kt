@@ -4,6 +4,8 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import com.kodosi.mobile.BuildConfig.KODOSI_FFI_BUSY
 import com.kodosi.mobile.BuildConfig.KODOSI_FFI_OK
+import com.kodosi.mobile.chat.draft.ChatDraft
+import com.kodosi.mobile.chat.draft.messageActions
 import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.SentCommands
 import com.kodosi.mobile.runtime.answer
@@ -70,6 +72,7 @@ class ChatFrameTest {
 
         // An answer that nobody waits for any more joins the message too, also when the provider rebuilds the chat.
         chat.show("one", first, asking = true)
+        chat.turnToQuestion()
         chat.field().setTextAndPlaceCursorAtEnd("Unfinished answer")
         chat.show("rebuilt", first)
         val joined = pieces("/plan\n  later", "from Notes", "Unfinished answer")
@@ -380,12 +383,14 @@ class ChatFrameTest {
             ]}}""".encodeToByteArray()
         )
         val first = requireNotNull(chat.view.value.question)
+        chat.turnToQuestion()
         assertTrue(!chat.submit(chat.view.value.target))
         assertEquals(listOf("pipe.open"), sent.types)
         assertTrue(!chat.answer(chat.view.value.replies[1].ask, ChatAnswer.Plan(PlanChoice.GO)))
         assertTrue(chat.answer(first, ChatAnswer.Deny(null)))
         assertEquals("second", chat.view.value.question?.id)
         assertTrue(!chat.answer(first, ChatAnswer.Plan(PlanChoice.GO)))
+        chat.turnToQuestion()
         assertTrue(chat.field().text.isEmpty())
         chat.field().setTextAndPlaceCursorAtEnd("Only read")
         assertTrue(chat.submit(chat.view.value.target))
@@ -401,9 +406,44 @@ class ChatFrameTest {
                 .encodeToByteArray()
         )
         assertEquals(AskBody.Terminal, chat.view.value.question?.body)
+        chat.draft.words.clearText()
         assertTrue(!chat.view.value.canCompose)
-        chat.draft.words.setTextAndPlaceCursorAtEnd("Private")
         assertTrue(!chat.submit(chat.view.value.target))
+    }
+
+    @Test
+    fun aQuestionLeavesTheBoxToTheMessageThatThePersonWrites() = runTest {
+        val sent = SentCommands()
+        val chat = openChat(sent)
+        fun asked() = chat.view.value.target?.question?.id
+        chat.show("one", null)
+        chat.write("Also add the")
+        chat.show("one", null, asking = true)
+        assertNull(asked())
+        chat.field().edit { append(" dark colours") }
+        assertTrue(chat.submit(chat.view.value.target))
+        assertEquals("Also add the dark colours", sent.last("chat.send").draft().string("text"))
+        assertTrue("frame" !in sent.types)
+        sent.reply("chat.send")
+        testScheduler.runCurrent()
+        assertEquals("a", asked())
+
+        chat.write("Later")
+        assertNull(asked())
+        chat.turnToQuestion()
+        assertEquals("a", asked())
+        chat.field().setTextAndPlaceCursorAtEnd("Only read")
+        assertTrue(chat.submit(chat.view.value.target))
+        assertEquals(ChatAnswer.Deny("Only read").json(), sent.action()["answer"])
+        assertEquals("Later", chat.field().text.toString())
+
+        chat.show("one", null)
+        chat.draft.words.clearText()
+        chat.draft.writing = true
+        chat.show("one", null, asking = true)
+        assertNull(asked())
+        chat.draft.writing = false
+        assertEquals("a", asked())
     }
 
     @Test
@@ -463,6 +503,7 @@ class ChatFrameTest {
         }
         assertEquals(9, sent.types.count { it == "frame" })
 
+        chat.draft.words.clearText()
         show()
         reply("Check")
         reply("Keep")
@@ -496,6 +537,7 @@ class ChatFrameTest {
         assertEquals("Use the staging database", chat.draft.words.text.toString())
 
         show(true)
+        chat.turnToQuestion()
         chat.field().setTextAndPlaceCursorAtEnd("Run the linter first")
         show(false)
         val both = pieces("Use the staging database", "Run the linter first")

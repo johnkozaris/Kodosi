@@ -3,9 +3,9 @@ package com.kodosi.mobile.share
 import android.content.Context
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
-import com.kodosi.mobile.chat.DraftAttachment
-import com.kodosi.mobile.chat.DraftFile
-import com.kodosi.mobile.chat.DraftPicture
+import com.kodosi.mobile.chat.dock.DraftAttachment
+import com.kodosi.mobile.chat.dock.DraftFile
+import com.kodosi.mobile.chat.dock.DraftPicture
 import com.kodosi.mobile.dosi.DosiComputer
 import com.kodosi.mobile.dosi.DosiTalk
 import com.kodosi.mobile.dosi.computer
@@ -30,8 +30,11 @@ internal fun AppModel.canChooseDosi(computer: DosiComputer): Boolean {
             )
 }
 
+/** A paste would answer what the terminal asks. A message for the chat waits behind the question. */
+internal val RuntimeSession.answersFirst: Boolean get() = needsUser && shownFace == SessionFace.TERMINAL
+
 internal fun RuntimeSession.readyForShare() =
-    shareable && canControl && !waitsForConnection && !unreachable && !needsUser
+    shareable && canControl && !waitsForConnection && !unreachable && !answersFirst
 
 internal suspend fun deliverShare(model: AppModel, context: Context, share: IncomingShare, action: ShareAction) {
     val staged = share.attachments.items

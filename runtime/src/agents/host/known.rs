@@ -26,7 +26,7 @@ use crate::{
 mod antigravity;
 mod claude;
 mod codex;
-mod copilot;
+pub(super) mod copilot;
 mod cursor;
 mod opencode;
 
@@ -95,6 +95,8 @@ pub(crate) struct Known {
     pub chat_note: fn(&Path) -> Option<Text>,
     /// The questions on its screen that a typed line would answer.
     pub questions: &'static [&'static str],
+    /// The commands that only its terminal has, where its chat does not hear of them.
+    pub terminal_commands: &'static str,
     /// Its chat takes a new model, effort or permission also while it works or asks something.
     pub changes_any_time: bool,
     /// The model of the menu that its chat names so.
@@ -156,6 +158,7 @@ const PLAIN: Known = Known {
     chat: Chat::None,
     chat_note: |_| None,
     questions: &[],
+    terminal_commands: "",
     changes_any_time: false,
     model_named: |_| None,
     model_called: |_| None,

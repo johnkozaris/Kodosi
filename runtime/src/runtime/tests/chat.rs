@@ -53,19 +53,16 @@ impl RemoteChat {
     }
 
     async fn went_out(&mut self) -> Sent {
-        let mut frame = Vec::new();
-        loop {
-            frame.extend_from_slice(&pipe_part(&mut self.requests).await);
-            if let Ok(crate::chat::ChatRequest::Send { id, pictures, .. }) =
-                serde_json::from_slice(&frame)
-            {
-                let photo = crate::pipe::BASE64.decode(&pictures[0]).unwrap();
-                return Sent {
-                    request: String::new(),
-                    number: id,
-                    photo,
-                };
-            }
+        let message = pipe_message(&mut self.requests).await;
+        let crate::chat::ChatRequest::Send { id, pictures, .. } =
+            serde_json::from_slice(&message).unwrap()
+        else {
+            panic!("the chat sent something else");
+        };
+        Sent {
+            request: String::new(),
+            number: id,
+            photo: crate::pipe::BASE64.decode(&pictures[0]).unwrap(),
         }
     }
 
@@ -206,7 +203,7 @@ async fn words_for_an_agent_go_only_to_it_and_only_in_the_chosen_run_of_a_sessio
         let frame = serde_json::to_vec(&frame).unwrap();
         frames.send(frame).await.unwrap();
     }
-    let sent: Value = serde_json::from_slice(&pipe_part(&mut requests).await).unwrap();
+    let sent: Value = serde_json::from_slice(&pipe_message(&mut requests).await).unwrap();
     let number = sent["id"].as_str().unwrap().to_owned();
     assert_eq!(
         sent,

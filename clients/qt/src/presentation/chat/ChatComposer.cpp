@@ -44,14 +44,32 @@ void SessionChat::pick(quint32 version, int index, const QStringList& values)
     emit picksChanged();
 }
 
+bool SessionChat::answering() const
+{
+    return asking() && (m_replies.at(m_current).begun() || (m_unsent.blank() && m_attachments.empty()));
+}
+
+bool SessionChat::canTurnToQuestion() const
+{
+    return acceptsWords() && !answering();
+}
+
+void SessionChat::turnToQuestion()
+{
+    if (!canTurnToQuestion())
+        return;
+    m_replies[m_current].turnedTo = true;
+    emit draftChanged();
+}
+
 QString SessionChat::draft() const
 {
-    return acceptsWords() ? m_replies.at(m_current).words : m_unsent.text();
+    return answering() && acceptsWords() ? m_replies.at(m_current).words : m_unsent.text();
 }
 
 void SessionChat::setDraft(const QString& draft)
 {
-    if (!acceptsWords()) {
+    if (!answering() || !acceptsWords()) {
         m_unsent.setText(draft);
     } else if (auto& words = m_replies[m_current].words; words != draft) {
         words = draft;
@@ -96,7 +114,7 @@ bool SessionChat::submit()
 {
     if (!canWrite() || sending())
         return false;
-    if (asking()) {
+    if (answering()) {
         const auto words = draft().trimmed();
         return !words.isEmpty() && sendAnswer({ { u"kind"_s, u"deny"_s }, { u"text"_s, words } });
     }
@@ -205,7 +223,7 @@ void SessionChat::reconcileReplies(bool snapshot)
 QString SessionChat::control(const QString& draft) const
 {
     const auto words = draft.trimmed();
-    if (literalDraft() || asking() || !words.startsWith(u'/'))
+    if (literalDraft() || answering() || !words.startsWith(u'/'))
         return {};
     const auto name = words.sliced(1);
     for (const auto& command : m_commands) {

@@ -8,6 +8,8 @@ use uuid::Uuid;
 use crate::runtime::{MAX_SESSIONS, Runtime, asking::Question};
 use crate::{
     Command, Error, Result,
+    ids::parse_id,
+    network::RemoteSession,
     protocol::{Reply, SessionDetail},
 };
 
@@ -19,7 +21,8 @@ const LAST_RETRY: Duration = Duration::from_mins(5);
 #[derive(Default)]
 pub(in crate::runtime) struct Details {
     watches: HashMap<String, Watch>,
-    shown: bool,
+    /// The list is on screen, and the server named the sessions on the connection of now.
+    watching: bool,
 }
 
 impl Details {
@@ -27,32 +30,48 @@ impl Details {
     pub(in crate::runtime) fn forget_account(&mut self) {
         self.watches.clear();
     }
+
+    /// Asks these computers at once: they or this device were away, and there can be news.
+    fn ask_again(&mut self, computers: impl Fn(&String) -> bool) {
+        for (device, watch) in &mut self.watches {
+            if computers(device) {
+                watch.question = Question::default();
+            }
+        }
+    }
+
+    /// What its computer told last about a session, or about the one that it goes on from.
+    pub(super) fn told(&self, listed: &RemoteSession) -> Option<&SessionDetail> {
+        let told = &self.watches.get(&listed.host_device_id)?.told;
+        let before = || told.get(&listed.restored_from?);
+        told.get(&listed.id).or_else(before)
+    }
 }
 
 #[derive(Default)]
-pub(in crate::runtime) struct Watch {
+struct Watch {
     question: Question,
     version: Option<u64>,
+    /// What it told stays while it is away, and as long as the server lists the session. The server
+    /// can also list a session after its computer told about it.
+    told: HashMap<Uuid, SessionDetail>,
 }
 
 impl Runtime {
     pub(in crate::runtime) fn watch_details(&mut self) {
-        let on_screen = self.on_screen();
-        if on_screen && !self.details.shown {
-            for watch in self.details.watches.values_mut() {
-                watch.question = Question::default();
-            }
+        let connection = self.network.link().connection();
+        let watching = self.on_screen() && self.remotes.is_listed_on(connection);
+        if watching && !self.details.watching {
+            self.details.ask_again(|_| true);
         }
-        self.details.shown = on_screen;
-        if !on_screen {
+        self.details.watching = watching;
+        if !watching {
             return;
         }
         let Some(computers) = self.detailed_computers() else {
             return;
         };
-        self.details
-            .watches
-            .retain(|device, _| computers.contains(device));
+        self.details.ask_again(|device| !computers.contains(device));
         self.ask_details(computers, true);
     }
 
@@ -67,7 +86,7 @@ impl Runtime {
     pub(in crate::runtime) fn details_due(&self) -> Option<Instant> {
         let now = Instant::now();
         self.details
-            .shown
+            .watching
             .then(|| {
                 self.details
                     .watches
@@ -92,9 +111,7 @@ impl Runtime {
             self.remotes
                 .all()
                 .map(|remote| &remote.listed)
-                .filter(|listed| {
-                    self.owns(listed) && listed.online && !self.views.streams(listed.id)
-                })
+                .filter(|listed| self.owns(listed) && listed.online)
                 .map(|listed| listed.host_device_id.clone())
                 .filter(|host| *host != identity.device_id)
                 .collect(),
@@ -131,7 +148,12 @@ impl Runtime {
                 watch.version = Some(version);
                 watch.question.answered(GAP);
                 if let Some(details) = details {
-                    self.learn_details(device, details);
+                    let with_id =
+                        |detail: SessionDetail| Some((parse_id(&detail.session_id).ok()?, detail));
+                    let remotes = &self.remotes;
+                    watch.told.retain(|id, _| remotes.has(*id));
+                    watch.told.extend(details.into_iter().filter_map(with_id));
+                    self.publish_catalog();
                 }
             }
             Err(error) => {
@@ -139,43 +161,6 @@ impl Runtime {
                 tracing::debug!(%error, "another computer did not tell about its sessions");
             }
         }
-    }
-
-    fn learn_details(&mut self, device: &str, details: Vec<SessionDetail>) {
-        let mut told = details
-            .into_iter()
-            .filter_map(|detail| Some((Uuid::parse_str(&detail.session_id).ok()?, detail)))
-            .collect::<HashMap<_, _>>();
-        let ids = self
-            .remotes
-            .all()
-            .map(|remote| &remote.listed)
-            .filter(|listed| {
-                self.owns(listed)
-                    && listed.host_device_id == device
-                    && !self.views.streams(listed.id)
-            })
-            .map(|listed| listed.id)
-            .collect::<Vec<_>>();
-        for id in ids {
-            let viewed = self.views.session(id).is_some();
-            let detail = told.remove(&id);
-            let Some(remote) = self.remotes.get_mut(id) else {
-                continue;
-            };
-            let record = &mut remote.record;
-            if let Some(detail) = &detail {
-                if detail.working_dir.is_some() {
-                    record.directory.clone_from(&detail.working_dir);
-                }
-                record.repository_dir.clone_from(&detail.repository_dir);
-            }
-            if !viewed {
-                (record.title, record.program) =
-                    detail.map_or((None, None), |detail| (detail.summary, detail.program));
-            }
-        }
-        self.publish_catalog();
     }
 }
 

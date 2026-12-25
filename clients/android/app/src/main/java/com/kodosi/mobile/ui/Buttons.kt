@@ -201,9 +201,9 @@ fun KodosiQuietKey(
     description: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true
+    enabled: Boolean = true,
+    tint: Color = KodosiTheme.colors.inkMuted
 ) {
-    val colors = KodosiTheme.colors
     ComposerKey(
         onClick,
         enabled = enabled,
@@ -217,7 +217,7 @@ fun KodosiQuietKey(
             symbol,
             Modifier.size(16.dp),
             description = description,
-            tint = if (enabled) colors.inkMuted else colors.inkFaint
+            tint = if (enabled) tint else KodosiTheme.colors.inkFaint
         )
     }
 }

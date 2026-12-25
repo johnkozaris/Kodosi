@@ -2,7 +2,9 @@
 //! the runtime hand it steps, which run one at a time in the order they arrive.
 
 mod handle;
+mod message;
 mod sending;
+mod viewer;
 
 use std::{
     collections::{HashMap, VecDeque},
@@ -19,12 +21,11 @@ use tokio::{
 use tokio_util::sync::DropGuard;
 
 use super::{
-    agent::{self, Agent},
+    agents::{self, Agent},
     asks::Ask,
     mention::{Peer, Peers},
     pictures::Cache,
     state::{Chat, Doing},
-    viewer::{Pictures, Viewer, encoded},
 };
 use crate::{
     agents::{PlanReading, SessionFace},
@@ -39,6 +40,7 @@ use crate::{
 
 use handle::Step;
 use sending::Taken;
+use viewer::{Pictures, Viewer, encoded};
 
 pub(crate) use handle::ChatHandle;
 pub(super) use handle::WeakChat;
@@ -229,7 +231,7 @@ impl Room {
             .agent
             .as_ref()
             .is_some_and(|agent| agent.name() == name);
-        let other = agent::named(name).filter(|_| !known);
+        let other = agents::named(name).filter(|_| !known);
         if !known && other.is_none() {
             return;
         }

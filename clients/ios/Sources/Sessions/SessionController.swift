@@ -44,7 +44,6 @@ final class SessionController {
     @ObservationIgnored let visits: SessionVisits
     @ObservationIgnored let store: SessionStore
     @ObservationIgnored let lock: AppLock
-    @ObservationIgnored private let account: AccountStore
     @ObservationIgnored private let unsent: UnsentWords
     @ObservationIgnored private var openTask: Task<Void, Never>?
     @ObservationIgnored private var listed: RuntimeSession?
@@ -53,12 +52,11 @@ final class SessionController {
     /// The person wrote before the session said whether it has a chat. Until then it opens as a terminal.
     @ObservationIgnored private var wroteEarly = false
 
-    init(sessionId: String, visits: SessionVisits, lock: AppLock, account: AccountStore) {
+    init(sessionId: String, visits: SessionVisits, lock: AppLock) {
         self.sessionId = sessionId
         self.visits = visits
         store = visits.sessions
         self.lock = lock
-        self.account = account
         unsent = UnsentWords(commands: store.commands)
         opening = store.session(sessionId).map { $0.canOpen && !$0.isConnected } ?? false
     }

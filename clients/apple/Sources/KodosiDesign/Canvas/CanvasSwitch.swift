@@ -5,7 +5,6 @@ import SwiftUI
 /// computer can show one. A kind with nothing yet is fainter, and a press opens it. Each kind carries its
 /// word while there is room; where there is not, only the chosen one does.
 public struct CanvasSwitch: View {
-    @Environment(\.theme) private var theme
     let session: RuntimeSession
     let store: CanvasStore
     /// The kind the open canvas shows. Nil beside a closed canvas.

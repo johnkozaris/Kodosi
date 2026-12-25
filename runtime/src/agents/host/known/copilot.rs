@@ -1,3 +1,5 @@
+pub(in crate::agents::host) mod extension;
+
 use std::path::Path;
 
 use semver::Version;
@@ -11,7 +13,7 @@ use crate::{
         host::{
             Runner,
             accounts::read_text,
-            allow_copilot_link, copilot_chat_note, copilot_words,
+            copilot_words,
             manage::{Current, newest_release, package_version, page, version_in},
             models::{Cli, MOST_MODELS, every_level, levels, listed_values, model},
             quiet::settings_file,
@@ -72,12 +74,12 @@ pub(super) static KNOWN: Known = Known {
     lists_conversations: true,
     shown: |account, group, _| copilot_shown(account, group),
     chat: Chat::Linked,
-    chat_note: copilot_chat_note,
+    chat_note: extension::chat_note,
     questions: &["Do you trust the files in this folder?"],
     model_named: |name| Some(name),
     note_words: |notes| copilot_words(&notes.folder),
     prepare: |_, account, folder| match account.zip(folder) {
-        Some((account, folder)) => allow_copilot_link(account, folder),
+        Some((account, folder)) => extension::allow(account, folder),
         None => Ok(()),
     },
     quiet_settings: settings_file,

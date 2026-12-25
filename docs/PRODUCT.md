@@ -273,9 +273,13 @@ message. A file selected for one conversation cannot follow a switch to another 
 Unsent text stays on the device where you wrote it. It comes back when you open the same
 conversation, terminal, project, Dosi or new session again, also after the app was closed. It never
 goes to another device or the agent until you send it. If the connection falls while a message is on
-its way, Kodosi sends it again by itself, and it arrives once. A provider question has its own
-reply field. Answering it leaves the message you were writing, its quote and its attachments
-together. Reopening a draft does not reopen files or answer a provider's question.
+its way, Kodosi sends it again by itself, and it arrives once. Reopening a draft does not reopen files.
+
+A message that is begun keeps its box when the agent asks something, so no word of it ever answers a
+question: it is begun once it has words, a quote or files, while you dictate it and, on a phone or
+tablet, while the keyboard is on the screen for it. Send puts it behind the question. Choose an answer
+above the box, or press **Answer** to give it in words. The message then steps aside and comes back
+whole when the question is closed.
 
 ### People and agents are equals in a project
 Both humans and agents read and write the same project chat and tasks, and decide what to pick up

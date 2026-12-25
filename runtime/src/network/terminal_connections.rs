@@ -32,6 +32,8 @@ pub(crate) use host::{Publication, spawn_host};
 pub(crate) use link::{Link, Wait, run as run_link};
 pub(crate) use participant::connect as connect_remote;
 pub(crate) use peers::Peers;
+#[cfg(test)]
+pub(crate) use pipe::arrived as test_pipe_message;
 pub(super) use pipe::open_pipe;
 pub(crate) use traffic::{CheckpointCut, RemoteRequest, TerminalControl};
 #[cfg(feature = "host")]

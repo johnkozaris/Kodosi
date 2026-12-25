@@ -2,7 +2,6 @@
 
 public extension KodosiIcon {
     static let about = KodosiIcon(key: "about", hasFill: true)
-    static let accessibility = KodosiIcon(key: "accessibility")
     static let add = KodosiIcon(key: "add")
     static let agent = KodosiIcon(key: "agent", hasFill: true)
     static let agents = KodosiIcon(key: "agents", hasFill: true)

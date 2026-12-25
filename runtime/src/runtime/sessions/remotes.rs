@@ -27,7 +27,7 @@ const STARTING: Duration = Duration::from_secs(20);
 pub(in crate::runtime) struct Remote {
     /// What the server says about it.
     pub(in crate::runtime) listed: RemoteSession,
-    /// What it last said itself, or what its computer told about it.
+    /// What it last said itself, or what was known when its view opened.
     pub(in crate::runtime) record: TerminalMetadata,
     pub(in crate::runtime) joined: Option<Joined>,
     pub(in crate::runtime) window: Window,
@@ -347,27 +347,51 @@ impl Runtime {
         entry
     }
 
-    /// What still holds of a session's own words. While no view follows them, the server says
-    /// what runs there, and the last title stays only with its program. While its computer is away,
-    /// a session shows what it said last, but nothing works there.
-    fn present_record(&self, remote: &Remote) -> TerminalMetadata {
-        let Remote { listed, record, .. } = remote;
-        let view = self.views.get(listed.id);
-        let viewed = self.views.session(listed.id).is_some();
-        let mut record = record.clone();
-        if view.is_none_or(View::rests) {
-            let shared = listed.status.as_ref();
-            if shared.is_some_and(|status| status.program != record.program) {
-                record.title = None;
-            }
-            record.connected_users.clear();
-            record.program = shared.and_then(|status| status.program.clone());
-            record.account = shared.and_then(|status| status.account);
-            record.status = shared.and_then(TerminalStatus::program_status);
-            record.helpers = shared.map_or(0, |status| status.helpers);
-            record.settings = None;
-            record.pending = None;
+    /// Until the session of a new view speaks itself, its entry goes on saying what is known.
+    pub(in crate::runtime) fn start_from_known(&mut self, id: Uuid) {
+        let known = self.remotes.get(id).map(|remote| self.known_record(remote));
+        if let Some((remote, known)) = self.remotes.get_mut(id).zip(known) {
+            remote.record = known;
         }
+    }
+
+    /// A session's own words while a view follows them. Otherwise its computer tells about it and
+    /// the server says what runs there, and the last title stays only with its program.
+    fn known_record(&self, remote: &Remote) -> TerminalMetadata {
+        let Remote { listed, record, .. } = remote;
+        let mut record = record.clone();
+        let view = self.views.get(listed.id);
+        if view.is_some_and(|view| !view.rests()) {
+            return record;
+        }
+        if let Some(told) = self.details.told(listed).filter(|_| self.owns(listed)) {
+            if told.working_dir.is_some() {
+                record.directory.clone_from(&told.working_dir);
+            }
+            record.repository_dir.clone_from(&told.repository_dir);
+            record.title.clone_from(&told.summary);
+            record.program.clone_from(&told.program);
+        }
+        let shared = listed.status.as_ref();
+        if shared.is_some_and(|status| status.program != record.program) {
+            record.title = None;
+        }
+        record.connected_users.clear();
+        record.program = shared.and_then(|status| status.program.clone());
+        record.account = shared.and_then(|status| status.account);
+        record.status = shared.and_then(TerminalStatus::program_status);
+        record.helpers = shared.map_or(0, |status| status.helpers);
+        record.settings = None;
+        record.pending = None;
+        record
+    }
+
+    /// What of it still holds. While its computer is away, a session shows what it said last, but
+    /// nothing works there.
+    fn present_record(&self, remote: &Remote) -> TerminalMetadata {
+        let listed = &remote.listed;
+        let viewed = self.views.session(listed.id).is_some();
+        let mut record = self.known_record(remote);
         if !viewed {
             record.context = None;
             record.canvas = None;

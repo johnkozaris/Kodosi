@@ -67,13 +67,8 @@ public struct AgentAccount: Decodable, Equatable, Identifiable, Sendable {
 }
 
 public struct AgentModels: Decodable, Equatable, Sendable {
-    public var models: [AgentModel]
-    private var efforts: [AgentEffort]
-
-    public init(models: [AgentModel], efforts: [AgentEffort]) {
-        self.models = models
-        self.efforts = efforts
-    }
+    public let models: [AgentModel]
+    private let efforts: [AgentEffort]
 
     public func efforts(for model: String?) -> [AgentEffort] {
         models.first { $0.id == model }?.efforts ?? efforts
@@ -85,31 +80,20 @@ public struct AgentModels: Decodable, Equatable, Sendable {
 }
 
 public struct AgentModel: Decodable, Equatable, Identifiable, Sendable {
-    public var id: String
-    public var label: String
-    public var efforts: [AgentEffort]
-    public var contexts: [ModelContext]
-
-    public init(id: String, label: String, efforts: [AgentEffort], contexts: [ModelContext] = []) {
-        self.id = id
-        self.label = label
-        self.efforts = efforts
-        self.contexts = contexts
-    }
+    public let id: String
+    public let label: String
+    public let efforts: [AgentEffort]
+    public let contexts: [ModelContext]
 }
 
 public struct ModelContext: Decodable, Equatable, Identifiable, Sendable {
-    public var id: String
-    public var label: String
-    public var costsMore: Bool
+    public let id: String
+    public let label: String
+    public let costsMore: Bool
 }
 
 public struct AgentEffort: Decodable, Equatable, Identifiable, Sendable {
-    public var id: String
-
-    public init(id: String) {
-        self.id = id
-    }
+    public let id: String
 
     public init(from decoder: any Decoder) throws {
         id = try decoder.singleValueContainer().decode(String.self)

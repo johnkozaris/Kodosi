@@ -3,8 +3,7 @@ package com.kodosi.mobile.runtime
 import com.kodosi.mobile.BuildConfig.KODOSI_FFI_OK
 import com.kodosi.mobile.canvas.CanvasStore
 import com.kodosi.mobile.chat.ChatStore
-import com.kodosi.mobile.chat.UnsentWords
-import com.kodosi.mobile.runtime.PipeLinks
+import com.kodosi.mobile.chat.draft.UnsentWords
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive

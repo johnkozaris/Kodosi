@@ -3,12 +3,13 @@
 mod history;
 mod news;
 mod retention;
+mod rows;
 mod status;
 
 use std::collections::{HashMap, HashSet};
 
 use super::{
-    MOST_COMMANDS, MOST_OUTPUT, MOST_SETTINGS,
+    MOST_COMMANDS, MOST_OUTPUT,
     asks::Asks,
     cut::{append, append_output},
     mention::{Message, picture},
@@ -25,8 +26,11 @@ use crate::chat::{
 
 use news::News;
 
+#[cfg(test)]
+pub(super) use rows::rows;
 pub(super) use status::Doing;
 
+const MOST_SETTINGS: usize = 256;
 const MOST_SIZES: usize = 1024;
 
 #[derive(Default)]
@@ -139,6 +143,12 @@ impl Chat {
         }
     }
 
+    /// How long ago it came, when that is known.
+    pub(super) fn age(&self, id: &str, at: u64) -> Option<u64> {
+        let item = self.items.iter().rev().find(|item| item.id == id)?;
+        at.checked_sub(item.at).filter(|_| item.at != 0)
+    }
+
     pub(super) fn push(&mut self, at: u64, body: impl Into<ChatBody>) -> String {
         self.made += 1;
         let id = format!("i{}", self.made);
@@ -219,7 +229,7 @@ impl Chat {
     }
 
     pub(super) fn mcp_progress(&mut self, id: &str, message: &str) {
-        let progress = super::agent::mcp_text(message);
+        let progress = super::mcp::mcp_text(message);
         self.change_tool(id, |tool| {
             if tool.state.is_open()
                 && !progress.is_empty()
@@ -416,7 +426,7 @@ impl Chat {
     /// The agent ran a command, which becomes part of the conversation as it was written.
     pub(super) fn ran(&mut self, id: &str, at: u64) {
         if let Some(command) = self.queue.remove(id) {
-            let body = super::agent::person(&command.said, command.shown.by);
+            let body = super::mention::person(&command.said, command.shown.by);
             self.push_named(command.shown.id, at, body);
         }
     }

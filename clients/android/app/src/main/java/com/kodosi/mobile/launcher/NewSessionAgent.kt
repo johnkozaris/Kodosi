@@ -9,8 +9,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
-import com.kodosi.mobile.chat.UsageRing
-import com.kodosi.mobile.chat.tint
+import com.kodosi.mobile.chat.dock.UsageRing
+import com.kodosi.mobile.chat.dock.tint
 import com.kodosi.mobile.ui.AgentMark
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.IconTile

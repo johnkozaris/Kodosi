@@ -17,8 +17,8 @@ import com.kodosi.mobile.account.AccountState
 import com.kodosi.mobile.account.ComputerPower
 import com.kodosi.mobile.account.Device
 import com.kodosi.mobile.account.SignIn
-import com.kodosi.mobile.chat.DraftFile
-import com.kodosi.mobile.chat.DraftPicture
+import com.kodosi.mobile.chat.dock.DraftFile
+import com.kodosi.mobile.chat.dock.DraftPicture
 import com.kodosi.mobile.dosi.DosiComputer
 import com.kodosi.mobile.dosi.DosiStore
 import com.kodosi.mobile.notes.sendFromNotes

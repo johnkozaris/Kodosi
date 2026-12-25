@@ -3681,6 +3681,10 @@
         <translation>Πρόσκληση</translation>
     </message>
     <message>
+        <source>Invited</source>
+        <translation>Προσκεκλημένος</translation>
+    </message>
+    <message>
         <source>Add friends</source>
         <translation>Προσθήκη φίλων</translation>
     </message>

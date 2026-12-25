@@ -561,6 +561,7 @@
     <string name="chat">チャット</string>
     <string name="chat_message_agent">%1$s にメッセージ</string>
     <string name="chat_say_instead">または、代わりにどうするかを伝える</string>
+    <string name="chat_answer">回答</string>
     <string name="chat_allow">1回だけ許可</string>
     <string name="chat_deny">拒否</string>
     <string name="chat_always">常に %1$s</string>

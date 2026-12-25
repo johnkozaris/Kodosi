@@ -25,7 +25,7 @@ impl Here {
         details.hash(&mut hasher);
         let version = hasher.finish();
         self.details
-            .send_if_modified(|current| std::mem::replace(current, version) != version);
+            .send_if_modified(|current| current.replace(version) != Some(version));
         version
     }
 
