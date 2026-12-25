@@ -52,6 +52,7 @@ pub(super) struct Task {
     pub(super) leaving: Option<CancellationToken>,
     pub(super) open: Option<CanvasOpen>,
     pub(super) change: Option<CanvasOpen>,
+    restored: Option<u64>,
     home: String,
 }
 
@@ -88,6 +89,7 @@ impl Task {
             leaving: None,
             open: None,
             change: None,
+            restored: None,
             home: home
                 .and_then(|home| home.into_os_string().into_string().ok())
                 .unwrap_or_default(),
@@ -162,6 +164,7 @@ impl Task {
             }),
             open: self.open.as_ref().filter(shows).cloned(),
             change: self.change.as_ref().filter(shows).cloned(),
+            restored: self.restored,
             home: self.home.clone(),
         };
         self.published.send_if_modified(|current| {
@@ -286,6 +289,7 @@ impl Task {
         if saved.browser.is_some() {
             self.browser().address = saved.browser;
         }
+        self.restored = Some(self.files.stamp.now());
         self.publish();
     }
 

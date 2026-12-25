@@ -46,6 +46,9 @@ pub struct Canvas {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[check]
     pub change: Option<CanvasOpen>,
+    /// What had changed by then came back with the session after a start, so it is new to nobody.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub restored: Option<u64>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     #[check(bounded(MOST_KEY))]
     pub home: String,

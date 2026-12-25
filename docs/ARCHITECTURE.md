@@ -181,7 +181,8 @@ does not even put the list together more often than that.
 An app says what it has on its screen: the sessions, the conversation with Dosi, the project whose chat
 shows down to its end, and whether the person has the app before them. From that the runtime alone knows
 what the person has seen of the sessions, the conversations and the project chats. What is new on a canvas,
-and among the tasks and repositories of a project, each app marks for itself.
+and among the tasks and repositories of a project, each app marks for itself. What comes back on a canvas
+with its session after a restart is new to nobody, and the computer of the session says so.
 
 The host saves its list of sessions as it changes and their screens when it stops, so after a restart
 sessions come back with their screens and the commands that resume their agents. After a crash they come

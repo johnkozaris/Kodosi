@@ -692,6 +692,7 @@
       "home?": "string",
       "items?": "[CanvasItem]",
       "open?": "CanvasOpen | null",
+      "restored?": "u64 | null",
       "screen?": "CanvasScreen | null"
     },
     "CanvasAnswer": {

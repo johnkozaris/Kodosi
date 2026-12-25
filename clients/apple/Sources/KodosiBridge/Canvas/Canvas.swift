@@ -13,6 +13,7 @@ public struct Canvas: Decodable, Equatable, Sendable {
     public let desktopRevision: UInt64?
     public let open: CanvasOpen?
     public let change: CanvasOpen?
+    let restored: UInt64?
     @OrEmpty public private(set) var home: String
 
     public var shown: [CanvasShown] {
@@ -37,7 +38,8 @@ public struct Canvas: Decodable, Equatable, Sendable {
             ["key": .string(mark.key), "at": .uint(mark.at)]
         }
         return ["files": .array(items.map { ["key": .string($0.key), "changed": .uint($0.changed)] }), "screen": .bool(screen != nil),
-                "browser": browser.map { JSONValue.uint($0.changed) }, "open": open.map(mark), "change": change.map(mark)]
+                "browser": browser.map { JSONValue.uint($0.changed) }, "open": open.map(mark), "change": change.map(mark),
+                "restored": restored.map(JSONValue.uint)]
     }
 
     public func opened(by link: String) -> CanvasShown? {

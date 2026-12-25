@@ -13,6 +13,7 @@ data class Canvas(
     val screen: CanvasScreen? = null,
     val open: CanvasOpen? = null,
     val change: CanvasOpen? = null,
+    val restored: Long? = null,
     val home: String = "",
     val desktopRevision: Long? = null
 ) {
@@ -28,7 +29,8 @@ data class Canvas(
             "browser" to browser?.changed,
             "screen" to (screen != null),
             "open" to open?.let { fields("key" to it.key, "at" to it.at) },
-            "change" to change?.let { fields("key" to it.key, "at" to it.at) }
+            "change" to change?.let { fields("key" to it.key, "at" to it.at) },
+            "restored" to restored
         )
 
     fun holds(key: String): Boolean = when (key) {

@@ -36,8 +36,8 @@ QJsonObject seenOf(const QJsonObject& canvas)
     QJsonObject seen { { u"files"_s, files }, { screenItem, canvas[screenItem].isObject() } };
     if (const auto browser = canvas[browserItem]; browser.isObject())
         seen.insert(browserItem, browser["changed"_L1]);
-    for (const auto mark : { "open"_L1, "change"_L1 }) {
-        if (canvas[mark].isObject())
+    for (const auto mark : { "open"_L1, "change"_L1, "restored"_L1 }) {
+        if (canvas.contains(mark))
             seen.insert(mark, canvas[mark]);
     }
     return seen;
