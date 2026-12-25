@@ -219,7 +219,7 @@ private fun LazyListScope.toSession(
         when {
             !account.online -> Note(R.string.offline)
             session == null -> Note(R.string.share_session_unavailable)
-            session.needsUser -> Note(R.string.share_answer_first)
+            session.answersFirst -> Note(R.string.share_answer_first)
             visible != session.id || !session.readyForShare() -> Note(R.string.share_not_ready)
             else -> SessionAction(model, share, session)
         }
@@ -248,10 +248,10 @@ private fun SessionAction(model: AppModel, share: IncomingShare, session: Runtim
     val view by chat.view.collectAsStateWithLifecycle()
     val busy = chat.draft.sending
     val destination = view.messageDestination
-    when {
-        view.question != null -> Note(R.string.share_answer_first)
-        destination == null || busy || session.face == null -> Note(R.string.share_not_ready)
-        else -> Submit(model, share, ShareAction.Session(session, destination))
+    if (destination == null || busy || session.face == null) {
+        Note(R.string.share_not_ready)
+    } else {
+        Submit(model, share, ShareAction.Session(session, destination))
     }
 }
 
