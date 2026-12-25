@@ -53,13 +53,6 @@ QByteArray pngBytes(const QImage& image)
     return bytes;
 }
 
-QByteArray inkPicture(const QString& encoded)
-{
-    if (encoded.size() > 4 * 1024 * 1024 || !encoded.startsWith("iVBORw0KGgo"_L1))
-        return {};
-    return QByteArray::fromBase64(encoded.toLatin1(), QByteArray::AbortOnBase64DecodingErrors);
-}
-
 PictureSource pictureIn(const QMimeData& mime)
 {
     QByteArray picture;

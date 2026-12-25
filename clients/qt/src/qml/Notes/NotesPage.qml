@@ -3,6 +3,7 @@ import QtQuick
 import QtWebChannel
 import Kodosi.Models 1.0 as Models
 
+/// The page of Notes, and what the app does for it.
 EditorWebView {
     id: root
 
@@ -10,42 +11,19 @@ EditorWebView {
     property bool attached: false
     final property bool ready: false
     final property double notebook: 0
-    readonly property var targets: {
-        const list = [];
-        if (!root.up)
-            return list;
-        if (Models.Dosi.status.takesMessages)
-            list.push({ id: "dosi", name: "Dosi", subtitle: Models.Dosi.status.line, kind: "dosi",
-                state: Models.Dosi.status.state === "working" ? "working" : "idle" });
-        for (const session of Identity.sessions(Models.Sessions.ids)) {
-            const id = root.target(session);
-            if (id.length === 0)
-                continue;
-            const where = [Models.Agents.label(session.program), session.hostLabel].filter(part => part.length > 0);
-            list.push({ id: id, name: session.name, subtitle: where.join(" · "), kind: "session",
-                state: session.working ? "working" : session.waiting === "blocked" ? "waiting" : session.waiting === "done" ? "done" : "idle" });
-        }
-        return list;
-    }
+    /// The person has the page before them, and its notebook is still the open one.
+    readonly property bool current: up && ready && notebook === Models.Notes.notebook
 
     hostScript: `
         new QWebChannel(qt.webChannelTransport, ({ objects: { page } }) => {
-          const sends = new Map();
-          let asked = 0;
           let picked;
           let imported;
           const host = window.notesView.hosted(
             {
-              theme: page.look, language: page.language, scale: page.scale, targets: JSON.parse(page.targets),
+              theme: page.look, language: page.language, scale: page.scale,
               ready: () => page.ready(), copy: (text) => page.copy(text),
+              openChat: (session, draft) => new Promise((resolve) => page.openChat(session ?? "", draft?.text ?? "", draft?.ink ?? "", resolve)),
               newSession: () => page.newSession(),
-              send: (target, payload) => new Promise((resolve) => {
-                if (payload.ink !== undefined && (payload.immediate !== false || !payload.ink))
-                  return resolve(false);
-                const request = String(++asked);
-                sends.set(request, resolve);
-                page.send(request, target, payload.text, payload.immediate === true, payload.ink ?? "");
-              }),
               pickFile: () => new Promise((resolve) => { picked = resolve; page.pick(false); }),
               importMarkdown: () => new Promise((resolve) => { imported = resolve; page.pick(true); }),
               saveFile: (file) => page.save(file.name, file.data),
@@ -54,10 +32,8 @@ EditorWebView {
             },
             (frame) => page.sent(frame),
           );
-          page.sendAnswered.connect((request, sent) => { sends.get(request)?.(sent); sends.delete(request); });
           page.picked.connect((files) => { picked?.(JSON.parse(files)); picked = undefined; });
           page.imported.connect((notes) => { imported?.(JSON.parse(notes)); imported = undefined; });
-          page.targetsChanged.connect(() => host.setTargets(JSON.parse(page.targets)));
           page.received.connect(host.deliver);
           page.raised.connect(host.show);
           page.lowered.connect(host.hide);
@@ -69,11 +45,31 @@ EditorWebView {
 
     entryPoint: "kodosi-notes://view/index.html"
 
-    function target(session: var): string {
-        const program = session.program || "";
-        return session.canControl && session.isOwner && !session.dosi && session.shownFace === "chat"
-            && (session.face || "").length > 0 && Models.Agents.knows(program)
-            ? `chat:${session.id}:${session.incarnationId}:${program}` : "";
+    /// Shows Dosi's conversation. Words that come along begin a message there, and nothing is sent.
+    function openDosi(words: string, ink: string): bool {
+        if (words.length === 0) {
+            Models.Dosi.openConversation();
+            return true;
+        }
+        if (!Models.Dosi.status.takesMessages || (ink.length > 0 && !Models.Dosi.attachments.addInk(ink)))
+            return false;
+        Models.Dosi.ask(words);
+        return true;
+    }
+    /// The same for the chat of a session. Nothing moves unless it shows a chat that has room for the picture.
+    function openSession(id: string, words: string, ink: string): bool {
+        const session = Identity.session(id);
+        if (!session || (words.length > 0 && !(session.face && session.shownFace === "chat")))
+            return false;
+        const chat = Models.Chats.chat(id);
+        if (ink.length > 0 && !chat.attachments.canAddInk(ink))
+            return false;
+        const shown = session.projectId ? Models.SessionOpener.activateInProject(id, session.projectId) : Models.SessionOpener.activate(id);
+        if (!shown || (ink.length > 0 && !chat.attachments.addInk(ink)))
+            return false;
+        if (words.length > 0)
+            chat.write(words);
+        return true;
     }
 
     Component.onCompleted: root.notebook = Models.Notes.notebook
@@ -96,13 +92,11 @@ EditorWebView {
         readonly property string language: Models.DesktopSettings.currentLanguage
         readonly property real scale: KodosiTheme.textScale
         readonly property var look: KodosiTheme.viewLook
-        readonly property string targets: JSON.stringify(root.targets)
 
         signal received(string frame)
         signal raised()
         signal lowered()
         signal reopened()
-        signal sendAnswered(string request, bool sent)
         signal picked(string files)
         signal imported(string notes)
 
@@ -115,53 +109,19 @@ EditorWebView {
         function copy(text: string): void {
             Models.DesktopFiles.copyText(text);
         }
+        /// Without a session it is Dosi's chat.
+        function openChat(session: string, words: string, ink: string): bool {
+            const opened = root.current && (session.length > 0 ? root.openSession(session, words, ink) : root.openDosi(words, ink));
+            if (opened)
+                Models.Windows.bringToFront();
+            return opened;
+        }
         function newSession(): void {
-            if (!root.up || !root.ready || root.notebook !== Models.Notes.notebook)
+            if (!root.current)
                 return;
             Models.Windows.bringToFront();
             if (!Models.Windows.modalOpen)
                 Ask.launcher("");
-        }
-        function send(request: string, target: string, text: string, now: bool, ink: string): void {
-            const words = text.trim();
-            if (!root.up || !root.ready || root.notebook !== Models.Notes.notebook || !target || !words.length || (now && ink.length)) {
-                bridge.sendAnswered(request, false);
-                return;
-            }
-            if (target === "dosi") {
-                const there = root.targets.some(entry => entry.id === target) && (!ink.length || Models.Dosi.attachments.addInk(ink));
-                if (there && now) {
-                    Models.Dosi.send(words);
-                } else if (there) {
-                    Models.Dosi.ask(words);
-                    Models.Windows.bringToFront();
-                }
-                bridge.sendAnswered(request, there);
-                return;
-            }
-            const session = Identity.sessions(Models.Sessions.ids).find(entry => root.target(entry) === target);
-            if (!session) {
-                bridge.sendAnswered(request, false);
-                return;
-            }
-            if (now) {
-                Models.Chats.prompt(request, session.id, session.incarnationId, session.program, words);
-                return;
-            }
-            const chat = Models.Chats.chat(session.id);
-            if (ink.length && !chat.attachments.canAddInk(ink)) {
-                bridge.sendAnswered(request, false);
-                return;
-            }
-            const shown = session.projectId ? Models.SessionOpener.activateInProject(session.id, session.projectId)
-                : Models.SessionOpener.activate(session.id);
-            if (!shown || (ink.length && !chat.attachments.addInk(ink))) {
-                bridge.sendAnswered(request, false);
-                return;
-            }
-            chat.write(words);
-            Models.Windows.bringToFront();
-            bridge.sendAnswered(request, true);
         }
         function pick(markdown: bool): void {
             if (Models.DesktopFiles.requestNoteFiles(markdown))
@@ -208,13 +168,6 @@ EditorWebView {
         }
 
         target: Models.Notes
-    }
-    Connections {
-        function onPrompted(request: string, arrived: bool) {
-            bridge.sendAnswered(request, arrived);
-        }
-
-        target: Models.Chats
     }
     Spinner {
         anchors.centerIn: parent

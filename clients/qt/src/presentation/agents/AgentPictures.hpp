@@ -26,8 +26,6 @@ void removePictureFiles(QStringList files);
 
 [[nodiscard]] QByteArray pngBytes(const QImage& image);
 
-[[nodiscard]] QByteArray inkPicture(const QString& encoded);
-
 [[nodiscard]] QString unreadablePicture();
 
 [[nodiscard]] QString unreadableFile();
