@@ -43,7 +43,7 @@ class DesktopControlTest {
             "watching":[],"driver":null,"watchable":true,"canWatch":false,"result":null}"""
     )
     private val human = idle.copy(
-        phase = "human",
+        phase = DesktopState.Phase.HUMAN,
         generation = 1,
         revision = 1,
         run = "run",
@@ -53,7 +53,7 @@ class DesktopControlTest {
         inputGeneration = 1,
         canResume = true
     )
-    private val voice = human.copy(phase = "live", generation = 2, revision = 2, inputGeneration = 3)
+    private val voice = human.copy(phase = DesktopState.Phase.LIVE, generation = 2, revision = 2, inputGeneration = 3)
 
     private fun TestScope.lastIntent(): JsonObject {
         testScheduler.runCurrent()
@@ -143,7 +143,13 @@ class DesktopControlTest {
         assertNull(control.takeover.value)
         store.observe(listOf(session.copy(canvas = Canvas(desktopRevision = 3))))
         testScheduler.runCurrent()
-        val current = human.copy(phase = "agent", mine = false, revision = 3, generation = 3, inputGeneration = 4)
+        val current = human.copy(
+            phase = DesktopState.Phase.AGENT,
+            mine = false,
+            revision = 3,
+            generation = 3,
+            inputGeneration = 4
+        )
         reply(current)
         decisions(control)
         control.startTakeover(current)

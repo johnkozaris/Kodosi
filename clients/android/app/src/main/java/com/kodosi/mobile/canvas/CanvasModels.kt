@@ -6,6 +6,22 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
 
+/** What stands side by side on a canvas. The browser and the screen have these keys, a file has its path. */
+enum class CanvasPart(val key: String) {
+    FILES("files"),
+    BROWSER("browser"),
+    SCREEN("screen");
+
+    companion object {
+        /** Where the thing with this key is. */
+        fun of(key: String): CanvasPart = when (key) {
+            BROWSER.key -> BROWSER
+            SCREEN.key -> SCREEN
+            else -> FILES
+        }
+    }
+}
+
 @Serializable
 data class Canvas(
     val items: List<CanvasItem> = emptyList(),
@@ -33,14 +49,16 @@ data class Canvas(
             "restored" to restored
         )
 
-    fun holds(key: String): Boolean = when (key) {
-        "browser" -> browser != null
-        "screen" -> screen != null
-        else -> items.any { it.key == key }
+    fun holds(key: String): Boolean = when (val part = CanvasPart.of(key)) {
+        CanvasPart.FILES -> items.any { it.key == key }
+        else -> has(part)
     }
 
-    /** Whether the canvas has something of a kind: files, the browser, the screen. */
-    fun has(kind: String): Boolean = if (kind == "files") items.isNotEmpty() else holds(kind)
+    fun has(part: CanvasPart): Boolean = when (part) {
+        CanvasPart.FILES -> items.isNotEmpty()
+        CanvasPart.BROWSER -> browser != null
+        CanvasPart.SCREEN -> screen != null
+    }
 
     fun shownAt(link: String): String? = NativeRuntime.canvasLink(
         link.encodeToByteArray(),
@@ -66,8 +84,6 @@ data class CanvasDrawn(
 @Serializable
 data class CanvasScreen(val shared: Boolean = false)
 
-fun canvasPart(key: String): String = if (key == "browser" || key == "screen") key else "files"
-
 @Serializable
 data class CanvasOpen(val key: String, val at: Long)
 
@@ -75,7 +91,7 @@ data class CanvasOpen(val key: String, val at: Long)
 data class CanvasItem(
     val key: String,
     val name: String,
-    val kind: String,
+    val kind: Kind,
     val view: String? = null,
     val revision: Long,
     val bytes: Long,
@@ -83,12 +99,15 @@ data class CanvasItem(
     val hasPreview: Boolean = false,
     val missing: Boolean = false
 ) {
-    val available: Boolean get() = !missing && key.isNotEmpty() && key != "browser" && key != "screen"
+    @Serializable
+    enum class Kind { PAGE, PICTURE, PDF, DOCUMENT, SHEET, PRESENTATION }
+
+    val available: Boolean get() = !missing && key.isNotEmpty() && CanvasPart.of(key) == CanvasPart.FILES
 }
 
 @Serializable
 data class CanvasBrowser(
-    val state: String,
+    val state: State,
     val changed: Long,
     val tabs: List<BrowserTab> = emptyList(),
     val getting: Int? = null,
@@ -98,7 +117,13 @@ data class CanvasBrowser(
     val ownSignIns: Boolean = false
 ) {
     @Serializable
-    data class Doing(val agent: String, val kind: String, val point: Point? = null)
+    enum class State { STARTING, AWAKE, ASLEEP }
+
+    @Serializable
+    data class Doing(val agent: String, val kind: Kind, val point: Point? = null) {
+        @Serializable
+        enum class Kind { OPEN, CLICK, TYPE, SCROLL, READ, WAIT, OTHER }
+    }
 
     @Serializable
     data class Point(val x: Long, val y: Long)
@@ -142,7 +167,10 @@ data class BrowserWindow(
     data class MenuContext(val selection: String, val link: String? = null)
 
     @Serializable
-    data class Dialog(val id: String, val origin: String, val kind: String, val message: String, val text: String)
+    data class Dialog(val id: String, val origin: String, val kind: Kind, val message: String, val text: String) {
+        @Serializable
+        enum class Kind { ALERT, CONFIRM, PROMPT, BEFOREUNLOAD }
+    }
 
     @Serializable
     data class Chooser(val id: String, val several: Boolean)

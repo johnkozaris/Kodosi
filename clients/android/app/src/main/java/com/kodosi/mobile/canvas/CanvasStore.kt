@@ -64,7 +64,11 @@ class CanvasStore(private val commands: CommandSink, private val words: Words, p
         observed = sessions
         val byId = sessions.associateBy { it.id }
         val present = byId.keys
-        woken.retainAll(sessions.filter { it.canvas?.browser?.state == "asleep" }.map { it.id }.toSet())
+        woken.retainAll(
+            sessions.filter {
+                it.canvas?.browser?.state == CanvasBrowser.State.ASLEEP
+            }.map { it.id }.toSet()
+        )
         desktops.entries.removeAll { (id, control) ->
             val session = byId[id]
             val gone = session == null || !session.hasDesktopRun || session.incarnationId != control.incarnation
@@ -147,8 +151,8 @@ class CanvasStore(private val commands: CommandSink, private val words: Words, p
         step(session, fields("type" to "reveal", "key" to key))
     }
 
-    fun show(session: String, kind: String) {
-        step(session, fields("type" to "show", "kind" to kind))
+    fun show(session: String, part: CanvasPart) {
+        step(session, fields("type" to "show", "kind" to part.key))
     }
 
     fun saw(session: String, key: String) {
@@ -160,10 +164,10 @@ class CanvasStore(private val commands: CommandSink, private val words: Words, p
     }
 
     /** Asks the host for a browser or a screen the canvas does not have yet. The canvas shows it once it is there. */
-    suspend fun start(session: String, kind: String) {
-        step(session, fields("type" to "expect", "kind" to kind))
+    suspend fun start(session: String, part: CanvasPart) {
+        step(session, fields("type" to "expect", "kind" to part.key))
         try {
-            if (kind == "browser") wake(session) else ask(session, fields("type" to "showScreen"))
+            if (part == CanvasPart.BROWSER) wake(session) else ask(session, fields("type" to "showScreen"))
         } catch (failure: Exception) {
             step(session, fields("type" to "expect", "kind" to null))
             throw failure

@@ -57,6 +57,7 @@ import com.kodosi.mobile.R
 import com.kodosi.mobile.SentFiles
 import com.kodosi.mobile.canvas.CanvasArrival
 import com.kodosi.mobile.canvas.CanvasKey
+import com.kodosi.mobile.canvas.CanvasPart
 import com.kodosi.mobile.canvas.screen.WindowControls
 import com.kodosi.mobile.chat.SessionChatView
 import com.kodosi.mobile.people.rememberViewers
@@ -335,7 +336,7 @@ private fun SessionTopRow(
                 rename = rename,
                 showChanges = {
                     model.sessions.showChanges(session) {
-                        model.canvas.show(session.id, "files")
+                        model.canvas.show(session.id, CanvasPart.FILES)
                         canvas(null)
                     }
                 },

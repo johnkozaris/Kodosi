@@ -101,7 +101,7 @@ private fun WindowActions(
     }
     SpacedRow(6.dp, Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
         if (feed != null) ActionIcon(AppSymbol.CLOSE, R.string.close, control::hide)
-        if (state.phase == "human" || state.phase == "live") {
+        if (state.phase == DesktopState.Phase.HUMAN || state.phase == DesktopState.Phase.LIVE) {
             AppIcon(AppSymbol.PERSON, Modifier.size(18.dp), tint = KodosiTheme.colors.inkMuted)
         } else {
             DesktopMark(session)
@@ -121,7 +121,7 @@ private fun WindowActions(
             }
         } else {
             val live by feed.live.collectAsStateWithLifecycle()
-            if (state.phase != "live" && state.inputGeneration != null) {
+            if (state.phase != DesktopState.Phase.LIVE && state.inputGeneration != null) {
                 TakeoverKey(session, control, state, live && !changing)
             }
         }

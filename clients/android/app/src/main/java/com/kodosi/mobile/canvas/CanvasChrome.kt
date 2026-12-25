@@ -360,9 +360,9 @@ private sealed interface ShelfPreview {
     data class Title(val title: String) : ShelfPreview
 }
 
-private fun shelfPreview(content: ByteArray, kind: String, directory: File): ShelfPreview? = runCatching {
+private fun shelfPreview(content: ByteArray, kind: CanvasItem.Kind, directory: File): ShelfPreview? = runCatching {
     when (kind) {
-        "picture" -> ShelfPreview.Picture(
+        CanvasItem.Kind.PICTURE -> ShelfPreview.Picture(
             ImageDecoder.decodeBitmap(
                 ImageDecoder.createSource(ByteBuffer.wrap(content))
             ) { decoder, info, _ ->
@@ -370,7 +370,7 @@ private fun shelfPreview(content: ByteArray, kind: String, directory: File): She
             }
         )
 
-        "pdf" -> {
+        CanvasItem.Kind.PDF -> {
             val file = File.createTempFile("canvas-preview-", ".pdf", directory)
             try {
                 file.writeBytes(content)
@@ -380,7 +380,7 @@ private fun shelfPreview(content: ByteArray, kind: String, directory: File): She
             }
         }
 
-        "page" -> {
+        CanvasItem.Kind.PAGE -> {
             val head = content.decodeToString(endIndex = minOf(content.size, 64 * 1024))
             listOf("title", "h1").firstNotNullOfOrNull { tag ->
                 Regex("<$tag\\b[^>]*>(.*?)</$tag>", setOf(RegexOption.IGNORE_CASE, RegexOption.DOT_MATCHES_ALL))
@@ -434,7 +434,7 @@ fun BoxScope.CanvasArrival(store: CanvasStore, session: RuntimeSession, open: (S
         val title = when {
             item != null -> item.name
 
-            key == "screen" -> stringResource(R.string.screen)
+            key == CanvasPart.SCREEN.key -> stringResource(R.string.screen)
 
             else -> session.canvas?.browser?.tabs?.firstOrNull { it.active }?.title?.takeIf { it.isNotBlank() }
                 ?: stringResource(R.string.browser)
@@ -459,7 +459,7 @@ fun BoxScope.CanvasArrival(store: CanvasStore, session: RuntimeSession, open: (S
                 if (item != null) {
                     FileIcon(item.name, item.kind, 20.dp, item.missing)
                 } else {
-                    val symbol = if (key == "screen") AppSymbol.DISPLAY else AppSymbol.BROWSER
+                    val symbol = if (key == CanvasPart.SCREEN.key) AppSymbol.DISPLAY else AppSymbol.BROWSER
                     AppIcon(symbol, Modifier.size(14.dp), tint = colors.inkMuted)
                 }
                 OneLine(

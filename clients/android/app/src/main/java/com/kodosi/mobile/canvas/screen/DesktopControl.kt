@@ -21,7 +21,7 @@ internal val RuntimeSession.hasDesktopRun: Boolean
 
 @Serializable
 data class DesktopState(
-    val phase: String,
+    val phase: Phase,
     val generation: Long,
     val revision: Long?,
     val run: String?,
@@ -44,6 +44,9 @@ data class DesktopState(
     val words: String? = null
 ) {
     @Serializable
+    enum class Phase { IDLE, STARTING, AGENT, PAUSING, HUMAN, LIVE, PAUSED, STOPPING }
+
+    @Serializable
     data class Computer(val device: String, val name: String)
 
     @Serializable
@@ -64,7 +67,7 @@ data class DesktopState(
 
 internal class LiveTurn(val run: String, val generation: Long, val device: String?) {
     fun owns(state: DesktopState?): Boolean = state != null && state.run == run && state.generation == generation &&
-        state.computer?.device == device && state.phase == "live" && state.mine
+        state.computer?.device == device && state.phase == DesktopState.Phase.LIVE && state.mine
 }
 
 internal class DesktopControl(
@@ -178,7 +181,8 @@ internal class DesktopControl(
         val current = state.value ?: return
         if (!decisions.value || changing.value || !watching.value || !current.canWatch ||
             current.inputGeneration == null ||
-            current.phase == "live" || current.run != source.run || current.generation != source.generation ||
+            current.phase == DesktopState.Phase.LIVE || current.run != source.run ||
+            current.generation != source.generation ||
             current.computer?.device != source.computer?.device
         ) {
             return
@@ -189,7 +193,7 @@ internal class DesktopControl(
             val grant = LiveTurn(requireNotNull(current.run), current.generation + 1, current.computer?.device)
             if (!grant.owns(next) || !grant.owns(state.value)) {
                 if (attempt == launch) {
-                    if (next.run == null || next.phase == "stopping") {
+                    if (next.run == null || next.phase == DesktopState.Phase.STOPPING) {
                         canvas.reportTakeoverFailure()
                     } else {
                         failure.value = canvas.takeoverFailed

@@ -17,7 +17,7 @@ import org.junit.Test
 class CanvasFilesTest {
     private val sent = SentCommands()
     private val files = CanvasFiles(sent.sink, TestWords)
-    private val item = CanvasItem("file", "report.txt", "text", revision = 1, bytes = 3, changed = 0)
+    private val item = CanvasItem("file", "report.txt", CanvasItem.Kind.DOCUMENT, revision = 1, bytes = 3, changed = 0)
 
     @Test
     fun restartsAStaleReadWithoutMixingRevisionsAndCachesTheResult() = runTest {

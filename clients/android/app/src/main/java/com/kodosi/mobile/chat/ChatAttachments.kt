@@ -244,7 +244,7 @@ private fun DraftFileChip(file: DraftFile) {
             .background(lerp(colors.lifted, colors.ink, 0.04f), shape).border(0.5.dp, colors.hairline, shape)
             .padding(start = 10.dp, end = 14.dp)
     ) {
-        FileIcon(name, "", 30.dp)
+        FileIcon(name, null, 30.dp)
         OneLine(name, KodosiType.footnote, colors.ink, cut = TextOverflow.MiddleEllipsis)
     }
 }

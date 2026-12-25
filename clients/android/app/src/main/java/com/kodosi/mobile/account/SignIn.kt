@@ -23,43 +23,27 @@ data class SignIn(
 ) {
     @Serializable
     enum class Step {
-        @SerialName("restoring")
         RESTORING,
 
         @SerialName("signedOut")
         SIGNED_OUT,
 
-        @SerialName("opening")
         OPENING,
-
-        @SerialName("browser")
         BROWSER,
-
-        @SerialName("finishing")
         FINISHING,
-
-        @SerialName("choosing")
         CHOOSING,
-
-        @SerialName("asking")
         ASKING,
 
         @SerialName("showingCode")
         SHOWING_CODE,
 
-        @SerialName("joining")
         JOINING,
-
-        @SerialName("recovering")
         RECOVERING,
 
         @SerialName("startingFresh")
         STARTING_FRESH,
 
-        @SerialName("waiting")
         WAITING,
-
-        @SerialName("ready")
         READY
     }
 

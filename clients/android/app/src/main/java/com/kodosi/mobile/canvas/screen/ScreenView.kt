@@ -206,7 +206,7 @@ private fun ScreenBar(
     val following by feed.followsAgent.collectAsStateWithLifecycle()
     SpacedRow(4.dp, Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
         if (desktop == null) ScreenSources(feed, Modifier.weight(1f, fill = false))
-        if (desktop?.phase == "agent") {
+        if (desktop?.phase == DesktopState.Phase.AGENT) {
             ScreenSwitch(stringResource(R.string.control_follow), following, enabled = live) {
                 if (it) feed.followsAgent.value = true else feed.showWhole()
             }
@@ -286,14 +286,16 @@ private fun ScreenPointers(
 ) {
     val marker by feed.windowMark.collectAsStateWithLifecycle()
     val phase = desktop?.phase
-    val directed = phase == "live"
-    val point = marker?.takeIf { phase == "agent" || directed }
+    val directed = phase == DesktopState.Phase.LIVE
+    val point = marker?.takeIf { phase == DesktopState.Phase.AGENT || directed }
     if (point != null && shows == VideoShows.Live) {
         model.canvasSession(session)?.let { WindowPointer(it, point, placement, area, directed) }
-    } else if (((desktop == null && controls) || phase == "human") && shows.pictured) {
+    } else if (((desktop == null && controls) || phase == DesktopState.Phase.HUMAN) && shows.pictured) {
         ScreenPointer(feed, placement, area)
     }
-    if (desktop != null && phase != "human" && trackpad) ScreenPointer(feed, placement, area, aimOnly = true)
+    if (desktop != null && phase != DesktopState.Phase.HUMAN && trackpad) {
+        ScreenPointer(feed, placement, area, aimOnly = true)
+    }
 }
 
 @Composable
@@ -309,12 +311,14 @@ private fun ScreenSources(feed: ScreenFeed, modifier: Modifier) {
     }
     val shown = source
     val name = when (shown?.kind) {
-        "display" -> numbered.getOrNull(displays.indexOfFirst { it.id == shown.id }) ?: mainDisplay
+        ScreenFeed.Source.Kind.DISPLAY ->
+            numbered.getOrNull(displays.indexOfFirst { it.id == shown.id }) ?: mainDisplay
 
-        "window" -> windows.firstOrNull { it.id == shown.id }?.let { it.title.ifBlank { it.app } }
-            ?: stringResource(R.string.screen_window)
+        ScreenFeed.Source.Kind.WINDOW ->
+            windows.firstOrNull { it.id == shown.id }?.let { it.title.ifBlank { it.app } }
+                ?: stringResource(R.string.screen_window)
 
-        else -> stringResource(R.string.screen)
+        null -> stringResource(R.string.screen)
     }
     val chooseLabel = stringResource(R.string.screen_choose)
     Box(modifier) {
@@ -326,7 +330,7 @@ private fun ScreenSources(feed: ScreenFeed, modifier: Modifier) {
                 .padding(horizontal = 12.dp)
         ) {
             AppIcon(
-                if (shown?.kind == "window") AppSymbol.WINDOW else AppSymbol.DISPLAY,
+                if (shown?.kind == ScreenFeed.Source.Kind.WINDOW) AppSymbol.WINDOW else AppSymbol.DISPLAY,
                 Modifier.size(13.dp),
                 tint = colors.inkMuted
             )
@@ -335,11 +339,11 @@ private fun ScreenSources(feed: ScreenFeed, modifier: Modifier) {
         }
         KodosiMenu(choosing, { choosing = false }) {
             displays.forEachIndexed { index, display ->
-                Item(numbered[index]) { feed.show(ScreenFeed.Source("display", display.id)) }
+                Item(numbered[index]) { feed.show(ScreenFeed.Source(ScreenFeed.Source.Kind.DISPLAY, display.id)) }
             }
             windows.forEach { window ->
                 Item(if (window.title.isBlank()) window.app else "${window.title} – ${window.app}") {
-                    feed.show(ScreenFeed.Source("window", window.id))
+                    feed.show(ScreenFeed.Source(ScreenFeed.Source.Kind.WINDOW, window.id))
                 }
             }
         }

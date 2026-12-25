@@ -66,7 +66,10 @@ class ScreenFeed(
         get() = authorization?.takeIf { generation.value == null || generation.value == it }
 
     @Serializable
-    data class Source(val kind: String, val id: Long)
+    data class Source(val kind: Kind, val id: Long) {
+        @Serializable
+        enum class Kind { DISPLAY, WINDOW }
+    }
 
     @Serializable
     data class Display(val id: Long)

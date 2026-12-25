@@ -234,15 +234,14 @@ private fun ProjectPills(projects: List<Project>, chosen: String?, enabled: Bool
 /** A friend whose identity changed can lose the session, but not get it. */
 @Composable
 private fun FriendRow(friend: Person, selected: Boolean, enabled: Boolean, choose: (Boolean) -> Unit) {
-    val changedIdentity = friend.identityState == "changed"
-    val blocked = changedIdentity && !selected
+    val blocked = friend.identityChanged && !selected
     CheckRow(
         friend.name,
         selected,
         choose,
         modifier = Modifier.alpha(if (blocked) 0.5f else 1f),
         enabled = enabled && !blocked,
-        subtitle = if (changedIdentity) stringResource(R.string.identity_changed) else "@${friend.handle}",
+        subtitle = if (friend.identityChanged) stringResource(R.string.identity_changed) else "@${friend.handle}",
         leading = { Avatar(friend.name, friend.userId) }
     )
 }

@@ -106,7 +106,7 @@ private fun AgentPointer(browser: CanvasBrowser, feed: BrowserFeed, area: IntSiz
             browser.doing?.takeIf { it.point != null }?.let {
                 if (it != shown) {
                     shown = it
-                    if (it.kind == "click") clicks++
+                    if (it.kind == CanvasBrowser.Doing.Kind.CLICK) clicks++
                 }
             }
         }
@@ -128,8 +128,8 @@ private fun AgentPointer(browser: CanvasBrowser, feed: BrowserFeed, area: IntSiz
     CanvasPointer(
         Rect(project(source), Size.Zero),
         area,
-        clicks = if (action.kind == "click") clicks else 0,
-        pressed = browser.doing?.kind == "click"
+        clicks = if (action.kind == CanvasBrowser.Doing.Kind.CLICK) clicks else 0,
+        pressed = browser.doing?.kind == CanvasBrowser.Doing.Kind.CLICK
     ) {
         AgentMark(
             kind,
