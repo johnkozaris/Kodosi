@@ -26,6 +26,7 @@ use crate::chat::{
 
 use news::News;
 
+pub(super) use history::History;
 #[cfg(test)]
 pub(super) use rows::rows;
 pub(super) use status::Doing;
