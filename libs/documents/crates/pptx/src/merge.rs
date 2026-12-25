@@ -1,7 +1,7 @@
 use document::Ordered;
 use package::Pieces;
 use serde_json::{Value, json};
-use text::Step;
+use text::{Node, Step, diff::changed, merge::one_to_one};
 
 use crate::model::{Change, Model, Shape, ShapeFields, Slide, schema};
 
@@ -42,6 +42,23 @@ fn added(slide: &str, shape: &Shape, pieces: &Pieces) -> Change {
         shape: shape.clone(),
         keep: pieces.named_in(&json!(shape)),
     }
+}
+
+/// A step for each paragraph that differs, from the last one to the first, so that every place stays right.
+fn paragraph_steps(old: &[Node], new: &[Node]) -> Vec<Value> {
+    let keys = |paragraphs: &[Node]| -> Vec<String> {
+        let paragraphs = paragraphs.iter();
+        paragraphs
+            .map(|node| node.to_json(schema()).to_string())
+            .collect()
+    };
+    let place = |paragraph: usize| old[..paragraph].iter().map(Node::node_size).sum();
+    let hunks = one_to_one(changed(&keys(old), &keys(new)));
+    let steps = hunks.into_iter().rev().map(|(before, after)| {
+        let nodes = new[after].to_vec();
+        Step::replace(place(before.start), place(before.end), nodes).to_json(schema())
+    });
+    steps.collect()
 }
 
 fn shape_changes(
@@ -88,9 +105,7 @@ fn shape_changes(
         });
     }
     if let (true, Some(old_text), Some(new_text)) = (old.text != new.text, &old.text, &new.text) {
-        let end = old_text.content().size();
-        let step = Step::replace(0, end, new_text.content().children().to_vec());
-        let steps = vec![step.to_json(schema())];
+        let steps = paragraph_steps(old_text.content().children(), new_text.content().children());
         let keep = pieces.named_in(&Value::from(steps.clone()));
         out.push(Change::Text {
             slide: slide.to_owned(),

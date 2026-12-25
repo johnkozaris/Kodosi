@@ -58,6 +58,15 @@ impl Format for Pptx {
         merge::compare(from, to)
     }
 
+    /// A text counts by its paragraphs. Otherwise an older copy of the file passes for the newest one.
+    fn distance(changes: &[Change]) -> usize {
+        let parts = changes.iter().map(|change| match change {
+            Change::Text { steps, .. } => steps.len(),
+            _ => 1,
+        });
+        parts.sum()
+    }
+
     fn can_merge(
         _base: &Model,
         _live: &Model,
