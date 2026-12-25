@@ -548,11 +548,17 @@ async fn a_message_whose_receipt_nobody_can_read_does_not_go_out() {
 }
 
 #[tokio::test]
-async fn a_long_message_goes_whole_as_a_file_or_as_words_or_not_at_all() {
+async fn a_long_message_goes_whole_as_words_or_as_a_file_or_not_at_all() {
     let folder = tempfile::tempdir().unwrap();
     let folder = kodosi_os::fs::canonicalize(folder.path()).unwrap();
+    let mut room = Room::keeping("copilot", Some(folder.join("files")), None).await;
+    let words = "A line\n".repeat(MOST_MESSAGE / 7);
+    room.says(&words).await;
+    assert_eq!(room.commands().await[0]["text"], words.trim());
+    assert!(!folder.join("files").exists());
+
     for line in ["frame line 0x104e0c000\n", "🌍"] {
-        let body = format!("crash report\n{}\nclosing note", line.repeat(4000));
+        let body = format!("crash report\n{}\nclosing note", line.repeat(20_000));
         let mut room = Room::keeping("copilot", Some(folder.join("files")), None).await;
         room.says(&body).await;
         let sent = room.commands().await;

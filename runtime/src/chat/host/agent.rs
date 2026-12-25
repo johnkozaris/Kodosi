@@ -14,6 +14,7 @@ use super::{
 };
 use crate::{
     chat::{
+        MOST_MESSAGE,
         facts::{ChatCommand, ChatControl, ChatFacts},
         items::{ChatBody, ChatNote, ChatPerson, ChatPicture, ChatSource},
         questions::{ChatAnswer, ChatOption, ChatQuestion},
@@ -185,7 +186,7 @@ pub(super) fn person(said: &str, by: Option<ChatPerson>) -> ChatBody {
 pub(super) fn pictured(said: &str, by: Option<ChatPerson>, pictures: Vec<ChatPicture>) -> ChatBody {
     let heard = Message::heard(said, by.is_none());
     ChatBody::Person {
-        text: ends_of(&heard.words, MOST_TEXT),
+        text: ends_of(&heard.words, MOST_MESSAGE),
         by,
         relay: heard.relay,
         mentions: heard.mentions,
