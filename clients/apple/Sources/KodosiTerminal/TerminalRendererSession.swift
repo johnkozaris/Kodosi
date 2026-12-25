@@ -165,7 +165,6 @@ public final class TerminalRendererSession {
             if allowsInput() { inputView?.insertText(text) }
         }
 
-        @discardableResult
         public func pasteText(_ text: String) -> Bool {
             guard allowsInput(), let inputView else { return false }
             return inputView.pasteText(text)
@@ -215,7 +214,6 @@ public final class TerminalRendererSession {
         return true
     }
 
-    @discardableResult
     public nonisolated func applyHostResize(_ viewport: TerminalViewport) -> Bool {
         guard backend.applyHostResize(TerminalGridMetrics(
             columns: viewport.columns,
@@ -227,7 +225,6 @@ public final class TerminalRendererSession {
         return true
     }
 
-    @discardableResult
     public nonisolated func restoreCheckpointSynchronously(_ snapshot: Span<UInt8>, console: Bool) -> UInt64? {
         guard let generation = backend.restoreCheckpointSynchronously(snapshot, console: console) else { return nil }
         wordsChanged()

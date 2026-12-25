@@ -276,7 +276,6 @@ struct ShortcutTable: Codable, Equatable {
         return (.numberedTerminal, number)
     }
 
-    @discardableResult
     mutating func bind(_ chord: KeyChord, to action: AppShortcut, replacing old: KeyChord? = nil) -> AppShortcut? {
         var chord = chord
         if action == .numberedTerminal {

@@ -11,7 +11,6 @@ enum CommandLineTool {
         return path.hasPrefix("/Applications/") || path.hasPrefix(FileManager.default.homeDirectoryForCurrentUser.path + "/Applications/")
     }
 
-    @discardableResult
     static func keepLinked(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> String? {
         guard let own = Bundle.main.executableURL?.resolvingSymlinksInPath() else { return nil }
         let expand = { (path: String) in URL(fileURLWithPath: path.replacingOccurrences(of: "~", with: home.path, options: .anchored)) }
