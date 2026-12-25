@@ -18,7 +18,7 @@ async fn open_chat(runtime: &mut Runtime) -> RemoteChat {
     let mut pipe = open_pipe(runtime, remote.id, crate::chat::CHAT_PIPE);
     attempt_finished(runtime).await;
     let frames = pipe_opened(&mut requests).await;
-    assert_eq!(heard(&mut pipe).await.event.kind(), "document.opened");
+    assert_eq!(heard(&mut pipe).await.event.kind(), "pipe.opened");
     RemoteChat {
         pipe,
         requests,
@@ -364,7 +364,7 @@ async fn pasted_files_go_to_a_session_of_another_computer_one_after_the_other_a_
 
 async fn chat_frame(chat: &mut OpenDocument) -> Value {
     let event = serde_json::to_value(heard(chat).await).unwrap();
-    assert_eq!(event["type"], "document.frame");
+    assert_eq!(event["type"], "pipe.frame");
     let data = event["data"].as_str().unwrap();
     serde_json::from_slice(&crate::canvas::BASE64.decode(data).unwrap()).unwrap()
 }
@@ -379,7 +379,7 @@ async fn an_unsent_message_comes_before_its_conversation_and_only_to_the_app() {
         let mut chat = open_pipe_as(&mut runtime, remote.id, crate::chat::CHAT_PIPE, origin);
         attempt_finished(&mut runtime).await;
         let frames = pipe_opened(&mut requests).await;
-        assert_eq!(heard(&mut chat).await.event.kind(), "document.opened");
+        assert_eq!(heard(&mut chat).await.event.kind(), "pipe.opened");
 
         let [first, second] = [&b"first"[..], b"second"].map(crate::hex::sha256_hex);
         let place = DraftPlace::chat(remote.id, &first);

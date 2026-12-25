@@ -59,6 +59,16 @@ a person cannot use a session now, how words read as Markdown, what a step of an
 how a picture is prepared for an agent, and which video frames reach a decoder, live in the runtime.
 Each app gets them in its events or calls its C interface.
 
+An app and its runtime talk through that C interface: a command is one question with one answer, and
+events tell what changed. A chat, a file, the browser and a screen send many parts in both directions,
+often to a session on another computer, so each of them has a line of its own through the interface, a
+pipe. `pipe.open` names the session and the thing, `pipe.send` and `pipe.frame` carry the parts in
+their order, and the app opens a pipe that breaks again
+([PipeLink.swift](../clients/apple/Sources/KodosiBridge/Runtime/PipeLink.swift),
+[PipeLink.kt](../clients/android/app/src/main/java/com/kodosi/mobile/runtime/PipeLink.kt),
+[Pipes.cpp](../clients/qt/src/presentation/Pipes.cpp)). Pictures and sound of a pipe take a call of
+their own, without the way through JSON.
+
 The backend is a single ASP.NET Core service with PostgreSQL. It stores accounts, metadata, and
 ciphertext, connects devices, and relays their encrypted traffic. It reads each session's name,
 agent type and reported state, never terminal text.
@@ -231,8 +241,9 @@ stops go back the same way. Kodosi never reads the terminal screen for the chat 
 conversation: when a chat links again, the agent's interface reads the agent's own record back. Pictures and
 files travel with messages and stay on the session's computer, and pictures lose their metadata before they
 leave a device. Kodosi types for the chat in two cases only. Claude names whoever submits a prompt as its
-author, so the plugin puts the words of a person into Claude's own prompt box and the terminal gives the
-Enter. And a new model for Codex is a line in its terminal.
+author, so the plugin puts what a person sends, words and commands alike, into Claude's own prompt box and
+the terminal gives the Enter. Claude's own events then say what it has taken up. And a new model for Codex
+is a line in its terminal.
 
 One task owns the chat of a session. The agent's link, the people who look at it, and the runtime
 hand it steps, which run in the order they arrive. An adapter for each agent only translates. A
@@ -297,10 +308,11 @@ Each host starts a fresh provider conversation on the next turn after eight hour
 provider work or after 4 a.m. local time. It carries over memory and recent messages. An
 answer in progress finishes first. Sleeping through several nights causes a single restart.
 
-The runtime groups Dosi's work, replies, unanswered questions and canvas files for all viewers.
-A viewer resolves files on its own available canvases and passes only item metadata to the
-grouping function. The result refers to the original items by position, so search, live text and
-file actions keep their identities. Date labels, menus and other presentation stay native.
+The runtime lays the conversation out in lines for every app
+([rows.rs](../runtime/src/dosi/rows.rs)): replies, work, files and unanswered questions. A line
+names its items by their ID, and says what of them is on Dosi's canvas now. Only the lines that
+change go out again, so an answer that grows sends none. Date labels, menus and other presentation
+stay native.
 
 Beside the conversation the runtime tells how Dosi is, in one small value
 ([status.rs](../runtime/src/dosi/status.rs)): the turn that runs, the face, the line beside it, the

@@ -118,7 +118,7 @@ fun DosiScreen(
     val startTalk = rememberDosiTalk(model, state.talkComputer(account) != null, computer)
     val hideKeyboard = rememberHideKeyboard()
     val scroll = rememberLazyListState()
-    val rows = remember(state.items, state.canvases, state.status.turn) { state.rows() }
+    val rows = remember(state.items, state.lines) { state.rows() }
     val end = rows.size + 1 + listOf(state.status.pending, state.status.workingOn != null).count { it }
     val following = rememberEndFollowing(scroll, end)
     var finding by rememberSaveable { mutableStateOf(false) }

@@ -171,7 +171,7 @@ final class CanvasDocumentPage {
 
     @ObservationIgnored let page: WebPage
     @ObservationIgnored let links = CanvasLinks()
-    @ObservationIgnored private let link: DocumentLink
+    @ObservationIgnored private let link: PipeLink
     @ObservationIgnored private let messages = PageMessages()
     @ObservationIgnored private let scripts: WKUserContentController
     @ObservationIgnored private let pause = ReloadPause()
@@ -186,7 +186,7 @@ final class CanvasDocumentPage {
     private(set) var shown = false
     private(set) var failure: String?
 
-    init(link: DocumentLink, view: CanvasItem.View, look: [String: String], preferences: [String: Bool]) {
+    init(link: PipeLink, view: CanvasItem.View, look: [String: String], preferences: [String: Bool]) {
         self.link = link
         self.view = view
         self.look = look
@@ -317,7 +317,7 @@ final class CanvasDocumentPage {
 private enum Inbound {
     case join
     case frame(Data)
-    case news(DocumentLink.News)
+    case news(PipeLink.News)
 }
 
 @MainActor

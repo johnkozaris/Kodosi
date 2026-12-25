@@ -208,7 +208,7 @@ ApplicationWindow {
         Component.onCompleted: DocumentViews.parking = documentParking
     }
     Connections {
-        target: Models.CanvasDocuments
+        target: Models.Pipes
         function onResetAll() {
             DocumentViews.closeAll()
         }

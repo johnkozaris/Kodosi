@@ -1,6 +1,6 @@
 #include "canvas/StreamVideo.hpp"
 #include "canvas/ViewerKeys.hpp"
-#include "presentation/canvas/CanvasDocuments.hpp"
+#include "presentation/Pipes.hpp"
 
 #include <QClipboard>
 #include <QGuiApplication>
@@ -197,19 +197,19 @@ void StreamVideo::type(const QString& text)
 std::optional<QString> StreamVideo::clipboardText()
 {
     const auto ready = [this] {
-        return !windowOnly() && watching() && takesInput() && m_documents;
+        return !windowOnly() && watching() && takesInput() && m_pipes;
     };
     if (!ready())
         return std::nullopt;
     // Reading another application's clipboard can run a nested event loop or renew the pipe.
     const QPointer<const StreamVideo> alive(this);
-    const auto connection = m_documents->connection(m_pipe);
+    const auto connection = m_pipes->connection(m_pipe);
     if (connection.isEmpty())
         return std::nullopt;
     const auto* board = QGuiApplication::clipboard();
     const QPointer<const QMimeData> data(board->mimeData());
     const auto text = data ? data->text() : QString {};
-    if (board->mimeData() != data || !alive || !ready() || connection != m_documents->connection(m_pipe)
+    if (board->mimeData() != data || !alive || !ready() || connection != m_pipes->connection(m_pipe)
         || text.contains(QChar::Null) || !text.isValidUtf16())
         return std::nullopt;
     if (text.size() > mostClipboardBytes || text.toUtf8().size() > mostClipboardBytes) {

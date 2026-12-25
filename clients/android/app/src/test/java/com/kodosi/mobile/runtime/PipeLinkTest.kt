@@ -1,9 +1,5 @@
-package com.kodosi.mobile.canvas.files
+package com.kodosi.mobile.runtime
 
-import com.kodosi.mobile.runtime.Ffi
-import com.kodosi.mobile.runtime.SentCommands
-import com.kodosi.mobile.runtime.event
-import com.kodosi.mobile.runtime.string
 import java.util.Base64
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
@@ -14,10 +10,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-class DocumentLinkTest {
+class PipeLinkTest {
     private val sent = SentCommands()
     private val scope = TestScope()
-    private val link = DocumentLink(sent.sink, scope, "terminal", "file", onClose = {})
+    private val link = PipeLink(sent.sink, scope, "terminal", "file", onClose = {})
 
     @Test
     fun deliversACompleteFrameOnceThePipeOpensAndIgnoresTheOldPipeAfterAnotherOpen() = scope.runTest {
@@ -40,7 +36,7 @@ class DocumentLinkTest {
 
     @Test
     fun aSequenceGapOpensThePipeAgainAndThePartsOnTheirWayGoNowhere() = scope.runTest {
-        val news = mutableListOf<DocumentLink.News>()
+        val news = mutableListOf<PipeLink.News>()
         val frames = mutableListOf<String>()
         link.onNews = { news += it }
         link.onFrame = { frames += it.decodeToString() }
@@ -48,17 +44,17 @@ class DocumentLinkTest {
         opened(pipe)
         frame(pipe, 0, true, "a")
         frame(pipe, 2, false, "b")
-        assertEquals(listOf("document.close", "document.open"), sent.types.takeLast(2))
-        assertEquals(pipe, sent.last("document.close").string("pipe"))
-        val fresh = sent.last("document.open").string("pipe")
+        assertEquals(listOf("pipe.close", "pipe.open"), sent.types.takeLast(2))
+        assertEquals(pipe, sent.last("pipe.close").string("pipe"))
+        val fresh = sent.last("pipe.open").string("pipe")
         frame(pipe, 3, false, "late")
-        sent.reply("document.open")
+        sent.reply("pipe.open")
         opened(fresh)
         frame(pipe, 0, false, "stale snapshot")
-        link.receive(event("document.closed", """"pipe":"$pipe""""))
+        link.receive(event("pipe.closed", """"pipe":"$pipe""""))
         frame(fresh, 0, false, "again")
         assertEquals(listOf("again"), frames)
-        assertEquals(listOf(DocumentLink.News.Open, DocumentLink.News.Lost(null), DocumentLink.News.Open), news)
+        assertEquals(listOf(PipeLink.News.Open, PipeLink.News.Lost(null), PipeLink.News.Open), news)
     }
 
     @Test
@@ -69,32 +65,32 @@ class DocumentLinkTest {
         assertFalse(link.send(reply))
         opened(pipe)
         assertTrue(link.send(ByteArray(256 * 1024 + 1)))
-        assertEquals(2, sent.types.count { it == "document.send" })
-        val news = mutableListOf<DocumentLink.News>()
+        assertEquals(2, sent.types.count { it == "pipe.send" })
+        val news = mutableListOf<PipeLink.News>()
         link.onNews = { news += it }
         sent.result = Ffi.BUSY
         assertFalse(link.send(reply))
-        assertEquals(DocumentLink.News.Closed(failed = true), news.last())
+        assertEquals(PipeLink.News.Closed(failed = true), news.last())
         assertFalse(link.send(reply))
-        assertEquals(3, sent.types.count { it == "document.send" })
+        assertEquals(3, sent.types.count { it == "pipe.send" })
     }
 
     private suspend fun TestScope.open(): String {
         val opening = async(start = CoroutineStart.UNDISPATCHED) { link.open() }
-        val pipe = sent.last("document.open").string("pipe")
-        sent.reply("document.open")
+        val pipe = sent.last("pipe.open").string("pipe")
+        sent.reply("pipe.open")
         opening.await()
         return pipe
     }
 
     private fun opened(pipe: String) {
-        link.receive(event("document.opened", """"pipe":"$pipe""""))
+        link.receive(event("pipe.opened", """"pipe":"$pipe""""))
     }
 
     private fun frame(pipe: String, sequence: Int, more: Boolean, text: String) {
         val data = Base64.getEncoder().encodeToString(text.encodeToByteArray())
         link.receive(
-            event("document.frame", """"pipe":"$pipe","sequence":$sequence,"more":$more,"data":"$data"""")
+            event("pipe.frame", """"pipe":"$pipe","sequence":$sequence,"more":$more,"data":"$data"""")
         )
     }
 }

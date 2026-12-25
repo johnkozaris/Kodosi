@@ -89,7 +89,7 @@ import Testing
     let standalone = try await log.next("dosi.send")
     #expect(standalone["files"] == nil && standalone["pictures"] == nil)
     func reply(to request: [String: Any], error: String? = nil) throws {
-        try commands.receive(documentEvent(error == nil ? "command.done" : "command.error", [
+        try commands.receive(pipeEvent(error == nil ? "command.done" : "command.error", [
             "operation": "dosi.send", "requestId": #require(request["requestId"]), "message": error ?? "",
         ]))
     }
@@ -127,7 +127,7 @@ import Testing
     var current: Result<RuntimeEvent, any Error>?
     commands.request("session.rename", ["requestId": "current"]) { current = $0 }
     for id in ["mine", "current"] {
-        try commands.receive(documentEvent("command.error", ["operation": "session.rename", "requestId": id, "message": id]))
+        try commands.receive(pipeEvent("command.error", ["operation": "session.rename", "requestId": id, "message": id]))
     }
     let result = try #require(current)
     #expect(throws: RuntimeError.operation("current")) { try result.get() }

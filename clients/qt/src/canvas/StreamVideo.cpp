@@ -4,7 +4,7 @@
 #include "canvas/KeptFeeds.hpp"
 #include "canvas/VideoNode.hpp"
 #include "canvas/VideoStream.hpp"
-#include "presentation/canvas/CanvasDocuments.hpp"
+#include "presentation/Pipes.hpp"
 #include "presentation/canvas/CanvasModel.hpp"
 
 #include <QJsonArray>
@@ -62,23 +62,23 @@ StreamVideo::StreamVideo(const QString& key, QQuickItem* parent)
 StreamVideo::~StreamVideo()
 {
     keep();
-    if (m_documents && !m_pipe.isEmpty())
-        m_documents->close(m_pipe);
+    if (m_pipes && !m_pipe.isEmpty())
+        m_pipes->close(m_pipe);
 }
 
-QObject* StreamVideo::documents() const
+QObject* StreamVideo::pipes() const
 {
-    return m_documents;
+    return m_pipes;
 }
 
-void StreamVideo::setDocuments(QObject* documents)
+void StreamVideo::setPipes(QObject* pipes)
 {
-    m_documents = qobject_cast<CanvasDocuments*>(documents);
-    if (!m_documents)
+    m_pipes = qobject_cast<Pipes*>(pipes);
+    if (!m_pipes)
         return;
-    connect(m_documents, &CanvasDocuments::opened, this, &StreamVideo::opened);
-    connect(m_documents, &CanvasDocuments::lost, this, &StreamVideo::lost);
-    connect(m_documents, &CanvasDocuments::closed, this, &StreamVideo::closed);
+    connect(m_pipes, &Pipes::opened, this, &StreamVideo::opened);
+    connect(m_pipes, &Pipes::lost, this, &StreamVideo::lost);
+    connect(m_pipes, &Pipes::closed, this, &StreamVideo::closed);
     join();
 }
 
@@ -192,18 +192,18 @@ void StreamVideo::setOffline(bool offline)
 
 void StreamVideo::join()
 {
-    if (!m_active || !watchable() || !m_documents || m_sessionId.isEmpty() || !m_pipe.isEmpty()
+    if (!m_active || !watchable() || !m_pipes || m_sessionId.isEmpty() || !m_pipe.isEmpty()
         || !isComponentComplete())
         return;
-    m_pipe = m_documents->openVideo(m_sessionId, m_key, m_stream);
+    m_pipe = m_pipes->openVideo(m_sessionId, m_key, m_stream);
     if (!m_pipe.isEmpty())
         setProblem({});
 }
 
 void StreamVideo::leave()
 {
-    if (m_documents && !m_pipe.isEmpty())
-        m_documents->close(m_pipe);
+    if (m_pipes && !m_pipe.isEmpty())
+        m_pipes->close(m_pipe);
     m_stream->forget();
     m_detail = {};
     m_changedDetail = {};
@@ -440,9 +440,9 @@ void StreamVideo::retry()
 
 void StreamVideo::fellBehind()
 {
-    if (m_documents && !m_pipe.isEmpty()) {
+    if (m_pipes && !m_pipe.isEmpty()) {
         stopWatching();
-        m_documents->renew(m_pipe);
+        m_pipes->renew(m_pipe);
     }
     m_stream->caughtUp();
 }
@@ -484,11 +484,11 @@ void StreamVideo::setProblem(const QString& problem)
 
 void StreamVideo::post(const QJsonObject& message, bool motion)
 {
-    if (!m_documents || m_pipe.isEmpty())
+    if (!m_pipes || m_pipe.isEmpty())
         return;
     QByteArray bytes(1, messageTag);
     bytes += QJsonDocument(message).toJson(QJsonDocument::Compact);
-    m_documents->sendVideo(m_pipe, bytes, motion);
+    m_pipes->sendVideo(m_pipe, bytes, motion);
 }
 
 QSize StreamVideo::pictureSize() const

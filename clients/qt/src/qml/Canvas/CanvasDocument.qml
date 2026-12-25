@@ -40,10 +40,10 @@ EditorWebView {
     backgroundColor: KodosiTheme.surface
     onLinkRequested: target => Models.Canvas.follow(root.sessionId, target)
 
-    Component.onDestruction: Models.CanvasDocuments.close(root.pipe)
+    Component.onDestruction: Models.Pipes.close(root.pipe)
     onRendererLost: {
         root.shown = false;
-        Models.CanvasDocuments.close(root.pipe);
+        Models.Pipes.close(root.pipe);
         root.pipe = "";
     }
 
@@ -64,13 +64,13 @@ EditorWebView {
         signal detached()
 
         function sent(frame: string): void {
-            Models.CanvasDocuments.send(root.pipe, frame);
+            Models.Pipes.send(root.pipe, frame);
         }
         function ready(): void {
             root.shown = true;
         }
         function started(): void {
-            root.pipe = Models.CanvasDocuments.open(root.sessionId, root.key);
+            root.pipe = Models.Pipes.open(root.sessionId, root.key);
         }
 
         WebChannel.id: "page"
@@ -95,7 +95,7 @@ EditorWebView {
             }
         }
 
-        target: Models.CanvasDocuments
+        target: Models.Pipes
     }
     Spinner {
         anchors.centerIn: parent

@@ -4,7 +4,7 @@ import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.view.Surface
 import androidx.compose.ui.unit.IntSize
-import com.kodosi.mobile.canvas.files.DocumentLink
+import com.kodosi.mobile.runtime.PipeLink
 import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.runtime.string
@@ -258,22 +258,22 @@ abstract class VideoFeed(
         }
     }
 
-    private fun heard(news: DocumentLink.News) {
+    private fun heard(news: PipeLink.News) {
         if (!streaming) return
         when (news) {
-            DocumentLink.News.Open -> {
+            PipeLink.News.Open -> {
                 failure.value = null
                 shown.stream(from = link.pipe)
                 opened()
                 watch()
             }
 
-            is DocumentLink.News.Lost -> {
+            is PipeLink.News.Lost -> {
                 disconnect()
                 failure.value = news.reason
             }
 
-            is DocumentLink.News.Closed -> disconnect()
+            is PipeLink.News.Closed -> disconnect()
         }
     }
 

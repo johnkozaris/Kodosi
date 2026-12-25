@@ -69,31 +69,52 @@ pub(super) fn setting_value(setting: &ChatSetting, words: &str) -> Option<Value>
     }
 }
 
-fn shows_view(name: &str) -> bool {
-    matches!(
-        name,
-        "add-dir"
-            | "config"
-            | "doctor"
-            | "export"
-            | "help"
-            | "hooks"
-            | "ide"
-            | "login"
-            | "logout"
-            | "mcp"
-            | "memory"
-            | "permissions"
-            | "plugin"
-            | "privacy-settings"
-            | "resume"
-            | "rewind"
-            | "skills"
-            | "status"
-            | "tasks"
-            | "theme"
-    )
-}
+/// The commands that open a view in the terminal and wait for a key there. Claude does not say so
+/// itself: each was typed into Claude Code 2.1.358 without arguments. Only `chrome`,
+/// `privacy-settings`, `remote-control` and `upgrade`, which need a subscription, stand here untried.
+const VIEWS: [&str; 41] = [
+    "add-dir",
+    "auto-mode-setup",
+    "autocompact",
+    "bug",
+    "chrome",
+    "config",
+    "diff",
+    "effort",
+    "export",
+    "fast",
+    "feedback",
+    "goal",
+    "help",
+    "hooks",
+    "ide",
+    "keybindings",
+    "login",
+    "mcp",
+    "memory",
+    "mobile",
+    "model",
+    "passes",
+    "permissions",
+    "plugin",
+    "powerup",
+    "privacy-settings",
+    "pro-trial-expired",
+    "release-notes",
+    "remote-control",
+    "resume",
+    "rewind",
+    "sandbox",
+    "setup-bedrock",
+    "setup-vertex",
+    "skills",
+    "status",
+    "tasks",
+    "theme",
+    "upgrade",
+    "usage",
+    "workflows",
+];
 
 impl Claude {
     pub(super) fn publish_commands(&self, chat: &mut Chat, event: &Value) {
@@ -102,7 +123,7 @@ impl Claude {
             if self.changing.is_some() && matches!(&*command.name, "config" | "settings") {
                 command.opens = Some(ChatControl::Settings);
             }
-            command.terminal = command.opens.is_none() && shows_view(&command.name);
+            command.terminal = command.opens.is_none() && VIEWS.contains(&&*command.name);
             Some(command)
         }));
     }

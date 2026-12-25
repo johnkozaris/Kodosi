@@ -64,7 +64,7 @@ public final class CanvasStore {
     private static let mostStoredFiles = 64
 
     let commands: CommandSink
-    let links: DocumentLinks
+    let links: PipeLinks
     private var drawn: [String: Drawn] = [:]
     @ObservationIgnored private var views: [String: RuleState<Step>] = [:]
     @ObservationIgnored private var observed: [String: Observed] = [:]
@@ -96,11 +96,11 @@ public final class CanvasStore {
     #endif
     @ObservationIgnored private let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
 
-    public init(commands: CommandSink, links: DocumentLinks? = nil,
+    public init(commands: CommandSink, links: PipeLinks? = nil,
                 started: UInt64 = UInt64(Date.now.timeIntervalSince1970 * 1000))
     {
         self.commands = commands
-        self.links = links ?? DocumentLinks(commands: commands)
+        self.links = links ?? PipeLinks(commands: commands)
         self.started = started
         #if os(iOS)
             followHeat()
@@ -146,15 +146,15 @@ public final class CanvasStore {
         }
     }
 
-    func browser(of session: String) -> DocumentLink {
+    func browser(of session: String) -> PipeLink {
         links.link(to: CanvasShown.browserKey, of: session, video: true)
     }
 
-    func screen(of session: String, window: Bool = false) -> DocumentLink {
+    func screen(of session: String, window: Bool = false) -> PipeLink {
         links.link(to: window ? "desktop-window" : CanvasShown.screenKey, of: session, video: true)
     }
 
-    public func document(_ item: CanvasItem, in session: String) -> DocumentLink {
+    public func document(_ item: CanvasItem, in session: String) -> PipeLink {
         links.link(to: item.key, of: session)
     }
 

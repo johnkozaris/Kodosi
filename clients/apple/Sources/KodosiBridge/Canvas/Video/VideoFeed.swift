@@ -139,7 +139,7 @@ public class VideoFeed {
     }
 
     /// Opens the link and takes what it says, until it closes or the person watches something else.
-    func follow<Message>(_ link: DocumentLink, _ heard: AsyncStream<VideoChannel<Message>.Heard>, while current: () -> Bool = { true },
+    func follow<Message>(_ link: PipeLink, _ heard: AsyncStream<VideoChannel<Message>.Heard>, while current: () -> Bool = { true },
                          take: (VideoChannel<Message>.Heard) -> Void) async
     {
         failure = nil

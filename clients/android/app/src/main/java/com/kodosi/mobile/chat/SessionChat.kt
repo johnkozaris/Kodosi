@@ -6,9 +6,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
-import com.kodosi.mobile.canvas.files.DocumentLink
 import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.NotSent
+import com.kodosi.mobile.runtime.PipeLink
 import com.kodosi.mobile.runtime.RuntimeEventFaults
 import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.RuntimeJson
@@ -87,7 +87,7 @@ class SessionChat internal constructor(
     // The notes put their pictures here.
     internal val attachments get() = draft.attachments
 
-    private var link: DocumentLink? = null
+    private var link: PipeLink? = null
     private var opening: Job? = null
     private var watchers = 0
 
@@ -147,11 +147,11 @@ class SessionChat internal constructor(
         next.onNews = news@{ news ->
             if (link !== next) return@news
             when (news) {
-                DocumentLink.News.Open -> view.update { it.copy(linked = false) }
+                PipeLink.News.Open -> view.update { it.copy(linked = false) }
 
-                is DocumentLink.News.Lost -> view.update { it.copy(linked = false, failure = news.reason) }
+                is PipeLink.News.Lost -> view.update { it.copy(linked = false, failure = news.reason) }
 
-                is DocumentLink.News.Closed -> {
+                is PipeLink.News.Closed -> {
                     disconnect()
                     // A session that left the list takes its chat with it. Only a link that failed to renew says so.
                     view.update {

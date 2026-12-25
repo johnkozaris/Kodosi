@@ -1,4 +1,4 @@
-#include "presentation/canvas/CanvasDocuments.hpp"
+#include "presentation/Pipes.hpp"
 #include "presentation/sessions/SessionCatalogModel.hpp"
 
 #include <kodosi_runtime.h>
@@ -47,27 +47,27 @@ PipeParts::Taken PipeParts::take(const QJsonObject& part)
     return { .broken = false, .frame = std::exchange(m_filling, {}) };
 }
 
-CanvasDocuments::CanvasDocuments(CommandSink& commands, VideoWatcher& videos, SessionCatalogModel& sessions, QObject* parent)
+Pipes::Pipes(CommandSink& commands, VideoWatcher& videos, SessionCatalogModel& sessions, QObject* parent)
     : QObject(parent)
     , m_commands(commands)
     , m_videos(videos)
     , m_sessions(sessions)
 {
-    connect(&sessions, &SessionCatalogModel::received, this, &CanvasDocuments::observe);
-    connect(&sessions, &SessionCatalogModel::dosiCanvasesChanged, this, &CanvasDocuments::observe);
-    hear("document.opened"_L1, [this](const QString& pipe, Pipe& open, const QJsonObject&) {
+    connect(&sessions, &SessionCatalogModel::received, this, &Pipes::observe);
+    connect(&sessions, &SessionCatalogModel::dosiCanvasesChanged, this, &Pipes::observe);
+    hear("pipe.opened"_L1, [this](const QString& pipe, Pipe& open, const QJsonObject&) {
         open.parts.open();
         emit opened(pipe);
     });
-    hear("document.lost"_L1, [this](const QString& pipe, Pipe& open, const QJsonObject& event) {
+    hear("pipe.lost"_L1, [this](const QString& pipe, Pipe& open, const QJsonObject& event) {
         open.parts.close();
         emit lost(pipe, event["message"_L1].toString());
     });
-    hear("document.closed"_L1, [this](const QString& pipe, Pipe&, const QJsonObject&) {
+    hear("pipe.closed"_L1, [this](const QString& pipe, Pipe&, const QJsonObject&) {
         remove(pipe);
         emit closed(pipe, {});
     });
-    hear("document.frame"_L1, [this](const QString& pipe, Pipe& open, const QJsonObject& event) {
+    hear("pipe.frame"_L1, [this](const QString& pipe, Pipe& open, const QJsonObject& event) {
         const auto taken = open.parts.take(event);
         if (taken.broken)
             renew(pipe);
@@ -78,38 +78,38 @@ CanvasDocuments::CanvasDocuments(CommandSink& commands, VideoWatcher& videos, Se
     });
 }
 
-CanvasDocuments::~CanvasDocuments()
+Pipes::~Pipes()
 {
-    for (auto& open : m_pipes)
+    for (auto& open : m_open)
         unwatch(open);
 }
 
-void CanvasDocuments::hear(
+void Pipes::hear(
     QLatin1StringView type, std::function<void(const QString& pipe, Pipe& open, const QJsonObject& event)> heard)
 {
     m_commands.hear(type, this, [this, heard = std::move(heard)](const QJsonObject& event) {
         const auto connection = event["pipe"_L1].toString();
-        const auto open = std::ranges::find(m_pipes, connection, &Pipe::connection);
-        if (!connection.isEmpty() && open != m_pipes.end())
+        const auto open = std::ranges::find(m_open, connection, &Pipe::connection);
+        if (!connection.isEmpty() && open != m_open.end())
             heard(QString(open.key()), *open, event);
     });
 }
 
-QString CanvasDocuments::open(const QString& sessionId, const QString& key)
+QString Pipes::open(const QString& sessionId, const QString& key)
 {
     return openPipe(sessionId, key, {});
 }
 
-QString CanvasDocuments::openChat(const QString& sessionId)
+QString Pipes::openChat(const QString& sessionId)
 {
     return open(sessionId, chatKey);
 }
 
-QString CanvasDocuments::openVideo(const QString& sessionId, const QString& key, std::shared_ptr<VideoSink> sink)
+QString Pipes::openVideo(const QString& sessionId, const QString& key, std::shared_ptr<VideoSink> sink)
 {
     const auto held = std::ranges::find_if(
-        m_pipes, [&](const Pipe& open) { return open.video && open.sessionId == sessionId && open.key == key; });
-    if (held != m_pipes.end()) {
+        m_open, [&](const Pipe& open) { return open.video && open.sessionId == sessionId && open.key == key; });
+    if (held != m_open.end()) {
         const auto taken = held.key();
         close(taken);
         emit closed(taken, {});
@@ -117,10 +117,10 @@ QString CanvasDocuments::openVideo(const QString& sessionId, const QString& key,
     return openPipe(sessionId, key, std::move(sink));
 }
 
-QString CanvasDocuments::openPipe(const QString& sessionId, const QString& key, std::shared_ptr<VideoSink> video)
+QString Pipes::openPipe(const QString& sessionId, const QString& key, std::shared_ptr<VideoSink> video)
 {
     const auto pipe = CommandSink::newId();
-    m_pipes.insert(pipe,
+    m_open.insert(pipe,
         { .sessionId = sessionId, .key = key, .parts = {}, .video = std::move(video), .watched = false, .connection = {} });
     connectPipe(pipe, pipe);
     if (!connection(pipe).isEmpty())
@@ -129,14 +129,14 @@ QString CanvasDocuments::openPipe(const QString& sessionId, const QString& key, 
     return {};
 }
 
-void CanvasDocuments::connectPipe(const QString& pipe, const QString& connection)
+void Pipes::connectPipe(const QString& pipe, const QString& connection)
 {
-    auto& open = m_pipes[pipe];
+    auto& open = m_open[pipe];
     const QJsonObject fields { { u"sessionId"_s, open.sessionId }, { u"pipe"_s, connection }, { u"key"_s, open.key } };
-    const auto request = m_commands.ask("document.open"_L1, fields, this, [this, pipe, connection](const CommandSink::Answer& answer) {
-        const auto found = m_pipes.find(pipe);
+    const auto request = m_commands.ask("pipe.open"_L1, fields, this, [this, pipe, connection](const CommandSink::Answer& answer) {
+        const auto found = m_open.find(pipe);
         // Every pipe opens again when the host is ready, so a lost answer closes nothing.
-        if (found == m_pipes.end() || found->connection != connection || (!answer && answer.error().cause == "lost"_L1))
+        if (found == m_open.end() || found->connection != connection || (!answer && answer.error().cause == "lost"_L1))
             return;
         if (!answer) {
             remove(pipe);
@@ -149,19 +149,19 @@ void CanvasDocuments::connectPipe(const QString& pipe, const QString& connection
     open.connection = request.isEmpty() ? QString {} : connection;
 }
 
-QString CanvasDocuments::connection(const QString& pipe) const
+QString Pipes::connection(const QString& pipe) const
 {
-    const auto found = m_pipes.constFind(pipe);
-    return found == m_pipes.cend() ? QString {} : found->connection;
+    const auto found = m_open.constFind(pipe);
+    return found == m_open.cend() ? QString {} : found->connection;
 }
 
-bool CanvasDocuments::transmit(const QString& pipe, const QString& frame, bool motion)
+bool Pipes::transmit(const QString& pipe, const QString& frame, bool motion)
 {
     const auto id = connection(pipe);
     if (id.isEmpty())
         return false;
     for (qsizetype at = 0; at < frame.size(); at += partLetters) {
-        const auto sent = m_commands.send("document.send"_L1, { { u"pipe"_s, id },
+        const auto sent = m_commands.send("pipe.send"_L1, { { u"pipe"_s, id },
             { u"more"_s, at + partLetters < frame.size() }, { u"data"_s, frame.mid(at, partLetters) } });
         if (!sent) {
             // The next motion says more than this one.
@@ -173,48 +173,48 @@ bool CanvasDocuments::transmit(const QString& pipe, const QString& frame, bool m
     return true;
 }
 
-bool CanvasDocuments::send(const QString& pipe, const QString& frame)
+bool Pipes::send(const QString& pipe, const QString& frame)
 {
     return transmit(pipe, frame, false);
 }
 
-void CanvasDocuments::sendVideo(const QString& pipe, const QByteArray& bytes, bool motion)
+void Pipes::sendVideo(const QString& pipe, const QByteArray& bytes, bool motion)
 {
     transmit(pipe, QString::fromLatin1(bytes.toBase64()), motion);
 }
 
-void CanvasDocuments::disconnectPipe(Pipe& open)
+void Pipes::disconnectPipe(Pipe& open)
 {
     unwatch(open);
     if (!open.connection.isEmpty())
-        (void)m_commands.send("document.close"_L1, { { u"pipe"_s, open.connection } });
+        (void)m_commands.send("pipe.close"_L1, { { u"pipe"_s, open.connection } });
 }
 
-void CanvasDocuments::close(const QString& pipe)
+void Pipes::close(const QString& pipe)
 {
-    if (const auto found = m_pipes.find(pipe); found != m_pipes.end())
+    if (const auto found = m_open.find(pipe); found != m_open.end())
         disconnectPipe(*found);
     remove(pipe);
 }
 
-void CanvasDocuments::unwatch(Pipe& open)
+void Pipes::unwatch(Pipe& open)
 {
     if (std::exchange(open.watched, false))
         m_videos.unwatch(open.connection);
 }
 
-void CanvasDocuments::remove(const QString& pipe)
+void Pipes::remove(const QString& pipe)
 {
-    const auto found = m_pipes.find(pipe);
-    if (found == m_pipes.end())
+    const auto found = m_open.find(pipe);
+    if (found == m_open.end())
         return;
     unwatch(*found);
-    m_pipes.erase(found);
+    m_open.erase(found);
 }
 
-void CanvasDocuments::closeAll()
+void Pipes::closeAll()
 {
-    auto pipes = std::exchange(m_pipes, {});
+    auto pipes = std::exchange(m_open, {});
     for (auto& open : pipes)
         disconnectPipe(open);
     for (const auto& pipe : pipes.keys())
@@ -222,25 +222,25 @@ void CanvasDocuments::closeAll()
     emit resetAll();
 }
 
-void CanvasDocuments::renewPipes()
+void Pipes::renewPipes()
 {
-    for (const auto& pipe : m_pipes.keys())
+    for (const auto& pipe : m_open.keys())
         renew(pipe);
 }
 
-void CanvasDocuments::renew(const QString& pipe)
+void Pipes::renew(const QString& pipe)
 {
-    const auto found = m_pipes.find(pipe);
-    if (found == m_pipes.end() || found->connection.isEmpty())
+    const auto found = m_open.find(pipe);
+    if (found == m_open.end() || found->connection.isEmpty())
         return;
     disconnectPipe(*found);
     connectPipe(pipe, CommandSink::newId());
     emit lost(pipe, {});
 }
 
-void CanvasDocuments::observe()
+void Pipes::observe()
 {
-    for (const auto& [pipe, open] : m_pipes.asKeyValueRange()) {
+    for (const auto& [pipe, open] : m_open.asKeyValueRange()) {
         if (open.connection.isEmpty() && m_sessions.session(open.sessionId))
             connectPipe(pipe, CommandSink::newId());
     }

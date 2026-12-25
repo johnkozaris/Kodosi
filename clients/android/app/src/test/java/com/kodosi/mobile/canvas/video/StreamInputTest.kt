@@ -53,9 +53,9 @@ class StreamInputTest {
         view.requestFocus()
         feed.show(true)
         runCurrent()
-        val pipe = sent.last("document.open").string("pipe")
-        sent.reply("document.open")
-        pipes.receive(event("document.opened", """"pipe":"$pipe""""))
+        val pipe = sent.last("pipe.open").string("pipe")
+        sent.reply("pipe.open")
+        pipes.receive(event("pipe.opened", """"pipe":"$pipe""""))
         runCurrent()
         val before = view.onCreateInputConnection(EditorInfo())
         assertTrue(before.setComposingText("before", 1))
@@ -110,9 +110,9 @@ class StreamInputTest {
         view.layout(0, 0, 100, 100)
         feed.show(true)
         runCurrent()
-        val pipe = sent.last("document.open").string("pipe")
-        sent.reply("document.open")
-        pipes.receive(event("document.opened", """"pipe":"$pipe""""))
+        val pipe = sent.last("pipe.open").string("pipe")
+        sent.reply("pipe.open")
+        pipes.receive(event("pipe.opened", """"pipe":"$pipe""""))
         runCurrent()
 
         fun mouse(action: Int, x: Float, y: Float = 45f) {
@@ -168,7 +168,7 @@ class StreamInputTest {
         runCurrent()
     }
 
-    private fun inputs(sent: SentCommands) = sent.commands.filter { it.string("type") == "document.send" }.mapNotNull {
+    private fun inputs(sent: SentCommands) = sent.commands.filter { it.string("type") == "pipe.send" }.mapNotNull {
         val bytes = Base64.getDecoder().decode(it.string("data"))
         RuntimeJson.parseToJsonElement(bytes.decodeToString(startIndex = 1)).jsonObject["input"]?.jsonObject
     }

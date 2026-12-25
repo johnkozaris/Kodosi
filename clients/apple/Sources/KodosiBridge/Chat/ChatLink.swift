@@ -8,7 +8,7 @@ final class ChatLink {
     /// The conversation came over the link that is open now, so what shows is current.
     private(set) var isLive = false
     private(set) var failure: String?
-    @ObservationIgnored private(set) var document: DocumentLink?
+    @ObservationIgnored private(set) var pipe: PipeLink?
     @ObservationIgnored var onFrame: (Data) -> Void = { _ in }
     @ObservationIgnored private weak var store: ChatStore?
     @ObservationIgnored private let session: String
@@ -25,7 +25,7 @@ final class ChatLink {
     var isWatched: Bool { watchers > 0 }
 
     var canReopen: Bool {
-        isWatched && document == nil && opening == nil
+        isWatched && pipe == nil && opening == nil
     }
 
     func attach() {
@@ -59,8 +59,8 @@ final class ChatLink {
     }
 
     func send(_ frame: Data) -> Bool {
-        guard isLive, let document else { return false }
-        if document.send(frame) { return true }
+        guard isLive, let pipe else { return false }
+        if pipe.send(frame) { return true }
         isLive = false
         return false
     }
@@ -68,39 +68,39 @@ final class ChatLink {
     private func close() {
         opening?.cancel()
         opening = nil
-        document?.close()
-        document = nil
+        pipe?.close()
+        pipe = nil
         isLive = false
     }
 
     private func open() {
         failure = nil
-        guard let document = store?.link(of: session) else { return }
-        self.document = document
-        document.onFrame = { [weak self, weak document] frame in
+        guard let pipe = store?.link(of: session) else { return }
+        self.pipe = pipe
+        pipe.onFrame = { [weak self, weak pipe] frame in
             MainActor.assumeIsolated {
-                guard let document, self?.document === document else { return }
+                guard let pipe, self?.pipe === pipe else { return }
                 self?.onFrame(frame)
             }
         }
-        document.onNews = { [weak self, weak document] news in
-            MainActor.assumeIsolated { self?.hear(news, on: document) }
+        pipe.onNews = { [weak self, weak pipe] news in
+            MainActor.assumeIsolated { self?.hear(news, on: pipe) }
         }
         opening = Task { [weak self] in
             do {
-                try await document.open()
-                guard let self, self.document === document, !Task.isCancelled else {
-                    document.close()
+                try await pipe.open()
+                guard let self, self.pipe === pipe, !Task.isCancelled else {
+                    pipe.close()
                     return
                 }
                 opening = nil
             } catch {
-                guard let self, self.document === document else {
-                    document.close()
+                guard let self, self.pipe === pipe else {
+                    pipe.close()
                     return
                 }
                 opening = nil
-                self.document = nil
+                self.pipe = nil
                 if !Task.isCancelled {
                     failure = error.localizedDescription
                 }
@@ -108,8 +108,8 @@ final class ChatLink {
         }
     }
 
-    private func hear(_ news: DocumentLink.News, on document: DocumentLink?) {
-        guard let document, self.document === document else { return }
+    private func hear(_ news: PipeLink.News, on pipe: PipeLink?) {
+        guard let pipe, self.pipe === pipe else { return }
         switch news {
         case .open:
             isLive = false
@@ -121,5 +121,39 @@ final class ChatLink {
             // A session that left the list takes its chat with it. Only a link that failed to renew says so.
             failure = failed ? RuntimeError.unavailable.localizedDescription : nil
         }
+    }
+}
+
+/// What a chat asks for through its pipe.
+@MainActor
+extension PipeLink {
+    func sendMessage(
+        _ message: MessageWords, to destination: String, of conversation: String?, pictures: [Data], files: [URL],
+        stillCurrent: @MainActor @Sendable () -> Bool = { true },
+    ) async throws {
+        guard let pipe = readyPipe, commands.account == account else { throw RuntimeError.unavailable }
+        @MainActor func send(_ written: [URL]) async throws {
+            guard readyPipe == pipe, commands.account == account, stillCurrent() else { throw RuntimeError.unavailable }
+            _ = try await commands.request("chat.send", [
+                "pipe": .string(pipe), "destination": .string(destination), "conversation": conversation.map(JSONValue.string),
+                "draft": message.json, "pictures": .strings(written.map(\.path)), "files": .strings(files.map(\.path)),
+            ])
+        }
+        if pictures.isEmpty {
+            try await send([])
+        } else {
+            try await AgentPicture.withFiles(pictures, send)
+        }
+    }
+
+    func picture(_ name: String, small: Bool) async throws -> URL {
+        guard let pipe = readyPipe, commands.account == account else { throw RuntimeError.unavailable }
+        let answer = try await commands.request("chat.picture", [
+            "pipe": .string(pipe), "name": .string(name), "small": .bool(small),
+        ])
+        guard let file = answer.string("file") else {
+            throw RuntimeError.invalidResponse(String(localized: "Kodosi got an incomplete answer.", bundle: .module))
+        }
+        return URL(filePath: file)
     }
 }

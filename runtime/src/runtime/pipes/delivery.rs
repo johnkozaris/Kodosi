@@ -72,9 +72,7 @@ impl Delivery {
         // A missing session closes the view. A client closing its own pipe
         // simply drops the sender and needs no final notification.
         if let Ok(scope) = close {
-            carrier
-                .send(&scope, EventBody::DocumentClosed { pipe })
-                .await;
+            carrier.send(&scope, EventBody::PipeClosed { pipe }).await;
         }
     }
 
@@ -148,7 +146,7 @@ impl Delivery {
                     video.opened(Some(sender));
                 }
                 let pipe = self.pipe.to_string();
-                self.send(EventBody::DocumentOpened { pipe }).await
+                self.send(EventBody::PipeOpened { pipe }).await
             }
             News::Watch(outlet) => {
                 if let Some(video) = &mut self.video {
@@ -270,7 +268,7 @@ impl Delivery {
     async fn deliver(&mut self, frame: &[u8]) -> bool {
         let parts = frame.len().div_ceil(crate::canvas::PART_BYTES);
         for (index, part) in frame.chunks(crate::canvas::PART_BYTES).enumerate() {
-            let frame = EventBody::DocumentFrame {
+            let frame = EventBody::PipeFrame {
                 pipe: self.pipe.to_string(),
                 sequence: self.sequence,
                 more: index + 1 < parts,
@@ -304,7 +302,7 @@ impl Delivery {
 
     async fn tell_lost(&mut self) -> bool {
         self.told = true;
-        self.send(EventBody::DocumentLost {
+        self.send(EventBody::PipeLost {
             pipe: self.pipe.to_string(),
             message: self.reason.clone(),
         })

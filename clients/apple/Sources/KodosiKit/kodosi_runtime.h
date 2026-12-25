@@ -324,13 +324,6 @@ int64_t kodosi_canvas_question(const uint8_t *key,
 ;
 
 
-int64_t kodosi_dosi_rows(const uint8_t *thread,
-                         uintptr_t length,
-                         uint8_t *out,
-                         uintptr_t capacity)
-;
-
-
 int64_t kodosi_draft_step(const uint8_t *draft,
                           uintptr_t draft_length,
                           const uint8_t *action,

@@ -9,7 +9,7 @@ import Testing
 final class SessionChatTests {
     private let log = ProjectCommandLog()
     private let commands = CommandSink()
-    private let links: DocumentLinks
+    private let links: PipeLinks
     private let chats: ChatStore
     private let chat: SessionChat
     private var watching: Task<Void, Never>?
@@ -21,7 +21,7 @@ final class SessionChatTests {
             log.append(data)
             return 0
         }
-        links = DocumentLinks(commands: commands)
+        links = PipeLinks(commands: commands)
         chats = ChatStore(commands: commands, links: links)
         chat = chats.chat(UUIDv7.generate())
     }
@@ -32,11 +32,11 @@ final class SessionChatTests {
 
     private func open() async throws {
         watching = Task { [chat] in await chat.watch() }
-        _ = try await opened(log.next("document.open"), on: commands, in: links)
+        _ = try await opened(log.next("pipe.open"), on: commands, in: links)
     }
 
     private func sent() throws -> [String: Any] {
-        let message = try #require(log.take("document.send")?["data"] as? String)
+        let message = try #require(log.take("pipe.send")?["data"] as? String)
         let data = try #require(Data(base64Encoded: message))
         return try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
     }
@@ -148,7 +148,7 @@ final class SessionChatTests {
         let sent = try await log.next("chat.send")
         #expect(sent["destination"] as? String == first && sent["conversation"] == nil)
         #expect((sent["draft"] as? [String: Any])?["literal"] as? Bool == true)
-        let refusal = try documentEvent("command.error", [
+        let refusal = try pipeEvent("command.error", [
             "requestId": #require(sent["requestId"]), "operation": "chat.send", "message": "Conversation changed", "cause": "notSent",
         ])
         commands.receive(refusal)
@@ -160,10 +160,10 @@ final class SessionChatTests {
         chat.draft += "  indented"
         watching?.cancel()
         await watching?.value
-        #expect(log.take("document.close") == nil)
-        let accepted = try documentEvent("command.done", ["requestId": #require(retry["requestId"]), "operation": "chat.send"])
+        #expect(log.take("pipe.close") == nil)
+        let accepted = try pipeEvent("command.done", ["requestId": #require(retry["requestId"]), "operation": "chat.send"])
         commands.receive(accepted)
-        _ = try await log.next("document.close")
+        _ = try await log.next("pipe.close")
         #expect(!chat.sending && chat.draft.trimmingCharacters(in: .whitespaces) == "indented")
     }
 
@@ -182,7 +182,7 @@ final class SessionChatTests {
         if edit { chat.draft = "planet" }
         while log.take("draft.save") != nil {}
         #expect(sent["conversation"] as? String == key)
-        let accepted = try documentEvent("command.done", ["requestId": #require(sent["requestId"]), "operation": "chat.send"])
+        let accepted = try pipeEvent("command.done", ["requestId": #require(sent["requestId"]), "operation": "chat.send"])
         commands.receive(accepted)
         try await waitForUpdate { !self.chat.sending }
         // What was written behind the sent words since then stays.
@@ -209,7 +209,7 @@ final class SessionChatTests {
         ]}]}}
         """#.utf8))
         #expect(chat.draft.isEmpty && !chat.sendable && !chat.submit())
-        #expect(log.take("document.send") == nil)
+        #expect(log.take("pipe.send") == nil)
         let first = try #require(chat.question)
         #expect(!chat.answer(ChatAsk(id: "second", body: .plan("Write", choices: [.go])), .plan(.go)))
         #expect(chat.answer(first, .deny(nil)))
@@ -272,14 +272,14 @@ final class SessionChatTests {
         func reply(_ text: String) {
             chat.draft = text
             #expect(chat.submit())
-            #expect(log.take("document.send") != nil)
+            #expect(log.take("pipe.send") != nil)
         }
         show()
         reply("Wait")
         reply("Do not write")
         show()
         #expect(chat.draft == "Wait" && chat.unconfirmedAnswer?.id == "first")
-        #expect(log.take("document.send") == nil)
+        #expect(log.take("pipe.send") == nil)
         reply("Wait")
         #expect(chat.draft == "Do not write" && chat.unconfirmedAnswer?.id == "second")
         reply("Do not write")
@@ -296,7 +296,7 @@ final class SessionChatTests {
         show(first: "Publish")
         #expect(chat.draft.isEmpty && chat.unconfirmedAnswer == nil)
         #expect(!chat.answer(oldPlan, .plan(.go)))
-        #expect(log.take("document.send") == nil)
+        #expect(log.take("pipe.send") == nil)
         reply("For this conversation")
         show("two", first: "Publish")
         #expect(chat.draft.isEmpty && chat.unconfirmedAnswer == nil)
@@ -312,7 +312,7 @@ final class SessionChatTests {
             chat.receive(closed)
             #expect(chat.unconfirmedAnswer == nil)
             #expect(chat.draft == (edit == "For review" ? "" : edit))
-            #expect(log.take("document.send") == nil)
+            #expect(log.take("pipe.send") == nil)
         }
         show()
         reply("Check")
@@ -322,7 +322,7 @@ final class SessionChatTests {
         chat.draft = "Edit"
         chat.receive(Data(#"{"answerRejected":"first"}"#.utf8))
         #expect(chat.draft == "Edit")
-        #expect(log.take("document.send") == nil)
+        #expect(log.take("pipe.send") == nil)
         reply("Edit")
         #expect(chat.question == nil)
     }
@@ -398,23 +398,23 @@ final class SessionChatTests {
         #expect(chat.draft == "Wait for me" && chat.question?.id == "question")
         #expect(chat.unconfirmedAnswer == chat.question)
         #expect(chat.pendingAnswers == 0 && !chat.canWrite)
-        #expect(log.take("document.send") != nil)
+        #expect(log.take("pipe.send") != nil)
         commands.transport = transport
-        let pipe = try await opened(log.next("document.open"), on: commands, in: links)
+        let pipe = try await opened(log.next("pipe.open"), on: commands, in: links)
         #expect(!chat.submit())
         chat.receive(snapshot)
-        #expect(log.take("document.send") == nil)
+        #expect(log.take("pipe.send") == nil)
         #expect(chat.submit())
         #expect(chat.question == nil && chat.draft.isEmpty && chat.unconfirmedAnswer == nil)
-        #expect(log.take("document.send") != nil)
-        #expect(log.take("document.send") == nil)
+        #expect(log.take("pipe.send") != nil)
+        #expect(log.take("pipe.send") == nil)
 
-        try links.receive(documentEvent("document.lost", ["pipe": pipe]))
-        try links.receive(documentEvent("document.opened", ["pipe": pipe]))
+        try links.receive(pipeEvent("pipe.lost", ["pipe": pipe]))
+        try links.receive(pipeEvent("pipe.opened", ["pipe": pipe]))
         chat.receive(snapshot)
         #expect(chat.unconfirmedAnswer == chat.question)
         #expect(chat.draft == "Wait for me" && chat.question?.id == "question")
-        #expect(log.take("document.send") == nil)
+        #expect(log.take("pipe.send") == nil)
     }
 
     @Test func `chat controls carry the visible conversation and most recent revision`() async throws {
@@ -446,7 +446,7 @@ final class SessionChatTests {
         chat.set(setting, to: "auto")
         try check("set")
         chat.set(setting, to: "ask")
-        #expect(log.take("document.send") == nil)
+        #expect(log.take("pipe.send") == nil)
         #expect(chat.settings.first?.value == "auto")
     }
 
@@ -465,7 +465,7 @@ final class SessionChatTests {
         commands.transport = transport
         try await waitForUpdate { self.chat.failure != nil }
         #expect(chat.canReopen && !chat.linked)
-        #expect(log.take("document.open") == nil)
-        #expect(log.take("document.send") == nil)
+        #expect(log.take("pipe.open") == nil)
+        #expect(log.take("pipe.send") == nil)
     }
 }

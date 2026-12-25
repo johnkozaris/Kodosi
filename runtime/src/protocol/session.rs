@@ -72,7 +72,9 @@ pub struct SessionEntry {
     pub is_owner: bool,
     pub status: SessionStatus,
     pub connection_state: ConnectionState,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    /// Nothing comes from the other computer. The apps get it as words under the session.
+    #[serde(skip)]
+    #[specta(skip)]
     pub stalled: bool,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub direct: bool,

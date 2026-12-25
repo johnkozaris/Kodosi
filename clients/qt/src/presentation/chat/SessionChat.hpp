@@ -20,7 +20,7 @@
 #include <optional>
 
 namespace kodosi {
-class CanvasDocuments;
+class Pipes;
 
 /// The conversation of one session: what its host says, and what the person writes and answers.
 class SessionChat final : public QObject {
@@ -55,7 +55,7 @@ class SessionChat final : public QObject {
     Q_PROPERTY(QVariantMap reading MEMBER m_reading FINAL)
 
 public:
-    SessionChat(CommandSink& runtime, CanvasDocuments& documents, QString sessionId, QObject* parent = nullptr);
+    SessionChat(CommandSink& runtime, Pipes& pipes, QString sessionId, QObject* parent = nullptr);
     ~SessionChat() override;
 
     [[nodiscard]] QString sessionId() const { return m_sessionId; }
@@ -159,7 +159,7 @@ private:
     void setLinked(bool linked);
 
     CommandSink& m_runtime;
-    QPointer<CanvasDocuments> m_documents;
+    QPointer<Pipes> m_pipes;
     QString m_sessionId;
     QString m_pipe;
     int m_watchers = 0;

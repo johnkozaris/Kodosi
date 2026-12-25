@@ -145,10 +145,7 @@ sealed interface DosiBody {
 }
 
 @Serializable
-data class DosiTarget(val kind: Kind, val value: String, val canvas: Place? = null) {
+data class DosiTarget(val kind: Kind, val value: String) {
     @Serializable
     enum class Kind { TERMINAL, TERMINALS, PROJECT, PROJECTS, AGENT, FILE, URL, QUERY, COMMAND, TOOL }
-
-    @Serializable
-    data class Place(val key: String, val device: String? = null)
 }

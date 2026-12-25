@@ -11,7 +11,7 @@
 #include <functional>
 
 namespace kodosi {
-class CanvasDocuments;
+class Pipes;
 class SessionCatalogModel;
 
 /// The conversation of each session, and what the views want from them.
@@ -19,7 +19,7 @@ class SessionChats final : public QObject {
     Q_OBJECT
 
 public:
-    SessionChats(CommandSink& commands, CanvasDocuments& documents, SessionCatalogModel& sessions, QObject* parent = nullptr);
+    SessionChats(CommandSink& commands, Pipes& pipes, SessionCatalogModel& sessions, QObject* parent = nullptr);
 
     Q_INVOKABLE kodosi::SessionChat* chat(const QString& sessionId);
     void reopenWatched();
@@ -42,7 +42,7 @@ private:
     [[nodiscard]] SessionChat* byPipe(const QString& pipe) const;
 
     CommandSink& m_commands;
-    CanvasDocuments& m_documents;
+    Pipes& m_pipes;
     SessionCatalogModel& m_sessions;
     QHash<QString, SessionChat*> m_chats;
     quint32 m_copyRequest = 0;

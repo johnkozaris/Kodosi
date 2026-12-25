@@ -61,20 +61,20 @@ public protocol VideoDisplay: Sendable {
 /// Plays the video of one link at a time in one view, and tells what else comes with it.
 final class VideoChannel<Message: Decodable & Sendable>: Sendable {
     enum Heard: Sendable {
-        case news(DocumentLink.News)
+        case news(PipeLink.News)
         case message(Message)
         case shown(Int, CGRect?)
         case stale(Bool)
     }
 
     private final class Playback: VideoReceiver {
-        let link: DocumentLink
+        let link: PipeLink
         let teller: AsyncStream<Heard>.Continuation
         let samples = Mutex(VideoSamples())
         private weak let channel: VideoChannel?
         private let turn: @Sendable (Message) -> UInt64?
 
-        init(_ link: DocumentLink, _ teller: AsyncStream<Heard>.Continuation, in channel: VideoChannel,
+        init(_ link: PipeLink, _ teller: AsyncStream<Heard>.Continuation, in channel: VideoChannel,
              turn: @escaping @Sendable (Message) -> UInt64?)
         {
             self.link = link
@@ -83,7 +83,7 @@ final class VideoChannel<Message: Decodable & Sendable>: Sendable {
             self.turn = turn
         }
 
-        func news(_ news: DocumentLink.News) {
+        func news(_ news: PipeLink.News) {
             if case .lost = news {
                 channel?.rest(self)
             }
@@ -143,7 +143,7 @@ final class VideoChannel<Message: Decodable & Sendable>: Sendable {
     @MainActor private var waiting: [UUID: AsyncStream<Void>.Continuation] = [:]
 
     @MainActor
-    func start(_ link: DocumentLink, turn: @escaping @Sendable (Message) -> UInt64? = { _ in nil }) async -> AsyncStream<Heard>? {
+    func start(_ link: PipeLink, turn: @escaping @Sendable (Message) -> UInt64? = { _ in nil }) async -> AsyncStream<Heard>? {
         while !Task.isCancelled, stopping || state.withLock({ $0.playback != nil }) {
             let id = UUID()
             let (end, release) = AsyncStream<Void>.makeStream()

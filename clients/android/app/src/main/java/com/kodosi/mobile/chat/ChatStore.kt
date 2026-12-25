@@ -3,8 +3,8 @@ package com.kodosi.mobile.chat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.kodosi.mobile.canvas.files.DocumentLinks
 import com.kodosi.mobile.runtime.CommandSink
+import com.kodosi.mobile.runtime.PipeLinks
 import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.Words
 import com.kodosi.mobile.runtime.fields
@@ -19,7 +19,7 @@ import kotlinx.coroutines.sync.withPermit
 class ChatStore(
     private val commands: CommandSink,
     private val words: Words,
-    internal val links: DocumentLinks,
+    internal val links: PipeLinks,
     private val scope: CoroutineScope
 ) {
     private val chats = mutableMapOf<String, SessionChat>()

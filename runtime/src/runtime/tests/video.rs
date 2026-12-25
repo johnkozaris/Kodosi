@@ -79,7 +79,7 @@ async fn a_watched_video_acknowledges_each_frame_in_order_and_one_that_the_app_h
     let mut watch = watched(&mut runtime, &video).await;
     attempt_finished(&mut runtime).await;
     let frames = pipe_opened(&mut requests).await;
-    assert_eq!(heard(&mut video).await.event.kind(), "document.opened");
+    assert_eq!(heard(&mut video).await.event.kind(), "pipe.opened");
     let state = b"\0{\"tabs\":[]}".to_vec();
     let sound = stream::sound::Packet {
         stream: 13,

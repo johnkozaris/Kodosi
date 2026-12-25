@@ -73,8 +73,6 @@ public:
     [[nodiscard]] QList<const Session*> canvasOwners() const;
     /// Until the next event of the runtime.
     [[nodiscard]] const Session* session(const QString& id) const;
-    /// The one canvas of Dosi on a device, or on this computer.
-    [[nodiscard]] const Session* dosiCanvas(const QString& device) const;
     [[nodiscard]] QString ownRestart(const QString& id) const;
     Q_INVOKABLE [[nodiscard]] static QString folderName(const QString& path);
     Q_INVOKABLE [[nodiscard]] static QVariantMap signNamed(const QString& form);

@@ -11,7 +11,7 @@
 #include "presentation/agents/Agents.hpp"
 #include "presentation/agents/AgentsLook.hpp"
 #include "presentation/AppWindows.hpp"
-#include "presentation/canvas/CanvasDocuments.hpp"
+#include "presentation/Pipes.hpp"
 #include "presentation/canvas/CanvasFiles.hpp"
 #include "presentation/canvas/CanvasModel.hpp"
 #include "presentation/chat/ChatProse.hpp"
@@ -86,7 +86,7 @@ KODOSI_PROVIDED(kodosi::CanvasModel, Canvas)
 KODOSI_PROVIDED(kodosi::CanvasFiles, CanvasFiles)
 KODOSI_PROVIDED(kodosi::BrowserSettingsModel, BrowserSettings)
 KODOSI_PROVIDED(kodosi::ScreenSharingModel, ScreenSharing)
-KODOSI_PROVIDED(kodosi::CanvasDocuments, CanvasDocuments)
+KODOSI_PROVIDED(kodosi::Pipes, Pipes)
 KODOSI_PROVIDED(kodosi::Notes, Notes)
 KODOSI_PROVIDED(kodosi::SessionChats, Chats)
 KODOSI_PROVIDED(kodosi::ChatProse, Markdown)

@@ -541,8 +541,8 @@ pub enum Command {
     ScreenStatus { request_id: String },
     #[serde(rename = "screen.allow")]
     ScreenAllow { request_id: String, allowed: bool },
-    #[serde(rename = "document.open")]
-    DocumentOpen {
+    #[serde(rename = "pipe.open")]
+    PipeOpen {
         request_id: String,
         session_id: String,
         #[check(id)]
@@ -550,8 +550,8 @@ pub enum Command {
         #[check(text(4096))]
         key: String,
     },
-    #[serde(rename = "document.send")]
-    DocumentSend {
+    #[serde(rename = "pipe.send")]
+    PipeSend {
         request_id: String,
         #[check(id)]
         pipe: String,
@@ -559,8 +559,8 @@ pub enum Command {
         #[check(that(|data| data.len() <= ENCODED_PART_BYTES, "The document part is too long."))]
         data: String,
     },
-    #[serde(rename = "document.close")]
-    DocumentClose {
+    #[serde(rename = "pipe.close")]
+    PipeClose {
         request_id: String,
         #[check(id)]
         pipe: String,
@@ -1094,7 +1094,7 @@ impl Command {
                 request: crate::canvas::CanvasRequest::Desktop { .. },
                 ..
             } => "Use the Kodosi app to control a window.",
-            Self::DocumentOpen { key, .. } if key == crate::desktop::WINDOW_PIPE => {
+            Self::PipeOpen { key, .. } if key == crate::desktop::WINDOW_PIPE => {
                 "Use the Kodosi app to control a window."
             }
             Self::MeetingStart { .. }

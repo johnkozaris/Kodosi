@@ -206,7 +206,7 @@ Item {
                 onWindowMarkChanged: if (root.followingAgent) followMark()
                 authorized: root.controlled?.inputGeneration || 0
                 anchors.fill: parent
-                documents: Models.CanvasDocuments
+                pipes: Models.Pipes
                 canvas: Models.Canvas
                 sessionId: root.sessionId
                 shared: root.shared

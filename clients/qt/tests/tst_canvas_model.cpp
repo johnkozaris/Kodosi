@@ -2,7 +2,7 @@
 #include "canvas/BrowserSurface.hpp"
 #include "canvas/ScreenVideo.hpp"
 #include "presentation/Link.hpp"
-#include "presentation/canvas/CanvasDocuments.hpp"
+#include "presentation/Pipes.hpp"
 #include "presentation/canvas/CanvasFiles.hpp"
 #include "presentation/canvas/CanvasModel.hpp"
 #include "presentation/settings/BrowserSettingsModel.hpp"
@@ -33,15 +33,15 @@ public:
     /// Answers the newest open pipe, and gives its connection.
     QString answerOpen()
     {
-        const auto open = last(u"document.open"_s);
+        const auto open = last(u"pipe.open"_s);
         const auto connection = open["pipe"_L1].toString();
         answer(open);
-        say(u"document.opened"_s, { { u"pipe"_s, connection } });
+        say(u"pipe.opened"_s, { { u"pipe"_s, connection } });
         return connection;
     }
     void frame(const QString& connection, int sequence, bool more, const QByteArray& data)
     {
-        say(u"document.frame"_s, { { u"pipe"_s, connection }, { u"sequence"_s, sequence }, { u"more"_s, more },
+        say(u"pipe.frame"_s, { { u"pipe"_s, connection }, { u"sequence"_s, sequence }, { u"more"_s, more },
                                      { u"data"_s, QString::fromLatin1(data.toBase64()) } });
     }
     /// The last message of a type that the app wrote into a pipe.
@@ -49,7 +49,7 @@ public:
     {
         QJsonObject newest;
         QString letters;
-        for (const auto& value : of(u"document.send"_s)) {
+        for (const auto& value : of(u"pipe.send"_s)) {
             letters += value["data"_L1].toString();
             if (value["more"_L1].toBool())
                 continue;
@@ -67,7 +67,7 @@ struct Fixture {
     kodosi::Links links;
     kodosi::CanvasModel canvas { commands, sessions, links };
     kodosi::CanvasFiles files { commands, sessions };
-    kodosi::CanvasDocuments documents { commands, commands, sessions };
+    kodosi::Pipes pipes { commands, commands, sessions };
 
     void show(int revision)
     {
@@ -211,10 +211,10 @@ private slots:
     void aDocumentGetsWholeFramesOfItsNewestConnectionOnly()
     {
         Fixture f;
-        QSignalSpy received(&f.documents, &kodosi::CanvasDocuments::received);
-        QSignalSpy closed(&f.documents, &kodosi::CanvasDocuments::closed);
-        const auto pipe = f.documents.open(test::id(1), u"/work/plan.docx"_s);
-        const auto opening = f.commands.last(u"document.open"_s);
+        QSignalSpy received(&f.pipes, &kodosi::Pipes::received);
+        QSignalSpy closed(&f.pipes, &kodosi::Pipes::closed);
+        const auto pipe = f.pipes.open(test::id(1), u"/work/plan.docx"_s);
+        const auto opening = f.commands.last(u"pipe.open"_s);
         const auto first = f.commands.answerOpen();
         f.commands.frame(first, 0, true, "Hel");
         QVERIFY(received.isEmpty());
@@ -222,11 +222,11 @@ private slots:
         QCOMPARE(received.takeFirst().at(1).toString(), QString::fromLatin1("Hello"_ba.toBase64()));
 
         f.commands.frame(first, 3, false, "after a gap");
-        QCOMPARE(f.commands.values.at(f.commands.values.size() - 2)["type"_L1].toString(), u"document.close"_s);
+        QCOMPARE(f.commands.values.at(f.commands.values.size() - 2)["type"_L1].toString(), u"pipe.close"_s);
         const auto second = f.commands.answerOpen();
         f.commands.frame(first, 0, false, "late");
-        f.commands.say(u"document.closed"_s, { { u"pipe"_s, first } });
-        f.documents.renewPipes();
+        f.commands.say(u"pipe.closed"_s, { { u"pipe"_s, first } });
+        f.pipes.renewPipes();
         f.commands.refuse(opening, u"Gone"_s);
         f.commands.lose(u"Unknown"_s);
         const auto third = f.commands.answerOpen();
@@ -235,8 +235,8 @@ private slots:
         f.commands.frame(third, 0, false, "again");
         QCOMPARE(received.takeFirst().at(1).toString(), QString::fromLatin1("again"_ba.toBase64()));
 
-        f.documents.send(pipe, QString(600 * 1024, u'A'));
-        const auto parts = f.commands.of(u"document.send"_s);
+        f.pipes.send(pipe, QString(600 * 1024, u'A'));
+        const auto parts = f.commands.of(u"pipe.send"_s);
         QCOMPARE(parts.size(), 2);
         QVERIFY(parts[0]["more"_L1].toBool() && !parts[1]["more"_L1].toBool());
         QCOMPARE(parts[0]["data"_L1].toString().size() % 4, 0);
@@ -246,19 +246,19 @@ private slots:
     {
         Fixture f;
         const auto decoder = std::make_shared<Decoder>();
-        const auto pipe = f.documents.openVideo(test::id(1), u"screen"_s, decoder);
-        const auto opening = f.commands.last(u"document.open"_s);
-        f.documents.renew(pipe);
+        const auto pipe = f.pipes.openVideo(test::id(1), u"screen"_s, decoder);
+        const auto opening = f.commands.last(u"pipe.open"_s);
+        f.pipes.renew(pipe);
         f.commands.answer(opening);
         QVERIFY(f.commands.watched.isEmpty());
         const auto connection = f.commands.answerOpen();
         QVERIFY(f.commands.watched.value(connection) == decoder);
         f.commands.code = KODOSI_FFI_BUSY;
-        f.documents.sendVideo(pipe, "move", true);
+        f.pipes.sendVideo(pipe, "move", true);
         f.commands.code = KODOSI_FFI_OK;
-        f.documents.sendVideo(pipe, "release", false);
-        QCOMPARE(f.commands.last(u"document.send"_s)["pipe"_L1].toString(), connection);
-        f.documents.close(pipe);
+        f.pipes.sendVideo(pipe, "release", false);
+        QCOMPARE(f.commands.last(u"pipe.send"_s)["pipe"_L1].toString(), connection);
+        f.pipes.close(pipe);
         QVERIFY(f.commands.watched.isEmpty());
     }
 
@@ -267,7 +267,7 @@ private slots:
         Fixture f;
         kodosi::ScreenVideo video;
         video.setSize(QSizeF(800, 500));
-        video.setDocuments(&f.documents);
+        video.setPipes(&f.pipes);
         video.setSessionId(test::id(1));
         video.setActive(true);
         const auto pipe = f.commands.answerOpen();
@@ -283,14 +283,14 @@ private slots:
 
         video.setShared(false);
         QVERIFY(f.commands.watched.isEmpty());
-        QCOMPARE(f.commands.values.last()["type"_L1].toString(), u"document.close"_s);
-        const auto opens = f.commands.count(u"document.open"_s);
+        QCOMPARE(f.commands.values.last()["type"_L1].toString(), u"pipe.close"_s);
+        const auto opens = f.commands.count(u"pipe.open"_s);
         video.setActive(false);
         video.setActive(true);
         video.retry();
-        QCOMPARE(f.commands.count(u"document.open"_s), opens);
+        QCOMPARE(f.commands.count(u"pipe.open"_s), opens);
         video.setShared(true);
-        QCOMPARE(f.commands.count(u"document.open"_s), opens + 1);
+        QCOMPARE(f.commands.count(u"pipe.open"_s), opens + 1);
     }
 
     void aPointerOfAnotherComputerNeverMakesAPictureWithoutBounds()

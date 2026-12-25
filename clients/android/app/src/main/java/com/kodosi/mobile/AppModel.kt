@@ -9,7 +9,6 @@ import com.kodosi.mobile.account.AccountStore
 import com.kodosi.mobile.account.AppLock
 import com.kodosi.mobile.account.SignIn
 import com.kodosi.mobile.canvas.CanvasStore
-import com.kodosi.mobile.canvas.files.DocumentLinks
 import com.kodosi.mobile.canvas.files.DocumentPages
 import com.kodosi.mobile.canvas.video.StreamingWifi
 import com.kodosi.mobile.canvas.video.VideoPipes
@@ -33,6 +32,7 @@ import com.kodosi.mobile.projects.ProjectStore
 import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.NativeRuntime
 import com.kodosi.mobile.runtime.NetworkWatch
+import com.kodosi.mobile.runtime.PipeLinks
 import com.kodosi.mobile.runtime.RuntimeEnvironment
 import com.kodosi.mobile.runtime.RuntimeEvent
 import com.kodosi.mobile.runtime.RuntimeEventFaults
@@ -103,7 +103,7 @@ class AppModel(
     val screen = ScreenReport(commands)
     val sessions = SessionStore(commands, screen)
     val visits = SessionVisits(commands, sessions, scope, words, notifications::showing)
-    val links = DocumentLinks(commands, scope)
+    val links = PipeLinks(commands, scope)
     val canvas = CanvasStore(commands, words, scope)
     val chats = ChatStore(commands, words, links, scope)
     val dosi = DosiStore(commands, scope)

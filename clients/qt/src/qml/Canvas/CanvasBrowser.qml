@@ -334,7 +334,7 @@ Item {
                 onPasteTooLarge: notice.show(false)
 
                 anchors.fill: parent
-                documents: Models.CanvasDocuments
+                pipes: Models.Pipes
                 canvas: Models.Canvas
                 sessionId: root.sessionId
                 offline: root.offline

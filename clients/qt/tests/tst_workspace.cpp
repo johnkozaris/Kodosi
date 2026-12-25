@@ -313,43 +313,12 @@ private slots:
         QCOMPARE(f.commands.count(u"sharing.answer"_s), 1);
     }
 
-    void aReceiptOfDosiNamesOnlyAFileOfItsOwnCanvas()
-    {
-        Fixture f;
-        const auto publish = [&](bool owner) {
-            const QJsonArray files { QJsonObject { { u"key"_s, u"/one/report.md"_s }, { u"name"_s, u"Report"_s } },
-                QJsonObject { { u"key"_s, u"/two/report.md"_s }, { u"name"_s, u"Report"_s } } };
-            f.commands.say(u"dosi.canvases"_s,
-                { { u"canvases"_s, QJsonArray { test::session(7, false, { { u"dosi"_s, true }, { u"isOwner"_s, owner },
-                                                    { u"canvas"_s, QJsonObject { { u"items"_s, files } } } }) } } });
-        };
-        const auto report = [&](const QString& id, const QString& key, const QString& computer = {}) {
-            f.sayItem(id, computer, { { u"kind"_s, u"tool"_s }, { u"action"_s, u"show"_s }, { u"status"_s, u"done"_s },
-                                       { u"target"_s, QJsonObject { { u"kind"_s, u"file"_s }, { u"value"_s, u"Report"_s },
-                                                          { u"canvas"_s, QJsonObject { { u"key"_s, key } } } } } });
-        };
-        const auto receipts = [&] {
-            QStringList keys;
-            for (const auto& row : f.workspace.dosi().thread()->values()) {
-                if (value(row, u"kind"_s) == "canvasFile"_L1)
-                    keys.append(value(row, u"key"_s));
-            }
-            return keys;
-        };
-        publish(true);
-        report(u"right"_s, u"/one/report.md"_s);
-        report(u"ambiguous"_s, u"Report"_s);
-        report(u"escape"_s, u"../report.md"_s);
-        report(u"elsewhere"_s, u"/one/report.md"_s, u"Laptop"_s);
-        QCOMPARE(receipts(), QStringList { u"/one/report.md"_s });
-        publish(false);
-        QVERIFY(receipts().isEmpty());
-    }
-
     void aPathInTheAnswerOfDosiOnAnotherComputerIsNotOpenedHere()
     {
         Fixture f;
         f.sayItem(u"elsewhere"_s, u"studio"_s, { { u"kind"_s, u"text"_s }, { u"text"_s, u"See /home/ana/plan.md"_s } });
+        f.commands.say(u"dosi.rows"_s,
+            { { u"from"_s, 0 }, { u"rows"_s, QJsonArray { QJsonObject { { u"kind"_s, u"item"_s }, { u"items"_s, QJsonArray { u"elsewhere"_s } } } } } });
         const auto computer = value(f.workspace.dosi().thread()->values().last(), u"computer"_s);
         const auto decision = kodosi::decideLink(u"/home/ana/plan.md"_s, computer);
         QCOMPARE(decision.action, kodosi::LinkDecision::Action::Refuse);

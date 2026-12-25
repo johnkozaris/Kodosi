@@ -4,11 +4,11 @@ import Foundation
 @MainActor
 public final class ChatStore {
     private let commands: CommandSink
-    private let links: DocumentLinks
+    private let links: PipeLinks
     private var chats: [String: SessionChat] = [:]
     private let pressure = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
 
-    public init(commands: CommandSink, links: DocumentLinks) {
+    public init(commands: CommandSink, links: PipeLinks) {
         self.commands = commands
         self.links = links
         pressure.setEventHandler { [weak self] in
@@ -50,7 +50,7 @@ public final class ChatStore {
         }
     }
 
-    func link(of session: String) -> DocumentLink {
+    func link(of session: String) -> PipeLink {
         links.link(to: "chat", of: session)
     }
 

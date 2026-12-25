@@ -479,6 +479,20 @@ impl Chat {
         (Some(started), items, earlier)
     }
 
+    /// All items that the person can see, also those that no app has read yet.
+    pub(crate) fn items(&self) -> Vec<&DosiItem> {
+        let Some(conversation) = &self.conversation else {
+            return Vec::new();
+        };
+        let unfinished = self
+            .remote()
+            .map_or_default(|remote| &remote.unfinished[..]);
+        let unfinished = unfinished
+            .iter()
+            .filter(|item| conversation.item(&item.id).is_none());
+        conversation.all().chain(unfinished).collect()
+    }
+
     pub(crate) fn page(&self, before: &str) -> DosiPage {
         self.conversation.as_ref().map_or_else(
             || DosiPage {
