@@ -40,7 +40,7 @@ import com.kodosi.mobile.ui.KodosiMenu
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.MessageComposer
 import com.kodosi.mobile.ui.compactWindow
-import com.kodosi.mobile.ui.rememberHideKeyboard
+import com.kodosi.mobile.ui.rememberLowerKeyboard
 
 @Composable
 internal fun DosiComposer(
@@ -54,7 +54,7 @@ internal fun DosiComposer(
 ) {
     val draft = model.dosi.draft
     val composing by typing.collectIsFocusedAsState()
-    val hideKeyboard = rememberHideKeyboard()
+    val lowerKeyboard = rememberLowerKeyboard()
     val compact = compactWindow()
     MessageComposer(
         draft.words,
@@ -71,7 +71,7 @@ internal fun DosiComposer(
         send = {
             if (!model.lock.locked.value && model.dosi.draft === draft) {
                 model.dosi.submit(model.account.state.value)
-                if (compact) hideKeyboard()
+                if (compact) lowerKeyboard()
             }
         },
         attachments = attachments.composer(

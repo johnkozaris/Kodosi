@@ -3,12 +3,8 @@ import QuartzCore
 import SwiftUI
 #if os(macOS)
     import AppKit
-
-    typealias LivePlatformView = NSView
 #else
     import UIKit
-
-    typealias LivePlatformView = UIView
 #endif
 
 enum LivePart: Hashable {
@@ -39,15 +35,14 @@ struct LiveText: View {
     }
 }
 
-private struct LivePage {
+private struct LivePage: LayerRepresentable {
     let reading: LiveReading
     let part: LivePart
     let look: LiveLook
     let font: KodosiFont.Native
     let caret: Bool
 
-    @MainActor
-    func show(in view: LiveTextView, _ environment: EnvironmentValues) {
+    func update(_ view: LiveTextView, _ environment: EnvironmentValues) {
         let theme = environment.theme
         let key = LiveTextView.Key(
             look: look, font: font, dark: theme.isDark, caret: caret ? (theme.motion.loops ? .typing : .steady) : nil,
@@ -60,18 +55,8 @@ private struct LivePage {
             )
         }
     }
-}
 
-#if os(macOS)
-    extension LivePage: NSViewRepresentable {
-        func makeNSView(context _: Context) -> LiveTextView {
-            LiveTextView()
-        }
-
-        func updateNSView(_ view: LiveTextView, context: Context) {
-            show(in: view, context.environment)
-        }
-
+    #if os(macOS)
         func sizeThatFits(_ proposal: ProposedViewSize, nsView: LiveTextView, context _: Context) -> CGSize? {
             nsView.fit(proposal.width)
         }
@@ -79,17 +64,7 @@ private struct LivePage {
         static func dismantleNSView(_ view: LiveTextView, coordinator _: ()) {
             view.leave()
         }
-    }
-#else
-    extension LivePage: UIViewRepresentable {
-        func makeUIView(context _: Context) -> LiveTextView {
-            LiveTextView()
-        }
-
-        func updateUIView(_ view: LiveTextView, context: Context) {
-            show(in: view, context.environment)
-        }
-
+    #else
         func sizeThatFits(_ proposal: ProposedViewSize, uiView: LiveTextView, context _: Context) -> CGSize? {
             uiView.fit(proposal.width)
         }
@@ -97,10 +72,10 @@ private struct LivePage {
         static func dismantleUIView(_ view: LiveTextView, coordinator _: ()) {
             view.leave()
         }
-    }
-#endif
+    #endif
+}
 
-final class LiveTextView: LivePlatformView {
+final class LiveTextView: LayerView {
     struct Key: Equatable {
         let look: LiveLook
         let font: KodosiFont.Native
@@ -121,70 +96,41 @@ final class LiveTextView: LivePlatformView {
     private var pen: LivePen?
     private var caretSpec: (cursor: Cursor, environment: EnvironmentValues)?
     private var used = CGSize.zero
+    /// The pixels of the screen that the lines are drawn for.
+    private var scale: CGFloat = 0
 
-    override init(frame: CGRect) {
+    required init(frame: CGRect) {
         super.init(frame: frame)
         room.lineFragmentPadding = 0
         layout.textContainer = room
         words.addTextLayoutManager(layout)
         #if os(macOS)
-            wantsLayer = true
             setAccessibilityElement(true)
             setAccessibilityRole(.staticText)
         #else
-            isUserInteractionEnabled = false
             backgroundColor = .clear
             isAccessibilityElement = true
             accessibilityTraits = [.staticText, .updatesFrequently]
-            registerForTraitChanges([UITraitDisplayScale.self]) { (view: LiveTextView, _: UITraitCollection) in
-                view.rescale()
-            }
         #endif
-    }
-
-    @available(*, unavailable)
-    required init?(coder _: NSCoder) {
-        fatalError("init(coder:) is not available")
+        scale = surface.scale
     }
 
     #if os(macOS)
-        override var isFlipped: Bool {
-            true
-        }
-
-        override func hitTest(_: NSPoint) -> NSView? {
-            nil
-        }
-
         override func accessibilityValue() -> Any? {
             words.textStorage?.string
-        }
-
-        override func viewDidChangeBackingProperties() {
-            super.viewDidChangeBackingProperties()
-            rescale()
-        }
-
-        private var scale: CGFloat {
-            window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
         }
     #else
         override var accessibilityLabel: String? {
             get { words.textStorage?.string }
             set {}
         }
-
-        private var scale: CGFloat {
-            let value = traitCollection.displayScale
-            if value > 0 {
-                return value
-            }
-            return max(window?.screen.scale ?? 2, 1)
-        }
     #endif
 
-    private var host: CALayer? {
-        layer
+    override func surfaceChanged() {
+        guard surface.scale != scale else { return }
+        scale = surface.scale
+        drawCaret()
+        lay(from: 0, tells: true)
     }
 
     func set(
@@ -359,10 +305,5 @@ final class LiveTextView: LivePlatformView {
         }
         place = CGPoint(x: (place.x * scale).rounded() / scale, y: (place.y * scale).rounded() / scale)
         caret.frame = CGRect(origin: place, size: Self.caretSize)
-    }
-
-    private func rescale() {
-        drawCaret()
-        lay(from: 0, tells: true)
     }
 }

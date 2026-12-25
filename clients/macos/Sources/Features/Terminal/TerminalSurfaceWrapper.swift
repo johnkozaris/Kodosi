@@ -20,12 +20,13 @@ struct TerminalSurfaceWrapper: View {
     let connection: TerminalConnection
     let isFocused: Bool
     let focusRequest: Int
+    let picks: Int
     let allowsInput: Bool
     let asksBeforeClipboardRead: Bool
     let otherComputer: String?
     let isSurfaceVisible: Bool
     let onFocus: () -> Void
-    /// `returning` says that the terminal takes keys again without the person doing anything here.
+    /// `returning` says that the terminal takes keys again without the person choosing it.
     let onFocusChange: (_ focused: Bool, _ returning: Bool) -> Void
     @Environment(\.theme) private var theme
     @Environment(\.terminalTileVisible) private var tileVisible
@@ -49,6 +50,7 @@ struct TerminalSurfaceWrapper: View {
             accessibilityIdentifier: "\(AccessibilityIdentifier.stageSession(sessionId)).terminal",
             shouldFocus: isFocused && interactionAllowed,
             focusRequest: focusRequest,
+            picks: picks,
             takesFocus: takesKeys,
             allowsFocus: interactionAllowed && isSurfaceVisible,
             allowsInput: inputAllowed,
@@ -56,7 +58,7 @@ struct TerminalSurfaceWrapper: View {
             otherComputer: otherComputer,
             isSurfaceVisible: isSurfaceVisible && stageVisible && tileVisible,
             onFocus: onFocus,
-            onFocusChange: { onFocusChange($0, false) },
+            onFocusChange: onFocusChange,
         )
         .background(theme.colors.terminal)
         .onChange(of: inputAllowed, initial: true) { _, enabled in

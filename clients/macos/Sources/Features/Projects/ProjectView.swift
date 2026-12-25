@@ -74,3 +74,33 @@ struct ProjectView: View {
             .accessibilityHidden(true)
     }
 }
+
+/// The part of the project that stands beside the conversation.
+private struct ProjectContentView: View {
+    @Environment(ProjectStore.self) private var projects
+    let projectId: String
+    let state: ProjectViewState
+    let workspace: ProjectWorkspace
+
+    var body: some View {
+        Group {
+            if workspace.part == .sessions {
+                ProjectSessions(projectId: projectId, workspace: workspace)
+            } else if projects.snapshots[projectId] == nil {
+                if let failure = state.readFailure {
+                    if !workspace.conversationVisible {
+                        ProjectRecovery(message: failure) { Task { await projects.read(projectId) } }
+                    }
+                } else {
+                    ProjectSkeleton()
+                }
+            } else if workspace.part == .tasks {
+                ProjectTasksView(projectId: projectId, state: state, workspace: workspace)
+            } else {
+                ProjectRepositoriesView(projectId: projectId, state: state, workspace: workspace)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .id(workspace.part)
+    }
+}

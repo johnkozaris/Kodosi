@@ -1,11 +1,6 @@
 import KodosiBridge
 import QuartzCore
 import SwiftUI
-#if os(macOS)
-    import AppKit
-#else
-    import UIKit
-#endif
 
 public struct DosiFace: View {
     public typealias Mood = DosiMood
@@ -123,17 +118,11 @@ private struct FacePose {
     }
 }
 
-private struct FaceSurface: Equatable {
-    let size: CGSize
-    let scale: CGFloat
-    let live: Bool
-}
-
 @MainActor
 private final class FaceRig {
     private struct State: Equatable {
         let art: FaceArt
-        let surface: FaceSurface
+        let surface: LayerView.Surface
     }
 
     private struct Frame {
@@ -161,7 +150,7 @@ private final class FaceRig {
         eyes.forEach(drift.addSublayer)
     }
 
-    func show(_ art: FaceArt, look: CGPoint, reacts: Int, on surface: FaceSurface, color: CGColor) {
+    func show(_ art: FaceArt, look: CGPoint, reacts: Int, on surface: LayerView.Surface, color: CGColor) {
         let size = surface.size
         let live = surface.live
         guard size.width > 0, size.height > 0 else { return }
@@ -337,137 +326,35 @@ private final class FaceRig {
     }
 }
 
-#if os(macOS)
-    private struct FaceHost: NSViewRepresentable {
-        let art: FaceArt
-        let look: CGPoint
-        let reacts: Int
+private struct FaceHost: LayerRepresentable {
+    let art: FaceArt
+    let look: CGPoint
+    let reacts: Int
 
-        func makeNSView(context _: Context) -> FaceView {
-            FaceView()
-        }
+    func update(_ view: FaceView, _ environment: EnvironmentValues) {
+        view.show(art, look: look, reacts: reacts, color: art.copper.resolve(in: environment).cgColor)
+    }
+}
 
-        func updateNSView(_ view: FaceView, context: Context) {
-            view.show(art, look: look, reacts: reacts, color: art.copper.resolve(in: context.environment).cgColor)
-        }
+private final class FaceView: LayerView {
+    private let rig = FaceRig()
+    private var shown: (art: FaceArt, look: CGPoint, reacts: Int, color: CGColor)?
+
+    required init(frame: CGRect) {
+        super.init(frame: frame)
+        host?.addSublayer(rig.root)
     }
 
-    private final class FaceView: NSView {
-        private let rig = FaceRig()
-        private var art: FaceArt?
-        private var look = CGPoint.zero
-        private var reacts = 0
-        private var color: CGColor?
-
-        override init(frame: NSRect) {
-            super.init(frame: frame)
-            wantsLayer = true
-            layer?.addSublayer(rig.root)
-        }
-
-        @available(*, unavailable)
-        required init?(coder _: NSCoder) {
-            fatalError("init(coder:) is not available")
-        }
-
-        override var isFlipped: Bool {
-            true
-        }
-
-        override func hitTest(_: NSPoint) -> NSView? {
-            nil
-        }
-
-        func show(_ art: FaceArt, look: CGPoint, reacts: Int, color: CGColor) {
-            self.art = art
-            self.look = look
-            self.reacts = reacts
-            self.color = color
-            refresh()
-        }
-
-        override func layout() {
-            super.layout()
-            refresh()
-        }
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            refresh()
-        }
-
-        override func viewDidChangeBackingProperties() {
-            super.viewDidChangeBackingProperties()
-            refresh()
-        }
-
-        private func refresh() {
-            guard let art, let color else { return }
-            let surface = FaceSurface(size: bounds.size, scale: window?.backingScaleFactor ?? 2, live: window != nil)
-            rig.show(art, look: look, reacts: reacts, on: surface, color: color)
-        }
-    }
-#else
-    private struct FaceHost: UIViewRepresentable {
-        let art: FaceArt
-        let look: CGPoint
-        let reacts: Int
-
-        func makeUIView(context _: Context) -> FaceView {
-            FaceView()
-        }
-
-        func updateUIView(_ view: FaceView, context: Context) {
-            view.show(art, look: look, reacts: reacts, color: art.copper.resolve(in: context.environment).cgColor)
-        }
+    func show(_ art: FaceArt, look: CGPoint, reacts: Int, color: CGColor) {
+        shown = (art, look, reacts, color)
+        surfaceChanged()
     }
 
-    private final class FaceView: UIView {
-        private let rig = FaceRig()
-        private var art: FaceArt?
-        private var look = CGPoint.zero
-        private var reacts = 0
-        private var color: CGColor?
-
-        override init(frame: CGRect) {
-            super.init(frame: frame)
-            isUserInteractionEnabled = false
-            layer.addSublayer(rig.root)
-            registerForTraitChanges([UITraitDisplayScale.self]) { (view: FaceView, _: UITraitCollection) in
-                view.refresh()
-            }
-        }
-
-        @available(*, unavailable)
-        required init?(coder _: NSCoder) {
-            fatalError("init(coder:) is not available")
-        }
-
-        func show(_ art: FaceArt, look: CGPoint, reacts: Int, color: CGColor) {
-            self.art = art
-            self.look = look
-            self.reacts = reacts
-            self.color = color
-            refresh()
-        }
-
-        override func layoutSubviews() {
-            super.layoutSubviews()
-            refresh()
-        }
-
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            refresh()
-        }
-
-        private func refresh() {
-            guard let art, let color else { return }
-            let surface = FaceSurface(size: bounds.size, scale: traitCollection.displayScale, live: window != nil)
-            rig.show(art, look: look, reacts: reacts, on: surface, color: color)
-        }
+    override func surfaceChanged() {
+        guard let shown else { return }
+        rig.show(shown.art, look: shown.look, reacts: shown.reacts, on: surface, color: shown.color)
     }
-#endif
+}
 
 public extension DosiMood {
     var label: String {

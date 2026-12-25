@@ -150,7 +150,7 @@ private fun ProjectRow(store: ProjectStore, selected: String?, enabled: Boolean,
     val state by store.state.collectAsStateWithLifecycle()
     if (state.projects.isEmpty() && selected == null) return
     val noProject = stringResource(R.string.no_project)
-    val name = selected?.let { store.project(it)?.name ?: stringResource(R.string.project_unavailable) } ?: noProject
+    val name = selected?.let { state.project(it)?.name ?: stringResource(R.string.project_unavailable) } ?: noProject
     val options = buildList {
         add("" to noProject)
         state.projects.forEach { add(it.id to it.name) }

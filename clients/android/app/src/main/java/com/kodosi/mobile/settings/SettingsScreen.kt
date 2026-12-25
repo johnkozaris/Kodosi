@@ -208,7 +208,7 @@ private fun AccountCard(displayName: String?, signOut: () -> Unit) {
     val name = displayName ?: stringResource(R.string.you)
     FlowRow(
         Modifier.fillMaxWidth().raised(colors, RoundedCornerShape(18.dp)).padding(16.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
         verticalArrangement = Arrangement.spacedBy(14.dp),
         itemVerticalAlignment = Alignment.CenterVertically
     ) {

@@ -2,36 +2,8 @@ import KodosiBridge
 import KodosiDesign
 import SwiftUI
 
-struct ProjectContentView: View {
-    @Environment(ProjectStore.self) private var projects
-    let projectId: String
-    let state: ProjectViewState
-    let workspace: ProjectWorkspace
-
-    var body: some View {
-        Group {
-            if workspace.part == .sessions {
-                ProjectSessions(projectId: projectId, workspace: workspace)
-            } else if projects.snapshots[projectId] == nil {
-                if let failure = state.readFailure {
-                    if !workspace.conversationVisible {
-                        ProjectRecovery(message: failure) { Task { await projects.read(projectId) } }
-                    }
-                } else {
-                    ProjectSkeleton()
-                }
-            } else if workspace.part == .tasks {
-                ProjectTasksView(projectId: projectId, state: state, workspace: workspace)
-            } else {
-                ProjectRepositoriesView(projectId: projectId, state: state, workspace: workspace)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .id(workspace.part)
-    }
-}
-
-private struct ProjectSessions: View {
+/// The sessions of a project as tabs, and under them the open one or a card for each.
+struct ProjectSessions: View {
     @Environment(AppDependencies.self) private var deps
     @Environment(\.theme) private var theme
     @AppStorage(SummaryFirst.storageKey) private var summaryFirst = false

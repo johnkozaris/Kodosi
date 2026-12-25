@@ -101,4 +101,6 @@ data class ProjectsState(
     val snapshots: Map<String, ProjectSnapshot> = emptyMap()
 ) {
     val badge: Int get() = invitations.size + projects.count { it.unread }
+
+    fun project(id: String): Project? = projects.firstOrNull { it.id == id }
 }

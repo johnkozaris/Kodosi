@@ -7,6 +7,7 @@ import android.view.View
 import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
+import android.view.inputmethod.InputMethodManager
 import com.kodosi.mobile.ui.TypedKeys
 import kotlin.math.min
 
@@ -29,14 +30,21 @@ internal class TerminalKeyboard(
     private val accents = TypedKeys()
     private var issuedEditor = 0L
     private var activeEditor = 0L
+    private var ended = false
     private var composing = ""
 
     /** The person types elsewhere now, so nothing half typed goes on. */
     fun end() {
+        ended = true
         activeEditor = ++issuedEditor
         composing = ""
         accents.forget()
         control = false
+    }
+
+    /** Android goes on with the ended editor when the view had lost the focus and its window had not. */
+    fun resume() {
+        if (ended) view.context.getSystemService(InputMethodManager::class.java)?.restartInput(view)
     }
 
     fun press(key: TerminalKernel.Key) {
@@ -69,6 +77,7 @@ internal class TerminalKeyboard(
             InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         attributes.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_EXTRACT_UI or
             EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or EditorInfo.IME_ACTION_NONE
+        ended = false
         return Editor(++issuedEditor)
     }
 

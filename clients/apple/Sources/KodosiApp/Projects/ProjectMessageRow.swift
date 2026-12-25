@@ -43,7 +43,8 @@ struct ProjectMessageRow: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if ProjectDates.startsDay(message, after: previous), let date {
+            // The day of the first message stands in the head of the page.
+            if let previous, ProjectDates.startsDay(message, after: previous), let date {
                 DayDivider(date: date)
             }
             Group {

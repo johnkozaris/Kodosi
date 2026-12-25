@@ -39,9 +39,9 @@ public enum ProjectDates {
         return date.timeIntervalSince(before) > 300 || !Calendar.current.isDate(date, inSameDayAs: before)
     }
 
-    public static func startsDay(_ message: ProjectMessage, after previous: ProjectMessage?) -> Bool {
+    public static func startsDay(_ message: ProjectMessage, after previous: ProjectMessage) -> Bool {
         guard let date = parse(message.createdAt) else { return false }
-        guard let previous, let before = parse(previous.createdAt) else { return true }
+        guard let before = parse(previous.createdAt) else { return true }
         return !Calendar.current.isDate(date, inSameDayAs: before)
     }
 }

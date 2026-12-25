@@ -20,8 +20,9 @@ public struct DosiThread: View {
     @State private var query = ""
     @State private var match: FindSelection?
     @State private var following = true
-    @State private var restoringEarlier = false
     @State private var position = ScrollPosition(edge: .bottom)
+    /// The search whose found line has come into sight.
+    @State private var reached: String?
     @State private var thinking = false
 
     private static let row = AnyTransition.asymmetric(
@@ -48,83 +49,70 @@ public struct DosiThread: View {
         let rows = DosiRow.visible(in: place.dosi)
         let hits = finding && !query.isEmpty ? rows.flatMap { $0.matches(query, in: onScreen ? place.dosi : nil) } : []
         let hit = FindSelection(hits, query: query, keeping: match)?.hit
-        ScrollViewReader { proxy in
-            VStack(spacing: 0) {
-                if finding {
-                    FindBar(query: $query, hits: hits, selection: $match, close: { finding = false })
-                }
-                SteadyScrollView(page: welcome ? .center : .bottom) {
-                    VStack(spacing: 0) {
-                        if welcome {
-                            DosiWelcome(listening: listening).transition(.opacity)
-                        }
-                        lines(rows, hit: hit)
-                        Color.clear.frame(height: 1).id("latest")
+        let found = hit.map { "\($0.row):\($0.target):\(query)" }
+        VStack(spacing: 0) {
+            if finding {
+                FindBar(query: $query, hits: hits, selection: $match, close: { finding = false })
+            }
+            SteadyScrollView(page: welcome ? .center : .bottom) {
+                VStack(spacing: 0) {
+                    if welcome {
+                        DosiWelcome(listening: listening).transition(.opacity)
                     }
-                    .animation(theme.motion.fade, value: welcome)
+                    lines(rows, hit: hit, found: found)
                 }
-                .environment(\.findHit, hit)
-                .environment(\.lastDosiReply, items.last(where: \.isReply)?.id)
-                .showsMessageWords()
-                .environment(\.messageBox, place.dosi)
-                .followsEnd($following, position: $position, holding: $finding, marker: proxy) {
-                    if restoringEarlier { restoringEarlier = false }
-                }
-                .onDisappear { restoringEarlier = false }
-                .onChange(of: finding) { restoringEarlier = false }
-                .onChange(of: hit) { _, selected in
-                    if let selected {
-                        following = false; proxy.scrollTo(selected.row, anchor: .center)
-                    }
-                }
-                .onChange(of: items.last(where: \.isPerson)?.id) { before, next in
-                    if next != nil, before != nil, following, !finding {
-                        proxy.scrollTo("latest", anchor: .bottom)
-                    }
-                }
-                .scrollDismissesKeyboard(.interactively)
-                .task(id: place.dosi.status.pending) { await showThinking() }
-                .onChange(of: place.dosi.snapshot?.conversation?.id) { _, _ in
-                    restoringEarlier = false
-                    following = true
-                }
-                .overlay(alignment: .bottom) {
-                    ZStack {
-                        if !following, !items.isEmpty {
-                            LatestKey {
-                                restoringEarlier = false
-                                following = true
-                                withAnimation(theme.motion.soft) { proxy.scrollTo("latest", anchor: .bottom) }
-                            }
+                .animation(theme.motion.fade, value: welcome)
+            }
+            .environment(\.findHit, hit)
+            .environment(\.lastDosiReply, items.last(where: \.isReply)?.id)
+            .showsMessageWords()
+            .environment(\.messageBox, place.dosi)
+            .followsEnd($following, position: $position, holding: $finding)
+            .onChange(of: found) {
+                if found != nil { following = false } else { reached = nil }
+            }
+            .onChange(of: items.last(where: \.isPerson)?.id) { before, next in
+                if next != nil, before != nil, following, !finding { position.scrollTo(edge: .bottom) }
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .task(id: place.dosi.status.pending) { await showThinking() }
+            .onChange(of: place.dosi.snapshot?.conversation?.id) { following = true }
+            .overlay(alignment: .bottom) {
+                ZStack {
+                    if !following, !items.isEmpty {
+                        LatestKey {
+                            following = true
+                            withAnimation(theme.motion.soft) { position.scrollTo(edge: .bottom) }
                         }
                     }
-                    .animation(theme.motion.spring, value: following)
                 }
+                .animation(theme.motion.spring, value: following)
             }
         }
     }
 
-    private func lines(_ rows: [DosiRow], hit: FindHit?) -> some View {
+    private func lines(_ rows: [DosiRow], hit: FindHit?, found: String?) -> some View {
         let live = place.dosi.status.turn
         // The keys of these replies stand in a line of their own below them.
         let withFooter = Set(rows.compactMap { row -> String? in
             if case let .footer(_, itemId) = row.kind { itemId } else { nil }
         })
-        return LazyVStack(alignment: .leading, spacing: 0) {
-            if place.dosi.earlier, let first = place.dosi.items.first {
-                EarlierKey(loading: place.dosi.loadingEarlier, identifier: "dosi.earlier") { showEarlier(than: first.id) }
-                    .padding(.bottom, 4)
-            }
-            ForEach(rows) { row in
-                DosiRowView(row: row, live: live, deferFooter: withFooter.contains(row.id),
-                            find: { finding = true }, hold: { following = false })
-                    .equatable()
-                    .overlay {
-                        if hit?.row == row.id {
-                            RoundedRectangle(cornerRadius: Radius.sm).strokeBorder(theme.colors.accent, lineWidth: 1).allowsHitTesting(false)
-                        }
-                    }
-                    .id(row.id).transition(Self.row)
+        return VStack(alignment: .leading, spacing: 0) {
+            // Each row is a part of its own, so earlier ones that come in above change none of them.
+            ConversationPage(parts: ConversationPart.parts(rows) { _ in true }, following: following && !finding, position: $position,
+                             found: hit?.row, arrives: Self.row)
+            {
+                if place.dosi.earlier {
+                    EarlierKey(loading: place.dosi.loadingEarlier, identifier: "dosi.earlier", action: showEarlier).padding(.bottom, 4)
+                }
+            } content: { part in
+                ForEach(part.rows) { row in
+                    DosiRowView(row: row, live: live, deferFooter: withFooter.contains(row.id),
+                                find: { finding = true }, hold: { following = false })
+                        .equatable()
+                        .foundOutline(hit?.row == row.id)
+                }
+                .keepsFoundLine(in: part.id, token: part.id == hit?.row ? found : nil, reached: $reached, position: $position)
             }
             if thinking, place.dosi.status.pending, !welcome {
                 DosiTurnRow(turn: "", starts: starts, live: "") { DosiThinking() }
@@ -134,26 +122,14 @@ public struct DosiThread: View {
                 DosiAway(line: place.dosi.status.line).padding(.top, 12).transition(AnyTransition.rise)
             }
         }
-        .scrollTargetLayout()
         .padding(.horizontal, 14).padding(.top, welcome ? 0 : 10).padding(.bottom, welcome ? 0 : 8)
         .animation(theme.motion.spring, value: rows.last?.id)
         .animation(theme.motion.spring, value: place.dosi.status.pending)
     }
 
-    /// Loads what was said before, and keeps the line that was the first one where the person reads it.
-    private func showEarlier(than anchor: String) {
+    private func showEarlier() {
         following = false
-        restoringEarlier = true
-        Task {
-            defer { restoringEarlier = false }
-            guard await (try? place.dosi.loadEarlier()) != nil, restoringEarlier, !following, !finding,
-                  place.dosi.items.first?.id != anchor else { return }
-            if let row = DosiRow.visible(in: place.dosi).first(where: { $0.holds(anchor) }) {
-                withTransaction(\.disablesAnimations, true) {
-                    position.scrollTo(id: row.id, anchor: .top)
-                }
-            }
-        }
+        Task { _ = try? await place.dosi.loadEarlier() }
     }
 
     /// An answer that comes at once needs no sign that Dosi thinks.

@@ -48,7 +48,7 @@ fun ProjectInfo(model: AppModel, projectId: String, left: () -> Unit) {
     val state by model.projects.state.collectAsStateWithLifecycle()
     val account by model.account.state.collectAsStateWithLifecycle()
     val people by model.people.state.collectAsStateWithLifecycle()
-    val project = model.projects.project(projectId)
+    val project = state.project(projectId)
     val owner = project != null && project.ownerUserId == account.userId
     var prompt by remember(projectId, owner) { mutableStateOf<ProjectPrompt?>(null) }
     // Whom the owner invited since this page opened.

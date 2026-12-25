@@ -24,15 +24,6 @@ struct DosiRow: Identifiable, Equatable {
         }
     }
 
-    func holds(_ item: String) -> Bool {
-        switch kind {
-        case .divider, .footer: false
-        case let .item(own): own.id == item
-        case let .work(run, _): run.contains { $0.id == item }
-        case let .file(first, _, steps): first.id == item || steps.contains { $0.id == item }
-        }
-    }
-
     @MainActor func matches(_ query: String, in dosi: DosiStore?) -> [FindHit] {
         switch kind {
         case .divider, .footer:

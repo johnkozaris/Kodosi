@@ -300,14 +300,13 @@ private struct FollowsEnd: ViewModifier {
     @Binding var position: ScrollPosition
     @Binding var holding: Bool
     let atEnd: Binding<Bool>?
-    let marker: ScrollViewProxy?
-    let onScroll: () -> Void
     @State private var phase = ScrollPhase.idle
     @State private var snapScheduled = false
     @State private var endUpdate = EndUpdate()
     @State private var place = PagePlace()
 
-    /// Lazy layout can move off the end and back in one pass. Publish only its final position.
+    /// When a part above gets another height, the page is higher at once and moves along one step later. In between its end seems
+    /// far away, and the key "Latest" would come and go. Publish only where the page comes to rest.
     @MainActor
     private final class EndUpdate {
         private var pending: Bool?
@@ -331,10 +330,8 @@ private struct FollowsEnd: ViewModifier {
         content
             .environment(\.pagePlace, place)
             .scrollPosition($position)
-            .defaultScrollAnchor(.bottomLeading, for: .initialOffset)
+            .defaultScrollAnchor(following ? .bottomLeading : nil, for: .initialOffset)
             .defaultScrollAnchor(following && !holding ? .bottomLeading : nil, for: .sizeChanges)
-            // SwiftUI holds on to the first offset, the end, until something scrolls. What a person opens there would jump away.
-            .onAppear(perform: scheduleSnap)
             .onChange(of: onScreen) { _, shown in
                 if shown { scheduleSnap() }
             }
@@ -350,9 +347,12 @@ private struct FollowsEnd: ViewModifier {
                 let visible = max(0, new.containerSize.height - new.contentInsets.top - new.contentInsets.bottom)
                 let end = max(0, new.contentSize.height - visible)
                 let offset = new.contentOffset.y + new.contentInsets.top
-                #if os(macOS)
+                // How far somebody scrolled. The page also moves itself, and knows its place then.
+                var movedUp: CGFloat = 0
+                if offset != old.contentOffset.y + old.contentInsets.top {
+                    movedUp = place.top - offset
                     place.top = offset
-                #endif
+                }
                 let fits = visible > 0 && new.contentSize.height <= visible
                 let nearEnd = fits || offset >= end - 40
                 if let atEnd { endUpdate.set(nearEnd, on: atEnd) }
@@ -363,10 +363,8 @@ private struct FollowsEnd: ViewModifier {
                 let sizeChanged = new.contentSize != old.contentSize
                     || new.containerSize != old.containerSize
                     || new.contentInsets != old.contentInsets
-                let movedUp = old.contentOffset.y - new.contentOffset.y
                 let userScrolling = phase == .tracking || phase == .interacting || phase == .decelerating
                 let reading = userScrolling || (!sizeChanged && position.isPositionedByUser)
-                if reading, !sizeChanged, abs(movedUp) > Self.leaves(phase) { onScroll() }
                 if reading, movedUp > Self.leaves(phase) {
                     if following {
                         following = false
@@ -375,7 +373,7 @@ private struct FollowsEnd: ViewModifier {
                     if following, !holding, phase == .idle, abs(offset - end) > 0.5 {
                         scheduleSnap()
                     }
-                } else if nearEnd, new.contentOffset.y >= old.contentOffset.y,
+                } else if nearEnd, movedUp < -0.5,
                           !holding || phase == .interacting || phase == .decelerating
                 {
                     if !following {
@@ -383,10 +381,7 @@ private struct FollowsEnd: ViewModifier {
                     }
                 }
             }
-            .onScrollPhaseChange { _, new in
-                phase = new
-                if new == .tracking || new == .interacting { onScroll() }
-            }
+            .onScrollPhaseChange { _, new in phase = new }
     }
 
     private func scheduleSnap() {
@@ -396,7 +391,6 @@ private struct FollowsEnd: ViewModifier {
             snapScheduled = false
             guard following, !holding, phase == .idle else { return }
             withTransaction(\.disablesAnimations, true) {
-                marker?.scrollTo("latest", anchor: .bottom)
                 position.scrollTo(edge: .bottom)
             }
         }
@@ -417,12 +411,11 @@ private struct FollowsEnd: ViewModifier {
 }
 
 public extension View {
-    /// `marker` finds the row "latest" behind a lazy list, whose end can lie elsewhere as its height becomes known.
     func followsEnd(
         _ following: Binding<Bool>, position: Binding<ScrollPosition>, holding: Binding<Bool> = .constant(false),
-        atEnd: Binding<Bool>? = nil, marker: ScrollViewProxy? = nil, onScroll: @escaping () -> Void = {},
+        atEnd: Binding<Bool>? = nil,
     ) -> some View {
-        modifier(FollowsEnd(following: following, position: position, holding: holding, atEnd: atEnd, marker: marker, onScroll: onScroll))
+        modifier(FollowsEnd(following: following, position: position, holding: holding, atEnd: atEnd))
     }
 }
 

@@ -54,6 +54,7 @@ import com.kodosi.mobile.ui.WhileResumed
 import com.kodosi.mobile.ui.compactIme
 import com.kodosi.mobile.ui.compactWindow
 import com.kodosi.mobile.ui.rememberHideKeyboard
+import com.kodosi.mobile.ui.rememberLowerKeyboard
 
 @Composable
 fun SessionChatView(
@@ -78,6 +79,7 @@ fun SessionChatView(
     val draft = chat.field(view)
     val haptics = LocalHapticFeedback.current
     val hideKeyboard = rememberHideKeyboard()
+    val lowerKeyboard = rememberLowerKeyboard()
     val target = view.target
     val destination = target?.destination
     var previous by rememberSaveable { mutableStateOf(destination) }
@@ -113,7 +115,7 @@ fun SessionChatView(
         chat.submitted.collect { sentTo ->
             if (sentTo == destination && chat.view.value.chat?.destination == sentTo) {
                 left()
-                if (compact && chat.field().text.isEmpty()) hideKeyboard()
+                if (compact && chat.field().text.isEmpty()) lowerKeyboard()
             }
         }
     }
