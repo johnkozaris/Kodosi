@@ -297,10 +297,11 @@ Each host starts a fresh provider conversation on the next turn after eight hour
 provider work or after 4 a.m. local time. It carries over memory and recent messages. An
 answer in progress finishes first. Sleeping through several nights causes a single restart.
 
-The runtime groups Dosi's work, replies, unanswered questions and canvas files for all viewers.
-A viewer resolves files on its own available canvases and passes only item metadata to the
-grouping function. The result refers to the original items by position, so search, live text and
-file actions keep their identities. Date labels, menus and other presentation stay native.
+The runtime lays the conversation out in lines for every app
+([rows.rs](../runtime/src/dosi/rows.rs)): replies, work, files and unanswered questions. A line
+names its items by their ID, and says what of them is on Dosi's canvas now. Only the lines that
+change go out again, so an answer that grows sends none. Date labels, menus and other presentation
+stay native.
 
 Beside the conversation the runtime tells how Dosi is, in one small value
 ([status.rs](../runtime/src/dosi/status.rs)): the turn that runs, the face, the line beside it, the

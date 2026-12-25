@@ -5,7 +5,7 @@
 use crate::{
     dosi::{
         DosiAction::{self, *},
-        DosiBody, DosiItem, DosiTargetKind, DosiToolStatus, DosiWords,
+        DosiBody, DosiItem, DosiTarget, DosiTargetKind, DosiToolStatus, DosiWords,
     },
     text::{Arg, Text, language},
 };
@@ -152,10 +152,10 @@ fn said(action: DosiAction, running: bool, line: Option<&str>) -> Text {
 /// One line for the steps of a running row, such as "reading notes.md, plan.md +2".
 pub(crate) fn doing<'a>(
     mut actions: impl Iterator<Item = DosiAction>,
-    targets: impl Iterator<Item = &'a (DosiTargetKind, String)>,
+    targets: impl Iterator<Item = &'a DosiTarget>,
 ) -> String {
     let mut names = Vec::new();
-    for name in targets.filter_map(|(kind, name)| place(*kind, name)) {
+    for name in targets.filter_map(|target| place(target.kind, &target.value)) {
         if !names.contains(&name) {
             names.push(name);
         }

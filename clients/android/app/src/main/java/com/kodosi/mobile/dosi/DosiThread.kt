@@ -90,10 +90,9 @@ internal fun DosiThread(
 ) {
     val keysAt = remember(rows) { state.keysAt(rows) }
 
-    fun openConfirmed(item: DosiItem, displayed: DosiCanvasTarget?) {
+    fun openConfirmed(item: DosiItem, displayed: DosiLine.Place) {
         val latest = model.dosi.state.value
-        val receipt = latest.items.singleOrNull { it.id == item.id } ?: return
-        if (displayed == null || latest.canvasShowing(receipt) != displayed) return
+        if (latest.canvasShowing(item) != displayed) return
         latest.canvases.singleOrNull { it.id == displayed.session }?.let { canvas(it, displayed.key) }
     }
     LazyColumn(
@@ -184,7 +183,7 @@ internal fun DosiThread(
 /** A file that Dosi put on the canvas. */
 @Composable
 private fun ShownFile(row: DosiRow.File, hold: () -> Unit, reveal: Boolean, open: () -> Unit) {
-    val name = row.shown.fileName ?: return
+    val name = row.shown.name ?: return
     val outputs = remember(row.items) {
         row.items.mapNotNull { (it.body as? DosiBody.Tool)?.output?.takeIf(String::isNotBlank) }
     }

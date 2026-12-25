@@ -117,13 +117,14 @@ private val Openable = setOf(
 )
 
 /** A stretch of work, sorted by what its parts show. */
-private class WorkParts(items: List<DosiItem>, plan: DosiWorkPlan) {
+private class WorkParts(items: List<DosiItem>, plan: DosiLine.Work) {
+    private fun tool(id: String) = items.firstOrNull { it.id == id }?.body as? DosiBody.Tool
     val tools = items.filter { it.body is DosiBody.Tool }
     val reasoning = items.mapNotNull { (it.body as? DosiBody.Reasoning)?.text?.takeIf(String::isNotBlank) }
     val decisions = items.mapNotNull { it.body as? DosiBody.Question }.filter { it.answer != null }
-    val edits = plan.edits.mapNotNull { items[it].body as? DosiBody.Tool }
-    val touched = plan.touched.mapNotNull { (items[it].body as? DosiBody.Tool)?.target }
-    val marks = plan.marks.mapNotNull { (items[it].body as? DosiBody.Tool)?.target }
+    val edits = plan.edits.mapNotNull(::tool)
+    val touched = plan.touched.mapNotNull { tool(it)?.target }
+    val marks = plan.marks.mapNotNull { tool(it)?.target }
     val rail = items.filter { it.body is DosiBody.Tool || it.body is DosiBody.Text || it.body is DosiBody.Question }
     val hasChips = plan.failed > 0 || reasoning.isNotEmpty() || touched.isNotEmpty() || decisions.isNotEmpty() ||
         edits.isNotEmpty()
@@ -201,7 +202,7 @@ internal fun DosiWork(
 }
 
 @Composable
-private fun WorkHeader(trail: TrailState, plan: DosiWorkPlan, parts: WorkParts, names: WorkNames) {
+private fun WorkHeader(trail: TrailState, plan: DosiLine.Work, parts: WorkParts, names: WorkNames) {
     val colors = KodosiTheme.colors
     TrailHeader(trail, plan.failed, if (plan.running) 0L else plan.seconds * 1000L) {
         if (parts.marks.isNotEmpty()) {

@@ -152,6 +152,10 @@ impl Conversation {
             .filter(move |entry| !entry.ask().is_some_and(withdrawn) && !blank_reply(&entry.item))
     }
 
+    pub(super) fn all(&self) -> impl DoubleEndedIterator<Item = &DosiItem> {
+        self.shown().map(|entry| &entry.item)
+    }
+
     pub(super) fn items(&self) -> impl DoubleEndedIterator<Item = &DosiItem> {
         self.shown()
             .filter(|entry| matches!(entry.delivery, Delivery::Sent))
@@ -160,7 +164,7 @@ impl Conversation {
 
     /// The newest item that the person sees.
     pub(super) fn last(&self) -> Option<&DosiItem> {
-        self.shown().next_back().map(|entry| &entry.item)
+        self.all().next_back()
     }
 
     pub(super) fn open_questions(&self) -> usize {
