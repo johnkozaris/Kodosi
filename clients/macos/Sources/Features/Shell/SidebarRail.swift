@@ -15,55 +15,15 @@ struct SidebarRail: View {
             IconButton(title: "Show sidebar", symbol: .sidebar, identifier: "sidebar.toggle") {
                 deps.workbench.sidebar.collapsed.toggle()
             }
-            Button { deps.openLauncher() } label: {
-                Image(icon: .add).font(.system(size: 14, weight: .bold)).foregroundStyle(theme.colors.onAccent)
-                    .frame(width: 34, height: 34)
-                    .background { BezelBackground(shape: RoundedRectangle(cornerRadius: Radius.md, style: .continuous), fill: theme.colors.accent) }
-            }
-            .buttonStyle(PressScaleStyle())
-            .fold(FoldPart.newTerminal)
-            .tip("New").accessibilityLabel(Text("New")).accessibilityIdentifier("sidebar.newSession")
+            newKey
             SteadyScrollView {
                 VStack(spacing: 6) {
-                    ForEach(deps.projects.entries) { project in
-                        railItem(selected: selection == .project(project.id), help: project.name,
-                                 identifier: "projects.project.\(AccessibilityIdentifier.token(project.id))")
-                        {
-                            deps.openProject(project)
-                        } content: {
-                            ProjectSigil(key: project.id, size: 26)
-                                .fold(.project(project.id), at: .rail)
-                                .overlay(alignment: .topTrailing) {
-                                    if project.unread {
-                                        Circle().fill(theme.colors.accent).frame(width: 8, height: 8)
-                                            .overlay { Circle().stroke(theme.colors.ground, lineWidth: 1.5) }.offset(x: 3, y: -3)
-                                            .transition(AnyTransition.pop)
-                                    }
-                                }
-                                .animation(theme.motion.snappy, value: project.unread)
-                        }
-                    }
+                    ForEach(deps.projects.entries) { project in item(project) }
                     if !deps.projects.entries.isEmpty, !deps.sessions.computers.isEmpty {
                         Capsule().fill(theme.colors.hairline.mix(with: theme.colors.ground, by: 0.3)).frame(width: 18, height: 1).padding(.vertical, 4)
                     }
                     ForEach(deps.sidebarListing.ids, id: \.self) { id in
-                        OneSession(id) { session in
-                            railItem(selected: selection == .session(id), help: session.name,
-                                     identifier: AccessibilityIdentifier.sidebarSession(id))
-                            {
-                                deps.opener.open(id)
-                            } content: {
-                                AgentMark(session: session, size: 26, activity: deps.activity(of: session))
-                                    .fold(.session(id), at: .rail)
-                                    .overlay(alignment: .topTrailing) {
-                                        if let sign = session.sign {
-                                            StatusSign(form: sign, size: 9, backing: theme.colors.ground).offset(x: 5, y: -5)
-                                                .transition(AnyTransition.pop)
-                                        }
-                                    }
-                                    .animation(theme.motion.snappy, value: session.sign)
-                            }
-                        }
+                        OneSession(id) { session in item(session) }
                     }
                 }
                 .padding(.vertical, 6)
@@ -80,6 +40,54 @@ struct SidebarRail: View {
             .padding(.bottom, 12)
         }
         .frame(maxWidth: .infinity)
+    }
+
+    private var newKey: some View {
+        Button { deps.openLauncher() } label: {
+            Image(icon: .add).font(.system(size: 14, weight: .bold)).foregroundStyle(theme.colors.onAccent)
+                .frame(width: 34, height: 34)
+                .background { BezelBackground(shape: RoundedRectangle(cornerRadius: Radius.md, style: .continuous), fill: theme.colors.accent) }
+        }
+        .buttonStyle(PressScaleStyle())
+        .fold(FoldPart.newTerminal)
+        .tip("New").accessibilityLabel(Text("New")).accessibilityIdentifier("sidebar.newSession")
+    }
+
+    private func item(_ project: ProjectEntry) -> some View {
+        railItem(selected: selection == .project(project.id), help: project.name,
+                 identifier: "projects.project.\(AccessibilityIdentifier.token(project.id))")
+        {
+            deps.openProject(project)
+        } content: {
+            ProjectSigil(key: project.id, size: 26)
+                .fold(.project(project.id), at: .rail)
+                .overlay(alignment: .topTrailing) {
+                    if project.unread {
+                        Circle().fill(theme.colors.accent).frame(width: 8, height: 8)
+                            .overlay { Circle().stroke(theme.colors.ground, lineWidth: 1.5) }.offset(x: 3, y: -3)
+                            .transition(AnyTransition.pop)
+                    }
+                }
+                .animation(theme.motion.snappy, value: project.unread)
+        }
+    }
+
+    private func item(_ session: RuntimeSession) -> some View {
+        railItem(selected: selection == .session(session.id), help: session.name,
+                 identifier: AccessibilityIdentifier.sidebarSession(session.id))
+        {
+            deps.opener.open(session.id)
+        } content: {
+            AgentMark(session: session, size: 26, activity: deps.activity(of: session))
+                .fold(.session(session.id), at: .rail)
+                .overlay(alignment: .topTrailing) {
+                    if let sign = session.sign {
+                        StatusSign(form: sign, size: 9, backing: theme.colors.ground).offset(x: 5, y: -5)
+                            .transition(AnyTransition.pop)
+                    }
+                }
+                .animation(theme.motion.snappy, value: session.sign)
+        }
     }
 
     private func railItem(

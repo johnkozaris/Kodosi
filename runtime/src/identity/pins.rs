@@ -89,6 +89,13 @@ pub(crate) enum Anchor<'a> {
     Root(&'a Root),
 }
 
+/// Whether a signed list that has run out still says which devices belong to a person.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ended {
+    Counts,
+    Refused,
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct VerifiedIdentity {
     pub generation: u64,
@@ -184,6 +191,15 @@ impl Pins {
         self.save(pins)
     }
 
+    fn keep(&mut self, user_id: &str, pin: Pin) -> Result<()> {
+        if self.pins.get(user_id) == Some(&pin) {
+            return Ok(());
+        }
+        let mut pins = self.pins.clone();
+        pins.insert(user_id.to_owned(), pin);
+        self.save(pins)
+    }
+
     fn save(&mut self, pins: BTreeMap<String, Pin>) -> Result<()> {
         let stored = StoredPins { version: 1, pins };
         write_private(&self.path, &serde_json::to_vec(&stored)?)?;
@@ -197,7 +213,9 @@ impl Pins {
         anchor: Anchor<'_>,
         now_ms: u64,
     ) -> Result<VerifiedIdentity> {
-        self.verify_current(bundle, anchor, now_ms, false, true)
+        let (pin, verified) = self.check(bundle, anchor, now_ms, Ended::Refused)?;
+        self.keep(&bundle.user_id, pin)?;
+        Ok(verified)
     }
 
     pub(crate) fn verify_for_renewal(
@@ -205,7 +223,9 @@ impl Pins {
         bundle: &IdentityBundle,
         now_ms: u64,
     ) -> Result<VerifiedIdentity> {
-        self.verify_current(bundle, Anchor::Pinned, now_ms, true, true)
+        let (pin, verified) = self.check(bundle, Anchor::Pinned, now_ms, Ended::Counts)?;
+        self.keep(&bundle.user_id, pin)?;
+        Ok(verified)
     }
 
     pub(crate) fn historical(
@@ -216,9 +236,11 @@ impl Pins {
     ) -> Result<VerifiedIdentity> {
         let mut history = Self::default();
         if let Some((older, at)) = previous {
-            history.verify_current(older, Anchor::Root(root), at, true, false)?;
+            let (pin, _) = history.check(older, Anchor::Root(root), at, Ended::Counts)?;
+            history.pins.insert(older.user_id.clone(), pin);
         }
-        history.verify_current(bundle, Anchor::Root(root), at_ms, false, false)
+        let (_, verified) = history.check(bundle, Anchor::Root(root), at_ms, Ended::Refused)?;
+        Ok(verified)
     }
 
     /// Someone who leaves signs with the devices that the group last knew. Their list can have run
@@ -228,7 +250,9 @@ impl Pins {
         root: &Root,
         at_ms: u64,
     ) -> Result<VerifiedIdentity> {
-        Self::default().verify_current(bundle, Anchor::Root(root), at_ms, true, false)
+        let nothing = Self::default();
+        let (_, verified) = nothing.check(bundle, Anchor::Root(root), at_ms, Ended::Counts)?;
+        Ok(verified)
     }
 
     pub(crate) fn without_time(bundle: &IdentityBundle, root: &Root) -> Result<VerifiedIdentity> {
@@ -259,16 +283,15 @@ impl Pins {
     }
 
     /// Checks a bundle in this order: what it says, whether it continues what this device trusted
-    /// before, and whether everything is signed by the device that it names. Only then the pin
-    /// moves on.
-    fn verify_current(
-        &mut self,
+    /// before, and whether everything is signed by the device that it names. The pin is what this
+    /// device can trust from then on.
+    fn check(
+        &self,
         bundle: &IdentityBundle,
         anchor: Anchor<'_>,
         now_ms: u64,
-        allow_expired: bool,
-        persist: bool,
-    ) -> Result<VerifiedIdentity> {
+        ended: Ended,
+    ) -> Result<(Pin, VerifiedIdentity)> {
         if bundle.identity_incarnation_id.is_nil()
             || bundle.devices.is_empty()
             || bundle.devices.len() > 256
@@ -287,7 +310,7 @@ impl Pins {
             pin.is_continued_by(bundle, &list, &root)?;
         }
         if list.issued_at_ms > now_ms.saturating_add(5 * 60_000)
-            || (!allow_expired && list.has_ended(now_ms))
+            || (ended == Ended::Refused && list.has_ended(now_ms))
         {
             return Err(untrusted("The signed device list is no longer current."));
         }
@@ -331,17 +354,8 @@ impl Pins {
             revoked,
             root,
         };
-        if self.pins.get(&bundle.user_id) != Some(&pin) {
-            let mut pins = self.pins.clone();
-            pins.insert(bundle.user_id.clone(), pin);
-            if persist {
-                self.save(pins)?;
-            } else {
-                self.pins = pins;
-            }
-        }
         let listed = devices.entries;
-        Ok(VerifiedIdentity {
+        let verified = VerifiedIdentity {
             generation: list.generation,
             devices: devices
                 .bodies
@@ -351,7 +365,8 @@ impl Pins {
                 .collect(),
             list,
             root,
-        })
+        };
+        Ok((pin, verified))
     }
 }
 

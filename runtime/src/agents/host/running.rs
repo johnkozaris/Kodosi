@@ -9,8 +9,11 @@ use crate::agents::{
 
 pub(crate) const NO_RUNNING_AGENT: &str = "No agent runs in front in this session.";
 
-pub(crate) fn asks(questions: &[&str], screen: &str) -> bool {
-    screen.lines().any(|line| questions.contains(&line.trim()))
+/// The first of these questions that stands on the screen, on a line of its own or in a frame.
+pub(crate) fn asks(questions: &[&'static str], screen: &str) -> Option<&'static str> {
+    let beside = |sign: char| sign.is_whitespace() || sign == '│';
+    let mut lines = screen.lines().map(|line| line.trim_matches(beside));
+    lines.find_map(|line| questions.iter().copied().find(|question| *question == line))
 }
 
 /// The last value of a flag that starts so.

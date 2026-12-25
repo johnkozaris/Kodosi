@@ -1,10 +1,9 @@
-pragma ComponentBehavior: Bound
 import Kodosi 1.0
 import QtQuick
-import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Kodosi.Models 1.0 as Models
 
+/// The earlier conversations of the agents: pick one, read it, and go on with it in a new session.
 KSheet {
     id: root
 
@@ -78,82 +77,9 @@ KSheet {
                 visible: root.hasList || (root.history.busy && !root.canSearchEarlier)
                 radius: KodosiTheme.radiusXl
 
-                ListView {
-                    id: conversations
-
+                HistoryList {
                     anchors.fill: parent
                     anchors.margins: 8
-                    clip: true
-                    spacing: 2
-                    model: root.history.conversations
-
-                    ScrollBar.vertical: KScrollBar {}
-                    delegate: KKey {
-                        id: conversation
-
-                        required property var modelData
-                        readonly property bool selected: root.selectedId === modelData.nativeConversationId
-
-                        Accessible.name: title.text
-                        Accessible.selected: selected
-                        width: conversations.width
-                        height: Math.max(48, labels.implicitHeight + 20)
-                        radius: KodosiTheme.radiusLg
-
-                        contentItem: Item {
-                            ColumnLayout {
-                                id: labels
-                                anchors.left: parent.left
-                                anchors.right: parent.right
-                                anchors.verticalCenter: parent.verticalCenter
-                                anchors.leftMargin: 12
-                                anchors.rightMargin: 12
-                                spacing: 4
-
-                                PlainLabel {
-                                    id: title
-                                    text: conversation.modelData.title || Models.Sessions.folderName(conversation.modelData.workingDirectory) || conversation.modelData.nativeConversationId
-                                    font.weight: Font.Medium
-                                    wraps: true
-                                    maximumLineCount: 2
-                                }
-                                RowLayout {
-                                    spacing: 5
-                                    KIcon { size: KodosiTheme.scaled(10); name: "folder"; color: KodosiTheme.inkFaint }
-                                    Caption {
-                                        Layout.fillWidth: true
-                                        text: Models.Sessions.folderName(conversation.modelData.workingDirectory)
-                                    }
-                                }
-                            }
-                        }
-                        background: Item {
-                            Raised { anchors.fill: parent; radius: KodosiTheme.radiusLg; visible: conversation.selected }
-                            Rectangle {
-                                anchors.fill: parent
-                                radius: KodosiTheme.radiusLg
-                                color: KodosiTheme.alpha(KodosiTheme.ink, !conversation.selected && conversation.hovered ? 0.06 : 0)
-                            }
-                        }
-
-                        onClicked: Models.ConversationHistory.preview(modelData)
-                    }
-                    footer: Item {
-                        width: conversations.width
-                        height: more.visible ? 40 : 0
-
-                        KButton {
-                            id: more
-                            anchors.centerIn: parent
-                            compact: true
-                            variant: KButton.Ghost
-                            enabled: !root.history.busy
-                            text: qsTr("Show more")
-                            visible: root.history.hasMore
-
-                            onClicked: Models.ConversationHistory.loadMore()
-                        }
-                    }
                 }
             }
             Item {
@@ -180,93 +106,10 @@ KSheet {
                         onClicked: Models.ConversationHistory.loadMore()
                     }
                 }
-                ListView {
-                    id: preview
+                HistoryPreview {
                     anchors.fill: parent
                     anchors.margins: 20
                     visible: root.selectedId.length > 0
-                    clip: true
-                    spacing: 16
-                    model: root.history.entries
-                    ScrollBar.vertical: KScrollBar {}
-
-                    property var expanded: new Set()
-                    function toggle(index: int): void {
-                        const next = new Set(expanded);
-                        if (!next.delete(index))
-                            next.add(index);
-                        expanded = next;
-                    }
-                    Connections {
-                        target: Models.ConversationHistory
-
-                        function onEntriesChanged() {
-                            preview.expanded = new Set();
-                            preview.positionViewAtBeginning();
-                        }
-                    }
-
-                    delegate: RowLayout {
-                        id: entry
-
-                        required property var modelData
-                        required property int index
-                        readonly property bool expanded: preview.expanded.has(index)
-                        readonly property string content: modelData.content || ""
-                        readonly property bool own: modelData.role === "user"
-                        readonly property bool tool: modelData.role === "tool_use"
-                        readonly property bool said: modelData.role === "assistant"
-
-                        width: preview.width
-                        spacing: 10
-
-                        AgentMark { Layout.alignment: Qt.AlignTop; visible: !entry.own; program: root.history.provider; size: 22; asleep: entry.tool }
-                        Item { visible: entry.own; Layout.fillWidth: true; Layout.minimumWidth: 60 }
-                        Rectangle {
-                            Layout.fillWidth: !entry.own
-                            Layout.maximumWidth: entry.own ? preview.width * 0.72 : -1
-                            implicitWidth: bubble.implicitWidth + (entry.own ? 24 : 0)
-                            implicitHeight: bubble.implicitHeight + (entry.own ? 16 : 0)
-                            radius: 16
-                            color: entry.own ? KodosiTheme.accentSoft : "transparent"
-
-                            ColumnLayout {
-                                id: bubble
-                                anchors.fill: parent
-                                anchors.margins: entry.own ? 12 : 0
-                                anchors.topMargin: entry.own ? 8 : 0
-                                anchors.bottomMargin: entry.own ? 8 : 0
-                                spacing: 6
-
-                                AgentProse {
-                                    Layout.fillWidth: true
-                                    visible: entry.said
-                                    rows: entry.said ? Models.ConversationHistory.prose(entry.index) : null
-                                }
-                                KReadOnlyText {
-                                    Layout.fillWidth: true
-                                    text: entry.expanded || entry.content.length <= 2000 ? entry.content : entry.content.slice(0, 2000) + "…"
-                                    visible: entry.own || entry.expanded
-                                    font.family: entry.tool ? "monospace" : Application.font.family
-                                    color: entry.tool ? KodosiTheme.inkMuted : KodosiTheme.ink
-                                }
-                                KButton {
-                                    compact: true
-                                    variant: KButton.Ghost
-                                    text: entry.expanded ? qsTr("Show less") : entry.tool ? qsTr("Show tool output") : qsTr("Show more")
-                                    visible: entry.tool || (entry.own && entry.content.length > 2000)
-                                    onClicked: preview.toggle(entry.index)
-                                }
-                            }
-                        }
-                    }
-                    footer: ShimmerText {
-                        visible: root.history.busy
-                        text: qsTr("Reading")
-                        active: visible
-                        color: KodosiTheme.inkMuted
-                        font.pixelSize: KodosiTheme.fontFootnote
-                    }
                 }
             }
         }

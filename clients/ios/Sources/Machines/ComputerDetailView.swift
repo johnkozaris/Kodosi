@@ -71,45 +71,11 @@ struct ComputerDetailView: View {
                 if let problem = power?.problem {
                     ErrorNote(message: problem).transition(AnyTransition.rise)
                 }
-                if let power, power.keepAwake != nil {
-                    ListGroup(title: "Stay awake", footer: power.keepAwake == .always ? "On battery, only while agents work." : nil) {
-                        ForEach(KeepAwake.allCases, id: \.self) { choice in
-                            Button {
-                                if choice != power.keepAwake {
-                                    model.power.keepAwake(choice, on: deviceId)
-                                }
-                            } label: {
-                                ListRow(title(choice), symbol: symbol(choice), tint: tint(choice)) {
-                                    if choice == power.keepAwake {
-                                        Image(icon: .check).font(scaled: 14, weight: .semibold).foregroundStyle(theme.colors.accentStrong)
-                                            .transition(AnyTransition.pop)
-                                    }
-                                }
-                            }
-                            .buttonStyle(ListRowButtonStyle())
-                            .disabled(ready == nil)
-                            .accessibilityAddTraits(choice == power.keepAwake ? .isSelected : [])
-                            .accessibilityIdentifier("computer.keepAwake.\(choice.rawValue)")
-                        }
-                    }
+                if let keepAwake = power?.keepAwake {
+                    stayAwake(keepAwake)
                 }
                 if let wakes = power?.wakes {
-                    ListGroup {
-                        WakeRow(wakes: wakes, note: power?.note, check: ready?.canTest == true ? { confirmingTest = true } : nil)
-                            .accessibilityIdentifier("computer.wakes")
-                            .confirmationDialog(Text("Check that \(device.title) wakes from sleep?"), isPresented: $confirmingTest,
-                                                titleVisibility: .visible)
-                            {
-                                Button("Check") {
-                                    if let ready {
-                                        model.power.testWake(ready)
-                                    }
-                                }
-                                .accessibilityIdentifier("computer.confirmTestWake")
-                            } message: {
-                                Text("Kodosi puts it to sleep, then wakes it.")
-                            }
-                    }
+                    ListGroup { wakeRow(wakes, device) }
                 }
                 if online {
                     MachineAgentsSection(launcher: launcher, runInSession: run)
@@ -137,6 +103,44 @@ struct ComputerDetailView: View {
         .task(id: "\(deviceId) \(online)") {
             if online { await launcher.look(updates: true) }
         }
+    }
+
+    private func stayAwake(_ chosen: KeepAwake) -> some View {
+        ListGroup(title: "Stay awake", footer: chosen == .always ? "On battery, only while agents work." : nil) {
+            ForEach(KeepAwake.allCases, id: \.self) { choice in
+                Button {
+                    if choice != chosen {
+                        model.power.keepAwake(choice, on: deviceId)
+                    }
+                } label: {
+                    ListRow(title(choice), symbol: symbol(choice), tint: tint(choice)) {
+                        if choice == chosen {
+                            Image(icon: .check).font(scaled: 14, weight: .semibold).foregroundStyle(theme.colors.accentStrong)
+                                .transition(AnyTransition.pop)
+                        }
+                    }
+                }
+                .buttonStyle(ListRowButtonStyle())
+                .disabled(ready == nil)
+                .accessibilityAddTraits(choice == chosen ? .isSelected : [])
+                .accessibilityIdentifier("computer.keepAwake.\(choice.rawValue)")
+            }
+        }
+    }
+
+    private func wakeRow(_ wakes: ComputerPower.Wakes, _ device: MyDeviceEntry) -> some View {
+        WakeRow(wakes: wakes, note: power?.note, check: ready?.canTest == true ? { confirmingTest = true } : nil)
+            .accessibilityIdentifier("computer.wakes")
+            .confirmationDialog(Text("Check that \(device.title) wakes from sleep?"), isPresented: $confirmingTest, titleVisibility: .visible) {
+                Button("Check") {
+                    if let ready {
+                        model.power.testWake(ready)
+                    }
+                }
+                .accessibilityIdentifier("computer.confirmTestWake")
+            } message: {
+                Text("Kodosi puts it to sleep, then wakes it.")
+            }
     }
 
     private func hero(_ device: MyDeviceEntry, online: Bool) -> some View {

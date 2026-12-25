@@ -39,6 +39,8 @@ struct QuietAgent {
 pub(super) struct Program {
     status: ProgramStatusRecords,
     chat: watch::Receiver<Option<ChatAgent>>,
+    /// The question that the agent in front has on its screen and does not report.
+    question: Option<&'static str>,
     /// The process group that the status comes from.
     reporter: Option<u32>,
     /// The agent rested after its last stop, so it works on something new from then on.
@@ -58,6 +60,7 @@ impl Program {
         Self {
             status: ProgramStatusRecords::default(),
             chat,
+            question: None,
             reporter: None,
             rested: false,
             contexts: Contexts::default(),
@@ -86,16 +89,27 @@ impl Program {
         self.next_check = Instant::now() + PROGRAM_STARTS;
     }
 
-    /// What the program says about itself. It waits for a person too while its chat shows a
-    /// question that it does not report.
+    /// What the program says about itself. It waits for a person too while its chat or its screen
+    /// shows a question that it does not report.
     pub(super) fn status(&self) -> Option<ProgramStatus> {
         let mut status = self.status.summary()?;
-        let asks = self.chat.borrow().as_ref().is_some_and(|agent| agent.asks);
-        if asks && matches!(status.state, ProgramState::Idle | ProgramState::Done) {
+        let in_chat = self.chat.borrow().as_ref().is_some_and(|agent| agent.asks);
+        if (in_chat || self.question.is_some()) && status.state.is_rest() {
             status.state = ProgramState::Blocked;
             status.kind = Some(BlockedKind::Question);
+            status.message = status.message.or(self.question.map(str::to_owned));
         }
         Some(status)
+    }
+
+    /// Whether the program says that it rests. Its screen may ask something all the same.
+    pub(super) fn says_it_rests(&self) -> bool {
+        let status = self.status.summary();
+        status.is_some_and(|status| status.state.is_rest())
+    }
+
+    pub(super) const fn asks_on_screen(&mut self, question: Option<&'static str>) {
+        self.question = question;
     }
 
     /// Where the program runs: in a container, on another machine, or here.
@@ -167,7 +181,7 @@ impl Program {
     }
 
     pub(super) fn rests(&self) -> bool {
-        matches!(self.state(), Some(ProgramState::Idle | ProgramState::Done))
+        self.state().is_some_and(ProgramState::is_rest)
     }
 
     pub(super) fn signs_in(&self) -> bool {

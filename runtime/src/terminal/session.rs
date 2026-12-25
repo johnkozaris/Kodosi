@@ -396,6 +396,7 @@ impl LocalActor {
         }
         if self.program.check_due() {
             self.observe_foreground();
+            self.see_question().await;
         }
         self.follow_look().await;
         self.report();

@@ -53,47 +53,9 @@ struct PendingShares: View {
                             IconButton(title: "Close", symbol: .close, identifier: "share.close", size: 32) { dismiss() }
                         }
                         if model.shares.items.count > 1 {
-                            ToolbarItem(placement: .principal) {
-                                Menu {
-                                    ForEach(model.shares.items.reversed()) { item in
-                                        Button {
-                                            selected = item.id
-                                            detent = .large
-                                        } label: {
-                                            let name = item.names.first ?? String(item.text.prefix(64))
-                                            Label {
-                                                Text(verbatim: item.damaged ? ShareInbox.Failure.unreadable.localizedDescription : name)
-                                            } icon: {
-                                                if current.id == item.id { Image(icon: .check) }
-                                            }
-                                            Text(item.date, format: .dateTime.month().day().hour().minute())
-                                        }
-                                    }
-                                } label: {
-                                    HStack(spacing: 5) {
-                                        Text("Pending shares", tableName: "Share")
-                                        Text(model.shares.items.count, format: .number)
-                                        Image(icon: .chevrons)
-                                    }
-                                    .appTextStyle(.subhead)
-                                }
-                                .accessibilityIdentifier("share.choose")
-                            }
+                            ToolbarItem(placement: .principal) { chooser(current) }
                         }
-                        ToolbarItem(placement: .topBarTrailing) {
-                            Button(role: .destructive) { discarding = true } label: {
-                                Image(icon: .trash).frame(width: 44, height: 44)
-                            }
-                            .accessibilityLabel(Text("Discard", tableName: "Share"))
-                            .accessibilityIdentifier("share.discard")
-                            .confirmationDialog(Text("Discard this share?", tableName: "Share"), isPresented: $discarding, titleVisibility: .visible) {
-                                Button(role: .destructive) {
-                                    do { try model.shares.discard(current) } catch { model.commands.report(error) }
-                                } label: { Text("Discard", tableName: "Share") }
-                            } message: {
-                                Text("Only the copy saved in Kodosi will be removed.", tableName: "Share")
-                            }
-                        }
+                        ToolbarItem(placement: .topBarTrailing) { discardKey(current) }
                     }
             }
         }
@@ -101,6 +63,48 @@ struct PendingShares: View {
         .interactiveDismissDisabled(model.shares.sending != nil)
         .presentationDetents([.medium, .large], selection: $detent)
         .kodosiSheet()
+    }
+
+    private func chooser(_ current: ShareInbox.Item) -> some View {
+        Menu {
+            ForEach(model.shares.items.reversed()) { item in
+                Button {
+                    selected = item.id
+                    detent = .large
+                } label: {
+                    let name = item.names.first ?? String(item.text.prefix(64))
+                    Label {
+                        Text(verbatim: item.damaged ? ShareInbox.Failure.unreadable.localizedDescription : name)
+                    } icon: {
+                        if current.id == item.id { Image(icon: .check) }
+                    }
+                    Text(item.date, format: .dateTime.month().day().hour().minute())
+                }
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Text("Pending shares", tableName: "Share")
+                Text(model.shares.items.count, format: .number)
+                Image(icon: .chevrons)
+            }
+            .appTextStyle(.subhead)
+        }
+        .accessibilityIdentifier("share.choose")
+    }
+
+    private func discardKey(_ current: ShareInbox.Item) -> some View {
+        Button(role: .destructive) { discarding = true } label: {
+            Image(icon: .trash).frame(width: 44, height: 44)
+        }
+        .accessibilityLabel(Text("Discard", tableName: "Share"))
+        .accessibilityIdentifier("share.discard")
+        .confirmationDialog(Text("Discard this share?", tableName: "Share"), isPresented: $discarding, titleVisibility: .visible) {
+            Button(role: .destructive) {
+                do { try model.shares.discard(current) } catch { model.commands.report(error) }
+            } label: { Text("Discard", tableName: "Share") }
+        } message: {
+            Text("Only the copy saved in Kodosi will be removed.", tableName: "Share")
+        }
     }
 }
 

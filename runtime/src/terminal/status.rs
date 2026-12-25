@@ -49,6 +49,11 @@ pub enum Waiting {
 }
 
 impl ProgramState {
+    #[cfg(feature = "host")]
+    pub(super) const fn is_rest(self) -> bool {
+        matches!(self, Self::Idle | Self::Done)
+    }
+
     pub(crate) const fn waiting(self, closing: bool) -> Option<Waiting> {
         match self {
             Self::Done => Some(Waiting::Done),

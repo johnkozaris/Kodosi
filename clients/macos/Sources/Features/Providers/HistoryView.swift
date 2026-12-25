@@ -121,35 +121,7 @@ struct HistoryView: View {
                         VStack(alignment: .leading, spacing: 7) { SkeletonBlock(height: 10); SkeletonBlock(width: 110, height: 8) }.padding(12)
                     }
                 }
-                ForEach(browser.conversations) { conversation in
-                    let selected = browser.selected?.id == conversation.id
-                    Button { browser.select(conversation) } label: {
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(conversation.title ?? HostPath.folderName(conversation.workingDirectory))
-                                .appTextStyle(.body).fontWeight(.medium).foregroundStyle(theme.colors.ink).lineLimit(2)
-                                .multilineTextAlignment(.leading)
-                            HStack(spacing: 6) {
-                                Image(icon: .folder).font(scaled: 9)
-                                Text(HostPath.folderName(conversation.workingDirectory)).lineLimit(1)
-                                if let updated = conversation.updatedAt {
-                                    Text(verbatim: "·")
-                                    Text(historyDate(updated)).lineLimit(1)
-                                }
-                            }
-                            .appTextStyle(.caption).fontWeight(.regular).foregroundStyle(theme.colors.inkFaint)
-                        }
-                        .padding(.horizontal, 12).padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading)
-                        .background {
-                            if selected {
-                                RaisedBackground(shape: RoundedRectangle(cornerRadius: Radius.md, style: .continuous),
-                                                 fill: theme.colors.raised, elevation: .resting)
-                            }
-                        }
-                        .hoverRow(radius: Radius.md, selected: selected)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("panel.resume.conversation.\(AccessibilityIdentifier.token(conversation.id))")
-                }
+                ForEach(browser.conversations) { conversation in row(conversation, browser) }
                 if browser.nextCursor != nil {
                     Button("Show more") { browser.load(more: true) }.buttonStyle(.kodosi(.ghost, size: .small))
                         .disabled(browser.loading).padding(10)
@@ -161,6 +133,36 @@ struct HistoryView: View {
         .frame(width: 290)
         .well(Radius.xl)
         .padding(.leading, 14)
+    }
+
+    private func row(_ conversation: ProviderConversation, _ browser: ConversationBrowser) -> some View {
+        let selected = browser.selected?.id == conversation.id
+        return Button { browser.select(conversation) } label: {
+            VStack(alignment: .leading, spacing: 5) {
+                Text(conversation.title ?? HostPath.folderName(conversation.workingDirectory))
+                    .appTextStyle(.body).fontWeight(.medium).foregroundStyle(theme.colors.ink).lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                HStack(spacing: 6) {
+                    Image(icon: .folder).font(scaled: 9)
+                    Text(HostPath.folderName(conversation.workingDirectory)).lineLimit(1)
+                    if let updated = conversation.updatedAt {
+                        Text(verbatim: "·")
+                        Text(historyDate(updated)).lineLimit(1)
+                    }
+                }
+                .appTextStyle(.caption).fontWeight(.regular).foregroundStyle(theme.colors.inkFaint)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 10).frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                if selected {
+                    RaisedBackground(shape: RoundedRectangle(cornerRadius: Radius.md, style: .continuous),
+                                     fill: theme.colors.raised, elevation: .resting)
+                }
+            }
+            .hoverRow(radius: Radius.md, selected: selected)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("panel.resume.conversation.\(AccessibilityIdentifier.token(conversation.id))")
     }
 
     private func preview(_ browser: ConversationBrowser) -> some View {

@@ -1,7 +1,6 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
-import QtQuick.Controls.Basic
 import QtQuick.Layouts
 import Kodosi 1.0
 import Kodosi.Models 1.0 as Models
@@ -55,57 +54,21 @@ KKey {
                 Caption { text: qsTr("In this project"); font.weight: Font.Medium }
                 Repeater {
                     model: root.members
-                    delegate: RowLayout {
-                        id: member
-                        required property var modelData
-                        readonly property bool self: modelData.userId === Models.Account.userId
-                        readonly property string fullName: modelData.displayName || modelData.handle
+
+                    ProjectMember {
                         Layout.fillWidth: true
-                        spacing: 10
-
-                        PersonAvatar { name: member.fullName; key: member.modelData.userId; size: 28; isSelf: member.self }
-                        ColumnLayout {
-                            Layout.fillWidth: true
-                            spacing: 0
-                            PlainLabel { Layout.fillWidth: true; text: member.self ? qsTr("%1 (you)").arg(member.fullName) : member.fullName; font.weight: Font.Medium }
-                            Caption { text: "@" + member.modelData.handle }
+                        owner: root.owner
+                        onRemovalAsked: {
+                            people.close();
+                            removal.ask(modelData.userId, fullName);
                         }
-                        Tag { visible: member.modelData.isOwner === true; text: qsTr("Owner") }
-                        KIconButton {
-                            glyph: "more"
-                            size: 24
-                            visible: !member.self
-                            Accessible.name: qsTr("Options for %1").arg(member.fullName)
-                            open: memberMenu.opened
-                            onClicked: memberMenu.toggle()
-
-                            KeyPopup {
-                                id: memberMenu
-                                sourceComponent: KMenu {
-                                    KMenuItem {
-                                        visible: root.owner
-                                        text: qsTr("Remove from project")
-                                        iconName: "person-remove"
-                                        destructive: true
-                                        onTriggered: {
-                                            people.close();
-                                            removal.ask(member.modelData.userId, member.fullName);
-                                        }
-                                    }
-                                    KMenuItem {
-                                        text: qsTr("Block…")
-                                        iconName: "block"
-                                        destructive: true
-                                        onTriggered: { people.close(); Ask.block(member.modelData.handle, member.fullName); }
-                                    }
-                                    KMenuItem {
-                                        text: qsTr("Report…")
-                                        iconName: "flag"
-                                        destructive: true
-                                        onTriggered: { people.close(); Ask.report(member.modelData.handle, member.fullName); }
-                                    }
-                                }
-                            }
+                        onBlockAsked: {
+                            people.close();
+                            Ask.block(modelData.handle, fullName);
+                        }
+                        onReportAsked: {
+                            people.close();
+                            Ask.report(modelData.handle, fullName);
                         }
                     }
                 }
