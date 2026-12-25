@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 use document::short_hash;
 use serde::{Deserialize, Serialize};
@@ -8,9 +8,10 @@ use serde_json::Value;
 const NAMES: [&str; 4] = ["props", "end", "raw", "source"];
 
 /// The XML of the file that the editor carries along without understanding it, each piece by the hash of
-/// its text. A piece that is not here cannot be written, so no edit may name one.
+/// its text. A piece that is not here cannot be written, so no edit may name one. Copies of a document
+/// share them until one of the copies gets another piece.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Pieces(HashMap<String, String>);
+pub struct Pieces(Arc<HashMap<String, String>>);
 
 impl Pieces {
     pub fn is_empty(&self) -> bool {
@@ -19,13 +20,19 @@ impl Pieces {
 
     pub fn keep(&mut self, xml: &str) -> String {
         let key = short_hash(xml);
-        self.0.entry(key.clone()).or_insert_with(|| xml.to_owned());
+        self.insert(&key, xml);
         key
     }
 
     pub fn take_in(&mut self, others: &Self) {
-        for (key, xml) in &others.0 {
-            self.0.entry(key.clone()).or_insert_with(|| xml.clone());
+        for (key, xml) in others.0.iter() {
+            self.insert(key, xml);
+        }
+    }
+
+    fn insert(&mut self, key: &str, xml: &str) {
+        if !self.holds(key) {
+            Arc::make_mut(&mut self.0).insert(key.to_owned(), xml.to_owned());
         }
     }
 
@@ -77,7 +84,7 @@ impl Pieces {
                         && NAMES.contains(&name.as_str())
                         && let Some(xml) = self.0.get(key)
                     {
-                        named.0.insert(key.to_owned(), xml.clone());
+                        named.insert(key, xml);
                     }
                     self.collect(value, named);
                 }

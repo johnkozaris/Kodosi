@@ -1,4 +1,8 @@
-use std::{collections::HashMap, ops::RangeInclusive, sync::LazyLock};
+use std::{
+    collections::HashMap,
+    ops::RangeInclusive,
+    sync::{Arc, LazyLock},
+};
 
 use package::Pieces;
 use serde::{Deserialize, Serialize};
@@ -120,7 +124,8 @@ pub struct Slide {
 pub struct Model {
     pub(crate) width: i64,
     pub(crate) height: i64,
-    pub(crate) slides: Vec<Slide>,
+    /// A copy of the deck shares the slides that it does not change.
+    pub(crate) slides: Vec<Arc<Slide>>,
     pub(crate) theme: Value,
     #[serde(skip)]
     pub(crate) pieces: Pieces,
@@ -219,12 +224,13 @@ pub struct Part {
 }
 
 impl Model {
-    pub(crate) fn slide(&self, id: &str) -> Option<&Slide> {
+    pub(crate) fn slide(&self, id: &str) -> Option<&Arc<Slide>> {
         self.slides.iter().find(|slide| slide.id == id)
     }
 
     pub(crate) fn slide_mut(&mut self, id: &str) -> Option<&mut Slide> {
-        self.slides.iter_mut().find(|slide| slide.id == id)
+        let slide = self.slides.iter_mut().find(|slide| slide.id == id);
+        slide.map(Arc::make_mut)
     }
 
     pub(crate) fn sort_slides(&mut self) {
