@@ -9,7 +9,7 @@ struct FriendsSection: View {
     var body: some View {
         ListGroup {
             NavigationLink(value: PeopleRoute()) {
-                ListRow(String(localized: "Friends"), subtitle: people.facts.isEmpty ? nil : people.facts,
+                ListRow(String(localized: "Friends"), subtitle: people.facts,
                         symbol: .friends, tint: TileTint.blue)
                 {
                     HStack(spacing: 10) {
