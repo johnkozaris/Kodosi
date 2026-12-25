@@ -33,7 +33,6 @@ Item {
     readonly property var tabs: (parts.tabs || []).length > 0 ? parts.tabs
         : (browser.tabs || []).map(tab => ({ id: tab.id, title: tab.title, address: tab.url, active: tab.active, loading: false, blocked: 0 }))
     readonly property var activeTab: tabs.find(tab => tab.active) || null
-    readonly property string activeTabId: activeTab ? activeTab.id : ""
     property bool openingTab: false
     // An address that someone entered while the browser was still starting.
     property string waitingAddress: ""
