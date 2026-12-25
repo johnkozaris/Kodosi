@@ -695,5 +695,9 @@
 "Scrolling": "Κύλιση",
 "Dragging": "Μεταφορά",
 "Claude Code takes words that begin with / as a command. Put another word first.": "Το Claude Code διαβάζει ό,τι αρχίζει με / ως εντολή. Βάλτε πρώτα μια άλλη λέξη.",
+"User settings": "Ρυθμίσεις χρήστη",
+"Folder settings": "Ρυθμίσεις φακέλου",
+"Local folder settings": "Τοπικές ρυθμίσεις φακέλου",
+"Managed settings": "Διαχειριζόμενες ρυθμίσεις",
 "Restored": "Επαναφέρθηκε"
 }

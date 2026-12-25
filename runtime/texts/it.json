@@ -695,5 +695,9 @@
 "Scrolling": "Scorrimento",
 "Dragging": "Trascinamento",
 "Claude Code takes words that begin with / as a command. Put another word first.": "Claude Code prende ciò che inizia con / per un comando. Metti prima un'altra parola.",
+"User settings": "Impostazioni utente",
+"Folder settings": "Impostazioni della cartella",
+"Local folder settings": "Impostazioni locali della cartella",
+"Managed settings": "Impostazioni gestite",
 "Restored": "Ripristinato"
 }

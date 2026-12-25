@@ -695,5 +695,9 @@
 "Scrolling": "正在滚动",
 "Dragging": "正在拖动",
 "Claude Code takes words that begin with / as a command. Put another word first.": "Claude Code 会把以 / 开头的内容当作命令。请在前面加上别的词。",
+"User settings": "用户设置",
+"Folder settings": "文件夹设置",
+"Local folder settings": "本地文件夹设置",
+"Managed settings": "受管理的设置",
 "Restored": "已恢复"
 }

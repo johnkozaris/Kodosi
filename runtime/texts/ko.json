@@ -695,5 +695,9 @@
 "Scrolling": "스크롤 중",
 "Dragging": "드래그 중",
 "Claude Code takes words that begin with / as a command. Put another word first.": "Claude Code는 /로 시작하는 말을 명령으로 받아들여요. 앞에 다른 말을 넣어 주세요.",
+"User settings": "사용자 설정",
+"Folder settings": "폴더 설정",
+"Local folder settings": "로컬 폴더 설정",
+"Managed settings": "관리되는 설정",
 "Restored": "복원됨"
 }
