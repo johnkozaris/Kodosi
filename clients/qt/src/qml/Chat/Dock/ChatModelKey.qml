@@ -55,7 +55,6 @@ ChatFactKey {
             visible: root.model.length > 0 && root.level >= 0
             level: root.level
             count: root.levels.length
-            barHeight: 10
             barWidth: 2
             lit: root.look.accent
             unlit: KodosiTheme.alpha(root.look.ink, 0.2)

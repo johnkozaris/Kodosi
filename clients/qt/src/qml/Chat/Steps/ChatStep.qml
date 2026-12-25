@@ -48,7 +48,6 @@ Column {
                     anchors.centerIn: parent
                     mark: root.step.indicator || ""
                     glyph: root.step.icon || "tools"
-                    size: 10
                     look: root.look
                 }
             }

@@ -172,7 +172,8 @@ private:
     /// Keeps what a view shows, and says so when it is something else.
     template <typename Value>
     void show(Value& shown, Value next, void (SessionChat::*changed)());
-    void setLinked(bool linked);
+    /// What shows may be old, until the whole conversation comes again.
+    void unlink();
 
     CommandSink& m_runtime;
     QPointer<Pipes> m_pipes;

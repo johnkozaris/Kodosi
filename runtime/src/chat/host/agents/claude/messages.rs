@@ -163,7 +163,7 @@ impl Claude {
     pub(super) fn prompt(&mut self, chat: &mut Chat, event: &Value, at: u64) {
         let words = event["said"].as_str().map_or_else(
             || {
-                let blocks = parts(event, "content", "text");
+                let blocks = parts(event, "text");
                 joined(blocks.map(|block| text(block, "text")), "\n", MOST_TEXT)
             },
             str::to_owned,
@@ -172,7 +172,7 @@ impl Claude {
         if event["unsigned"] == true && !is_prompt(&words) {
             return;
         }
-        let pictures = pictures::all(parts(event, "content", "image"));
+        let pictures = pictures::all(parts(event, "image"));
         if !words.is_empty() || !pictures.is_empty() {
             let handed = event["n"].as_u64().and_then(|n| {
                 let index = self.handed.iter().position(|handed| handed.n == n)?;

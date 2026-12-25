@@ -76,7 +76,6 @@ Column {
             ChatWorkSign {
                 mark: "question"
                 glyph: "ask"
-                size: 10
                 look: root.look
             }
         }

@@ -9,20 +9,19 @@ Loader {
     required property string mark
     required property string glyph
     required property Look look
-    required property int size
     readonly property string label: mark === "question" ? qsTranslate("ChatStep", "Needs your answer")
         : mark === "failed" ? qsTranslate("ChatStep", "Failed")
         : mark === "done" ? qsTranslate("ChatStep", "Done") : ""
 
     width: KodosiTheme.scaled(15)
-    height: Math.max(root.size + 5, KodosiTheme.scaled(15))
+    height: Math.max(15, KodosiTheme.scaled(15))
     sourceComponent: mark.length ? statusGlyph : toolGlyph
 
     Component {
         id: statusGlyph
         StatusSign {
             session: ({ sign: root.mark, signLabel: root.label })
-            size: root.size
+            size: 10
             look: root.look
             Accessible.ignored: true
         }

@@ -22,17 +22,16 @@ pub(super) fn list<'a>(value: &'a Value, key: &str) -> impl Iterator<Item = &'a 
     value[key].as_array().into_iter().flatten()
 }
 
-/// The parts of a list that are of one type.
+/// The parts of its `content` that are of one type.
 pub(super) fn parts<'a>(
     value: &'a Value,
-    key: &str,
     kind: &'static str,
 ) -> impl Iterator<Item = &'a Value> + use<'a> {
-    list(value, key).filter(move |part| text(part, "type") == kind)
+    list(value, "content").filter(move |part| text(part, "type") == kind)
 }
 
-/// What the texts among these parts say.
-pub(super) fn said_in(value: &Value, key: &str) -> String {
-    let said = parts(value, key, "text").map(|part| text(part, "text"));
+/// What the texts in its `content` say.
+pub(super) fn said_in(value: &Value) -> String {
+    let said = parts(value, "text").map(|part| text(part, "text"));
     said.collect::<Vec<_>>().join("\n")
 }

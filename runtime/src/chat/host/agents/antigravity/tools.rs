@@ -123,7 +123,7 @@ fn subject_of(update: &Value, places: &Places) -> Option<String> {
 
 fn printed_in(update: &Value) -> Option<String> {
     let texts = || {
-        let texts = parts(update, "content", "content")
+        let texts = parts(update, "content")
             .filter_map(|content| content.pointer("/content/text").and_then(Value::as_str))
             .collect::<Vec<_>>();
         (!texts.is_empty()).then(|| texts.join("\n"))
@@ -136,7 +136,7 @@ fn printed_in(update: &Value) -> Option<String> {
 
 /// The file that the step changes, and how.
 fn change_in(update: &Value) -> Option<(String, diff::Change)> {
-    parts(update, "content", "diff")
+    parts(update, "diff")
         .map(|content| {
             let new = text(content, "newText");
             let change = match content["oldText"].as_str() {
@@ -170,7 +170,7 @@ pub(super) fn pictures_of(update: &Value) -> (Option<Vec<ChatPicture>>, Vec<Chat
     if !update["content"].is_array() {
         return (None, Vec::new());
     }
-    let blocks = parts(update, "content", "content").map(|part| &part["content"]);
+    let blocks = parts(update, "content").map(|part| &part["content"]);
     let shown = blocks.filter(|block| text(block, "type") == "image");
     let (for_person, looked_at) = pictures::split(
         shown.map(|block| (for_person(block), pictures::of(block).unwrap_or_default())),

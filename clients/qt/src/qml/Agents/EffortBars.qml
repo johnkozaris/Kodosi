@@ -8,12 +8,11 @@ Row {
 
     property int level: -1
     property int count: 0
-    property real barHeight: 11
     property real barWidth: 2.5
     property color lit: KodosiTheme.accent
     property color unlit: KodosiTheme.alpha(KodosiTheme.ink, 0.2)
 
-    height: barHeight
+    height: 10
     spacing: barWidth * 0.6
     Accessible.ignored: true
 
@@ -25,7 +24,7 @@ Row {
 
             anchors.bottom: parent ? parent.bottom : undefined
             width: root.barWidth
-            height: root.barHeight * (0.35 + 0.65 * index / Math.max(root.count - 1, 1))
+            height: root.height * (0.35 + 0.65 * index / Math.max(root.count - 1, 1))
             radius: root.barWidth * 0.4
             color: index <= root.level ? root.lit : root.unlit
 

@@ -73,7 +73,6 @@ ListGroup {
             visible: root.choice.effortLevel >= 0
             level: root.choice.effortLevel
             count: root.choice.efforts.length
-            barHeight: 10
         }
         Footnote {
             visible: text.length > 0

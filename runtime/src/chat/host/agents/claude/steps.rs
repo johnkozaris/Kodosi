@@ -78,8 +78,8 @@ impl Claude {
             return;
         };
         let failed = block["is_error"] == true;
-        let output = said_in(block, "content");
-        let got = pictures::all(parts(block, "content", "image"));
+        let output = said_in(block);
+        let got = pictures::all(parts(block, "image"));
         let stopped = self.turn.as_ref().is_some_and(|turn| turn.stopped);
         let works = self.works(id);
         chat.change_tool(item, |tool| {

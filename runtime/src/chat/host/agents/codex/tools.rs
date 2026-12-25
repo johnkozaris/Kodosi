@@ -254,7 +254,7 @@ pub(super) fn pictures_of(kind: &str, item: &Value) -> (Vec<ChatPicture>, Vec<Ch
         "imageView" => (pictures::of(item).into_iter().collect(), Vec::new()),
         "imageGeneration" => (Vec::new(), pictures::of(item).into_iter().collect()),
         "mcpToolCall" => {
-            let shown = parts(&item["result"], "content", "image");
+            let shown = parts(&item["result"], "image");
             let shown = shown.filter_map(|block| Some((for_person(block), pictures::of(block)?)));
             let (for_person, looked_at) = pictures::split(shown);
             (looked_at, for_person)
@@ -337,7 +337,7 @@ pub(crate) fn has_pictures(event: &Value) -> bool {
     match event {
         Value::Object(fields) => match text(event, "type") {
             "reasoning" => false,
-            "mcpToolCall" => parts(&event["result"], "content", "image").any(has_pictures),
+            "mcpToolCall" => parts(&event["result"], "image").any(has_pictures),
             "localImage" | "imageView" | "imageGeneration" | "image" => {
                 !fields.contains_key(pictures::KEY)
             }

@@ -89,7 +89,7 @@ void SessionChat::closeIfIdle()
     if (m_pipes)
         m_pipes->close(m_pipe);
     m_pipe.clear();
-    setLinked(false);
+    unlink();
     QMetaObject::invokeMethod(this, &SessionChat::releaseIdleHistory, Qt::QueuedConnection);
 }
 
@@ -162,39 +162,37 @@ bool SessionChat::request(const QJsonObject& request)
 {
     if (m_pipes && m_pipes->sendFrame(m_pipe, QJsonDocument(request).toJson(QJsonDocument::Compact)))
         return true;
-    setLinked(false);
+    unlink();
     return false;
 }
 
 void SessionChat::pipeOpened()
 {
-    setLinked(false);
+    unlink();
 }
 
 void SessionChat::lose(const QString& reason)
 {
     m_failure = reason;
-    setLinked(false);
+    unlink();
     emit stateChanged();
 }
 
 void SessionChat::pipeClosed()
 {
     m_pipe.clear();
-    setLinked(false);
+    unlink();
 }
 
-void SessionChat::setLinked(bool linked)
+void SessionChat::unlink()
 {
-    if (m_linked == linked)
-        return;
-    m_linked = linked;
-    emit stateChanged();
+    if (std::exchange(m_linked, false))
+        emit stateChanged();
 }
 
 void SessionChat::renew()
 {
-    setLinked(false);
+    unlink();
     if (m_pipes)
         m_pipes->renew(m_pipe);
 }

@@ -89,7 +89,7 @@ impl Claude {
         if !self.rows.is_new(text(event, "uuid")) {
             return;
         }
-        let words = said_in(event, "content");
+        let words = said_in(event);
         let text = start_of(words.trim(), MOST_OUTPUT).to_owned();
         if !text.is_empty() {
             chat.push(at, ChatNote::Recap { text });

@@ -27,7 +27,6 @@ PickerKey {
             visible: root.choice.effortLevel >= 0
             level: root.choice.effortLevel
             count: root.choice.efforts.length
-            barHeight: 10
             lit: root.look.accent
             unlit: KodosiTheme.alpha(root.look.ink, 0.2)
         }

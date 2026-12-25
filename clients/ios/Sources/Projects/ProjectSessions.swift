@@ -94,22 +94,22 @@ struct ProjectSessions: View {
     @ContentBuilder
     private func slots(_ mine: [RuntimeSession]) -> some View {
         Button { newSession = NewSession(model, project: projectId) } label: {
-            slot("New session", symbol: .add)
+            slot("New session")
         }
         .buttonStyle(PressScaleStyle(scale: 0.98))
         .accessibilityIdentifier("projects.terminals.new")
         if !mine.isEmpty {
             addMenu(mine) {
-                slot("Add one of my sessions", symbol: .add)
+                slot("Add one of my sessions")
             }
             .buttonStyle(PressScaleStyle(scale: 0.98))
         }
     }
 
-    private func slot(_ title: LocalizedStringKey, symbol: KodosiIcon) -> some View {
+    private func slot(_ title: LocalizedStringKey) -> some View {
         DashedSlot(radius: Radius.lg) {
             HStack(spacing: 10) {
-                Image(icon: symbol).font(.system(size: 14, weight: .semibold))
+                Image(icon: .add).font(.system(size: 14, weight: .semibold))
                 Text(title).appTextStyle(.subhead)
             }
             .foregroundStyle(theme.colors.inkMuted)

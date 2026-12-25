@@ -243,7 +243,7 @@ impl Codex {
         item: &Value,
         at: u64,
     ) -> Option<String> {
-        let said = said_in(item, "content");
+        let said = said_in(item);
         let pictures = list(item, "content")
             .filter_map(|part| match text(part, "type") {
                 "localImage" => Some(pictures::sent(part)),
