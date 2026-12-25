@@ -183,26 +183,23 @@ struct HistoryView: View {
                     AgentMark(kind: browser.provider.agent, size: 52, activity: .asleep)
                 } actions: { EmptyView() }
             } else {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        LazyVStack(alignment: .leading, spacing: 16) {
-                            Color.clear.frame(height: 1).id("pageTop")
-                            ForEach(browser.entries.enumerated(), id: \.offset) { _, entry in
-                                HistoryMessageView(entry: entry, agent: browser.provider.agent)
-                            }
-                            if browser.reading {
-                                ProgressCaption(text: String(localized: "Reading")).frame(maxWidth: .infinity)
-                            }
-                            if browser.entries.isEmpty, !browser.reading {
-                                Text("No messages on this page. Go earlier.")
-                                    .appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
-                            }
+                // Each page has a scroll view of its own, so it begins at its top.
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 16) {
+                        ForEach(browser.entries.enumerated(), id: \.offset) { _, entry in
+                            HistoryMessageView(entry: entry, agent: browser.provider.agent)
                         }
-                        .padding(20).id("\(browser.selected?.id ?? ""):\(browser.pageNumber)")
+                        if browser.reading {
+                            ProgressCaption(text: String(localized: "Reading")).frame(maxWidth: .infinity)
+                        }
+                        if browser.entries.isEmpty, !browser.reading {
+                            Text("No messages on this page. Go earlier.")
+                                .appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
+                        }
                     }
-                    .onChange(of: browser.pageNumber) { _, _ in proxy.scrollTo("pageTop", anchor: .top) }
-                    .onChange(of: browser.selected?.id) { _, _ in proxy.scrollTo("pageTop", anchor: .top) }
+                    .padding(20)
                 }
+                .id("\(browser.selected?.id ?? ""):\(browser.pageNumber)")
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
