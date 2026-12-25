@@ -235,6 +235,7 @@ impl<F: Format> Document<F> {
             author: changed.author,
             client: changed.client,
             seq: changed.seq,
+            read: changed.read,
             change,
         });
         Ok(())

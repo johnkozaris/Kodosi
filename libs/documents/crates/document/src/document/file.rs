@@ -45,7 +45,8 @@ impl<F: Format> Document<F> {
                 writer.to_owned(),
                 format!("file:{writer}"),
                 0,
-                (index == last).then_some((saved, file)),
+                Some(saved),
+                (index == last).then_some(file),
             ));
         }
         self.assets = assets;

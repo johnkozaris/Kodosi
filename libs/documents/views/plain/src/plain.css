@@ -34,6 +34,10 @@
   pointer-events: none;
 }
 
+.plain-page ~ .document-kept .document-kept-text {
+  font: 12px / 1.5 var(--mono-font);
+}
+
 .document-view[data-render] .plain-text {
   min-height: 0;
 }

@@ -5,6 +5,7 @@ import { say } from "@documents/words";
 import { Node as ProseNode } from "prosemirror-model";
 import { Plugin } from "prosemirror-state";
 import type { EditorView } from "prosemirror-view";
+import { lostLines } from "./lost";
 import { schema } from "./schema";
 import { indented, indentOf, newLine, outdented, pastedSlice } from "./text";
 import "./plain.css";
@@ -36,7 +37,7 @@ class PlainEditor extends SharedText<{ doc: unknown }> implements Pictures {
         Enter: newLine,
         "Shift-Enter": newLine,
       },
-      plugins: [new Plugin({ view: (view) => this.numbersLines(view) })],
+      plugins: [new Plugin({ view: (view) => this.numbersLines(view) }), lostLines(this.status)],
       attributes: {
         class: "plain-text",
         spellcheck: "false",

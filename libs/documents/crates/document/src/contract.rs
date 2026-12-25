@@ -64,6 +64,10 @@ pub struct Changed {
     pub client: String,
     pub seq: Seq,
     pub body: Value,
+    /// The revision that another program had read before it wrote this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub read: Option<Rev>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

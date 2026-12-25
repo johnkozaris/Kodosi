@@ -48,6 +48,7 @@ pub struct Ordered<C> {
     pub author: String,
     pub client: String,
     pub seq: Seq,
+    pub read: Option<Rev>,
     pub change: C,
 }
 

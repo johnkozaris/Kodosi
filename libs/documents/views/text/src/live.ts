@@ -1,9 +1,23 @@
 import type { Sent } from "@documents/client";
+import type { Changed } from "@documents/contract";
 import { collab, receiveTransaction, sendableSteps } from "prosemirror-collab";
 import type { Node as ProseNode } from "prosemirror-model";
 import { EditorState, type Plugin, type Transaction } from "prosemirror-state";
 import { Step } from "prosemirror-transform";
 import { carry } from "./carry";
+
+/** What the host took, for who follows the transaction that shows it. */
+export interface Taken {
+  steps: readonly Step[];
+  /** The text that the host had before. */
+  before: ProseNode;
+  own: boolean;
+  rev: number;
+  /** The revision that another program had read before it wrote this. */
+  read: number | undefined;
+}
+
+export const TAKEN = "taken";
 
 /** A text that people write together: its words here, and which of them the host has. */
 export class LiveText {
@@ -62,11 +76,13 @@ export class LiveText {
   }
 
   /** What the host took from someone, as a change of the text here. */
-  received(json: readonly unknown[], client: string, own: boolean): Transaction {
+  received(json: readonly unknown[], { rev, read, client }: Changed, own: boolean): Transaction {
     const steps = json.map((step) => Step.fromJSON(this.state.schema, step));
+    const taken: Taken = { steps, before: this.confirmed, own, rev, read };
     if (own) this.onTheWay = 0;
     for (const step of steps) this.confirmed = step.apply(this.confirmed).doc ?? this.confirmed;
     const clients = steps.map(() => (own ? this.client : client));
-    return receiveTransaction(this.state, steps, clients, { mapSelectionBackward: true });
+    const options = { mapSelectionBackward: true };
+    return receiveTransaction(this.state, steps, clients, options).setMeta(TAKEN, taken);
   }
 }

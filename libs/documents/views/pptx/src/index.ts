@@ -136,7 +136,7 @@ class PptxEditor implements Editor, Pictures, Scene {
     const before = this.current;
     if (own) this.outbox.answered();
     for (const change of changes) {
-      if (change.kind === "text") this.receive(change, changed.client, own);
+      if (change.kind === "text") this.receive(change, changed, own);
       else if (!own) this.showForeign(change);
       else if (change.kind === "addShape") {
         const shape = this.deck?.shape(change.slide, change.shape.id);
@@ -153,12 +153,12 @@ class PptxEditor implements Editor, Pictures, Scene {
 
   private receive(
     { slide, shape, steps }: Extract<Change, { kind: "text" }>,
-    client: string,
+    changed: Changed,
     own: boolean,
   ): void {
     const text = this.texts.of(slide, shape);
     if (!text) return;
-    const state = text.apply(text.received(steps, client, own));
+    const state = text.apply(text.received(steps, changed, own));
     if (this.writing?.text === text) this.writing.show(state);
   }
 

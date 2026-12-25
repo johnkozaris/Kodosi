@@ -122,11 +122,29 @@ export class Status {
     const words = text
       ? say("Some of your edits no longer fit the file. Here is what you wrote:")
       : say("Some of your edits no longer fit the file.");
-    const kept = text ? [element("div", "document-kept-text", text)] : [];
-    const close = button("", say("Close"));
-    const notice = element("div", "document-kept", element("p", "", words), ...kept, close);
-    close.addEventListener("click", () => notice.remove());
+    this.leave(words, text);
+  }
+
+  /** Says something that stays until someone closes it. */
+  private leave(words: string, text = ""): void {
+    const notice = this.ask(words, { [say("Close")]: () => notice.remove() }, text);
+  }
+
+  /** Says something with keys for what someone can do about it, and the words that it is about. */
+  ask(words: string, keys: Readonly<Record<string, () => void>>, text = ""): HTMLElement {
+    const row = element("div", "document-keys");
+    // The keyboard stays where someone writes.
+    row.addEventListener("mousedown", (event) => event.preventDefault());
+    for (const [label, press] of Object.entries(keys)) {
+      const key = button("", label);
+      key.addEventListener("click", press);
+      row.append(key);
+    }
+    const about = text ? [element("div", "document-kept-text", text)] : [];
+    const notice = element("div", "document-kept", element("p", "", words), ...about, row);
+    notice.role = "status";
     this.root.append(notice);
+    return notice;
   }
 }
 
