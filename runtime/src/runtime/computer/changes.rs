@@ -193,22 +193,24 @@ impl Runtime {
     pub(super) fn type_agent_changes(&mut self) {
         let now = tokio::time::Instant::now();
         for id in self.here.agent_changes.due(now) {
-            let Some(local) = self.here.local.get(&id).filter(|local| {
-                local.comes_back()
-                    && takes_commands(
-                        local.record.program.as_deref(),
-                        local.record.status.as_ref(),
-                    )
-            }) else {
+            let local = self.here.local.get(&id);
+            let Some(local) = local.filter(|local| local.comes_back()) else {
                 continue;
             };
-            let agent = local.agent();
-            let chat = local.terminal.chat.clone();
+            let (agent, chat) = (local.agent(), local.terminal.chat.clone());
+            let rests = takes_commands(
+                local.record.program.as_deref(),
+                local.record.status.as_ref(),
+            );
+            let linked = chat.linked().borrow().is_some();
+            if !rests && !(linked && agent.is_some_and(|agent| agent.known().changes_any_time)) {
+                continue;
+            }
             let terminal: Target = Arc::new(local.terminal.clone());
             let Some(line) = self.here.agent_changes.take(id) else {
                 continue;
             };
-            let typed = agent.is_none_or(|agent| agent.types(&line.1));
+            let typed = rests && agent.is_none_or(|agent| agent.types(&line.1));
             let words = line.0.clone();
             let typing = async move {
                 if chat.change(words.clone()).await {

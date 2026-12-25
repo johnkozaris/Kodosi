@@ -34,7 +34,7 @@ use crate::{
 };
 
 use history::HISTORY;
-use messages::Input;
+use messages::{Input, changed_settings};
 use threads::Startup;
 use tools::change;
 
@@ -563,6 +563,25 @@ impl Agent for Codex {
         chat.asks.is_empty() && std::mem::take(&mut self.asks_there)
     }
 
+    fn change(&mut self, line: &str) -> Vec<Value> {
+        let (Some(thread), Some(mut settings)) = (&self.thread, changed_settings(line)) else {
+            return Vec::new();
+        };
+        // It counts for the work after a plan too.
+        if let Some((model, effort)) = &mut self.default_mode {
+            *model = words(&settings, "model").unwrap_or_else(|| std::mem::take(model));
+            *effort = words(&settings, "effort").or_else(|| effort.take());
+        }
+        settings["threadId"] = json!(thread);
+        let method = "thread/settings/update";
+        self.calls.ask(method, settings, |_, chat, at, reply| {
+            if let Err(error) = reply {
+                chat.push(at, refused(error));
+            }
+        });
+        self.calls.take()
+    }
+
     fn stop(&mut self, chat: &mut Chat) -> Option<Value> {
         let runs = |turn: &Turn| !turn.stopped && (turn.id.is_some() || turn.review);
         if !chat.refuse_asks() && self.turn.as_ref().is_some_and(runs) {
@@ -570,6 +589,12 @@ impl Agent for Codex {
         }
         None
     }
+}
+
+/// The words of Codex for something that it did not do.
+fn refused(error: &Value) -> ChatBody {
+    let error = words(error, "message").unwrap_or_else(|| text!("That did not work.").to_string());
+    failed_note(&error, "")
 }
 
 fn starts_review(turn: &Value) -> bool {

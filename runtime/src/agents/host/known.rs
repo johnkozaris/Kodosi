@@ -95,6 +95,8 @@ pub(crate) struct Known {
     pub chat_note: fn(&Path) -> Option<Text>,
     /// The questions on its screen that a typed line would answer.
     pub questions: &'static [&'static str],
+    /// Its chat takes a new model, effort or permission also while it works or asks something.
+    pub changes_any_time: bool,
     /// The model of the menu that its chat names so.
     pub(super) model_named: fn(&str) -> Option<&str>,
     /// What a person calls a model whose whole id the menu does not have.
@@ -154,6 +156,7 @@ const PLAIN: Known = Known {
     chat: Chat::None,
     chat_note: |_| None,
     questions: &[],
+    changes_any_time: false,
     model_named: |_| None,
     model_called: |_| None,
     note_variable: CONTEXT_VARIABLE,
