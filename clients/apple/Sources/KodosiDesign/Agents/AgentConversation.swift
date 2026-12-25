@@ -305,6 +305,7 @@ private struct FollowsEnd: ViewModifier {
     @State private var phase = ScrollPhase.idle
     @State private var snapScheduled = false
     @State private var endUpdate = EndUpdate()
+    @State private var place = PagePlace()
 
     /// Lazy layout can move off the end and back in one pass. Publish only its final position.
     @MainActor
@@ -328,6 +329,7 @@ private struct FollowsEnd: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .environment(\.pagePlace, place)
             .scrollPosition($position)
             .defaultScrollAnchor(.bottomLeading, for: .initialOffset)
             .defaultScrollAnchor(following && !holding ? .bottomLeading : nil, for: .sizeChanges)
@@ -339,10 +341,16 @@ private struct FollowsEnd: ViewModifier {
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active, onScreen { scheduleSnap() }
             }
+        #if os(macOS)
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { before, height in
+                if height < before { scheduleSnap() }
+            }
+        #endif
             .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { old, new in
                 let visible = max(0, new.containerSize.height - new.contentInsets.top - new.contentInsets.bottom)
                 let end = max(0, new.contentSize.height - visible)
                 let offset = new.contentOffset.y + new.contentInsets.top
+                place.top = offset
                 let fits = visible > 0 && new.contentSize.height <= visible
                 let nearEnd = fits || offset >= end - 40
                 if let atEnd { endUpdate.set(nearEnd, on: atEnd) }

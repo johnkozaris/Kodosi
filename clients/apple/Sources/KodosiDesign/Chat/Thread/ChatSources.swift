@@ -7,7 +7,7 @@ struct ChatSources: View {
     let rowId: String
     let sources: [ChatSource]
     let hold: () -> Void
-    @State private var open = false
+    @RowState("open") private var open = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
