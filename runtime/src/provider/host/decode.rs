@@ -53,7 +53,8 @@ impl Preview {
         if let Some(text) = claude::said(record) {
             return self.push("user", text, None);
         }
-        if record["type"] != "assistant" {
+        // Claude Code itself writes some lines in the place of the model.
+        if record["type"] != "assistant" || record["message"]["model"] == "<synthetic>" {
             return Ok(());
         }
         for block in each(&record["message"]["content"]) {

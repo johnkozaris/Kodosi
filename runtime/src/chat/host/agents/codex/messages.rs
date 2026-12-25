@@ -67,6 +67,27 @@ impl<'a> Input<'a> {
     }
 }
 
+/// The settings of a line that changes how Codex works. Typed into its terminal, the line would go to
+/// whatever stands there: a message that somebody left half-written, or an open question.
+pub(super) fn changed_settings(line: &str) -> Option<Value> {
+    let (name, args) = slash(line)?;
+    let mut settings = json!({});
+    for word in args.split_whitespace() {
+        let (key, value) = match (name, word.split_once('=')) {
+            ("model", None) => ("model", word),
+            ("model", Some(("--reasoning", effort))) => ("effort", effort),
+            ("model", Some(("--speed", "fast"))) => ("serviceTier", "priority"),
+            ("model", Some(("--speed", _))) => ("serviceTier", "default"),
+            ("permissions", None) => ("permissions", word),
+            ("permissions", Some(("--approval-policy", policy))) => ("approvalPolicy", policy),
+            ("permissions", Some(("--reviewer", reviewer))) => ("approvalsReviewer", reviewer),
+            _ => return None,
+        };
+        settings[key] = json!(value);
+    }
+    Some(settings)
+}
+
 /// Why Codex did not take a message.
 fn refusal(error: &Value) -> String {
     words(error, "message")

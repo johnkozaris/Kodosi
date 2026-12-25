@@ -215,6 +215,7 @@ KSheet {
                         readonly property string content: modelData.content || ""
                         readonly property bool own: modelData.role === "user"
                         readonly property bool tool: modelData.role === "tool_use"
+                        readonly property bool said: modelData.role === "assistant"
 
                         width: preview.width
                         spacing: 10
@@ -237,10 +238,15 @@ KSheet {
                                 anchors.bottomMargin: entry.own ? 8 : 0
                                 spacing: 6
 
+                                AgentProse {
+                                    Layout.fillWidth: true
+                                    visible: entry.said
+                                    rows: entry.said ? Models.ConversationHistory.prose(entry.index) : null
+                                }
                                 KReadOnlyText {
                                     Layout.fillWidth: true
                                     text: entry.expanded || entry.content.length <= 2000 ? entry.content : entry.content.slice(0, 2000) + "…"
-                                    visible: !entry.tool || entry.expanded
+                                    visible: entry.own || entry.expanded
                                     font.family: entry.tool ? "monospace" : Application.font.family
                                     color: entry.tool ? KodosiTheme.inkMuted : KodosiTheme.ink
                                 }
@@ -248,7 +254,7 @@ KSheet {
                                     compact: true
                                     variant: KButton.Ghost
                                     text: entry.expanded ? qsTr("Show less") : entry.tool ? qsTr("Show tool output") : qsTr("Show more")
-                                    visible: entry.content.length > 2000 || entry.tool
+                                    visible: entry.tool || (entry.own && entry.content.length > 2000)
                                     onClicked: preview.toggle(entry.index)
                                 }
                             }
