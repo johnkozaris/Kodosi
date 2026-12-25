@@ -117,7 +117,8 @@ async fn a_refused_message_comes_back_with_the_reason_and_makes_room_for_the_nex
             out = phone.accept(out.write);
         }
         assert!(matches!(out.write, Some(DosiRecord::Ask { .. })));
-        assert!(phone.reject(false).snapshot);
+        phone.reject(false);
+        assert!(phone.chat.take().snapshot);
         phone.act(Chat::retry_now);
         assert!(phone.waiting().is_empty());
         let items = phone.items();
@@ -226,7 +227,8 @@ async fn a_device_that_cannot_reach_the_server_says_so_and_goes_on_by_itself() {
     phone.ask("Second", &studio);
     assert!(!phone.has_problem());
     phone.submit("Third", &studio, None);
-    assert!(phone.reject(true).write.is_none());
+    phone.reject(true);
+    assert!(phone.chat.take().write.is_none());
     tokio::time::sleep_until(phone.chat.due().unwrap()).await;
     phone.tend();
     assert_eq!(net.lock().asks(), ["First", "Second", "Third"]);
@@ -456,12 +458,13 @@ async fn a_receipt_owns_the_answer_even_when_read_and_write_complete_out_of_orde
         if read_first {
             phone.store(answer);
             phone.nudge();
-            assert!(phone.reject(true).write.is_none());
+            phone.reject(true);
+            assert!(phone.chat.take().write.is_none());
         } else {
             let turn = "earlier".to_owned();
             phone.store(DosiRecord::Stop { turn });
             let sequence = phone.store(answer);
-            assert!(phone.written(Ok(sequence)).read.is_some());
+            assert!(phone.written(sequence).read.is_some());
             phone.restart();
         }
         assert!(!phone.has_problem());

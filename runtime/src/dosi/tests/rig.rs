@@ -466,18 +466,21 @@ impl Phone {
         self.net.lock().write(self.device, record)
     }
 
-    pub(super) fn written(&mut self, result: network::Result<u64>) -> Output {
-        self.chat.written(self.chat.generation(), result);
+    pub(super) fn written(&mut self, sequence: u64) -> Output {
+        self.chat.written(self.chat.generation(), Ok(sequence));
         self.chat.take()
     }
 
     pub(super) fn accept(&mut self, record: Option<DosiRecord>) -> Output {
         let sequence = self.store(record.unwrap());
-        self.written(Ok(sequence))
+        self.written(sequence)
     }
 
-    pub(super) fn reject(&mut self, retry: bool) -> Output {
-        self.written(Err(if retry { unanswered() } else { refusal() }))
+    /// The server did not take what went last. Only a test that answers the next try asks for it:
+    /// the rest before it is so short here that it can be over at once.
+    pub(super) fn reject(&mut self, retry: bool) {
+        let error = if retry { unanswered() } else { refusal() };
+        self.chat.written(self.chat.generation(), Err(error));
     }
 
     /// What the runtime does after each step, with a server that answers at once.
