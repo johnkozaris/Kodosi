@@ -223,6 +223,9 @@ pub struct CellChange {
     pub style: Option<Option<u32>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub look: Option<Look>,
+    /// It is the same formula as before, which only calls something by its new name.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) follows: bool,
     #[serde(skip)]
     pub(crate) kept: Option<Arc<Kept>>,
 }

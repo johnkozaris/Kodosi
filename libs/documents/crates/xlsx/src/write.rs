@@ -12,17 +12,18 @@ use std::{
 
 use cells::{patch_sheet, whole_sheet};
 use document::{Ordered, Unwritable};
-use follow::{Moves, follow};
+use follow::{Moves, follow, tables};
 use layout::layout_edits;
 use looks::add_looks;
 use package::{Edit, Edits, Xml, appended, escape, spliced, tag_name};
-use table::Heading;
 use workbook::{
     Recalculation, calculation_order_edit, recalculation_edit, tabs_of, workbook_edits,
 };
 
 use crate::{
     calculate::{calculated, without_results},
+    formula::edit_columns,
+    merge::compare,
     model::{Cell, Change, Model, Sheet, Value},
     read::{self, Words, without_prefix},
 };
@@ -90,30 +91,79 @@ fn set_attribute(element: Xml<'_, '_>, name: &str, value: &str) -> Edit {
     (at..at, format!(r#" {name}="{value}""#))
 }
 
-fn write_parts(
-    mut model: Cow<'_, Model>,
-    file: &[u8],
-    since: &[Ordered<Change>],
-    recalculation: Recalculation,
-) -> Result<Option<Vec<u8>>, String> {
-    let mut package = Edits::open(file).map_err(|error| error.to_string())?;
-    let strings = read::shared_strings(&mut package.package).map_err(|error| error.0)?;
-    let tabs = tabs_of(&mut package)?;
-    let moves = Moves::since(&model, &tabs, since);
-    for Heading { sheet, cell, text } in follow(&moves, &model, &mut package)? {
+/// The workbook with the headings that its tables need, and with each column called by the name that it has
+/// now: in the file, or where someone has it open.
+fn with_headings<'m>(
+    model: &'m Model,
+    moves: &mut Moves<'_>,
+    package: &mut Edits<'_>,
+    in_file: bool,
+) -> Cow<'m, Model> {
+    let found = tables(moves, model, package);
+    let mut model = Cow::Borrowed(model);
+    for heading in found.headings {
         let mut sheets = model.to_mut().sheets.iter_mut();
-        if let Some(sheet) = sheets.find(|known| known.number == sheet) {
-            let heading = sheet.cells.entry(cell).or_default();
-            *heading = Cell {
-                value: Some(Value::Text(text)),
-                style: heading.style,
+        if let Some(sheet) = sheets.find(|known| known.number == heading.sheet) {
+            let cell = sheet.cells.entry(heading.cell).or_default();
+            *cell = Cell {
+                value: Some(Value::Text(heading.text)),
+                style: cell.style,
                 ..Cell::default()
             };
         }
     }
+    (moves.tables, moves.in_file) = (found.tables, in_file && !found.has_others);
+    let mut cells = model.sheets.iter().flat_map(|sheet| sheet.cells.values());
+    let formulas = cells.by_ref().filter_map(|cell| cell.formula.as_ref());
+    let mut texts = formulas.chain(model.names.iter().map(|name| &name.text));
+    if !texts.any(|text| text.contains('[')) {
+        return model;
+    }
+    let current = model.to_mut();
+    for name in &mut current.names {
+        edit_columns(&mut name.text, moves.tables_for(None));
+    }
+    for sheet in &mut current.sheets {
+        for (place, cell) in &mut sheet.cells {
+            if let Some(formula) = &mut cell.formula {
+                edit_columns(formula, moves.tables_for(Some((sheet.number, *place))));
+            }
+        }
+    }
+    model
+}
+
+/// What an open workbook takes over from the file that it was saved in, as only the file knows its tables.
+pub(crate) fn follow_up(model: &Model, file: &[u8], since: &[Ordered<Change>]) -> Option<Change> {
+    let mut package = Edits::open(file).ok()?;
+    let tabs = tabs_of(&mut package).ok()?;
+    let mut moves = Moves::since(model, &tabs, since);
+    let Cow::Owned(followed) = with_headings(model, &mut moves, &mut package, false) else {
+        return None;
+    };
+    let mut changes = compare(model, &followed);
+    for change in &mut changes {
+        if let Change::Cells { cells, .. } = change {
+            for cell in cells {
+                cell.follows = matches!(cell.formula, Some(Some(_)));
+            }
+        }
+    }
+    (!changes.is_empty()).then_some(Change::Group { changes })
+}
+
+fn write_parts(
+    model: &Model,
+    mut package: Edits<'_>,
+    moves: &Moves<'_>,
+    since: &[Ordered<Change>],
+    recalculation: Recalculation,
+) -> Result<Option<Vec<u8>>, String> {
+    let strings = read::shared_strings(&mut package.package).map_err(|error| error.0)?;
+    follow(moves, model, &mut package)?;
     for sheet in model.sheets.iter().filter(|sheet| !sheet.chart) {
         // The workbook gets the sheets that the file lacks.
-        let Some(tab) = tabs.iter().find(|tab| tab.number == sheet.number) else {
+        let Some(tab) = moves.tabs.iter().find(|tab| tab.number == sheet.number) else {
             continue;
         };
         let xml = without_prefix(package.text(&tab.part)?);
@@ -121,10 +171,10 @@ fn write_parts(
             package.put(&tab.part, patched);
         }
     }
-    workbook_edits(&model, &mut package)?;
-    calculation_order_edit(&model, &mut package)?;
+    workbook_edits(model, &mut package)?;
+    calculation_order_edit(model, &mut package)?;
     recalculation_edit(&mut package, recalculation)?;
-    add_looks(&model, &mut package)?;
+    add_looks(model, &mut package)?;
     package.finish()
 }
 
@@ -136,7 +186,11 @@ pub(crate) fn write(
     time: Duration,
 ) -> Result<Vec<u8>, Unwritable> {
     let started = Instant::now();
-    let (current, recalculation) = match calculated(model, time) {
+    let mut package = Edits::open(file).map_err(failed)?;
+    let tabs = tabs_of(&mut package).map_err(failed)?;
+    let mut moves = Moves::since(model, &tabs, since);
+    let model = with_headings(model, &mut moves, &mut package, true);
+    let (current, recalculation) = match calculated(&model, time) {
         Some(calculation) => {
             let mut current = calculation.model;
             if let Cow::Owned(ref mut evaluated) = current
@@ -152,9 +206,9 @@ pub(crate) fn write(
             };
             (current, recalculation)
         }
-        None => (Cow::Owned(without_results(model)), Recalculation::Asked),
+        None => (Cow::Owned(without_results(&model)), Recalculation::Asked),
     };
-    Ok(write_parts(current, file, since, recalculation)
+    Ok(write_parts(&current, package, &moves, since, recalculation)
         .map_err(failed)?
         .unwrap_or_else(|| file.to_vec()))
 }

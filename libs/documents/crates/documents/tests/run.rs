@@ -48,6 +48,17 @@ impl Format for Notes {
         changed.into_iter().collect()
     }
 
+    fn can_merge(
+        _base: &Model,
+        _live: &Model,
+        _outside: &Model,
+        changes: &[Self::Change],
+        since: &[Ordered<Self::Change>],
+    ) -> bool {
+        let mut here = since.iter().filter(|ordered| !ordered.from_file());
+        !here.any(|ordered| changes.iter().any(|(key, _)| *key == ordered.change.0))
+    }
+
     fn write(
         model: &Model,
         _file: &[u8],
@@ -192,6 +203,20 @@ impl Client {
                 }
                 ToClient::Closed { reason } => return Err(format!("{reason:?}").into()),
                 _ => {}
+            }
+        }
+    }
+
+    async fn tell(&self, message: &Value) -> TestResult {
+        Ok(self.pipe.send(contract::encode_message(message)).await?)
+    }
+
+    /// The next message in which this field says this, as the page gets it.
+    async fn hears(&mut self, field: &str, says: Value) -> TestResult<Value> {
+        loop {
+            let message = json!(self.next().await?);
+            if message[field] == says {
+                return Ok(message);
             }
         }
     }
@@ -374,6 +399,82 @@ fn a_close_keeps_an_edit_whatever_another_program_did_to_the_file() -> TestResul
         Ok(())
     })?;
     rig.holds(json!({ "a1": "edited", "b1": "new" }))
+}
+
+#[test]
+fn someone_chooses_when_another_program_wrote_over_an_edit_and_neither_version_is_lost()
+-> TestResult {
+    let ours = json!({ "a1": "from ana", "b1": "old" });
+    let theirs = json!({ "a1": "from script", "b1": "new" });
+    for (mine, restart) in [(false, false), (true, false), (false, true), (true, true)] {
+        let rig = Rig::new(r#"{"a1":"old","b1":"old"}"#)?;
+        let choose = async |client: &mut Client| -> TestResult {
+            assert_eq!(client.hears("asks", json!(true)).await?["waits"], true);
+            let choice = json!({ "type": "settle", "mine": mine });
+            client.tell(&choice).await?;
+            let copied = json!({ "type": "copied", "name": "a 2.notes", "mine": mine });
+            assert_eq!(client.hears("type", json!("copied")).await?, copied);
+            Ok(())
+        };
+        life(async {
+            let documents = rig.documents();
+            let (mut ana, _) = Client::join(&documents, &rig.file, "ana").await?;
+            ana.set("a1", "from ana").await?;
+            rig.write(&theirs.to_string())?;
+            if restart {
+                ana.hears("asks", json!(true)).await?;
+            } else {
+                choose(&mut ana).await?;
+            }
+            documents.close().await;
+            Ok(())
+        })?;
+        if restart {
+            rig.holds(theirs.clone())?;
+            life(async {
+                let documents = rig.documents();
+                let (mut ben, joined) = Client::join(&documents, &rig.file, "ben").await?;
+                assert_eq!(*shown(&joined), ours);
+                choose(&mut ben).await?;
+                documents.close().await;
+                Ok(())
+            })?;
+        }
+        let (file, copy) = if mine {
+            (&ours, &theirs)
+        } else {
+            (&theirs, &ours)
+        };
+        rig.holds(file.clone())?;
+        let beside = std::fs::read(rig.file.with_file_name("a 2.notes"))?;
+        assert_eq!(serde_json::from_slice::<Value>(&beside)?, *copy);
+        life(async {
+            let documents = rig.documents();
+            let (_cem, joined) = Client::join(&documents, &rig.file, "cem").await?;
+            assert_eq!(shown(&joined), file);
+            documents.close().await;
+            Ok(())
+        })?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_file_that_a_program_has_not_finished_asks_nobody() -> TestResult {
+    let rig = Rig::new(r#"{"a1":"old"}"#)?;
+    life(async {
+        let documents = rig.documents();
+        let (mut ana, _) = Client::join(&documents, &rig.file, "ana").await?;
+        ana.set("a1", "from ana").await?;
+        rig.write("unfinished")?;
+        assert_eq!(ana.hears("waits", json!(true)).await?["asks"], false);
+        // The same words from both sides are nothing to choose from.
+        rig.write(r#"{"a1":"from ana"}"#)?;
+        assert_eq!(ana.hears("waits", json!(false)).await?["asks"], false);
+        documents.close().await;
+        Ok(())
+    })?;
+    rig.holds(json!({ "a1": "from ana" }))
 }
 
 #[test]

@@ -28,6 +28,7 @@ fn changed_of<C: serde::Serialize>(ordered: &Ordered<C>) -> Changed {
         client: ordered.client.clone(),
         seq: ordered.seq,
         body: serde_json::to_value(&ordered.change).unwrap_or_default(),
+        read: ordered.read,
     }
 }
 
@@ -62,6 +63,7 @@ impl<F: Format> Document<F> {
             ToDocument::Place { rev, body } if joined => self.place(pipe, rev, body),
             ToDocument::Query { id, body } if joined => self.query(pipe, id, body),
             ToDocument::People { id } if joined => self.people(pipe, id),
+            ToDocument::Settle { mine } if joined => self.settle(pipe, mine),
             _ => vec![Effect::Drop { pipe }],
         }
     }
@@ -227,7 +229,7 @@ impl<F: Format> Document<F> {
         match F::apply(&mut self.model, change, &self.log[at..], &mut self.assets) {
             Ok(change) => {
                 self.seqs.insert(client.clone(), seq);
-                self.ordered(change, author, client, seq, None)
+                self.ordered(change, author, client, seq, None, None)
             }
             Err(Refused::Behind(detail)) => {
                 vec![refuse(pipe, seq, RefusedReason::Behind, Some(detail))]
@@ -238,13 +240,22 @@ impl<F: Format> Document<F> {
         }
     }
 
+    fn settle(&self, pipe: PipeId, mine: bool) -> Vec<Effect> {
+        let seat = self.seats.get(&pipe);
+        if self.asks && seat.is_some_and(|seat| seat.viewer.can_edit) {
+            return vec![Effect::Settle { mine }];
+        }
+        Vec::new()
+    }
+
     pub(super) fn ordered(
         &mut self,
         change: F::Change,
         author: String,
         client: String,
         seq: Seq,
-        imported: Option<(Rev, &[u8])>,
+        read: Option<Rev>,
+        imported: Option<&[u8]>,
     ) -> Vec<Effect> {
         self.rev += 1;
         if F::seals(&change) {
@@ -263,11 +274,12 @@ impl<F: Format> Document<F> {
             author,
             client,
             seq,
+            read,
             change,
         };
         let changed = changed_of(&ordered);
         let mut record = serde_json::to_vec(&changed).unwrap_or_default();
-        if let Some((saved, bytes)) = imported {
+        if let (Some(saved), Some(bytes)) = (read, imported) {
             // The ordered change uses live positions. Keep the writer's actual
             // copy in the journal, never in the change sent to readers.
             record.push(b'\n');

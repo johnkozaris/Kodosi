@@ -35,6 +35,7 @@ export class Status {
   private readonly reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   private readonly notice = element("div", "");
   private readonly told = element("div", "document-told");
+  private question: HTMLElement | undefined;
 
   constructor(root: HTMLElement) {
     this.root = root;
@@ -74,9 +75,35 @@ export class Status {
     });
   }
 
-  saved(waits: boolean): void {
+  /** Whether the file has every change. Someone can have to choose first which version stays in it. */
+  saved(waits: boolean, choose?: (mine: boolean) => void): void {
     const text = waits ? say("Waiting to save") : say("Saved");
     if (this.state.value !== text) this.state.value = text;
+    if (!choose) this.letGo();
+    else {
+      this.question ??= this.ask(
+        say(
+          "Another program changed the same place in this file. The changes made here are not saved yet.",
+        ),
+        {
+          [say("Save them as a copy")]: () => choose(false),
+          [say("Put them in the file")]: () => choose(true),
+        },
+      );
+    }
+  }
+
+  private letGo(): void {
+    this.question?.remove();
+    this.question = undefined;
+  }
+
+  /** Says where the version is that did not stay in the file. */
+  copied(name: string, mine: boolean): void {
+    const words = mine
+      ? say("What the other program wrote is now in “{name}”, in the same folder.", { name })
+      : say("The changes made here are now in “{name}”, in the same folder.", { name });
+    this.leave(words);
   }
 
   joined(recovery: boolean): void {
@@ -88,6 +115,7 @@ export class Status {
       return;
     }
     this.notice.remove();
+    this.letGo();
     this.state.value = "";
   }
 
@@ -104,6 +132,7 @@ export class Status {
   }
 
   private showNotice(kind: string, text: string): void {
+    this.letGo();
     this.state.value = "";
     this.notice.className = kind;
     this.notice.textContent = text;
@@ -122,11 +151,29 @@ export class Status {
     const words = text
       ? say("Some of your edits no longer fit the file. Here is what you wrote:")
       : say("Some of your edits no longer fit the file.");
-    const kept = text ? [element("div", "document-kept-text", text)] : [];
-    const close = button("", say("Close"));
-    const notice = element("div", "document-kept", element("p", "", words), ...kept, close);
-    close.addEventListener("click", () => notice.remove());
+    this.leave(words, text);
+  }
+
+  /** Says something that stays until someone closes it. */
+  private leave(words: string, text = ""): void {
+    const notice = this.ask(words, { [say("Close")]: () => notice.remove() }, text);
+  }
+
+  /** Says something with keys for what someone can do about it, and the words that it is about. */
+  ask(words: string, keys: Readonly<Record<string, () => void>>, text = ""): HTMLElement {
+    const row = element("div", "document-keys");
+    // The keyboard stays where someone writes.
+    row.addEventListener("mousedown", (event) => event.preventDefault());
+    for (const [label, press] of Object.entries(keys)) {
+      const key = button("", label);
+      key.addEventListener("click", press);
+      row.append(key);
+    }
+    const about = text ? [element("div", "document-kept-text", text)] : [];
+    const notice = element("div", "document-kept", element("p", "", words), ...about, row);
+    notice.role = "status";
     this.root.append(notice);
+    return notice;
   }
 }
 

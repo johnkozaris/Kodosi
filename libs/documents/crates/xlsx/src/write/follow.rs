@@ -8,11 +8,14 @@ use package::{Edit, Edits, Xml, child, escape, relation_id, spliced};
 use roxmltree::Document;
 
 use super::{
-    table::{Heading, table},
+    table::{Found, table},
     workbook::Tab,
 };
 use crate::{
-    formula::{SheetEdits, Shift, edit_sheets, parse_range, range_name, shift_formula},
+    formula::{
+        SheetEdits, Shift, Table, Tables, edit_columns, edit_sheets, parse_range, range_name,
+        shift_formula,
+    },
     model::{Change, Model},
 };
 
@@ -88,10 +91,13 @@ const KINDS: [&str; 10] = [
 
 /// What happened to the sheets since the file was written.
 pub(super) struct Moves<'a> {
-    tabs: &'a [Tab],
+    pub(super) tabs: &'a [Tab],
     lines: Vec<(&'a Tab, Shift)>,
     names: SheetEdits,
-    edited: HashSet<u32>,
+    pub(super) edited: HashSet<u32>,
+    pub(super) tables: Vec<Table>,
+    /// Whether formulas may name only what these tables have.
+    pub(super) in_file: bool,
 }
 
 impl<'a> Moves<'a> {
@@ -109,6 +115,8 @@ impl<'a> Moves<'a> {
             lines: Vec::new(),
             names,
             edited: HashSet::new(),
+            tables: Vec::new(),
+            in_file: false,
         };
         for ordered in since.iter().filter(|ordered| !ordered.from_file()) {
             moves.add(model, &ordered.change);
@@ -135,7 +143,29 @@ impl<'a> Moves<'a> {
     }
 
     fn is_empty(&self) -> bool {
-        self.lines.is_empty() && self.names.is_empty()
+        self.lines.is_empty() && self.names.is_empty() && !self.has_renamed_columns()
+    }
+
+    fn has_renamed_columns(&self) -> bool {
+        let mut columns = self.tables.iter().flat_map(|table| &table.columns);
+        columns.any(|(old, now)| now.as_ref() != Some(old))
+    }
+
+    /// The tables for a formula, which can stand in a cell of one of them.
+    pub(super) fn tables_for(&self, place: Option<(u32, (u32, u32))>) -> Tables<'_> {
+        let around = |table: &&Table| {
+            let [top, left, bottom, right] = table.cells;
+            place.is_some_and(|(sheet, (row, column))| {
+                sheet == table.sheet
+                    && (top..=bottom).contains(&row)
+                    && (left..=right).contains(&column)
+            })
+        };
+        Tables {
+            all: &self.tables,
+            own: self.tables.iter().find(around),
+            in_file: self.in_file,
+        }
     }
 
     pub(super) fn in_sheet(&self, sheet: u32) -> impl Iterator<Item = Shift> {
@@ -154,23 +184,45 @@ impl<'a> Moves<'a> {
         shifts.fold(ranges.to_owned(), |ranges, shift| shift.ranges(&ranges))
     }
 
-    fn formula(&self, sheet: u32, formula: &str) -> String {
+    fn formula(&self, sheet: u32, own: Option<&Table>, formula: &str) -> String {
         let mut formula = formula.to_owned();
         for (tab, shift) in &self.lines {
             formula = shift_formula(&formula, tab.number == sheet, &tab.name, *shift);
         }
         edit_sheets(&mut formula, &self.names);
+        let tables = self.tables_for(None);
+        edit_columns(&mut formula, Tables { own, ..tables });
         formula
     }
 }
 
-/// Goes through the parts of the package that say where cells are. Gives the headings that tables need.
+/// The tables of the workbook, with the names that their columns have now and the headings that they need.
+pub(super) fn tables(moves: &Moves<'_>, model: &Model, package: &mut Edits<'_>) -> Found {
+    let mut found = Found::default();
+    for tab in moves.tabs {
+        let Some(sheet) = model.sheets.iter().find(|sheet| sheet.number == tab.number) else {
+            continue;
+        };
+        let relations = package.package.relations(&tab.part).into_values();
+        for relation in relations.filter(|relation| relation.kind.ends_with("/table")) {
+            let xml = package.text(&relation.target).unwrap_or_default();
+            match Document::parse(&xml) {
+                Ok(parsed) => {
+                    table(parsed.root_element(), moves, model, sheet, &mut found);
+                }
+                Err(_) => found.has_others = true,
+            }
+        }
+    }
+    found
+}
+
+/// Goes through the parts of the package that say where cells are.
 pub(super) fn follow(
     moves: &Moves<'_>,
     model: &Model,
     package: &mut Edits<'_>,
-) -> Result<Vec<Heading>, String> {
-    let mut headings = Vec::new();
+) -> Result<(), String> {
     let mut seen = HashSet::new();
     for tab in moves.tabs {
         let Some(sheet) = model.sheets.iter().find(|sheet| sheet.number == tab.number) else {
@@ -202,7 +254,7 @@ pub(super) fn follow(
                 };
                 let root = parsed.root_element();
                 let edits = if is_table {
-                    table(root, moves, model, sheet, &mut headings)
+                    table(root, moves, model, sheet, &mut Found::default())
                 } else {
                     Follower::new(moves, tab.number).through(root)
                 };
@@ -229,7 +281,7 @@ pub(super) fn follow(
             }
         }
     }
-    Ok(headings)
+    Ok(())
 }
 
 /// Follows what one part says of the cells of its sheet.
@@ -240,6 +292,8 @@ pub(super) struct Follower<'a> {
     pub(super) gone: HashSet<String>,
     /// What the filter of a table covers. It goes with the headings.
     pub(super) filter: Option<String>,
+    /// The table to which the part belongs.
+    pub(super) table: Option<&'a Table>,
     edits: Vec<Edit>,
 }
 
@@ -250,6 +304,7 @@ impl<'a> Follower<'a> {
             sheet,
             gone: HashSet::new(),
             filter: None,
+            table: None,
             edits: Vec::new(),
         }
     }
@@ -291,7 +346,9 @@ impl<'a> Follower<'a> {
                 ("filterColumn", "colId") => written(self.filtered_column(element, old)),
                 ("brk", "id") => written(self.page_break(element, old)),
                 place if RANGES.contains(&place) => self.moves.ranges(self.sheet, old),
-                place if FORMULAS_IN.contains(&place) => self.moves.formula(self.sheet, old),
+                place if FORMULAS_IN.contains(&place) => {
+                    self.moves.formula(self.sheet, self.table, old)
+                }
                 _ => continue,
             };
             if new.is_empty() && !old.is_empty() {
@@ -310,7 +367,7 @@ impl<'a> Follower<'a> {
                 }
                 self.put(text.range(), old, &new);
             } else if is_formula {
-                let new = self.moves.formula(self.sheet, old);
+                let new = self.moves.formula(self.sheet, self.table, old);
                 self.put(text.range(), old, &new);
             }
         }

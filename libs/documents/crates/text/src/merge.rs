@@ -73,7 +73,8 @@ pub fn stretches<T>(here: Vec<Hunk>, written: &[(Range<usize>, T)]) -> Vec<Stret
     stretches
 }
 
-fn one_to_one(hunks: Vec<Hunk>) -> Vec<Hunk> {
+/// Line by line where as many came as went, so that each change meets only the one in its own place.
+pub fn one_to_one(hunks: Vec<Hunk>) -> Vec<Hunk> {
     hunks
         .into_iter()
         .flat_map(|(old, new)| {

@@ -169,3 +169,17 @@ fn an_outside_write_and_an_edit_from_here_both_stay_unless_they_meet() {
         }
     }
 }
+
+#[test]
+fn an_older_copy_from_another_program_takes_back_no_newer_cell() {
+    let file = book();
+    let mut open = Open::<Xlsx>::new(&file);
+    open.edit(ops(json!([set("B2", 42)])));
+    open.save(&file);
+    // The program had read the file before that, and changes another cell.
+    let mut other = Open::<Xlsx>::new(&file);
+    other.edit(ops(json!([set("C3", 5)])));
+    assert!(open.outside(&other.save(&file)));
+    assert_eq!(number(open.model(), "Data", "B2"), Some(42.0));
+    assert_eq!(number(open.model(), "Data", "C3"), Some(5.0));
+}

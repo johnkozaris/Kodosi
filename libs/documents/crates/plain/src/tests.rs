@@ -107,3 +107,15 @@ fn outside_writes_and_the_edits_made_here_both_stay() {
     assert!(open.outside(b"zero\nsaved\ntwo\n3\nfour\n5\n6\n"));
     assert_eq!(text(&open), "zero\nlocal\nnewest\nmine\n3\nfour\n5\n6");
 }
+
+#[test]
+fn a_program_that_writes_a_block_anew_meets_only_the_lines_that_changed_here() {
+    let mut open = Open::<Plain>::new(b"a\nb\nc\nd\ne\n");
+    open.edit(json!({ "kind": "ops", "ops": [
+        { "op": "replaceLines", "from": 2, "text": "mine" },
+        { "op": "insertLines", "after": 3, "text": "added" },
+    ] }));
+    assert!(open.outside(b"a\nB\nC\nD\ne\n"));
+    let text = Text::new(&open.model().doc).joined;
+    assert_eq!(text, "a\nB\nC\nadded\nD\ne");
+}

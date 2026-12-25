@@ -402,11 +402,16 @@ the window that the task gave out for it.
 In [the document library](../libs/documents/), one host task orders edits to each file and
 applies a batch at most once. Clients rebase edits that cross and resubmit them. The host
 accepts outside changes together. If the host cannot safely merge or validate a change,
-the file stays untouched and the pending work stays in the journal.
+the file stays untouched and the pending work stays in the journal. If another program changed the
+same place, the host asks everyone who can edit which version stays in the file, and puts the
+other one beside it first. A page keeps the lines of a text file that were written in it, because
+only their author hears that a program wrote over them.
 
 Each format has a crate that reads, edits and writes it, and an editor page. Text and Office
 packages are shared. A save changes only the edited places in the file that is on the disk. What
-the editor does not understand stays there and goes along with what it belongs to.
+the editor does not understand stays there and goes along with what it belongs to. Only the file
+of a workbook knows its tables, so formulas follow the new name of a column in the save. The open
+workbook takes them over from there.
 
 A redaction in a PDF is the exception. It writes the file anew, and what can repeat the pages
 goes: earlier versions, attached files, the description, the structure for screen readers and the

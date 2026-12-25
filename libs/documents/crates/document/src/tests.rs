@@ -348,6 +348,7 @@ impl World {
         let effects = self.document.step(Input::FileChanged {
             file: self.disk.clone(),
             writer: "script".to_owned(),
+            whole: false,
         });
         self.run(effects);
     }
@@ -428,6 +429,43 @@ fn a_change_counts_once_and_only_for_what_its_writer_saw() {
 }
 
 #[test]
+fn a_write_from_outside_says_what_the_program_had_read_also_after_a_reconnection() {
+    let mut document = shared();
+    send(&mut document, 1, &change(1, 0, &set("a1", "saved")));
+    let saved = document.save(&empty_file());
+    let [Effect::Write { rev: 1, file }] = &saved[..] else {
+        panic!("{saved:?}");
+    };
+    document.step(Input::Saved { rev: 1 });
+    send(&mut document, 1, &change(2, 1, &set("b1", "not saved")));
+    let mut theirs: Model = serde_json::from_slice(file).unwrap();
+    theirs.cells.insert("c1".to_owned(), "theirs".to_owned());
+    let written = document.step(Input::FileChanged {
+        file: serde_json::to_vec(&theirs).unwrap(),
+        writer: "script".to_owned(),
+        whole: false,
+    });
+    let told = json!(heard(2, &written)[0]);
+    assert_eq!((&told["rev"], &told["read"]), (&json!(3), &json!(1)));
+    document.step(connected(3, "cem"));
+    let joined = send(&mut document, 3, &join(CONTRACT, "cem", 1, 1));
+    let [
+        ToClient::Joined {
+            catchup: Catchup::Missed { changes },
+            ..
+        },
+    ] = &heard(3, &joined)[..]
+    else {
+        panic!("{joined:?}");
+    };
+    let read: Vec<_> = changes
+        .iter()
+        .map(|changed| json!(changed)["read"].clone())
+        .collect();
+    assert_eq!(read, [Value::Null, json!(1)]);
+}
+
+#[test]
 fn a_client_of_another_version_cannot_join_and_a_pipe_stays_with_its_client() {
     let mut document = shared();
     for (pipe, contract, reason) in [
@@ -500,6 +538,7 @@ fn a_journal_with_a_gap_or_an_impossible_save_is_not_replayed() {
                 client: "ana".to_owned(),
                 seq: *rev,
                 body: json!(set("a1", "edited")),
+                read: None,
             };
             serde_json::to_vec(&changed).unwrap()
         };

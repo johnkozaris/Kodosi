@@ -45,8 +45,8 @@ interface Cell {
   column: number;
 }
 
-/** Changes of the file for which the grid has to open it again. */
-const WHOLE = new Set(["dateSystem", "styles", "workbook"]);
+/** Changes of the file for which the grid has to open it again, as for another order of the sheets. */
+const WHOLE = new Set(["dateSystem", "styles"]);
 
 class XlsxEditor implements Editor, Pictures, Hand {
   readonly status: Status;
@@ -218,7 +218,7 @@ class XlsxEditor implements Editor, Pictures, Hand {
     const changes = partsOf(body as Change | Group<Change>);
     if (!this.outOfDate) {
       this.outOfDate =
-        changes.some(({ kind }) => WHOLE.has(kind)) ||
+        changes.some((change) => WHOLE.has(change.kind) || "order" in change) ||
         !changes.every((change) => this.grid?.learnLooks(change));
       if (!this.outOfDate && !own) this.receive({ rev, changes });
     }

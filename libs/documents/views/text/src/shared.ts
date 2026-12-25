@@ -86,7 +86,7 @@ export abstract class SharedText<Snapshot> implements Editor {
   apply(changed: Changed, own: boolean): void {
     if (!this.text) return;
     const { steps } = changed.body as { steps: unknown[] };
-    this.view?.dispatch(this.text.received(steps, changed.client, own));
+    this.view?.dispatch(this.text.received(steps, changed, own));
     if (own && this.placeWaits) this.sendPlace(this.text);
   }
 

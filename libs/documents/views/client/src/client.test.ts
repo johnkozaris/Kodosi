@@ -38,13 +38,17 @@ class TestPipe implements Pipe {
 class OutboxEditor implements Editor {
   readonly outbox = new Outbox<{ kind: string }>();
   dropped = false;
+  choose: ((mine: boolean) => void) | undefined;
   readonly status = {
     away() {},
     closed() {},
+    copied() {},
     edited() {},
     joined() {},
     peers() {},
-    saved() {},
+    saved: (_waits: boolean, choose?: (mine: boolean) => void) => {
+      this.choose = choose;
+    },
   };
 
   load(_snapshot: unknown, _person: unknown, sent: Sent): void {
@@ -158,6 +162,29 @@ test("a page that is left waits until the file has its last edit, or the connect
   client.detach();
   await gone;
   expect(left).toBe(2);
+});
+
+test("the choice of a version goes out after everything that was written until then", async () => {
+  const { editor, client, pipe } = await open();
+  const join = pipe.sent[0];
+  const id = join?.type === "join" ? join.client : "";
+  await pipe.deliver({ type: "saved", rev: 0, waits: true, asks: true });
+  editor.outbox.add({ kind: "last" });
+  await client.pull();
+  editor.choose?.(true);
+  await Bun.sleep(0);
+  expect(kindsOf(pipe)).toEqual(["join", "last"]);
+  const answer = { author: "Ana", client: id, seq: 1, rev: 1, body: {} };
+  await pipe.deliver({ type: "changed", ...answer });
+  await Bun.sleep(0);
+  expect(pipe.sent.at(-1)).toEqual({ type: "settle", mine: true });
+  await pipe.deliver({ type: "saved", rev: 1, waits: false, asks: false });
+  expect(editor.choose).toBeUndefined();
+
+  const reader = await open(1);
+  await reader.pipe.deliver({ ...joined(1, 0, 7, false) });
+  await reader.pipe.deliver({ type: "saved", rev: 0, waits: true, asks: true });
+  expect(reader.editor.choose).toBeUndefined();
 });
 
 test("what is being typed in a cell is finished before a snapshot takes the place of the editor", async () => {

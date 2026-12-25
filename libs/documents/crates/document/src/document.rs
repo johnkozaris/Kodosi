@@ -40,6 +40,9 @@ pub struct Document<F: Format> {
     saved_rev: Rev,
     saved_states: Vec<Rev>,
     waits: bool,
+    asks: bool,
+    /// What the document takes over from the file that it was just written into.
+    follow_up: Option<F::Change>,
 }
 
 impl<F: Format> Live for Document<F> {
@@ -64,9 +67,17 @@ impl<F: Format> Live for Document<F> {
             }
             Input::Message { pipe, frame } => self.message(pipe, &frame),
             Input::Left { pipe } => self.left(pipe),
-            Input::FileChanged { file, writer } => self.file_changed(&file, &writer),
+            Input::FileChanged {
+                file,
+                writer,
+                whole,
+            } => self.file_changed(&file, &writer, whole),
             Input::Saved { rev } => self.saved(rev),
             Input::SaveWaits => self.save_waits(),
+            Input::Copied { name, mine } => {
+                let copied = ToClient::Copied { name, mine };
+                vec![send_to(self.joined_pipes().collect(), &copied)]
+            }
             Input::Rebased { file, epoch } => self.rebased(file, epoch),
             Input::Closing { reason } => {
                 let frame = contract::encode_message(&ToClient::Closed { reason });
@@ -83,8 +94,15 @@ impl<F: Format> Live for Document<F> {
         if self.rev == self.saved_rev {
             return Vec::new();
         }
-        let at = self.log_index(self.saved_rev).unwrap_or(0);
-        match F::write(&self.model, file, &self.log[at..], &self.assets) {
+        self.version(Some(file))
+    }
+
+    fn version(&mut self, file: Option<&[u8]>) -> Vec<Effect> {
+        let saved = file.and_then(|_| self.log_index(self.saved_rev));
+        let since = &self.log[saved.unwrap_or(0)..];
+        let file = file.unwrap_or(&self.original);
+        self.follow_up = F::follow_up(&self.model, file, since);
+        match F::write(&self.model, file, since, &self.assets) {
             Ok(file) => vec![Effect::Write {
                 rev: self.rev,
                 file,
@@ -167,6 +185,8 @@ impl<F: Format> Document<F> {
             saved_rev: first_rev,
             saved_states: vec![first_rev],
             waits: false,
+            asks: false,
+            follow_up: None,
         })
     }
 
@@ -235,6 +255,7 @@ impl<F: Format> Document<F> {
             author: changed.author,
             client: changed.client,
             seq: changed.seq,
+            read: changed.read,
             change,
         });
         Ok(())

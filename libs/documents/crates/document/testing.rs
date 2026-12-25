@@ -118,6 +118,7 @@ impl<F: Format> Open<F> {
         let written = Input::FileChanged {
             file: file.to_vec(),
             writer: "Office".to_owned(),
+            whole: false,
         };
         let mut restarted = self.restarted();
         restarted.step(written.clone());
@@ -141,8 +142,9 @@ impl<F: Format> Open<F> {
         let Ok([Effect::Write { rev, file }]) = <[Effect; 1]>::try_from(effects) else {
             panic!("there is nothing to save");
         };
-        self.start.saved.push(rev);
-        self.live.step(Input::Saved { rev });
+        let effects = self.live.step(Input::Saved { rev });
+        self.start.saved.push(self.live.rev());
+        self.keep(effects);
         file
     }
 

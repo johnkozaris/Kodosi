@@ -81,6 +81,15 @@ impl Format for Xlsx {
         merge::compare(from, to)
     }
 
+    /// Cell by cell. Otherwise an older copy of the file passes for the newest one with many cells changed.
+    fn distance(changes: &[Change]) -> usize {
+        let cells = changes.iter().map(|change| match change {
+            Change::Cells { cells, .. } => cells.len(),
+            _ => 1,
+        });
+        cells.sum()
+    }
+
     fn can_merge(
         base: &Model,
         live: &Model,
@@ -98,6 +107,10 @@ impl Format for Xlsx {
         _assets: &Assets,
     ) -> Result<Vec<u8>, Unwritable> {
         write::write(model, file, since, calculate::CALCULATION_TIME)
+    }
+
+    fn follow_up(model: &Model, file: &[u8], since: &[Ordered<Change>]) -> Option<Change> {
+        write::follow_up(model, file, since)
     }
 
     fn place_of(model: &Model, part: &Part) -> Option<serde_json::Value> {

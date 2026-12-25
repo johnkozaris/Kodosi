@@ -54,6 +54,10 @@ pub enum ToDocument {
     People {
         id: u64,
     },
+    /// Someone chose what stays in the file, after another program changed the same place.
+    Settle {
+        mine: bool,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -64,6 +68,10 @@ pub struct Changed {
     pub client: String,
     pub seq: Seq,
     pub body: Value,
+    /// The revision that another program had read before it wrote this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub read: Option<Rev>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -136,6 +144,13 @@ pub enum ToClient {
     Saved {
         rev: Rev,
         waits: bool,
+        /// Another program changed the same place, so it waits until someone chooses.
+        asks: bool,
+    },
+    /// The version that did not stay in the file is beside it under this name.
+    Copied {
+        name: String,
+        mine: bool,
     },
     Peer(Peer),
     Left {
