@@ -6,7 +6,7 @@ use aws_lc_rs::digest::{SHA256, digest};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use reqwest::{Client, Url};
 use serde::{Deserialize, Serialize};
-use zeroize::{Zeroize as _, Zeroizing};
+use zeroize::Zeroizing;
 
 use crate::{
     error::network::{Error, Result, invalid},
@@ -40,8 +40,8 @@ struct Discovery {
 
 #[derive(Clone, Serialize, Deserialize)]
 pub(crate) struct Tokens {
-    pub access_token: String,
-    pub refresh_token: Option<String>,
+    pub access_token: Zeroizing<String>,
+    pub refresh_token: Option<Zeroizing<String>>,
     pub expires_at: u64,
 }
 
@@ -56,30 +56,12 @@ impl Tokens {
     }
 }
 
-impl Drop for Tokens {
-    fn drop(&mut self) {
-        self.access_token.zeroize();
-        if let Some(refresh) = self.refresh_token.as_mut() {
-            refresh.zeroize();
-        }
-    }
-}
-
 #[derive(Deserialize)]
 struct TokenReply {
-    access_token: String,
-    refresh_token: Option<String>,
+    access_token: Zeroizing<String>,
+    refresh_token: Option<Zeroizing<String>>,
     expires_in: u64,
     token_type: String,
-}
-
-impl Drop for TokenReply {
-    fn drop(&mut self) {
-        self.access_token.zeroize();
-        if let Some(refresh) = self.refresh_token.as_mut() {
-            refresh.zeroize();
-        }
-    }
 }
 
 impl Oidc {
@@ -161,10 +143,10 @@ impl Oidc {
     }
 
     pub(crate) async fn refresh(&self, previous: &Tokens) -> Result<Tokens> {
-        let refresh = previous.refresh_token.as_deref().ok_or(Error::SignedOut)?;
+        let refresh = previous.refresh_token.as_ref().ok_or(Error::SignedOut)?;
         let form = [
             ("grant_type", "refresh_token"),
-            ("refresh_token", refresh),
+            ("refresh_token", refresh.as_str()),
             ("client_id", self.client_id.as_str()),
         ];
         let endpoint = self.discover().await?.token_endpoint;
@@ -195,8 +177,8 @@ fn grant_ended(reply: &[u8]) -> bool {
         .is_ok_and(|reply| reply["error"] == "invalid_grant")
 }
 
-fn tokens(bytes: &[u8], previous_refresh: Option<&str>) -> Result<Tokens> {
-    let mut reply: TokenReply = serde_json::from_slice(bytes)?;
+fn tokens(bytes: &[u8], previous_refresh: Option<&Zeroizing<String>>) -> Result<Tokens> {
+    let reply: TokenReply = serde_json::from_slice(bytes)?;
     if !reply.token_type.eq_ignore_ascii_case("bearer")
         || reply.access_token.is_empty()
         || reply.expires_in == 0
@@ -206,11 +188,8 @@ fn tokens(bytes: &[u8], previous_refresh: Option<&str>) -> Result<Tokens> {
         ));
     }
     Ok(Tokens {
-        access_token: std::mem::take(&mut reply.access_token),
-        refresh_token: reply
-            .refresh_token
-            .take()
-            .or_else(|| previous_refresh.map(str::to_owned)),
+        access_token: reply.access_token,
+        refresh_token: reply.refresh_token.or_else(|| previous_refresh.cloned()),
         expires_at: crate::clock::now_ms().saturating_add(reply.expires_in.saturating_mul(1000)),
     })
 }

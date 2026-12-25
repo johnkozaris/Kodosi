@@ -23,7 +23,8 @@ use super::{
     wire::{ControlResult, End, Frame},
 };
 use crate::{
-    network::{CheckpointCut, Error, Result, invalid, wire},
+    clock::until,
+    network::{CheckpointCut, Error, Result, invalid, unconfirmed, wire},
     pipe::PIPE_QUEUE,
     terminal::{SessionView, TerminalMetadata},
     text::Text,
@@ -222,7 +223,7 @@ impl<'a, T: Transport> Stream<'a, T> {
                     }
                 }
                 () = self.pipes.read(), if self.pipes.listening() => {}
-                () = async { tokio::time::sleep_until(snapshot.unwrap_or_else(Instant::now)).await }, if snapshot.is_some() => {}
+                () = until(snapshot) => {}
             }
         }
     }
@@ -497,9 +498,7 @@ impl<'a, T: Transport> Stream<'a, T> {
                     "This connection to the session is no longer authorized."
                 )),
                 Some(Ok(Ok(result))) => result,
-                Some(_) => Err(text!(
-                    "The session did not confirm the operation, and Kodosi did not send it again."
-                )),
+                Some(_) => Err(unconfirmed()),
             };
             let message = match result {
                 Ok(value) if read => match wire::pack_canvas_read(&value) {

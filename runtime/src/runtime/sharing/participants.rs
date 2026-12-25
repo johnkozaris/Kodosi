@@ -54,8 +54,14 @@ impl Runtime {
             Command::HideSession { .. } if self.here.hosts(&id) => {
                 return Err(Error::Refused(text!("This session runs on this computer.")));
             }
-            Command::HideSession { .. } if self.remotes.is_online(id) => {
-                return Err(Error::Text(self.remotes.computer_is(id, true)));
+            Command::HideSession { .. } => {
+                let remote = self.remotes.get(id).ok_or(Error::NotFound)?;
+                if remote.listed.online {
+                    return Err(Error::Text(text!(
+                        "{computer} is online.",
+                        computer = &remote.listed.host_name
+                    )));
+                }
             }
             _ => {}
         }

@@ -61,5 +61,12 @@ public sealed class OfflineSessionTests(PostgresFixture postgres)
         Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => store.Sessions.RefuseCloseAsync(id, owner.User.Id, "other-device", incarnation, ct))).Status);
         await store.Sessions.RefuseCloseAsync(id, owner.User.Id, owner.Device.Id, incarnation, ct);
         Assert.Null(Assert.Single(await store.Sessions.ListAsync(friend.User.Id, friend.Device.Id, ct)).CloseRequest);
+
+        await AskAsync(friend, Request(friend, friend.Fixture));
+        store.Db.ChangeTracker.Clear();
+        var back = await store.Sessions.CreateAsync(owner.User.Id, owner.Approved,
+            new(Guid.CreateVersion7(), Guid.CreateVersion7(), "Terminal", owner.Device.Id, "Host", null, RestoredFrom: id), ct);
+        Assert.Equal(friend.User.Id, back.CloseRequest?.UserId);
+        Assert.Empty(await store.Sessions.ListAsync(friend.User.Id, friend.Device.Id, ct));
     }
 }

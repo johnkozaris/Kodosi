@@ -1,7 +1,8 @@
 import KodosiBridge
 import SwiftUI
 
-public struct SessionSharingEditor: View {
+/// Whom a session is shared with. What that means and the key that does it stay in view, whatever the number of friends.
+public struct SessionSharingEditor<About: View>: View {
     private struct Selection {
         let original: SessionAudience
         var projectId: String?
@@ -23,12 +24,14 @@ public struct SessionSharingEditor: View {
     private let people: PeopleStore
     private let addFriend: () -> Void
     private let dismiss: () -> Void
+    private let about: About
     @State private var selection: Selection
     @State private var saving = Attempt()
 
     public init(
         _ session: RuntimeSession, current: @escaping (String) -> RuntimeSession?,
         projects: ProjectStore, people: PeopleStore, addFriend: @escaping () -> Void, dismiss: @escaping () -> Void,
+        @ContentBuilder about: () -> About = { EmptyView() },
     ) {
         self.session = session
         self.current = current
@@ -36,6 +39,7 @@ public struct SessionSharingEditor: View {
         self.people = people
         self.addFriend = addFriend
         self.dismiss = dismiss
+        self.about = about()
         _selection = State(initialValue: Selection(session.audience))
     }
 
@@ -63,40 +67,72 @@ public struct SessionSharingEditor: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        Group {
             #if os(macOS)
-                SteadyScrollView(upTo: 300) {
-                    VStack(alignment: .leading, spacing: 18) { choices }
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading, spacing: 18) {
+                    SteadyScrollView(upTo: 300) {
+                        VStack(alignment: .leading, spacing: 18) { choices }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    failure
+                    key.accessibilityIdentifier("sharing.save")
+                    meaning
                 }
             #else
-                choices
-            #endif
-            if let failure = saving.failure {
-                ErrorNote(message: failure).transition(AnyTransition.rise)
-            }
-            Button(action: save) {
-                Text(actionTitle).frame(maxWidth: .infinity).shimmer(saving.running)
-            }
-            .buttonStyle(.kodosi(.primary, size: .large))
-            .disabled(saving.running || !selection.changed || !session.canOpen || !available ||
-                (selection.projectId == selection.original.projectId && session.status == .offline))
-            #if os(macOS)
-                .accessibilityIdentifier("sharing.save")
-            #else
-                .accessibilityIdentifier("terminal.sharing.save")
-            #endif
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Everyone you share with gets full control of this session.", bundle: .module)
-                if selection.projectId != nil {
-                    Text("Your friends in the project get full control, including friends who join later.", bundle: .module)
+                ViewThatFits(in: .vertical) {
+                    VStack(spacing: 0) {
+                        ScrollView { column { about; choices } }
+                            .frame(minHeight: 160, idealHeight: 160, maxHeight: .infinity)
+                        column { confirmation }
+                    }
+                    // Very large text leaves no room for two rows of friends. Then everything scrolls, and the key comes last.
+                    ScrollView { column { about; choices; confirmation } }
                 }
-            }
-            .appTextStyle(.caption).fontWeight(.regular).foregroundStyle(theme.colors.inkFaint)
-            .fixedSize(horizontal: false, vertical: true)
+            #endif
         }
         .onChange(of: session.audience) { reset() }
         .onChange(of: available) { if !available { reset() } }
+    }
+
+    #if os(iOS)
+        private func column(@ContentBuilder _ content: () -> some View) -> some View {
+            VStack(alignment: .leading, spacing: 18, content: content)
+                .padding(.horizontal, 20).padding(.vertical, 12)
+                .frame(maxWidth: 640, alignment: .leading).frame(maxWidth: .infinity)
+        }
+
+        @ContentBuilder private var confirmation: some View {
+            meaning
+            failure
+            key.accessibilityIdentifier("terminal.sharing.save")
+        }
+    #endif
+
+    @ContentBuilder private var failure: some View {
+        if let failure = saving.failure {
+            ErrorNote(message: failure).transition(AnyTransition.rise)
+        }
+    }
+
+    private var key: some View {
+        Button(action: save) {
+            Text(actionTitle).lineLimit(3).multilineTextAlignment(.center).frame(maxWidth: .infinity).shimmer(saving.running)
+        }
+        .buttonStyle(.kodosi(.primary, size: .large))
+        .disabled(saving.running || !selection.changed || !session.canOpen || !available ||
+            (selection.projectId == selection.original.projectId && session.status == .offline))
+    }
+
+    /// What everyone who gets the session can do with it.
+    private var meaning: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Everyone you share with gets full control of this session.", bundle: .module)
+            if selection.projectId != nil {
+                Text("Your friends in the project get full control, including friends who join later.", bundle: .module)
+            }
+        }
+        .appTextStyle(.caption).fontWeight(.regular).foregroundStyle(theme.colors.inkFaint)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private func reset() {

@@ -26,6 +26,8 @@ Rectangle {
     property bool renaming: false
     /// What the session could not do last.
     property string problem: ""
+    /// A narrow header leaves out what the session shows elsewhere, and shortens its name. The keys stay in sight.
+    readonly property bool compact: width < KodosiTheme.scaled(520)
     readonly property var viewers: Identity.viewers(session)
     readonly property bool lostComputer: session.connected === true && away && !unreachable
 
@@ -49,7 +51,7 @@ Rectangle {
         anchors.fill: parent
         anchors.leftMargin: root.projectEmbedded ? 11 : 9
         anchors.rightMargin: root.canvasOpen ? 20 : 6
-        spacing: 8
+        spacing: root.compact ? 6 : 8
 
         AgentMark {
             visible: !root.projectEmbedded
@@ -60,7 +62,9 @@ Rectangle {
         KKey {
             id: nameButton
 
-            Layout.maximumWidth: Math.max(80, root.width * 0.4)
+            Layout.fillWidth: root.compact
+            Layout.minimumWidth: root.compact ? Math.min(implicitWidth, KodosiTheme.scaled(36)) : -1
+            Layout.maximumWidth: Math.min(Math.ceil(implicitWidth), Math.max(80, root.width * 0.4))
             Layout.leftMargin: -6
             Layout.rightMargin: -6
             implicitHeight: KodosiTheme.scaled(24)
@@ -118,7 +122,7 @@ Rectangle {
         }
         Loader {
             Layout.maximumWidth: Math.max(80, root.width * 0.45)
-            active: root.projectEmbedded || root.session.kind === "remote" || !!root.session.placeName
+            active: root.projectEmbedded || !root.compact && (root.session.kind === "remote" || !!root.session.placeName)
             visible: active
             sourceComponent: TilePlace {
                 session: root.session
@@ -132,7 +136,7 @@ Rectangle {
             sourceComponent: faceSwitchComponent
         }
         Loader {
-            active: (root.session.added ?? -1) >= 0
+            active: !root.compact && (root.session.added ?? -1) >= 0
             visible: active
             sourceComponent: KButton {
                 compact: true
@@ -154,7 +158,7 @@ Rectangle {
 
             Layout.fillWidth: true
             Layout.minimumWidth: keys?.narrowest ?? 0
-            implicitWidth: activityLine.implicitWidth + gap + (keys?.widest ?? 0)
+            implicitWidth: (root.compact ? 0 : activityLine.implicitWidth) + gap + (keys?.widest ?? 0)
             implicitHeight: Math.max(activityLine.implicitHeight, keys?.implicitHeight ?? 0)
 
             ActivityLine {
@@ -162,7 +166,7 @@ Rectangle {
 
                 anchors.verticalCenter: parent.verticalCenter
                 width: Math.max(0, activityAndKeys.width - activityAndKeys.gap - (activityAndKeys.keys ? dosiKeys.width : 0))
-                visible: width >= implicitWidth || width >= KodosiTheme.scaled(28)
+                visible: !root.compact && (width >= implicitWidth || width >= KodosiTheme.scaled(28))
                 session: root.session
                 color: root.look.inkMuted
             }
@@ -195,6 +199,7 @@ Rectangle {
         }
         HelperMarks {
             session: root.session
+            visible: working && !root.compact
         }
         StatusSign {
             session: root.session
@@ -242,7 +247,7 @@ Rectangle {
             sourceComponent: AvatarStack {
                 userIds: root.viewers
                 size: 20
-                limit: 3
+                limit: root.compact ? 0 : 3
                 look: root.look
                 ring: root.look.band
             }
@@ -290,7 +295,7 @@ Rectangle {
                     readonly property var canvas: root.session.canvas
 
                     anchors.verticalCenter: parent.verticalCenter
-                    active: !!canvas && ((canvas.items || []).length > 0 || !!canvas.browser || !!canvas.screen)
+                    active: !root.compact && !!canvas && ((canvas.items || []).length > 0 || !!canvas.browser || !!canvas.screen)
                     visible: active
                     sourceComponent: CanvasSwitch {
                         session: root.session

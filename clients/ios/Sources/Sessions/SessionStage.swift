@@ -21,7 +21,7 @@ struct SessionStage: View {
             if let session {
                 content(of: session)
             } else if !controller.ending {
-                SessionEnded { dismiss() }
+                SessionGone { dismiss() }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

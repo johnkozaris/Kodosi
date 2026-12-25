@@ -15,12 +15,14 @@ use crate::{
             pictures,
             state::Chat,
         },
-        items::{ChatGiven, ChatPicture},
+        items::{ChatBody, ChatGiven, ChatPicture},
     },
     text::without_escapes,
 };
 
 const PROMPT_RECEIPT_LIMIT: Duration = Duration::from_mins(1);
+/// The answer to `/context` begins so.
+const CONTEXT: &str = "Context usage";
 pub(super) const RENAME: &str = "/rename ";
 const STOPPED: [&str; 2] = [
     "the prompt was removed from the queue before it ran",
@@ -188,12 +190,31 @@ impl Claude {
             let output = output.trim();
             let named = std::mem::take(&mut self.renaming);
             if !named && !output.is_empty() && output != NO_CONTENT {
-                chat.push(at, answer(output, false));
+                let item = chat.push(at, answer(output, false));
+                self.context = output.starts_with(CONTEXT).then_some(item);
             }
         } else if let Some(error) =
             between(row, "<local-command-stderr>", "</local-command-stderr>")
         {
             chat.push(at, failed_note(without_escapes(error).trim(), ""));
+        }
+    }
+
+    /// What `/context` shows, as Claude writes it for itself: with tables in place of the signs that
+    /// its terminal draws. The terminal shows the first one, and the others only after `/context all`.
+    pub(super) fn context_table(&mut self, chat: &mut Chat, written: &str, at: u64) {
+        let said = chat.items().iter().rev().find_map(|item| match &item.body {
+            ChatBody::Person { text, .. } => Some(text.as_str()),
+            _ => None,
+        });
+        let all = said.is_some_and(|words| words.ends_with(" all"));
+        let others = written.match_indices("\n### ").nth(1).filter(|_| !all);
+        let shown = others.map_or(written, |(start, _)| &written[..start]);
+        let table = answer(shown.trim(), false);
+        let last = chat.items().last().map(|item| &item.id);
+        match self.context.take().filter(|signs| last == Some(signs)) {
+            Some(signs) => chat.put(&signs, table),
+            None => drop(chat.push(at, table)),
         }
     }
 

@@ -130,6 +130,7 @@ async fn the_files_sent_to_a_session_stay_where_its_agent_read_them_while_it_com
     let path = "/long-directory".repeat(58);
     let sessions = (0..MAX_SESSIONS).map(|n| restore::Saved {
         id: if n == 0 { again } else { Uuid::now_v7() },
+        run: Uuid::now_v7(),
         name: "Fix login".to_owned(),
         folder: None,
         sharing: None,
@@ -186,7 +187,8 @@ async fn a_restored_terminal_rejoins_its_project_for_its_account_and_leaves_a_re
         runtime.here.local[&id]
             .publication(id)
             .session
-            .restored_from,
+            .restored_from
+            .map(|earlier| earlier.id),
         Some(replaced)
     );
     let project_of = |runtime: &Runtime| runtime.here.local[&id].access.project.clone();

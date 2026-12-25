@@ -71,6 +71,31 @@ fn claude_hears_its_own_offer_and_the_answers_that_a_person_gave() {
 }
 
 #[test]
+fn the_table_of_the_context_takes_the_place_of_its_signs_and_of_no_answer() {
+    let mut play = Play::new("claude");
+    let row = |door: &str, words: &str| json!({"k":"row","door":door,"content":[{"type":"text","text":words}]});
+    let signs =
+        "<local-command-stdout> \u{1b}[1mContext usage\u{1b}[22m\n⛁ ⛁ ⛶</local-command-stdout>";
+    play.take(row("command", signs));
+    play.take(row("context", "## Context Usage\n\nfirst"));
+    play.take(row("command", signs));
+    play.take(row("response", "An answer"));
+    for table in ["second", "third"] {
+        play.take(row("context", &format!("## Context Usage\n\n{table}")));
+    }
+    assert_eq!(
+        play.words(),
+        [
+            "## Context Usage\n\nfirst",
+            "Context usage\n⛁ ⛁ ⛶",
+            "An answer",
+            "## Context Usage\n\nsecond",
+            "## Context Usage\n\nthird",
+        ]
+    );
+}
+
+#[test]
 fn a_claude_offer_never_grants_unlisted_rules_or_directories() {
     for suggestion in [
         json!({"type":"addRules","behavior":"allow","destination":"session","rules":[

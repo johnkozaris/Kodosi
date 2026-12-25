@@ -12,6 +12,7 @@ use crate::{
         friends::{Friend, FriendList, Head, SignedFriendList},
         keys::DeviceKeys,
         oidc::{APP_REDIRECT, Tokens},
+        pins::tests::started,
         qr_code,
     },
     network::{
@@ -466,6 +467,26 @@ pub(super) async fn signed_in_at(address: &str) -> (tempfile::TempDir, BackendCl
     (root, network, user)
 }
 
+/// The server takes the first device of a new account, and its answer gets lost.
+#[tokio::test]
+async fn a_device_that_heard_no_answer_when_it_began_the_account_is_in_it() {
+    let server = Script::start().await;
+    let (_root, network, user) = signed_in_at(&server.address).await;
+    let own = network.credentials().unwrap().keys;
+    let begun_by = |device: &DeviceKeys| {
+        let bundle = started(&user, device, crate::clock::now_ms(), None);
+        (200, serde_json::to_value(bundle).unwrap())
+    };
+    let foreign = DeviceKeys::generate().unwrap();
+    server.answers([begun_by(&foreign), begun_by(&own)]);
+
+    assert!(!network.settle_enrollment().await.unwrap());
+    assert!(!network.pins().unwrap().contains(&user));
+    assert!(network.settle_enrollment().await.unwrap());
+    assert!(network.credentials().unwrap().enrolled);
+    assert_eq!(server.asked().len(), 2);
+}
+
 async fn friends_kept_at(
     address: &str,
 ) -> (
@@ -748,7 +769,7 @@ async fn a_sign_in_that_the_owner_did_not_allow_ends_without_an_error_to_show() 
     let mut sign_ins = network.hear_sign_ins();
     let mut events = network.events();
     let tokens = Tokens {
-        access_token: "token".into(),
+        access_token: "token".to_owned().into(),
         refresh_token: None,
         expires_at: 0,
     };

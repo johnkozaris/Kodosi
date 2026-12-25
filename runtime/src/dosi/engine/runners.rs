@@ -53,18 +53,16 @@ async fn prepare(
     agent: Agent,
     account: &str,
 ) -> Result<agents::Runner, String> {
+    let missing = || agent.not_installed().to_string();
     let find = |catalog: &agents::AgentCatalog| {
-        let here = catalog.get(agent);
-        here.ok_or_else(|| format!("{} is not installed on this computer.", agent.label()))?
-            .account_named(account)
-            .cloned()
+        let here = catalog.get(agent).ok_or_else(missing)?;
+        here.account_named(account).cloned()
     };
     let catalog = launcher.known_catalog(false).await;
     let account = match find(&catalog) {
         Ok(account) => account,
         Err(_) => find(&launcher.known_catalog(true).await)?,
     };
-    agents::runner(shell, home, agent, &account)
-        .await
-        .ok_or_else(|| format!("{} is not installed on this computer.", agent.label()))
+    let runner = agents::runner(shell, home, agent, &account).await;
+    runner.ok_or_else(missing)
 }

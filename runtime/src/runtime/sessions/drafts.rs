@@ -356,7 +356,7 @@ mod tests {
             restored_from: before,
             ..remote_session(id, Uuid::now_v7())
         };
-        let remote = Remote::new(listed, None);
+        let remote = Remote::new(listed, id, None);
         let entry = runtime.remote_entry(&remote);
         runtime.remotes.know(remote);
         entry

@@ -6,7 +6,7 @@ use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
 
 use super::{channel::Channel, link::Pipe, wire::Frame};
-use crate::network::{BackendClient, Error, Result, http::Credentials, invalid};
+use crate::network::{BackendClient, Error, Result, connection_lost, http::Credentials, invalid};
 
 #[cfg(feature = "host")]
 use super::{link::Visitor, wire::Refuse};
@@ -67,9 +67,7 @@ pub(crate) async fn ask(network: &BackendClient, device: &str, request: Value) -
                 return tokio::time::timeout(ANSWER_WAIT, answer)
                     .await
                     .map_err(|_| Error::Text(text!("The other computer did not answer in time.")))?
-                    .map_err(|_| {
-                        Error::Text(text!("The connection to the other computer was lost."))
-                    })?;
+                    .map_err(|_| Error::Text(connection_lost()))?;
             }
             Err(mpsc::error::TrySendError::Full(_)) => return Err(Error::Busy),
             Err(mpsc::error::TrySendError::Closed(returned)) => ask = returned,
@@ -123,7 +121,6 @@ async fn run_line(
     asks.close();
     let error = match result {
         Ok(()) => return,
-        Err(Error::Closed) => text!("The connection to the other computer was lost."),
         Err(error) => error.text(),
     };
     for reply in waiting.into_values() {
@@ -281,9 +278,7 @@ async fn admit(
     }
     match network.device_key(credentials, None, user, device).await {
         Ok(Some(approved)) if approved == key => Ok(()),
-        Err(error) if error.unanswered() => Err(Refuse::busy(text!(
-            "The other computer could not check this device. Try again."
-        ))),
+        Err(error) if error.unanswered() => Err(Refuse::unchecked()),
         Ok(_) | Err(_) => Err(Refuse::access(text!("This device is not approved."))),
     }
 }

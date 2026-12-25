@@ -20,7 +20,7 @@ use super::{
     route,
 };
 use crate::{
-    network::{Error, Moment, Result, TerminalStatus, invalid, wire},
+    network::{Error, Moment, Result, TerminalStatus, http, invalid, wire},
     protocol::Presence,
 };
 
@@ -608,13 +608,12 @@ impl Link {
 }
 
 fn refusal(value: &Value) -> Error {
+    let status = value["status"].as_u64();
+    let status = status.and_then(|status| u16::try_from(status).ok());
+    let status = status.unwrap_or(500);
     Error::Backend {
-        status: value["status"]
-            .as_u64()
-            .and_then(|status| u16::try_from(status).ok())
-            .unwrap_or(500),
-        message: super::super::http::words_of(&serde_json::json!({"error": value["message"]}))
-            .unwrap_or_else(|| text!("The Kodosi server could not complete the request.")),
+        status,
+        message: http::message(status, &json!({"error": value["message"]})),
         limit: None,
     }
 }

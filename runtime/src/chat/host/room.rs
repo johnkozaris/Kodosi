@@ -35,6 +35,7 @@ use crate::{
         items::{ChatBody, ChatPerson},
         questions::{AskBody, ChatAnswer},
     },
+    clock::until,
     pipe::PipeEnds,
 };
 
@@ -137,13 +138,13 @@ impl Room {
                     None => return,
                 },
                 () = let_go(self.link.as_mut()) => {}
-                () = at(silent) => self.lose(),
-                () = at(reset) => {
+                () = until(silent) => self.lose(),
+                () = until(reset) => {
                     let now = crate::clock::now_ms();
                     self.chat.change_facts(|facts| facts.limits.retain(|limit| limit.active_at(now)));
                 }
-                () = at(text_due) => self.text_due = None,
-                () = at(unknown) => {}
+                () = until(text_due) => self.text_due = None,
+                () = until(unknown) => {}
                 changed = changed(self.peers.as_mut()) => {
                     if changed { self.know_peers() } else { self.peers = None }
                 }
@@ -544,13 +545,6 @@ async fn let_go(link: Option<&mut Link>) {
     }
     link.poll = None;
     link.seen = Instant::now();
-}
-
-async fn at(time: Option<Instant>) {
-    match time {
-        Some(time) => tokio::time::sleep_until(time).await,
-        None => std::future::pending().await,
-    }
 }
 
 async fn changed<T>(watched: Option<&mut watch::Receiver<T>>) -> bool {

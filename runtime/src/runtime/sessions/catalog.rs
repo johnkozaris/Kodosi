@@ -144,7 +144,10 @@ impl Runtime {
 
     pub(in crate::runtime) fn entries(&self) -> Vec<SessionEntry> {
         let mut entries: Vec<_> = self.session_entries().collect();
-        entries.sort_by(|left, right| left.id.cmp(&right.id));
+        entries.sort_by_cached_key(|entry| {
+            let id = Uuid::parse_str(&entry.id).unwrap_or_default();
+            self.remotes.get(id).map_or(id, |remote| remote.place)
+        });
         for entry in &mut entries {
             if entry.message.is_none() {
                 entry.message = self.inputs.notice(&entry.id);

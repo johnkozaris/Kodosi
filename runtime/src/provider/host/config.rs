@@ -70,14 +70,9 @@ pub(super) fn inspect(
         .collect();
     let executable = executable.map(|path| path.to_string_lossy().into_owned());
     let message = if executable.is_none() {
-        Some(format!(
-            "{} is not available on PATH",
-            provider.executable()
-        ))
-    } else if unavailable {
-        Some("This user cannot open some settings files".to_owned())
+        Some(provider.agent().not_installed())
     } else {
-        None
+        unavailable.then(|| text!("Kodosi cannot open some of these settings files."))
     };
     ProviderInfo {
         provider,

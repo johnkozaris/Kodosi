@@ -6,7 +6,7 @@ use serde_json::json;
 use tokio::{sync::broadcast::error::RecvError, time::Instant};
 
 use super::{output, print_json};
-use crate::{Config, EventBody, HostKind, Result, local_host, protocol::SessionKind};
+use crate::{Config, EventBody, HostKind, Result, clock::until, local_host, protocol::SessionKind};
 
 /// Ends a host in the background once nothing needs it.
 struct IdleWatch {
@@ -55,13 +55,6 @@ impl IdleWatch {
     }
 }
 
-async fn passed(deadline: Option<Instant>) {
-    match deadline {
-        Some(at) => tokio::time::sleep_until(at).await,
-        None => std::future::pending().await,
-    }
-}
-
 pub(super) async fn run(config: Config, json: bool) -> Result<()> {
     let mut idle = IdleWatch::new(config.host == HostKind::Background);
     let mut end = kodosi_os::process::EndRequest::new()?;
@@ -80,7 +73,7 @@ pub(super) async fn run(config: Config, json: bool) -> Result<()> {
                 }
                 () = end.received() => break,
                 () = runtime.stopped() => break,
-                () = passed(deadline) => {
+                () = until(deadline) => {
                     idle.refresh(&runtime.snapshot().await?);
                     let now = Instant::now();
                     if idle.deadline(*clients.borrow(), now).is_some_and(|at| at <= now) {

@@ -149,5 +149,5 @@ impl Viewers {
 }
 
 pub(super) fn not_the_owner() -> Text {
-    text!("Only the devices of this computer's owner watch its screen.")
+    text!("Only the other devices of this computer's owner watch its screen.")
 }

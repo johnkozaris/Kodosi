@@ -6,12 +6,7 @@ Item {
 
     required property date date
     property Look look: KodosiTheme.look
-    readonly property string label: {
-        const today = new Date()
-        const start = value => new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime()
-        const days = Math.round((start(today) - start(date)) / 86400000)
-        return days === 0 ? qsTr("Today") : days === 1 ? qsTr("Yesterday") : date.toLocaleDateString(Qt.locale(), qsTr("d MMMM"))
-    }
+    readonly property string label: Prose.day(date)
 
     implicitHeight: KodosiTheme.scaled(26)
     Accessible.role: Accessible.StaticText

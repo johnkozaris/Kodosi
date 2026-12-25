@@ -260,9 +260,7 @@ impl CanvasHandle {
                 let owner = owner.ok_or_else(not_the_owner)?;
                 self.desktop.watch(owner, person, name).await
             }
-            SCREEN_PIPE if local => Err(text!(
-                "Only the other devices of this computer's owner watch its screen."
-            )),
+            SCREEN_PIPE if local => Err(not_the_owner()),
             SCREEN_PIPE => {
                 owner.ok_or_else(not_the_owner)?;
                 if self.state.borrow().screen.is_none() {

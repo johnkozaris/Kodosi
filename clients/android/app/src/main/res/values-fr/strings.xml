@@ -67,7 +67,7 @@
     <string name="storage_failed">Kodosi n\'a pas pu préparer son stockage.</string>
     <string name="straight_connection">Connexion directe</string>
     <string name="session_closed">La session s\'est fermée.</string>
-    <string name="session_ended">Cette session est terminée.</string>
+    <string name="session_unavailable">Cette session n’est plus disponible.</string>
     <string name="terminal_input_too_large">Le contenu collé est trop volumineux, Kodosi ne l\'a donc pas envoyé.</string>
     <string name="terminal_typing_interrupted">Saisie en pause</string>
     <string name="terminal_unsent_text">Texte non envoyé</string>
@@ -764,7 +764,6 @@
     <string name="share_answer_first">Répondez d’abord à la demande dans la session.</string>
     <string name="share_add_message">Ajouter un message</string>
     <string name="choose_computer">Choisir un ordinateur</string>
-    <string name="share_session_unavailable">Cette session n’est plus disponible.</string>
     <plurals name="share_items_count">
         <item quantity="one">%d fichier</item>
         <item quantity="many">%d fichiers</item>

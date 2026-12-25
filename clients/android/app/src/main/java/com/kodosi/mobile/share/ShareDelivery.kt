@@ -104,7 +104,7 @@ private suspend fun AppModel.sendToSession(
         session.shownFace != chosen.shownFace || session.hostDeviceId != chosen.hostDeviceId ||
         session.ownerUserId != chosen.ownerUserId
     ) {
-        throw RuntimeFailure(context.getString(R.string.share_session_unavailable))
+        throw RuntimeFailure(context.getString(R.string.session_unavailable))
     }
     val pictures = staged.filterIsInstance<DraftPicture>().map { it.file }
     val files = staged.filterIsInstance<DraftFile>().map { it.file }

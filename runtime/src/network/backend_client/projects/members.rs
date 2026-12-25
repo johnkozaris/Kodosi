@@ -16,7 +16,7 @@ use crate::{
         Error, Result,
         backend_client::{BackendClient, named},
         http::Credentials,
-        invalid,
+        invalid, new_identity,
     },
     projects::crypto::VerifiedState,
 };
@@ -245,9 +245,7 @@ impl BackendClient {
         if user != credentials.user_id {
             let friend = self.fetch_identity(credentials, user).await?;
             if friend.root != anchor {
-                return Err(Error::Trust(text!(
-                    "This friend has a new identity. Trust it in Friends before you share or connect."
-                )));
+                return Err(new_identity());
             }
             return Ok(friend);
         }

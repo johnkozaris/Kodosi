@@ -135,7 +135,7 @@ impl Pass {
     }
 
     fn token(&self) -> Result<Zeroizing<String>> {
-        Ok(Zeroizing::new(self.tokens()?.access_token.clone()))
+        Ok(self.tokens()?.access_token.clone())
     }
 
     /// Renews the pass when it ends soon, or when the server `refused` this one. Others who need a
@@ -144,7 +144,7 @@ impl Pass {
         let _renewing = self.renewing.lock().await;
         self.check()?;
         let tokens = self.tokens()?;
-        if tokens.ends_soon() || refused == Some(&tokens.access_token) {
+        if tokens.ends_soon() || refused == Some(tokens.access_token.as_str()) {
             let renewed = self.office.oidc.refresh(&tokens).await;
             let renewed = renewed.inspect_err(|error| self.heard(error))?;
             self.check()?;

@@ -72,7 +72,7 @@ impl Runtime {
         if let Some(resume) = resume
             && self.here.local.values().map(|local| &local.creation).chain(self.here.creating.values())
                 .any(|command| matches!(command, Command::CreateSession { resume: Some(active), .. } if active == resume)) {
-                return Err(Error::Refused(text!("This provider conversation is already running in Kodosi.")));
+                return Err(Error::Refused(crate::provider::still_open()));
             }
         let like = match like {
             Some(terminal) => self.here.running_agent(terminal)?,
@@ -131,8 +131,8 @@ impl Runtime {
         let Some(command) = self.here.creating.remove(&id) else {
             return;
         };
-        let comes_back = self.here.restore.brings_back(id);
-        let result = if current || comes_back {
+        let earlier = self.here.restore.brings_back(id);
+        let result = if current || earlier.is_some() {
             result
         } else {
             Err(Error::Stale)
@@ -141,6 +141,9 @@ impl Runtime {
         if let Err(error) = kept {
             self.error(&command, &error);
             self.here.links.retire(id);
+            if let Some(earlier) = earlier {
+                self.end_publication(earlier.id, earlier.run);
+            }
             if let Some(message) = self.here.restore.failed(id, &error) {
                 self.tell_apps(&EventBody::SessionNotice { message });
             }
@@ -206,6 +209,7 @@ impl Runtime {
 
 /// What the session had before this computer stopped.
 fn bring_back(saved: Saved, local: &mut Local, folder: &Path) {
+    local.restored_from = Some(saved.earlier());
     let canvas = SavedCanvas {
         paths: saved.canvas,
         preferred: saved.canvas_pick,
@@ -213,7 +217,6 @@ fn bring_back(saved: Saved, local: &mut Local, folder: &Path) {
         screen: saved.screen,
     };
     local.terminal.canvas.restore(canvas, saved.id);
-    local.restored_from = Some(saved.id);
     local.wanted = saved.sharing;
     let tree = saved.worktree.filter(|tree| folder.starts_with(&tree.path));
     local.branch = tree.map(|tree| Branch::new(tree, &local.files.1));

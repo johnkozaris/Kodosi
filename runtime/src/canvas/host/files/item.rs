@@ -355,7 +355,7 @@ fn view_in(path: &Path, source: &[u8]) -> Option<DocumentView> {
 async fn load(path: PathBuf, name: String) -> Result<Loaded, Text> {
     tokio::task::spawn_blocking(move || {
         let most = most_of(&path);
-        let unreadable = |_| text!("{name} could not be read.", name = &name);
+        let unreadable = |_| crate::files::unreadable(&name);
         let file = std::fs::File::open(&path).map_err(unreadable)?;
         let seen = file.metadata().map_err(unreadable)?;
         let mut source = Vec::new();

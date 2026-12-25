@@ -67,7 +67,7 @@
     <string name="storage_failed">Kodosi non è riuscito a preparare il suo spazio di archiviazione.</string>
     <string name="straight_connection">Connessione diretta</string>
     <string name="session_closed">La sessione si è chiusa.</string>
-    <string name="session_ended">Questa sessione è terminata.</string>
+    <string name="session_unavailable">Questa sessione non è più disponibile.</string>
     <string name="terminal_input_too_large">Quello che hai incollato è troppo grande, quindi Kodosi non l\'ha inviato.</string>
     <string name="terminal_typing_interrupted">Digitazione in pausa</string>
     <string name="terminal_unsent_text">Testo non inviato</string>
@@ -764,7 +764,6 @@
     <string name="share_answer_first">Rispondi prima alla richiesta nella sessione.</string>
     <string name="share_add_message">Aggiungi un messaggio</string>
     <string name="choose_computer">Scegli un computer</string>
-    <string name="share_session_unavailable">Questa sessione non è più disponibile.</string>
     <plurals name="share_items_count">
         <item quantity="one">%d file</item>
         <item quantity="many">%d file</item>

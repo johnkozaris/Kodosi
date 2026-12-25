@@ -87,7 +87,7 @@ impl Order {
         let ranks = self.ranks(user);
         let inside = entries.iter().filter(|entry| folder_of(entry) == folder);
         let mut inside = inside.map(|entry| entry.id.clone()).collect::<Vec<_>>();
-        inside.sort_by_cached_key(|id| (ranks.session(id, folder), id.clone()));
+        inside.sort_by_key(|id| ranks.session(id, folder));
         let moved = ids.iter().filter(|id| inside.contains(id)).cloned();
         let moved = moved.collect();
         rearrange(&mut inside, moved);
@@ -134,11 +134,10 @@ impl Order {
         });
         let mut moved = false;
         for (before, entry) in restored {
-            let gone = entries.iter().all(|listed| listed.id != before);
             let mut places = given.sessions.iter_mut();
             let place =
                 places.find(|place| place.id == before && is_on(&place.folder, device_of(entry)));
-            if let Some(place) = place.filter(|_| gone) {
+            if let Some(place) = place {
                 place.id.clone_from(&entry.id);
                 moved = true;
             }

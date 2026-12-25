@@ -132,7 +132,7 @@ impl Launcher {
         let plan = plan.ok_or_else(|| format!("Kodosi reads no plan usage from {label}."))?;
         let runner = runner(&self.shell, &self.home, agent, account)
             .await
-            .ok_or_else(|| format!("{label} is not installed."))?;
+            .ok_or_else(|| agent.not_installed().to_string())?;
         let mut process =
             Process::start(agent, &runner, &self.home, plan.arguments, plan.is_asked)?;
         let limits = tokio::time::timeout(READ_TIME, (plan.read)(&mut process))

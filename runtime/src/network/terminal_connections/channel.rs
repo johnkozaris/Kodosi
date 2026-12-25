@@ -12,7 +12,7 @@ use std::{
 use super::{link, route, wire::Frame};
 use crate::{
     identity::ML_DSA_65_PUBLIC_KEY_LEN,
-    network::{Error, Result, invalid, untrusted},
+    network::{Error, Result, foreign_host, invalid, untrusted},
 };
 use bytes::Bytes;
 use rustls::{
@@ -217,9 +217,7 @@ impl<T: Transport> Channel<T> {
         let tls = ClientConnection::new(Arc::clone(&keys.client), name).map_err(tls)?;
         let channel = Self::establish(transport, Connection::Client(tls)).await?;
         if channel.peer_key()? != host_key {
-            return Err(Error::Trust(text!(
-                "The hosting device key is not the approved key."
-            )));
+            return Err(foreign_host());
         }
         Ok(channel)
     }

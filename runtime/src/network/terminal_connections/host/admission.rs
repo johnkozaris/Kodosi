@@ -117,9 +117,7 @@ impl Seat {
             || publication.pending_revocations.try_lock().is_err()
             || publication.cancel.is_cancelled()
         {
-            return Err(Refuse::busy(text!(
-                "The session's computer could not check this device. Try again."
-            )));
+            return Err(Refuse::unchecked());
         }
         let busy = || Refuse::busy(text!("Too many devices are connected to this session."));
         let mut viewers = self.viewers.lock().map_err(|_| busy())?;
@@ -417,7 +415,10 @@ impl Admission {
             publication,
             credentials,
         } = self;
-        let dto = publication.sharing.read().await.reported.clone();
+        let (dto, earlier) = {
+            let sharing = publication.sharing.read().await;
+            (sharing.reported.clone(), sharing.local.restored_from)
+        };
         let Some(request) = &dto.close_request else {
             return Ok(());
         };
@@ -432,7 +433,9 @@ impl Admission {
             {
                 Ok(key) => {
                     if key.is_some_and(|public| {
-                        crate::network::backend_client::close_signature_holds(&dto, &public)
+                        crate::network::backend_client::close_signature_holds(
+                            &dto, earlier, &public,
+                        )
                     }) {
                         return close(publication).await;
                     }
@@ -594,9 +597,7 @@ impl Admission {
             Err(Error::Trust(_)) => Err(Refuse::access(text!(
                 "The owner of this session must trust your identity in Friends first."
             ))),
-            Err(_) => Err(Refuse::busy(text!(
-                "The session's computer could not check this device. Try again."
-            ))),
+            Err(_) => Err(Refuse::unchecked()),
         }
     }
 }

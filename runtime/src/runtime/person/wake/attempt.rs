@@ -101,7 +101,7 @@ impl Runtime {
         }
         if self.wakes.is_online(device) != awake {
             return Err(Error::Refused(if awake {
-                text!("{computer} is not online.", computer = computer)
+                text!("{computer} is offline.", computer = computer)
             } else {
                 text!("{computer} is awake.", computer = computer)
             }));

@@ -51,7 +51,7 @@ QString SessionActionsModel::ask(QLatin1StringView type, QJsonObject fields, Com
     return id;
 }
 
-QString SessionActionsModel::start(QJsonObject fields, CommandSink::Answered answered)
+QString SessionActionsModel::start(QJsonObject fields, CommandSink::Answered answered, bool reports)
 {
     for (const auto& key : fields.keys()) {
         if (fields[key].isString() && fields[key].toString().isEmpty())
@@ -68,13 +68,15 @@ QString SessionActionsModel::start(QJsonObject fields, CommandSink::Answered ans
             fields.insert("size"_L1, size);
     }
     const auto request = ask("session.create"_L1, std::move(fields),
-        [this, projectId, askedFrom = m_opener.place(), answered = std::move(answered)](const CommandSink::Answer& answer) {
+        [this, projectId, askedFrom = m_opener.place(), answered = std::move(answered), reports](const CommandSink::Answer& answer) {
             if (answered)
                 answered(answer);
-            if (!answer)
+            if (answer) {
+                if (const auto id = answer->value("sessionId"_L1).toString(); !id.isEmpty())
+                    m_opener.showWhenListed(id, askedFrom, projectId);
+            } else if (reports) {
                 m_commands.report(answer.error());
-            else if (const auto id = answer->value("sessionId"_L1).toString(); !id.isEmpty())
-                m_opener.showWhenListed(id, askedFrom, projectId);
+            }
         });
     if (!request.isEmpty() && here && !branches)
         m_settings.setWorkingDirectory(directory);
@@ -162,10 +164,14 @@ void SessionActionsModel::suggestBranch()
     });
 }
 
-bool SessionActionsModel::resume(const QString& provider, const QString& nativeConversationId, const QString& workingDirectory)
+void SessionActionsModel::resume(const QString& provider, const QVariantMap& conversation)
 {
-    const QJsonObject conversation { { u"provider"_s, provider }, { u"nativeConversationId"_s, nativeConversationId } };
-    return !start({ { u"workingDir"_s, workingDirectory }, { u"resume"_s, conversation } }).isEmpty();
+    const auto text = [&conversation](const QString& field) { return conversation.value(field).toString(); };
+    const auto name = conversation.value(u"titleNames"_s).toBool() ? text(u"title"_s).trimmed() : QString {};
+    const QJsonObject saved { { u"provider"_s, provider }, { u"nativeConversationId"_s, text(u"nativeConversationId"_s) } };
+    start(
+        { { u"name"_s, name }, { u"workingDir"_s, text(u"workingDirectory"_s) }, { u"resume"_s, saved } },
+        [this](const CommandSink::Answer& answer) { emit resumed(answer ? QString {} : answer.error().message); }, false);
 }
 
 bool SessionActionsModel::act(QLatin1StringView type, const QString& id, QJsonObject fields, CommandSink::Answered answered)

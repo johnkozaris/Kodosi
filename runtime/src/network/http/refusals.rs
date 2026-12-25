@@ -5,39 +5,28 @@ use serde_json::Value;
 use crate::text::Text;
 
 /// What a person reads when the server refused.
-pub(super) fn message(status: u16, body: &Value) -> Text {
-    let said = || body.get("error").and_then(Value::as_str).and_then(known);
+pub(crate) fn message(status: u16, body: &Value) -> Text {
+    let words = body["error"].as_str().unwrap_or_default();
+    let known = || refusals().into_iter().find(|text| text.words() == words);
+    if let Some(text) = plan_limit(body).or_else(known) {
+        return text;
+    }
     match status {
-        404 => said().unwrap_or_else(|| text!("That no longer exists on the Kodosi server.")),
-        429 => said().unwrap_or_else(|| text!("Too many requests. Wait a minute and try again.")),
+        404 => text!("That no longer exists on the Kodosi server."),
+        409 => {
+            tracing::info!(words, "the server has something newer");
+            text!("This changed somewhere else at the same time. Try again.")
+        }
+        429 => text!("Too many requests. Wait a minute and try again."),
         500..=599 => text!("The Kodosi server had a problem. Try again in a moment."),
-        _ => words_of(body)
-            .unwrap_or_else(|| text!("The Kodosi server could not complete the request.")),
+        _ if words.is_empty() => text!("The Kodosi server could not complete the request."),
+        _ => Text::plain(words.chars().take(512).collect::<String>()),
     }
 }
 
-/// The words of a refusal in the language of the person, if the server gave any.
-pub(crate) fn words_of(body: &Value) -> Option<Text> {
-    if let (Some(limit), Some(most)) = (
-        body.get("limit").and_then(Value::as_str),
-        body.get("most").and_then(Value::as_u64),
-    ) && let Some(text) = plan_limit(limit, most)
-    {
-        return Some(text);
-    }
-    let words: String = body.get("error")?.as_str()?.chars().take(512).collect();
-    if words.is_empty() {
-        return None;
-    }
-    Some(known(&words).unwrap_or_else(|| Text::plain(words)))
-}
-
-fn known(words: &str) -> Option<Text> {
-    refusals().into_iter().find(|text| text.words() == words)
-}
-
-fn plan_limit(limit: &str, most: u64) -> Option<Text> {
-    Some(match limit {
+fn plan_limit(body: &Value) -> Option<Text> {
+    let most = body["most"].as_u64()?;
+    Some(match body["limit"].as_str()? {
         "projects" => text!(
             "You own the most projects that you can own ({most}). Delete a project to make a new one.",
             most = most
@@ -70,7 +59,8 @@ fn plan_limit(limit: &str, most: u64) -> Option<Text> {
     })
 }
 
-/// Every sentence with which the server refuses something that a person can ask for.
+/// Every sentence with which the server refuses something that a person can ask for. What it says about a state that
+/// changed has one sentence for all, in `message`.
 fn refusals() -> Vec<Text> {
     vec![
         text!("An existing trusted device must approve this device."),
@@ -86,36 +76,22 @@ fn refusals() -> Vec<Text> {
         text!("Only the computer that hosts a session can add it."),
         text!("Only the computer that hosts this session can change it."),
         text!("Only the owner can change this session."),
-        text!("Refresh the project before changing its members."),
         text!("Remove the current recovery key first."),
-        text!("Project keys changed; refresh before posting."),
-        text!("Project keys changed; refresh before retrying."),
-        text!("Project membership changed; refresh before retrying."),
         text!("Share a session only with accepted friends."),
         text!("Sign in again to delete your account."),
         text!("Sign in again to start fresh on this device."),
         text!("That computer is busy. Try again in a moment."),
         text!("That computer is not online."),
         text!("The Kodosi server is busy. Open the session again in a moment."),
-        text!("The approval has already changed."),
         text!("The connection is too slow."),
-        text!("The current state changed; refresh before retrying."),
         text!("The device challenge expired or was already used."),
         text!("The device connection closed."),
-        text!("The friend list changed on another device."),
-        text!("The project devices changed. Refresh before retrying."),
-        text!("The project signing device changed."),
-        text!("A project member's identity changed."),
-        text!("The list of devices changed. Refresh before retrying."),
         text!("The device proof is expired or dated in the future."),
         text!("The session's computer is offline."),
         text!("The owner cannot leave the project. Delete it instead."),
-        text!("The requested change conflicts with current state."),
         text!("The project has reached its item limit."),
-        text!("This session's project changed; refresh before retrying."),
         text!("The server could not check this session; try again."),
         text!("The server has reached its limit of session connections."),
-        text!("The sharing of this session changed; refresh before retrying."),
         text!("The sign-in service gave no user name that Kodosi can use."),
         text!("There are too many sessions to list."),
         text!("This Kodosi account was deleted."),
@@ -130,7 +106,6 @@ fn refusals() -> Vec<Text> {
         text!(
             "This project is full, because its tasks and repositories use all of its space. Make a new project to continue."
         ),
-        text!("This project item changed; refresh before retrying."),
         text!("This session is no longer available."),
         text!("This session is not shared with you."),
         text!(

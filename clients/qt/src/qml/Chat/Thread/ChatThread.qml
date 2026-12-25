@@ -130,6 +130,8 @@ ThreadView {
         target: root.chat
     }
     TapHandler {
+        // Behind the list it would hear nothing, because the list takes each press.
+        parent: root.list
         onTapped: root.tapped()
     }
     AgentMark {

@@ -4,6 +4,7 @@ import { tell } from './link.mjs'
 import { wordsOf } from './messages.mjs'
 
 const TITLE = 160
+const CONTEXT = '## Context Usage'
 
 function toolInput(name, input) {
   if (typeof name !== 'string' || !name.startsWith('mcp__')) return brief(input)
@@ -70,6 +71,11 @@ export function effortIn(content) {
   return /^<local-command-stdout>Set effort level to (\w+)/.exec(wordsIn(content))?.[1]
 }
 
+// Whether it is what `/context` shows, as Claude writes it once more for itself: with tables in place of signs.
+export function isContext(content) {
+  return wordsIn(content).startsWith(CONTEXT)
+}
+
 export function wordsIn(content) {
   if (typeof content === 'string') return content
   return (Array.isArray(content) ? content : []).filter(block => block?.type === 'text').map(block => block.text).join('\n')
@@ -103,6 +109,8 @@ function added({ door: came, origin, agentId: agent }, { uuid, message }) {
     if (effort) tell('effort', { effort })
   } else if (type === 'system' && name === 'away_summary' && !agent) {
     tell('recap', { uuid, content: blocks(content) })
+  } else if (door === 'note' && isContext(content)) {
+    tell('row', { door: 'context', uuid, agent, content: blocks(content) })
   } else if (door === 'notice' || door === 'compaction') {
     // The chat heard of it already, and has to know the row when it comes with the record.
     tell('row', { door, uuid })

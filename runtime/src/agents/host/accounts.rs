@@ -353,7 +353,11 @@ pub(super) fn add(
         if error.kind() == std::io::ErrorKind::AlreadyExists {
             text!("There is already an account named {name}.", name = &name)
         } else {
-            Text::plain(format!("Kodosi could not make {}: {error}", path.display()))
+            text!(
+                "Kodosi could not make the folder {folder}: {error}",
+                folder = path.display().to_string(),
+                error = Text::plain(error.to_string())
+            )
         }
     })?;
     Ok(account(agent, home, &name, &command, &path))

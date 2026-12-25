@@ -171,7 +171,7 @@ private fun SessionGone(closing: Boolean, back: () -> Unit) {
             if (closing) {
                 ProgressCaption(stringResource(R.string.closing))
             } else {
-                EmptyState(stringResource(R.string.session_ended), symbol = AppSymbol.SESSIONS) {
+                EmptyState(stringResource(R.string.session_unavailable), symbol = AppSymbol.SESSIONS) {
                     KodosiButton(stringResource(R.string.back_to_sessions), onClick = back, kind = ButtonKind.SECONDARY)
                 }
             }
