@@ -131,6 +131,7 @@
     <string name="all_friends_here">친구가 모두 여기 있어요.</string>
     <string name="add_friends_to_invite">초대하려면 설정에서 친구를 추가하세요.</string>
     <string name="invite">초대</string>
+    <string name="invited">초대됨</string>
     <string name="leave_project">프로젝트 나가기</string>
     <string name="leave_title">%1$s에서 나갈까요?</string>
     <string name="delete_project">프로젝트 삭제</string>

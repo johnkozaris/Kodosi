@@ -139,6 +139,7 @@
     <string name="all_friends_here">All your friends are here.</string>
     <string name="add_friends_to_invite">Add friends in Settings to invite them.</string>
     <string name="invite">Invite</string>
+    <string name="invited">Invited</string>
     <string name="leave_project">Leave project</string>
     <string name="leave_title">Leave %1$s?</string>
     <string name="delete_project">Delete project</string>
