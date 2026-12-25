@@ -1,11 +1,9 @@
 //! What Copilot asks a person, and what it hears.
 
-use std::collections::HashMap;
-
 use serde_json::{Value, json};
 use url::Url;
 
-use super::{Copilot, Helper, MOST_REQUESTS, tools::change};
+use super::{Copilot, MOST_REQUESTS, helpers::helper_call, tools::change};
 use crate::chat::{
     facts::ChatMode,
     host::{
@@ -20,19 +18,6 @@ use crate::chat::{
     questions::{AskAlways, AskBody, ChatAnswer, ChatQuestion, PlanChoice},
     steps::{ChatTool, ToolDetail, ToolState},
 };
-
-pub(super) fn helper_call<'a>(
-    helpers: &'a HashMap<String, Helper>,
-    call: &str,
-) -> Option<(&'a Helper, &'a ChatTool)> {
-    helpers.values().find_map(|helper| {
-        helper
-            .calls
-            .iter()
-            .find(|(key, _)| key == call)
-            .map(|(_, tool)| (helper, tool))
-    })
-}
 
 fn plan_choice(action: &str) -> Option<PlanChoice> {
     match action {

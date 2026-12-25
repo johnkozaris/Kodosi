@@ -2,6 +2,7 @@
 
 mod asks;
 mod facts;
+mod helpers;
 mod messages;
 mod steps;
 mod tools;
@@ -24,18 +25,17 @@ use crate::{
     chat::{
         facts::{ChatFacts, ChatMode, ChatNow},
         items::{ChatBody, ChatPerson},
-        steps::ChatTool,
     },
 };
 
 use asks::refusal;
 use facts::OF_THE_PRESENT;
+use helpers::Helper;
 use messages::Handed;
 use turn::Turn;
 
 pub(crate) use steps::tool_succeeded;
 
-const MOST_HELPERS: usize = 256;
 const MOST_REQUESTS: usize = 8;
 
 #[derive(Default)]
@@ -64,13 +64,6 @@ pub(super) struct Copilot {
     permissions: Option<ChatMode>,
     tier: Option<String>,
     changes: VecDeque<u64>,
-}
-
-struct Helper {
-    item: String,
-    call: String,
-    background: bool,
-    calls: Vec<(String, ChatTool)>,
 }
 
 impl Copilot {
