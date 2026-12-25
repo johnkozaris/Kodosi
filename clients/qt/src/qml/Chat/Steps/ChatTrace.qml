@@ -2,7 +2,6 @@ pragma ComponentBehavior: Bound
 
 import Kodosi 1.0
 import QtQuick
-import QtQuick.Controls.Basic
 import QtQuick.Layouts
 
 Column {
@@ -127,30 +126,10 @@ Column {
         width: root.width
         active: root.reasoning && root.reasoningShown
         visible: active
-        sourceComponent: Well {
-            width: root.width
-            height: Math.min(160, reasonFlick.contentHeight + 18)
+        sourceComponent: TrailThought {
+            thoughts: [root.line.text || ""]
             look: root.look
-
-            Flickable {
-                id: reasonFlick
-                anchors.fill: parent
-                anchors.margins: 9
-                contentWidth: width
-                contentHeight: reasonText.implicitHeight
-                clip: true
-                boundsBehavior: Flickable.StopAtBounds
-                ScrollBar.vertical: KScrollBar {}
-
-                KReadOnlyText {
-                    id: reasonText
-                    width: reasonFlick.width
-                    text: root.line.text || ""
-                    color: root.look.inkMuted
-                    font.pixelSize: KodosiTheme.fontFootnote
-                    look: root.look
-                }
-            }
+            onLinkActivated: link => root.linkActivated(link)
         }
     }
     Loader {
