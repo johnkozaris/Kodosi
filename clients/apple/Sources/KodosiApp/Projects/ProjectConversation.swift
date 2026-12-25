@@ -82,8 +82,11 @@ public struct ProjectConversation: View {
                              arrives: .rise, reading: { state.readingMessage = $0 })
             {
                 if snapshot.hasOlder, let first = snapshot.messages.first {
-                    EarlierKey(loading: state.loading, identifier: "project.messages.earlier") { showEarlier(than: first) }
-                        .padding(.bottom, 10)
+                    EarlierKey(loading: state.loading, identifier: "project.messages.earlier") {
+                        state.followsLatest = false
+                        Task { await projects.read(projectId, before: first.position) }
+                    }
+                    .padding(.bottom, 10)
                 } else if snapshot.historyTrimmed, !messages.isEmpty {
                     Text("Kodosi removed the oldest messages to make space for new ones.")
                         .appTextStyle(.caption)
@@ -131,10 +134,5 @@ public struct ProjectConversation: View {
             .animation(theme.motion.spring, value: state.followsLatest)
             .animation(theme.motion.snappy, value: new)
         }
-    }
-
-    private func showEarlier(than first: ProjectMessage) {
-        state.followsLatest = false
-        Task { _ = await projects.readEarlier(projectId, before: first) }
     }
 }
