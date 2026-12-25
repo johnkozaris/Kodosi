@@ -4629,10 +4629,6 @@
         <translation>Nuovo progetto</translation>
     </message>
     <message>
-        <source>Some projects are not shown.</source>
-        <translation>Alcuni progetti non sono mostrati.</translation>
-    </message>
-    <message>
         <source>Unreads</source>
         <translation>Non lette</translation>
     </message>

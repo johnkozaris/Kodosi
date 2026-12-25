@@ -4606,10 +4606,6 @@
         <translation>새 프로젝트</translation>
     </message>
     <message>
-        <source>Some projects are not shown.</source>
-        <translation>일부 프로젝트는 표시되지 않아요.</translation>
-    </message>
-    <message>
         <source>Unreads</source>
         <translation>읽지 않음</translation>
     </message>

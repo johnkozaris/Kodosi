@@ -4629,10 +4629,6 @@
         <translation>Νέο έργο</translation>
     </message>
     <message>
-        <source>Some projects are not shown.</source>
-        <translation>Ορισμένα έργα δεν εμφανίζονται.</translation>
-    </message>
-    <message>
         <source>Unreads</source>
         <translation>Μη αναγνωσμένες</translation>
     </message>

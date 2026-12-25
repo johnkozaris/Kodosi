@@ -4606,10 +4606,6 @@
         <translation>新建项目</translation>
     </message>
     <message>
-        <source>Some projects are not shown.</source>
-        <translation>部分项目未显示。</translation>
-    </message>
-    <message>
         <source>Unreads</source>
         <translation>未读</translation>
     </message>
