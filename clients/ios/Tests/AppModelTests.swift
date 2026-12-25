@@ -71,7 +71,7 @@ struct AppModelTests {
         func show(_ state: String, takesMessages: Bool) throws {
             try deliver("dosi.status", ["dosi": [
                 "state": state, "mood": "resting", "line": "", "pending": false, "questions": 0, "news": false,
-                "takesMessages": takesMessages, "worksHere": false,
+                "takesMessages": takesMessages, "worksHere": false, "computer": ["device": "mac", "name": "Mac"],
             ]])
         }
         try show("connecting", takesMessages: false)

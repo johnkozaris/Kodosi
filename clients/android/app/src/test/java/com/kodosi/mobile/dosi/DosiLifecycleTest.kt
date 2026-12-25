@@ -67,7 +67,10 @@ class DosiLifecycleTest {
         assertFalse("dosi.send" in sent.types)
         assertNull(app.dosi.state.value.talkComputer(app.account.state.value))
 
-        deliver("dosi.status", """"dosi":{"state":"idle","takesMessages":true}""")
+        deliver(
+            "dosi.status",
+            """"dosi":{"state":"idle","takesMessages":true,"computer":{"device":"mac","name":"Studio"}}"""
+        )
         deliver("dosi.snapshot", """"dosi":{"shared":true}""")
         assertNull(app.dosi.state.value.snapshot?.syncProblem)
         assertEquals("mac", app.dosi.state.value.talkComputer(app.account.state.value)?.device)
@@ -107,31 +110,26 @@ class DosiLifecycleTest {
                 Device("recovery", "Key", recoveryKey = true)
             )
         )
-        val ready = DosiStatus(DosiStatus.State.IDLE, takesMessages = true)
-        val said = DosiSnapshot(last = mac)
-        for (selected in listOf(null, "mac")) {
-            val state = DosiState(ready, said, device = selected)
-            assertEquals(mac, state.talkComputer(account))
-            for (offline in listOf(account.copy(online = false), account.copy(power = account.power - "mac"))) {
-                assertNull(state.talkComputer(offline))
-                assertEquals(mac, state.computer(offline))
-                assertTrue(state.mayContinueTalk(offline, mac))
-            }
-            for (lost in listOf(
-                account.copy(devices = account.devices.drop(1)),
-                account.copy(signIn = SignIn(SignIn.Step.CHOOSING, deviceId = "phone")),
-                account.copy(signIn = SignIn(SignIn.Step.READY, deviceId = "mac")),
-                account.copy(devices = listOf(Device("mac", "Key", recoveryKey = true)))
-            )) {
-                assertFalse(state.mayContinueTalk(lost, mac))
-                assertTrue(state.talkComputer(lost)?.device != mac.device)
-                if (selected != null && lost.otherDevice(selected) == null) {
-                    assertNull(state.computer(lost))
-                }
-            }
-            val disconnected = state.copy(status = DosiStatus(DosiStatus.State.CONNECTING))
-            assertNull(disconnected.talkComputer(account))
-            assertFalse(disconnected.mayContinueTalk(account, mac))
+        val state = DosiState(DosiStatus(DosiStatus.State.IDLE, takesMessages = true, computer = mac))
+        assertEquals(mac, state.talkComputer(account))
+        for (offline in listOf(account.copy(online = false), account.copy(power = account.power - "mac"))) {
+            assertNull(state.talkComputer(offline))
+            assertEquals(mac, state.computer(offline))
+            assertTrue(state.mayContinueTalk(offline, mac))
         }
+        for (lost in listOf(
+            account.copy(devices = account.devices.drop(1)),
+            account.copy(signIn = SignIn(SignIn.Step.CHOOSING, deviceId = "phone")),
+            account.copy(signIn = SignIn(SignIn.Step.READY, deviceId = "mac")),
+            account.copy(devices = listOf(Device("mac", "Key", recoveryKey = true)))
+        )) {
+            assertFalse(state.mayContinueTalk(lost, mac))
+            assertNull(state.talkComputer(lost))
+        }
+        val disconnected = state.copy(
+            status = state.status.copy(state = DosiStatus.State.CONNECTING, takesMessages = false)
+        )
+        assertNull(disconnected.talkComputer(account))
+        assertFalse(disconnected.mayContinueTalk(account, mac))
     }
 }

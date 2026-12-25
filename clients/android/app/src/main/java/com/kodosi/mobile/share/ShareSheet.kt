@@ -85,7 +85,7 @@ internal fun ShareSheet(model: AppModel, share: IncomingShare, visible: String?,
                 is ShareDestination.Session -> open(target.id)
 
                 is ShareDestination.Dosi -> {
-                    target.device?.let { model.dosi.pick(it) }
+                    computers.firstOrNull { it.device == target.device }?.let(model.dosi::pick)
                     open(null)
                 }
 

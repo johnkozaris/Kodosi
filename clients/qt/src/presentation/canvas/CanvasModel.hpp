@@ -61,11 +61,13 @@ public:
     /// The key of the file or the page on the canvas that a link leads to.
     Q_INVOKABLE [[nodiscard]] QString shownAt(const QString& sessionId, const QString& link) const;
     Q_INVOKABLE void follow(const QString& sessionId, const QUrl& link);
+    /// The page that the browser on the canvas shows. A file has none.
+    Q_INVOKABLE [[nodiscard]] QString address(const QString& sessionId, const QString& key) const;
     /// The start of a question about a thing on the canvas, as the runtime writes it for every app.
     Q_INVOKABLE [[nodiscard]] QString question(const QString& sessionId, const QString& key, const QString& words) const;
     /// Gives a picture that someone drew on to who works there: the agent in this run of the session, or Dosi. `marked` follows.
-    Q_INVOKABLE void mark(
-        const QString& sessionId, const QString& incarnation, const QString& key, const QImage& picture, const QString& note);
+    Q_INVOKABLE void mark(const QString& sessionId, const QString& incarnation, const QString& key, const QString& address,
+        const QImage& picture, const QString& note);
 
     [[nodiscard]] const QVariantMap& desktopWindows() const { return m_desktopWindows; }
     /// An agent works in a window of this computer.

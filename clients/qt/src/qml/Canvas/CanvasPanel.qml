@@ -70,8 +70,8 @@ Item {
     }
 
     function mark(): void {
-        markup = drawing.createObject(body, { session: session, key: thing.key, title: thing.file?.name ?? qsTr("Browser"), page: thing.page,
-            typedIn: Window.activeFocusItem }) as CanvasMarkup;
+        markup = drawing.createObject(body, { session: session, key: thing.key, title: thing.file?.name ?? qsTr("Browser"),
+            address: Models.Canvas.address(sessionId, thing.key), page: thing.page, typedIn: Window.activeFocusItem }) as CanvasMarkup;
         markup.open();
     }
     /// The keyboard goes back to where it was, unless the person took it elsewhere.

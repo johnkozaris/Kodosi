@@ -90,6 +90,8 @@ public:
     [[nodiscard]] bool literalDraft() const { return m_unsent.words().literal; }
     void setDraft(const QString& draft);
     Q_INVOKABLE void write(const QString& words, bool replace = false);
+    /// Adds words from elsewhere, such as a note, on a line of their own.
+    Q_INVOKABLE void begin(const QString& words);
     [[nodiscard]] DraftAttachments* attachments() { return &m_attachments; }
     [[nodiscard]] bool sending() const { return m_attachments.sending(); }
     [[nodiscard]] QString refusal() const { return m_refusal; }

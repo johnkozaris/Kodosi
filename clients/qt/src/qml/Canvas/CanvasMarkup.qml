@@ -10,11 +10,13 @@ import Kodosi.Models 1.0 as Models
 FocusScope {
     id: root
 
-    /// The session that the picture is taken from. The drawing goes back to it, whatever shows by then.
+    /// The session that the picture is taken from. The drawing goes back to this run of it.
     required property var session
     /// The thing on its canvas.
     required property string key
     required property string title
+    /// The page in the picture, if it shows the browser. Another one can be open by the time the drawing goes out.
+    required property string address
     /// The page that gives the picture of itself. Without one, the picture comes from the session's computer.
     required property LocalWebView page
     /// What had the keyboard before.
@@ -33,14 +35,14 @@ FocusScope {
     function open(): void {
         forceActiveFocus();
         if (page)
-            page.picture(address => root?.take(address));
+            page.picture(source => root?.take(source));
         else
             Models.CanvasFiles.takePicture(session.id, key);
     }
-    /// Without an address there is no picture. A note has said why, or the page is gone.
-    function take(address: string): void {
-        if (address.length > 0)
-            picture = address;
+    /// Without a source there is no picture. A note has said why, or the page is gone.
+    function take(source: string): void {
+        if (source.length > 0)
+            picture = source;
         else
             closed();
     }
@@ -53,13 +55,14 @@ FocusScope {
         if (empty || sending)
             return;
         // This view can be gone by the time the picture is there.
-        const [id, incarnation, thing, words] = [session.id, session.incarnationId, key, note.text];
-        sending = marked.grabToImage(result => Models.Canvas.mark(id, incarnation, thing, result.image, words));
+        const [id, incarnation, thing, shown, words] = [session.id, session.incarnationId, key, address, note.text];
+        sending = marked.grabToImage(result => Models.Canvas.mark(id, incarnation, thing, shown, result.image, words));
     }
 
     Accessible.role: Accessible.Pane
     Accessible.name: qsTr("Markup")
-    Keys.onEscapePressed: if (!sending) closed()
+    // Escape leaves a drawing alone. Only the key throws it away.
+    Keys.onEscapePressed: if (empty && !sending) closed()
     onReadyChanged: if (activeFocus) note.forceActiveFocus()
 
     component Pen: KKey {
@@ -120,9 +123,9 @@ FocusScope {
     }
 
     Connections {
-        function onPictured(sessionId: string, key: string, address: string): void {
+        function onPictured(sessionId: string, key: string, source: string): void {
             if (sessionId === root.session.id && key === root.key)
-                root.take(address);
+                root.take(source);
         }
 
         enabled: !root.ready

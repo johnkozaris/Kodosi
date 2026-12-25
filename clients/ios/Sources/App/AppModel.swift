@@ -29,8 +29,7 @@ final class AppModel: AppCore {
         }
     }
 
-    /// The computer whose Dosi the person chose here.
-    var dosiDevice: String?
+    // The computer whose Dosi the person chose here.
 
     @ObservationIgnored private var forgetting: Task<Void, Never>?
     @ObservationIgnored private var projectScreens: [String: ProjectScreenState] = [:]
@@ -145,7 +144,6 @@ final class AppModel: AppCore {
         super.resetStores(userId: userId)
         visits.reset()
         shares.reset()
-        dosiDevice = nil
     }
 
     override func accountChanged(from before: (userId: String?, epoch: UInt64)?, by event: RuntimeEvent) {
@@ -197,14 +195,7 @@ final class AppModel: AppCore {
     // MARK: Dosi
 
     override var dosiComputer: DosiComputer? {
-        if let current = dosiTalk.computer {
-            return current
-        }
-        if let dosiDevice {
-            return trustedDosiComputer(dosiDevice)
-        }
-        let computers = dosiComputers
-        return computers.first { $0.device == dosi.snapshot?.last?.device } ?? computers.first
+        dosiTalk.computer ?? dosi.status.computer.flatMap { trustedDosiComputer($0.device) }
     }
 
     override func reachesDosi(on computer: DosiComputer?, withFiles: Bool) -> Bool {

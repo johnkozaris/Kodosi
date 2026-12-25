@@ -68,7 +68,7 @@ EditorWebView {
         if (!shown || (ink.length > 0 && !chat.attachments.addInk(ink)))
             return false;
         if (words.length > 0)
-            chat.write(words);
+            chat.begin(words);
         return true;
     }
 

@@ -35,8 +35,12 @@ public final class DraftAttachments {
         Self.mostBytes - pictures.reduce(0) { $0 + $1.data.count } - files.reduce(0) { $0 + $1.bytes }
     }
 
+    public func takes(_ picture: ChatDraftPicture) -> Bool {
+        !discarded && room > 0 && picture.data.count <= remainingBytes
+    }
+
     public func add(_ picture: ChatDraftPicture) -> Bool {
-        guard !discarded, room > 0, picture.data.count <= remainingBytes else { return false }
+        guard takes(picture) else { return false }
         pictures.append(picture)
         return true
     }

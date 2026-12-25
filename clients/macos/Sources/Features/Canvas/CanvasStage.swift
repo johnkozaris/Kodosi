@@ -58,6 +58,8 @@ struct CanvasStage<Terminal: View>: View {
     var projectEmbedded = false
     let hide: () -> Void
     @ContentBuilder let terminal: Terminal
+    /// The session whose canvas a person draws on. Its small view would lie over the keys for that.
+    @State private var marked: String?
 
     var body: some View {
         GeometryReader { geometry in
@@ -86,12 +88,14 @@ struct CanvasStage<Terminal: View>: View {
                     .padding(.trailing, beside ? pair.panel : 0)
                     .transaction(value: open) { $0.animation = nil }
                     .transaction(value: arrangement.wide) { $0.animation = nil }
-                    .zIndex(open ? 2 : 0)
+                    .zIndex(open && marked == nil ? 2 : 0)
                 if let canvas {
                     CanvasPanel(session: canvas, look: look, wide: zoomed, isFocused: isFocused, projectEmbedded: projectEmbedded,
+                                marking: Binding { marked == canvas.id } set: { marked = $0 ? canvas.id : nil },
                                 widen: pair.narrow ? nil : { arrangement.wide = $0 }, hide: hide)
                         .frame(width: zoomed ? nil : pair.panel)
                         .id(canvas.id)
+                        .onDisappear { marked = nil }
                         .zIndex(1)
                 }
                 if beside, !zoomed {

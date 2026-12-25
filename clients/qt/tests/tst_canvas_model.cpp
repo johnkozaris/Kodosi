@@ -205,7 +205,7 @@ private slots:
         Fixture f;
         QSignalSpy marked(&f.canvas, &kodosi::CanvasModel::marked);
         f.commands.list({ test::session(1, false, { { u"incarnationId"_s, u"later"_s } }) });
-        f.canvas.mark(test::id(1), u"then"_s, plan, QImage(64, 40, QImage::Format_RGB32), u"Make this red"_s);
+        f.canvas.mark(test::id(1), u"then"_s, plan, {}, QImage(64, 40, QImage::Format_RGB32), u"Make this red"_s);
         QTRY_COMPARE(f.commands.count(u"canvas.mark"_s), 1);
         const auto given = f.commands.last(u"canvas.mark"_s);
         const auto file = given["picture"_L1].toString();

@@ -64,7 +64,7 @@ extension AppModel {
             asked = .place(.session(session.id))
         case let .dosi(computer):
             guard canChooseDosi(computer) else { return }
-            dosiDevice = computer.device
+            dosi.pick(computer)
             asked = .place(.dosi)
         }
     }

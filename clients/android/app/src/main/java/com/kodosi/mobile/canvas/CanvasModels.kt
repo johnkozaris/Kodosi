@@ -128,6 +128,8 @@ data class CanvasBrowser(
     /** What the page in front calls itself. */
     val title: String? get() = tabs.firstOrNull { it.active }?.title?.takeIf { it.isNotBlank() }
 
+    val address: String? get() = tabs.firstOrNull { it.active }?.url?.takeIf { it.isNotBlank() }
+
     /** It gives a picture of its page to draw on. One that starts, sleeps or failed has none. */
     val takesMarks: Boolean get() = state == State.AWAKE
 

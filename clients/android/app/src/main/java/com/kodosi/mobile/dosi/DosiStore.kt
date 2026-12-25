@@ -4,7 +4,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import com.kodosi.mobile.account.AccountState
-import com.kodosi.mobile.account.Device
 import com.kodosi.mobile.chat.ChatWriting
 import com.kodosi.mobile.chat.Writings
 import com.kodosi.mobile.chat.dock.DraftAttachment
@@ -32,7 +31,6 @@ data class DosiState(
     val earlier: Boolean = false,
     val canvases: List<RuntimeSession> = emptyList(),
     val lines: List<DosiLine> = emptyList(),
-    val device: String? = null,
     val asked: String? = null
 ) {
     /** The questions that wait for an answer. */
@@ -43,12 +41,9 @@ data class DosiState(
 }
 
 fun DosiState.computers(account: AccountState): List<DosiComputer> {
-    val selected = account.otherDevice(device)
-    val last = account.otherDevice(snapshot?.last?.device)
-    // Dosi hears a person's voice, so a computer counts only while the list of devices trusts it.
-    return (account.computers.mapNotNull { account.otherDevice(it.deviceId) } + listOfNotNull(selected, last))
-        .distinctBy(Device::deviceId)
-        .map { DosiComputer(it.deviceId, it.label) }
+    val able = account.computers.mapNotNull { account.otherDevice(it.deviceId) }
+    return (able.map { DosiComputer(it.deviceId, it.label) } + listOfNotNull(computer(account)))
+        .distinctBy(DosiComputer::device)
 }
 
 internal fun DosiState.talkComputer(account: AccountState): DosiComputer? {
@@ -59,11 +54,9 @@ internal fun DosiState.talkComputer(account: AccountState): DosiComputer? {
 internal fun DosiState.mayContinueTalk(account: AccountState, computer: DosiComputer): Boolean =
     account.isReady && status.takesMessages && account.otherDevice(computer.device) != null
 
-fun DosiState.computer(account: AccountState): DosiComputer? {
-    val computers = computers(account)
-    if (device != null) return computers.firstOrNull { it.device == device }
-    return computers.firstOrNull { it.device == snapshot?.last?.device } ?: computers.firstOrNull()
-}
+/** Dosi hears a person's voice, so a computer counts only while the list of devices trusts it. */
+fun DosiState.computer(account: AccountState): DosiComputer? =
+    status.computer?.takeIf { account.otherDevice(it.device) != null }
 
 fun DosiState.canvas(account: AccountState, talking: DosiComputer? = null): RuntimeSession? =
     (talking ?: computer(account))?.let { chosen ->
@@ -128,7 +121,11 @@ class DosiStore(private val commands: CommandSink, private val scope: CoroutineS
         draft = MessageDraft(scope, unsent)
     }
 
-    fun pick(device: String) = state.update { it.copy(device = device) }
+    /** The person wants Dosi to answer on this computer. */
+    fun pick(computer: DosiComputer) {
+        state.update { it.copy(status = it.status.copy(computer = computer)) }
+        commands.perform("dosi.pick", fields("device" to computer.device))
+    }
 
     fun ask(words: String) = state.update { it.copy(asked = words) }
 

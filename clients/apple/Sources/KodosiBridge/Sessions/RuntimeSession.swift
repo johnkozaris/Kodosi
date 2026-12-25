@@ -188,6 +188,11 @@ public struct RuntimeSession: Decodable, Equatable, Identifiable, Sendable {
         helpers ?? 0
     }
 
+    /// What a person writes goes into its chat. Otherwise it goes into its terminal.
+    public var chats: Bool {
+        face != nil && shownFace == .chat
+    }
+
     public var needsUser: Bool {
         waiting == .blocked
     }

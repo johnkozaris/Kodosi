@@ -133,7 +133,9 @@ private struct DosiComputerMenu: View {
         let away = computer.map(model.dosiAway) ?? false
         let choose = Text("Choose a computer", tableName: "Share")
         Menu {
-            Picker(selection: Binding(get: { computer?.device }, set: { model.dosiDevice = $0 })) {
+            Picker(selection: Binding { computer?.device } set: { device in
+                model.dosiComputers.first { $0.device == device }.map(model.dosi.pick)
+            }) {
                 if computer == nil {
                     choose.tag(nil as String?).disabled(true)
                 }

@@ -106,6 +106,8 @@ internal class ChatDraft(
         if (added.isNotEmpty()) unsent.append(added)
     }
 
+    fun line(added: String) = unsent.line(added)
+
     /** Adds words to an earlier conversation of this session. */
     fun append(added: String, conversation: String) {
         commands.send("draft.append", fields("place" to DraftPlace.chat(session, conversation), "text" to added))

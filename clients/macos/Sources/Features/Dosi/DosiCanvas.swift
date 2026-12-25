@@ -6,12 +6,13 @@ struct DosiCanvas: View {
     @Environment(AppDependencies.self) private var deps
     @Environment(\.theme) private var theme
     let canvas: RuntimeSession
+    @State private var marking = false
 
     var body: some View {
         let look: TerminalLook = theme.isDark ? .dark : .light
         ZStack {
             CanvasBody(look: look, seam: 0, depth: 0, radius: Radius.tile)
-            CanvasPanel(session: canvas, look: look, wide: true, widen: nil) {
+            CanvasPanel(session: canvas, look: look, wide: true, marking: $marking, widen: nil) {
                 deps.workbench.dosiCanvasShown = false
             }
             .id(canvas.id)

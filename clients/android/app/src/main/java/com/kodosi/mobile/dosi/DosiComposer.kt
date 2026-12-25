@@ -89,7 +89,7 @@ internal fun DosiComputers(
     computer: DosiComputer?,
     reachable: Boolean,
     enabled: Boolean,
-    pick: (String) -> Unit
+    pick: (DosiComputer) -> Unit
 ) {
     var choosing by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
@@ -117,7 +117,7 @@ internal fun DosiComputers(
             }
         }
         KodosiMenu(choosing, { choosing = false }) {
-            computers.forEach { option -> Item(option.name) { pick(option.device) } }
+            computers.forEach { option -> Item(option.name) { pick(option) } }
         }
     }
 }

@@ -330,17 +330,20 @@ void CanvasModel::follow(const QString& sessionId, const QUrl& link)
     m_links.follow(link.toString(QUrl::FullyEncoded), session && !session->local() ? session->hostLabel : QString {}, true);
 }
 
+QString CanvasModel::address(const QString& sessionId, const QString& key) const
+{
+    const auto* session = m_sessions.session(sessionId);
+    if (!session || key != browserItem)
+        return {};
+    const auto tabs = session->canvas[browserItem]["tabs"_L1].toArray();
+    const auto active = std::ranges::find_if(tabs, [](const auto& tab) { return tab["active"_L1].toBool(); });
+    return active == tabs.end() ? QString {} : (*active)["url"_L1].toString();
+}
+
 QString CanvasModel::question(const QString& sessionId, const QString& key, const QString& words) const
 {
-    QString address;
-    if (const auto* session = m_sessions.session(sessionId); session && key == browserItem) {
-        for (const auto& tab : session->canvas[browserItem]["tabs"_L1].toArray()) {
-            if (tab["active"_L1].toBool())
-                address = tab["url"_L1].toString();
-        }
-    }
     const auto place = key.toUtf8();
-    const auto page = address.toUtf8();
+    const auto page = address(sessionId, key).toUtf8();
     const auto said = words.toUtf8();
     return answerOf([&](std::uint8_t* out, std::uintptr_t capacity) {
         return kodosi_canvas_question(runtimeBytes(place), runtimeSize(place), runtimeBytes(page), runtimeSize(page),
@@ -349,11 +352,13 @@ QString CanvasModel::question(const QString& sessionId, const QString& key, cons
 }
 
 void CanvasModel::mark(
-    const QString& sessionId, const QString& incarnation, const QString& key, const QImage& picture, const QString& note)
+    const QString& sessionId, const QString& incarnation, const QString& key, const QString& address, const QImage& picture, const QString& note)
 {
     const auto file = agentPictureFile();
-    const QJsonObject fields { { u"sessionId"_s, sessionId }, { u"expectedRuntimeIncarnationId"_s, incarnation }, { u"key"_s, key },
+    QJsonObject fields { { u"sessionId"_s, sessionId }, { u"expectedRuntimeIncarnationId"_s, incarnation }, { u"key"_s, key },
         { u"picture"_s, file }, { u"note"_s, note } };
+    if (!address.isEmpty())
+        fields[u"address"_s] = address;
     QThreadPool::globalInstance()->start([owner = QPointer(this), sessionId, picture, file, fields] {
         const bool ready = readyPicture(picture, file).has_value();
         QMetaObject::invokeMethod(QCoreApplication::instance(), [owner, sessionId, file, fields, ready] {

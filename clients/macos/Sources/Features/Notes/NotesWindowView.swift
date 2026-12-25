@@ -77,14 +77,14 @@ struct NotesWindowView: View {
     }
 
     private func openChat(of session: String?, draft: NotesDraft?) -> Bool {
-        guard deps.notes.raised, let chat = deps.begin(draft, in: session) else { return false }
-        switch chat {
-        case .dosi: deps.workbench.askDosi()
-        case let .session(session):
-            guard deps.opener.open(session.id, inProject: session.projectId) else { return false }
+        guard deps.notes.raised else { return false }
+        let opened = deps.openChat(of: session, draft: draft) { session in
+            if let session { return deps.opener.open(session.id, inProject: session.projectId) }
+            deps.workbench.askDosi()
+            return true
         }
-        deps.windows.showMain()
-        return true
+        if opened { deps.windows.showMain() }
+        return opened
     }
 
     private func shareNative(_ text: String) {

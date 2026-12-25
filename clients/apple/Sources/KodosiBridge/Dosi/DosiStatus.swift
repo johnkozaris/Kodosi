@@ -26,6 +26,8 @@ public struct DosiStatus: Decodable, Equatable, Sendable {
     /// What the person asked for on this device is there, and they did not look yet.
     public private(set) var news = false
     public private(set) var takesMessages = false
+    /// The computer on which Dosi answers this phone.
+    public internal(set) var computer: DosiComputer?
 
     public var on: Bool {
         state != .off

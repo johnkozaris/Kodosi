@@ -95,6 +95,12 @@ public enum CanvasShown: Equatable, Identifiable, Sendable {
         }
     }
 
+    /// The page that the browser shows.
+    var address: String? {
+        guard case let .browser(browser) = self, let page = browser.activeTab?.url, !page.isEmpty else { return nil }
+        return page
+    }
+
     /// A person can draw on what it shows, and send that to the agent.
     public var takesMarks: Bool {
         switch self {
@@ -107,8 +113,7 @@ public enum CanvasShown: Equatable, Identifiable, Sendable {
     /// The start of a question about this thing, with the words a person selected. The runtime
     /// writes it, so that every app asks alike and nothing hidden reaches an agent's terminal.
     public func question(about words: String?) -> String {
-        let address = if case let .browser(browser) = self { browser.activeTab?.url ?? "" } else { "" }
-        let (key, page, said) = (Array(key.utf8), Array(address.utf8), Array((words ?? "").utf8))
+        let (key, page, said) = (Array(key.utf8), Array((address ?? "").utf8), Array((words ?? "").utf8))
         let asked = runtimeAnswer { out, capacity in
             kodosi_canvas_question(key, UInt(key.count), page, UInt(page.count), said, UInt(said.count), out, capacity)
         }

@@ -84,6 +84,11 @@ void SessionChat::write(const QString& words, bool replace)
     m_unsent.append(words);
 }
 
+void SessionChat::begin(const QString& words)
+{
+    m_unsent.line(words);
+}
+
 void SessionChat::followDraft()
 {
     const auto conversation = text(m_chat->facts, "draftKey");

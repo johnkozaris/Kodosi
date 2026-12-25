@@ -80,7 +80,9 @@ public final class CanvasFiles {
     /// What the browser shows now, as a picture that the browser takes itself.
     public func browser(in session: String) async throws -> Data {
         let now = UInt64(Date.now.timeIntervalSince1970 * 1000)
-        return try await read(File(session: session, key: CanvasShown.browserKey, preview: false, revision: now)).1
+        let picture = File(session: session, key: CanvasShown.browserKey, preview: false, revision: now)
+        defer { progress[picture] = nil }
+        return try await read(picture).1
     }
 
     private func fetch(_ file: File) async throws -> (revision: UInt64, data: Data) {

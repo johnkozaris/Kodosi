@@ -46,7 +46,7 @@ public struct CanvasContent: View {
     private let close: () -> Void
 
     private struct Markup {
-        /// It goes back to the session that it was taken from, whatever shows by then.
+        /// It goes back to the run of the session that it was taken from.
         let session: RuntimeSession
         let shown: CanvasShown
         let picture: CGImage
@@ -70,11 +70,6 @@ public struct CanvasContent: View {
 
     private var store: CanvasStore {
         app.canvas
-    }
-
-    /// What a person writes goes into the chat of the session. Otherwise it goes into its terminal.
-    private var chats: Bool {
-        session.showsChat && session.face != nil
     }
 
     public var body: some View {
@@ -214,7 +209,7 @@ public struct CanvasContent: View {
             let question = shown.question(about: words)
             if session.isDosi {
                 app.dosi.ask(about: question)
-            } else if chats {
+            } else if session.chats {
                 app.chats.chat(session.id).write(question)
             } else {
                 try await app.sessions.mutate("session.input", session: session, fields: ["text": .string(question)])
@@ -258,7 +253,7 @@ public struct CanvasContent: View {
             guard let picture = await AgentPicture.ready(picture) else { throw CanvasError.unreadable }
             try await store.mark(markup.shown, picture: picture, note: note, in: markup.session)
             marking = false
-            if !session.isDosi, !chats { asked() }
+            if !session.isDosi, !session.chats { asked() }
         }
     }
 }

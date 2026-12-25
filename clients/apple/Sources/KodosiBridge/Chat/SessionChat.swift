@@ -273,6 +273,13 @@ public final class SessionChat {
         if focus, answering == nil { drafted += 1 }
     }
 
+    /// Adds words from elsewhere, such as a note, on a line of their own.
+    public func begin(_ words: String) {
+        guard !words.isEmpty else { return }
+        unsent.line(words)
+        if answering == nil { drafted += 1 }
+    }
+
     public func keepDictation(_ words: String, for target: ChatTarget) {
         guard !words.isEmpty, target.chat == ObjectIdentifier(self), link.isListed else { return }
         if target.question != nil, target == replyTarget {

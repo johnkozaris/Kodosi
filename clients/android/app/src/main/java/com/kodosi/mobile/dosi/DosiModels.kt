@@ -35,7 +35,9 @@ data class DosiStatus(
     val questions: Int = 0,
     /** What the person asked for on this device is there, and they did not look yet. */
     val news: Boolean = false,
-    val takesMessages: Boolean = false
+    val takesMessages: Boolean = false,
+    /** The computer on which Dosi answers this phone. */
+    val computer: DosiComputer? = null
 ) {
     @Serializable
     enum class State { IDLE, WORKING, STOPPING, CONNECTING, UNAVAILABLE, OFF }

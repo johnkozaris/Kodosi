@@ -105,8 +105,17 @@ private suspend fun AppModel.mark(
         }
     }
     try {
-        val key = item?.key ?: CanvasPart.BROWSER.key
-        sessions.act("canvas.mark", session, fields("key" to key, "picture" to file.absolutePath, "note" to note))
+        val address = session.canvas?.browser?.address.takeIf { item == null }
+        sessions.act(
+            "canvas.mark",
+            session,
+            fields(
+                "key" to (item?.key ?: CanvasPart.BROWSER.key),
+                "picture" to file.absolutePath,
+                "address" to address,
+                "note" to note
+            )
+        )
     } finally {
         SentFiles.discard(file)
     }

@@ -97,6 +97,12 @@ public final class DosiStore {
         return (session, shown)
     }
 
+    /// The person wants Dosi to answer on this computer.
+    public func pick(_ computer: DosiComputer) {
+        status.computer = computer
+        commands.send("dosi.pick", ["device": .string(computer.device)])
+    }
+
     /// Adds words that the person said.
     public func write(_ words: String) {
         unsent.append(words)

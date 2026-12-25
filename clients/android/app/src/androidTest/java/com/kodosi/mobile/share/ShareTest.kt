@@ -156,7 +156,7 @@ class ShareTest {
             )
             val status = fields("state" to "idle", "takesMessages" to true)
             store.receive(RuntimeEvent("dosi.status", "owner", 1, fields("dosi" to status)))
-            store.pick(computer.device)
+            store.pick(computer)
             draft.attachments.add(context, share.streams, 32)
             draft.words.edit { append(share.message()) }
             assertEquals(share.message(), draft.words.text.toString())

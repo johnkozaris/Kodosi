@@ -121,7 +121,8 @@ public struct CanvasMarkupView: View {
         HStack(spacing: 8) {
             Button(action: cancel) { Text("Cancel", bundle: .module) }
                 .buttonStyle(.kodosi(.ghost, size: .small))
-                .keyboardShortcut(.cancelAction)
+                // Escape leaves a drawing alone. Only the key throws it away.
+                .keyboardShortcut(empty ? .cancelAction : nil)
                 .accessibilityIdentifier("canvas.markup.cancel")
             Text(title)
                 .appTextStyle(.footnote).fontWeight(.semibold).foregroundStyle(theme.colors.inkMuted)

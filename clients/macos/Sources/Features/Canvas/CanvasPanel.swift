@@ -13,11 +13,11 @@ struct CanvasPanel: View {
     let wide: Bool
     var isFocused = false
     var projectEmbedded = false
+    @Binding var marking: Bool
     let widen: ((Bool) -> Void)?
     let hide: () -> Void
     @State private var hover = TileHover()
     @State private var revealed = false
-    @State private var marking = false
 
     var body: some View {
         let shown = revealed || theme.motion.reduced

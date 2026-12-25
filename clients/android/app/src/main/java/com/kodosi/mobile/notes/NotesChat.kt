@@ -61,6 +61,6 @@ private fun AppModel.put(text: String, picture: DraftPicture?, session: String?)
     if (sessions.session(session)?.chats != true) return false
     val chat = chats.chat(session)
     if (picture != null && !chat.attachments.add(picture)) return false
-    chat.write(text)
+    chat.begin(text)
     return true
 }
