@@ -46,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -143,10 +144,17 @@ internal fun ChatDock(
     }
     val away = view.chat != null && view.state == ChatState.AWAY
     val compact = compactIme()
+
+    // A phone on its side has no room for both, the form that a person fills in and the message box.
+    var filling by remember { mutableStateOf(false) }
     DockLayout(
         asking = view.question != null,
         above = { key(chat) { DockActivity(chat, view, agent, showTerminal) } },
-        card = { DockQuestion(chat, view, agent, goOn, showTerminal) },
+        card = {
+            Box(Modifier.onFocusChanged { filling = it.hasFocus }) {
+                DockQuestion(chat, view, agent, goOn, showTerminal)
+            }
+        },
         notices = {
             DockProblems(chat, view, attachments)
             if (!away) {
@@ -162,7 +170,7 @@ internal fun ChatDock(
         below = {
             if (away) {
                 NoAgent()
-            } else {
+            } else if (!compact || !filling) {
                 DockComposer(chat, view, agent, draft, talk, startTalk, attachments, compact, sendDraft) {
                     ChatFactKeys(
                         view.facts,
