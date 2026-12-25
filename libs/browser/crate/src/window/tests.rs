@@ -141,7 +141,7 @@ fn mouse(action: &str) -> Value {
 }
 
 fn shift(action: &str) -> Value {
-    json!({ "kind": "key", "action": action, "key": "Shift", "code": "ShiftLeft", "keyCode": 16 })
+    json!({ "kind": "key", "action": action, "key": "Shift", "code": "ShiftLeft" })
 }
 
 #[tokio::test]
@@ -228,7 +228,7 @@ async fn a_copy_stays_with_the_viewer_who_asked_and_not_after_an_agent_command()
     let bob = browser.watch("bob");
     browser.press("ana");
     browser.press("bob");
-    let copy = json!({ "kind": "key", "action": "down", "key": "c", "code": "KeyC", "keyCode": 67, "modifiers": 4 });
+    let copy = json!({ "kind": "key", "action": "down", "key": "c", "code": "KeyC", "modifiers": 4 });
     browser.say("ana", copy);
     let copied = |browser: &mut Browser, text| {
         browser.live.copy(text);

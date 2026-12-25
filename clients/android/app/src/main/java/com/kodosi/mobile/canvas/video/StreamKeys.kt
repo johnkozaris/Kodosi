@@ -58,17 +58,10 @@ internal class StreamKeys(private val view: StreamInput, private val feed: Video
     }
 
     /** Presses a key and lets it go. */
-    fun press(value: String, code: String, number: Int, modifiers: Int = 0) {
+    fun press(value: String, code: String = value, modifiers: Int = 0) {
         for (action in listOf("down", "up")) {
             feed.input(
-                fields(
-                    "kind" to "key",
-                    "action" to action,
-                    "key" to value,
-                    "code" to code,
-                    "keyCode" to number,
-                    "modifiers" to modifiers
-                )
+                fields("kind" to "key", "action" to action, "key" to value, "code" to code, "modifiers" to modifiers)
             )
         }
     }
@@ -83,8 +76,8 @@ internal class StreamKeys(private val view: StreamInput, private val feed: Video
             return true
         }
         val modifiers = sentModifiers(event.metaState)
-        NAMED[keyCode]?.let { (name, number) ->
-            press(name, name, number, modifiers)
+        named(keyCode)?.let { name ->
+            press(name, modifiers = modifiers)
             return true
         }
         val shortcuts = KeyEvent.META_CTRL_MASK or KeyEvent.META_ALT_MASK or KeyEvent.META_META_MASK
@@ -95,7 +88,7 @@ internal class StreamKeys(private val view: StreamInput, private val feed: Video
         } else if (modifiers == CONTROL && text.equals("v", ignoreCase = true)) {
             view.paste()
         } else {
-            press(text, "Key${text.uppercase()}", text.uppercase().first().code, modifiers)
+            press(text, place(keyCode), modifiers)
         }
         return true
     }
@@ -129,8 +122,8 @@ internal class StreamKeys(private val view: StreamInput, private val feed: Video
 
         override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
             if (!current()) return false
-            repeat(beforeLength.coerceAtMost(1024)) { press("Backspace", "Backspace", 8) }
-            repeat(afterLength.coerceAtMost(1024)) { press("Delete", "Delete", 46) }
+            repeat(beforeLength.coerceAtMost(1024)) { press("Backspace") }
+            repeat(afterLength.coerceAtMost(1024)) { press("Delete") }
             return true
         }
 
@@ -148,15 +141,48 @@ internal class StreamKeys(private val view: StreamInput, private val feed: Video
         const val CONTROL = 2
 
         private val NAMED = mapOf(
-            KeyEvent.KEYCODE_ENTER to ("Enter" to 13),
-            KeyEvent.KEYCODE_DEL to ("Backspace" to 8),
-            KeyEvent.KEYCODE_FORWARD_DEL to ("Delete" to 46),
-            KeyEvent.KEYCODE_TAB to ("Tab" to 9),
-            KeyEvent.KEYCODE_ESCAPE to ("Escape" to 27),
-            KeyEvent.KEYCODE_DPAD_LEFT to ("ArrowLeft" to 37),
-            KeyEvent.KEYCODE_DPAD_UP to ("ArrowUp" to 38),
-            KeyEvent.KEYCODE_DPAD_RIGHT to ("ArrowRight" to 39),
-            KeyEvent.KEYCODE_DPAD_DOWN to ("ArrowDown" to 40)
+            KeyEvent.KEYCODE_ENTER to "Enter",
+            KeyEvent.KEYCODE_DEL to "Backspace",
+            KeyEvent.KEYCODE_FORWARD_DEL to "Delete",
+            KeyEvent.KEYCODE_TAB to "Tab",
+            KeyEvent.KEYCODE_ESCAPE to "Escape",
+            KeyEvent.KEYCODE_DPAD_LEFT to "ArrowLeft",
+            KeyEvent.KEYCODE_DPAD_UP to "ArrowUp",
+            KeyEvent.KEYCODE_DPAD_RIGHT to "ArrowRight",
+            KeyEvent.KEYCODE_DPAD_DOWN to "ArrowDown",
+            KeyEvent.KEYCODE_MOVE_HOME to "Home",
+            KeyEvent.KEYCODE_MOVE_END to "End",
+            KeyEvent.KEYCODE_PAGE_UP to "PageUp",
+            KeyEvent.KEYCODE_PAGE_DOWN to "PageDown",
+            KeyEvent.KEYCODE_INSERT to "Insert"
         )
+
+        private val PLACES = mapOf(
+            KeyEvent.KEYCODE_SPACE to "Space",
+            KeyEvent.KEYCODE_MINUS to "Minus",
+            KeyEvent.KEYCODE_EQUALS to "Equal",
+            KeyEvent.KEYCODE_LEFT_BRACKET to "BracketLeft",
+            KeyEvent.KEYCODE_RIGHT_BRACKET to "BracketRight",
+            KeyEvent.KEYCODE_BACKSLASH to "Backslash",
+            KeyEvent.KEYCODE_SEMICOLON to "Semicolon",
+            KeyEvent.KEYCODE_APOSTROPHE to "Quote",
+            KeyEvent.KEYCODE_GRAVE to "Backquote",
+            KeyEvent.KEYCODE_COMMA to "Comma",
+            KeyEvent.KEYCODE_PERIOD to "Period",
+            KeyEvent.KEYCODE_SLASH to "Slash"
+        )
+
+        /** The name of a key that writes nothing. */
+        private fun named(keyCode: Int): String? = when (keyCode) {
+            in KeyEvent.KEYCODE_F1..KeyEvent.KEYCODE_F12 -> "F${keyCode - KeyEvent.KEYCODE_F1 + 1}"
+            else -> NAMED[keyCode]
+        }
+
+        /** Where a key that writes stands on the keyboard, whatever it writes. */
+        private fun place(keyCode: Int): String = when (keyCode) {
+            in KeyEvent.KEYCODE_A..KeyEvent.KEYCODE_Z -> "Key${'A' + (keyCode - KeyEvent.KEYCODE_A)}"
+            in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> "Digit${keyCode - KeyEvent.KEYCODE_0}"
+            else -> PLACES[keyCode].orEmpty()
+        }
     }
 }
