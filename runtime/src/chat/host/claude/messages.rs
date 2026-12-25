@@ -34,6 +34,10 @@ impl Claude {
             },
             str::to_owned,
         );
+        // An older record does not say who wrote a message.
+        if event["unsigned"] == true && !crate::provider::claude_prompt(&words) {
+            return;
+        }
         let pictures = pictures::all(parts(event, "content", "image"));
         if !words.is_empty() || !pictures.is_empty() {
             let handed = event["n"].as_u64().and_then(|n| {

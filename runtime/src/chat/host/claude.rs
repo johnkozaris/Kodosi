@@ -33,6 +33,7 @@ use asks::{Ways, mode};
 use settings::{setting, setting_value};
 
 pub(crate) const MODULE: &str = include_str!("../../../links/claude.js");
+pub(crate) const ROWS: &str = include_str!("../../../links/claude-rows.mjs");
 pub(super) const VERSION: u64 = 1;
 const REFUSED_WITH_WORDS: &str = "The user doesn't want to proceed with this tool use. The tool \
     use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). To \
@@ -293,7 +294,7 @@ impl Agent for Claude {
             "tool" => self.begin(chat, event, at),
             "stepEnd" => self.end_step(chat, event, at),
             "turnEnd" if helper.is_empty() => self.end_turn(chat, event, at),
-            "turnEnd" => self.end_helper(chat, helper, text(event, "reason")),
+            "turnEnd" => self.end_helper(chat, helper, event),
             "ask" => self.ask(chat, event),
             "releaseAsk" => {
                 let id = text(event, "ask");

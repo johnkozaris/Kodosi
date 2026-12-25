@@ -180,3 +180,50 @@ fn messages_stay_behind_when_claude_shows_another_conversation() {
         assert_eq!(play.sent.len(), sent, "{command}");
     }
 }
+
+#[test]
+fn an_earlier_row_of_claude_says_the_same_as_a_new_one_and_only_once() {
+    let refused = "The user doesn't want to proceed with this tool use. The tool use was rejected \
+        (eg. if it was a file edit, the new_string was NOT written to the file). To tell you how to \
+        proceed, the user said:\nSay pear.";
+    let row = |door: &str, block: Value| json!({"k":"row","door":door,"content":[block]});
+    let rows = [
+        vec![json!({"k":"row","door":"prompt","said":"Make a file","content":[]})],
+        vec![row(
+            "response",
+            json!({"type":"tool_use","id":"write","name":"Write","input":{"file_path":"a"}}),
+        )],
+        vec![
+            json!({"k":"decided","id":"write","decision":"reject"}),
+            row(
+                "tool-result",
+                json!({"type":"tool_result","tool_use_id":"write","is_error":true,
+                "content":[{"type":"text","text":refused}]}),
+            ),
+        ],
+        vec![row("response", json!({"type":"text","text":"pear"}))],
+        vec![json!({"k":"turnEnd","reason":"answer","ms":7})],
+        vec![
+            json!({"k":"row","door":"prompt","said":"<system-reminder>","content":[],"unsigned":true}),
+        ],
+    ];
+    let mut new = Play::new("claude");
+    for event in rows.iter().flatten() {
+        new.take(event.clone());
+    }
+    assert_eq!(new.words(), ["Make a file", "Say pear.", "pear", "."]);
+    assert_eq!(new.tools()[0].state, ToolState::Denied);
+
+    let groups = rows.iter().enumerate();
+    let groups = groups.map(|(uuid, events)| json!({"uuid":uuid.to_string(),"events":events}));
+    let history = json!({"k":"history","rows":groups.collect::<Vec<_>>()});
+    let mut earlier = Play::new("claude");
+    for _ in 0..2 {
+        earlier.take(history.clone());
+        let bodies = |play: &Play| {
+            let items = play.view.items.iter();
+            items.map(|item| item.body.clone()).collect::<Vec<_>>()
+        };
+        assert_eq!(bodies(&earlier), bodies(&new));
+    }
+}

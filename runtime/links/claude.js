@@ -1,10 +1,9 @@
 import {
   VERSION,
-  answerTo, batches, brief, commandList, display, eventQueue, mcpInput, optional, runCommands,
-  MOST_EVENT_PICTURES, MOST_HISTORY_PICTURES, MOST_PICTURE,
+  answerTo, batches, brief, commandList, display, eventQueue, optional, runCommands,
 } from './chat.mjs'
+import { blocks, earlier, resultOf, toolInput } from './claude-rows.mjs'
 
-const HISTORY = 1000
 const HISTORY_PART = 20
 const ASKED = 64
 const COMMAND_WORDS = 160
@@ -97,105 +96,6 @@ function reason(error) {
   return words.charAt(0).toUpperCase() + words.slice(1)
 }
 
-function toolInput(name, input) {
-  if (typeof name !== 'string' || !name.startsWith('mcp__')) return brief(input)
-  return mcpInput(input)
-}
-
-function source(hit) {
-  if (!hit || typeof hit.url !== 'string' || hit.url.length > 2048) return []
-  return [{ title: display(hit.title, COMMAND_WORDS), url: hit.url }]
-}
-
-function searchSources(result) {
-  if (!Array.isArray(result?.results)) return undefined
-  const sources = []
-  for (const group of result.results.slice(0, 64)) {
-    if (!Array.isArray(group?.content)) continue
-    sources.push(...group.content.slice(0, 16 - sources.length).flatMap(source))
-    if (sources.length === 16) break
-  }
-  return sources
-}
-
-function blocks(content, visible = false, left = { pictures: MOST_EVENT_PICTURES }, words = display) {
-  if (typeof content === 'string') return [{ type: 'text', text: words(content) }]
-  if (!Array.isArray(content)) return []
-  return content.slice(0, 100).map(block => {
-    if (!block || typeof block !== 'object') return { type: 'unknown' }
-    if ((block.type === 'text' || block.type === 'thinking') && Array.isArray(block.annotations?.audience) && !block.annotations.audience.includes('user')) return { type: 'unknown' }
-    if (block.type === 'text') {
-      const sources = visible && Array.isArray(block.citations) ? block.citations
-        .slice(0, 64).filter(citation => citation?.type === 'web_search_result_location').flatMap(source).slice(0, 16) : undefined
-      return { type: 'text', text: typeof block.text === 'string' ? words(block.text) : '', sources }
-    }
-    if (visible && block.type === 'thinking' && block.display !== 'omitted' && typeof block.signature === 'string' && block.signature && typeof block.thinking === 'string') {
-      return { type: 'thinking', text: display(block.thinking) }
-    }
-    if (block.type === 'tool_use') return { type: 'tool_use', id: block.id, name: block.name, input: toolInput(block.name, block.input) }
-    if (block.type === 'tool_result') {
-      return { type: 'tool_result', tool_use_id: block.tool_use_id, is_error: block.is_error === true, content: blocks(block.content, false, left, brief) }
-    }
-    if (block.type === 'image') return { type: 'image', picture: picture(block.source, left) }
-    return { type: String(block.type) }
-  })
-}
-
-function picture(source, left) {
-  const data = source && source.type === 'base64' ? source.data : undefined
-  if (typeof data !== 'string' || data.length > MOST_PICTURE || data.length > left.pictures) return undefined
-  left.pictures -= data.length
-  return data
-}
-
-function unpictured(response) {
-  if (!response || response.type !== 'image' || !response.file) return response
-  const { base64, ...file } = response.file
-  return { ...response, file }
-}
-
-function resultPictures(result, left) {
-  return (Array.isArray(result) ? result : [result])
-    .filter(image => image && image.type === 'image')
-    .slice(0, 8)
-    .map(image => ({
-      type: 'image',
-      picture: picture(image.file ? { type: 'base64', data: image.file.base64 } : image.source, left),
-    }))
-}
-
-function earlier(rows) {
-  const out = []
-  for (const row of Array.isArray(rows) ? rows : []) {
-    if (!row || (!row.text && !(row.toolUses && row.toolUses.length))) continue
-    if (row.role === 'assistant' && row.text === 'No response requested.' && !row.toolUses?.length
-      && out.at(-1)?.toolUses.some(use => use.interrupted)) continue
-    const left = { pictures: MOST_EVENT_PICTURES }
-    out.push({
-      role: row.role,
-      text: display(row.text),
-      uuid: row.uuid,
-      toolUses: (row.toolUses || []).map(use => ({
-        tool: use.tool,
-        input: toolInput(use.tool, use.input),
-        text: brief(use.text),
-        isError: use.isError === true,
-        interrupted: use.isError && typeof use.text === 'string' && use.text.startsWith('[Tool call interrupted:'),
-        pending: use.text === undefined && use.result === undefined && !use.isError ? use.tool_use_id : undefined,
-        pictures: resultPictures(use.result, left),
-        sources: use.tool === 'WebSearch' ? searchSources(use.result) : undefined,
-      })),
-    })
-  }
-  const left = { pictures: MOST_HISTORY_PICTURES }
-  for (const row of out.slice().reverse()) {
-    for (const use of row.toolUses) {
-      for (const image of use.pictures) image.picture = picture({ type: 'base64', data: image.picture }, left)
-    }
-  }
-  return out
-}
-
 async function hello($, rewound) {
   catalog += 1
   written.length = 0
@@ -209,7 +109,7 @@ async function hello($, rewound) {
     modesOff($),
     slashCommands($),
     offersSettings($),
-    optional(async () => earlier(await $.session.messages({ last: HISTORY }))),
+    optional(() => earlier($)),
   ])
   if (greeting !== early) return
   greeting = undefined
@@ -520,6 +420,9 @@ export function register(on) {
       })
     } else if (message.type === 'system' && message.name === 'away_summary' && !e.agentId) {
       tell($, 'recap', { uuid: appended.uuid, content: blocks(message.content) })
+    } else if (door === 'notice' || door === 'compaction') {
+      // The chat heard of it already, and has to know the row when it comes with the record.
+      tell($, 'row', { door, uuid: appended.uuid })
     }
     return appended
   })
@@ -620,11 +523,7 @@ export function register(on) {
 
   // Using tool.call or tool.run here disables backgrounding and live output.
   on('classic.PostToolUse', async ($, e, next) => {
-    tell($, 'done', {
-      id: e.tool_use_id,
-      result: e.tool_name === 'WebSearch' || (typeof e.tool_name === 'string' && e.tool_name.startsWith('mcp__')) ? undefined : brief(unpictured(e.tool_response)),
-      sources: e.tool_name === 'WebSearch' ? searchSources(e.tool_response) : undefined,
-    })
+    tell($, 'done', { id: e.tool_use_id, ...resultOf(e.tool_name, e.tool_response) })
     const record = e.tool_response
     if (stopping && record && record.backgroundedByTurnAbort && typeof record.backgroundTaskId === 'string') {
       moved.push({ call: e.tool_use_id, task: record.backgroundTaskId })

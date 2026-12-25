@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { MOST_BATCH, batches, brief, commandList, display, eventQueue } from './chat.mjs'
+import { earlier } from './claude-rows.mjs'
 import { copilotHistory, pictureJournal, restoredHistory } from './copilot-history.mjs'
 
 test('duplicate provider commands cannot displace a later plugin command or change its first definition', () => {
@@ -112,4 +113,58 @@ test('Copilot reopens only a matching picture from the current conversation', as
   const arriving = message('one', picture)
   assert.deepEqual(restoredHistory([again], [arriving], await lookup), [])
   assert.equal(arriving.data.attachments[0].picture, asset.data.data)
+})
+
+test('an earlier conversation of Claude keeps every word of a person, and what came before it was made smaller', async () => {
+  const person = words => ({ type: 'user', origin: { kind: 'human' }, message: { content: words } })
+  const says = (id, ...content) => ({ type: 'assistant', message: { id, content } })
+  const words = text => ({ type: 'text', text })
+  const call = id => ({ type: 'tool_use', id, name: 'Bash', input: { command: id } })
+  const gave = (id, content, more) => ({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, content }] }, ...more })
+  const queued = (kind, prompt) => ({ type: 'attachment', attachment: { type: 'queued_command', commandMode: 'prompt', origin: { kind }, prompt } })
+  const long = 'ü'.repeat(3 * 1024 * 1024)
+  const record = [
+    ['long', null, person(long)],
+    ['calls', 'long', says('one', call('first'))],
+    ['calls-2', 'calls', says('one', call('second'))],
+    ['beside', 'calls', gave('first', 'a')],
+    ['result', 'calls-2', gave('second', 'b')],
+    ['during', 'result', queued('human', 'While you work')],
+    ['agent', 'during', queued('peer', 'Not from a person')],
+    ['done', 'agent', says('two', words('Done.'))],
+    ['time', 'done', { type: 'system', subtype: 'turn_duration', durationMs: 9 }],
+    ['left', 'time', person('Left behind')],
+    ['left-2', 'left', says('three', words('Left too.'))],
+    ['smaller', null, { type: 'system', subtype: 'compact_boundary', logicalParentUuid: 'time' }],
+    ['summary', 'smaller', { type: 'user', isCompactSummary: true, message: { content: 'This session is being continued' } }],
+    ['next', 'summary', person('Go on')],
+    ['asks', 'next', says('four', call('third'))],
+    ['no', 'asks', gave('third', 'Not this one', { toolDenialKind: 'user-rejected' })],
+    ['cut', 'no', { ...says('five', words('Then I')), isAbortedMidStream: true }],
+  ].map(([uuid, parentUuid, row], at) => ({ uuid, parentUuid, timestamp: new Date(at).toISOString(), ...row }))
+  const file = Buffer.from(record.map(row => JSON.stringify(row) + '\n').join(''))
+  const $ = {
+    session: { info: async () => ({ transcriptPath: 'record' }), messages: async () => [{ uuid: 'cut' }, { uuid: 'not written yet' }] },
+    fs: {
+      stat: async () => ({ size: file.length }),
+      read: async (_, { offset, length }) => ({ base64: file.subarray(offset, offset + length).toString('base64') }),
+    },
+  }
+  const heard = (await earlier($)).flatMap(({ uuid, events }) => events.map(event =>
+    [uuid, event.door ?? event.k, event.said ?? event.reason ?? event.id ?? event.content?.map(block => block.text ?? block.id ?? block.tool_use_id).join()]))
+  assert.deepEqual(heard, [
+    ['long', 'prompt', long],
+    ['calls', 'response', 'first'],
+    ['calls-2', 'response', 'second'],
+    ['beside', 'done', 'first'], ['beside', 'tool-result', 'first'],
+    ['result', 'done', 'second'], ['result', 'tool-result', 'second'],
+    ['during', 'prompt', 'While you work'],
+    ['done', 'response', 'Done.'],
+    ['time', 'turnEnd', 'answer'],
+    ['smaller', 'compact', undefined],
+    ['next', 'prompt', 'Go on'],
+    ['asks', 'response', 'third'],
+    ['no', 'decided', 'third'], ['no', 'tool-result', 'third'],
+    ['cut', 'response', 'Then I'], ['cut', 'turnEnd', 'aborted'],
+  ])
 })

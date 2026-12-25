@@ -122,6 +122,7 @@ pub(crate) fn write_notes(folder: &Path) -> io::Result<()> {
         ("plugin/.claude-plugin/plugin.json", &manifest),
         ("plugin/hooks/hooks.json", CLAUDE_HOOKS),
         ("plugin/hooks/chat.mjs", crate::chat::CHAT_MODULE),
+        ("plugin/hooks/claude-rows.mjs", crate::chat::CLAUDE_ROWS),
         ("plugin/hooks/link.js", crate::chat::CLAUDE_MODULE),
         ("cursor/.cursor-plugin/plugin.json", &manifest),
         ("cursor/rules/kodosi.mdc", &note_with("alwaysApply: true")),
