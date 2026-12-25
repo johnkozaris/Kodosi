@@ -72,7 +72,12 @@ struct OpenChat {
         commands.answer(open);
         commands.say(u"pipe.opened"_s, { { u"pipe"_s, pipe } });
     }
-    void frame(const QJsonObject& value) { emit commands.frameCame(pipe, QJsonDocument(value).toJson(QJsonDocument::Compact)); }
+    /// The chat makes its page when the frames that came together are over.
+    void frame(const QJsonObject& value)
+    {
+        emit commands.frameCame(pipe, QJsonDocument(value).toJson(QJsonDocument::Compact));
+        QCoreApplication::sendPostedEvents(chat);
+    }
     /// The conversation as the host knows it.
     void show(int destination = 7, const QJsonArray& asks = {}, const QJsonObject& more = {})
     {

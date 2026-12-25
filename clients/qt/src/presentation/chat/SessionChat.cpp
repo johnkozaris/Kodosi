@@ -274,7 +274,10 @@ void SessionChat::receive(const QByteArray& frame)
         reconcileReplies(false);
     else if (folder != text(m_chat->facts, "folder") && asking())
         refreshQuestion();
-    shape();
+    if (m_destination != m_chat->destination)
+        shape();
+    else
+        shapeSoon();
     if (state != m_chat->state)
         emit stateChanged();
 }
@@ -336,6 +339,17 @@ void SessionChat::show(Value& shown, Value next, void (SessionChat::*changed)())
         return;
     shown = std::move(next);
     emit(this->*changed)();
+}
+
+/// The page is made once for all updates that came together. In a long conversation that takes a while.
+void SessionChat::shapeSoon()
+{
+    if (std::exchange(m_needsShape, true))
+        return;
+    QMetaObject::invokeMethod(this, [this] {
+        if (m_needsShape)
+            shape();
+    }, Qt::QueuedConnection);
 }
 
 void SessionChat::shape()

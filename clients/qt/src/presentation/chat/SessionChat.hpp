@@ -167,6 +167,7 @@ private:
     void closeIfIdle();
     void renew();
     void place();
+    void shapeSoon();
     void shape();
     /// Keeps what a view shows, and says so when it is something else.
     template <typename Value>
