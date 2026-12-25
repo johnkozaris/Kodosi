@@ -95,12 +95,9 @@ Item {
             Accessible.name: "/" + modelData.name
             Accessible.description: [modelData.hint, modelData.origin, modelData.description,
                 modelData.terminal ? qsTr("Command needs terminal view") : ""].filter(Boolean).join(" · ")
-            onHoveredChanged: {
-                if (hovered)
-                    root.pickedName = modelData.name
-            }
             onClicked: root.chosen(modelData)
 
+            PointerGoes { onPointed: root.pickedName = row.modelData.name }
             background: SelectionPill {
                 visible: row.ListView.isCurrentItem
                 look: root.look
