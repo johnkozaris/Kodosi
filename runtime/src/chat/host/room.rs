@@ -20,9 +20,10 @@ use tokio_util::sync::DropGuard;
 
 use super::{
     agent::{self, Agent},
+    asks::Ask,
     mention::{Peer, Peers},
     pictures::Cache,
-    state::Chat,
+    state::{Chat, Doing},
     viewer::{Pictures, Viewer, encoded},
 };
 use crate::{
@@ -30,10 +31,10 @@ use crate::{
     chat::{
         frames::{ChatFrame, ChatRequest},
         items::{ChatBody, ChatPerson},
-        questions::ChatAnswer,
+        questions::{AskBody, ChatAnswer},
     },
     pipe::PipeEnds,
-    terminal::{AgentRuns, ChatAgent, TerminalFace},
+    terminal::{AgentRuns, ChatAgent, ProgramState, TerminalFace, TerminalMetadata},
 };
 
 use handle::Step;
@@ -48,12 +49,25 @@ const TEXT_PACE: Duration = Duration::from_millis(66);
 const GRACE: Duration = Duration::from_secs(3);
 const MOST_TAKEN: usize = 64;
 const MOST_RETIRED_LINKS: usize = 16;
+/// The terminal shows a question at about the time when the link tells the chat of it, and closes it at
+/// about the time when the agent hears the answer. What stays longer, only the terminal can answer.
+const ASKED_BY_BOTH: Duration = Duration::from_secs(2);
+/// The name of the question that only the terminal shows.
+const IN_TERMINAL: &str = "terminal";
 
-/// Asks the terminal for the Enter after words that the link of this agent put into its composer.
-pub(crate) struct Enter {
+/// Asks the terminal to press a key for this agent.
+pub(crate) struct Press {
     pub(crate) agent: crate::agents::Agent,
+    pub(crate) key: Key,
     /// Hears whether it goes in.
     pub(crate) pressed: oneshot::Sender<bool>,
+}
+
+pub(crate) enum Key {
+    /// Sends the words that the link of the agent put into its composer.
+    Enter,
+    /// Closes what a command of the chat opened.
+    Escape,
 }
 
 /// The link that the chat follows, and what waits for it.
@@ -81,7 +95,11 @@ struct Room {
     link: Option<Link>,
     retired: VecDeque<String>,
     process_session: Option<u32>,
-    enter: Option<mpsc::Sender<Enter>>,
+    keys: Option<mpsc::Sender<Press>>,
+    /// What the session says about the program in front, such as that it waits for a person.
+    session: Option<watch::Receiver<TerminalMetadata>>,
+    /// Since when it waits for something that the chat does not know.
+    waits_since: Option<Instant>,
     opens: Option<&'static str>,
     shown: Option<String>,
     told: Instant,
@@ -98,6 +116,7 @@ impl Room {
     async fn run(mut self, mut steps: mpsc::Receiver<Step>) {
         loop {
             let (silent, text_due) = (self.silent_at(), self.text_due);
+            let unknown = self.waits_since.map(|since| since + ASKED_BY_BOTH);
             let limits = self.chat.facts().limits.iter();
             let reset = limits
                 .filter_map(|limit| limit.resets_at_ms)
@@ -118,8 +137,12 @@ impl Room {
                     self.chat.change_facts(|facts| facts.limits.retain(|limit| limit.active_at(now)));
                 }
                 () = at(text_due) => self.text_due = None,
+                () = at(unknown) => {}
                 changed = changed(self.peers.as_mut()) => {
                     if changed { self.know_peers() } else { self.peers = None }
+                }
+                changed = changed(self.session.as_mut()) => {
+                    if !changed { self.session = None }
                 }
             }
             self.tell();
@@ -306,11 +329,7 @@ impl Room {
                 destination,
                 terminal,
             } if current(&destination) => self.hand_off(by, &terminal),
-            ChatRequest::Unqueue { id } => {
-                if !self.chat.queue.is_out(&id) {
-                    self.chat.queue.remove(&id);
-                }
-            }
+            ChatRequest::Unqueue { id } => self.take_back(&id),
             ChatRequest::Answer { ask, answer } => self.answer(viewer, &by, ask, &answer),
             ChatRequest::Stop {
                 destination,
@@ -337,6 +356,32 @@ impl Room {
             }
             _ => {}
         }
+    }
+
+    /// Takes back a message that the agent does not have, or closes what a command opened in the
+    /// terminal. There an Escape would answer an open question.
+    fn take_back(&mut self, id: &str) {
+        if !self.chat.queue.is_out(id) {
+            self.chat.queue.remove(id);
+        } else if self.chat.asks.is_empty()
+            && let Some(agent) = &mut self.agent
+            && agent.closes(&mut self.chat, id)
+        {
+            self.press(Key::Escape);
+        }
+    }
+
+    /// Has the terminal press a key for the agent, and gives what hears whether it goes in.
+    fn press(&self, key: Key) -> Option<oneshot::Receiver<bool>> {
+        let agent = crate::agents::Agent::named(self.linked_agent()?.name())?;
+        let (pressed, hears) = oneshot::channel();
+        let press = Press {
+            agent,
+            key,
+            pressed,
+        };
+        self.keys.as_ref()?.try_send(press).ok()?;
+        Some(hears)
     }
 
     fn answer(&mut self, viewer: u64, by: &ChatPerson, ask: String, answer: &ChatAnswer) {
@@ -391,9 +436,35 @@ impl Room {
         }
     }
 
+    /// Sends the person to the terminal when the agent waits there for something that the chat does
+    /// not know. Only while it works, because at rest it waits for the next message.
+    fn ask_in_terminal(&mut self) {
+        let waits = self.session.as_ref().is_some_and(|session| {
+            let status = &session.borrow().status;
+            status
+                .as_ref()
+                .is_some_and(|status| status.state == ProgramState::Blocked)
+        });
+        let agent = self.linked_agent();
+        let works = agent.is_some_and(|agent| matches!(agent.does(), Doing::Works(_)));
+        let known = self.chat.asks.iter().any(|ask| ask.id != IN_TERMINAL);
+        if !waits || !works || known {
+            self.waits_since = None;
+            self.chat.close_asks(|ask| ask.id == IN_TERMINAL);
+        } else if self.chat.asks.is_empty() {
+            let since = *self.waits_since.get_or_insert_with(Instant::now);
+            if since.elapsed() >= ASKED_BY_BOTH {
+                self.waits_since = None;
+                let ask = Ask::new(IN_TERMINAL, "", None, AskBody::Terminal);
+                self.chat.ask(ask);
+            }
+        }
+    }
+
     /// Tells the agent, the session and the viewers what follows from the last step.
     fn tell(&mut self) {
         self.stop_if_current();
+        self.ask_in_terminal();
         if let (Some(link), Some(agent)) = (&mut self.link, &mut self.agent)
             && self.chat.linked
             && link.listens()
@@ -467,9 +538,9 @@ async fn at(time: Option<Instant>) {
     }
 }
 
-async fn changed(peers: Option<&mut watch::Receiver<Peers>>) -> bool {
-    match peers {
-        Some(peers) => peers.changed().await.is_ok(),
+async fn changed<T>(watched: Option<&mut watch::Receiver<T>>) -> bool {
+    match watched {
+        Some(watched) => watched.changed().await.is_ok(),
         None => std::future::pending().await,
     }
 }

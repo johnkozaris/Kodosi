@@ -89,7 +89,7 @@ impl Codex {
             }
         }
         .unzip();
-        let Some(body) = AskBody::permission(tool, command, always, String::new()) else {
+        let Some(body) = AskBody::permission(tool, command, params, always, String::new()) else {
             return terminal_question(chat, &ask);
         };
         let hears = |decision| Reply::Hears(json!({"decision": decision}));

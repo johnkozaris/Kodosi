@@ -228,7 +228,8 @@ async fn a_copy_stays_with_the_viewer_who_asked_and_not_after_an_agent_command()
     let bob = browser.watch("bob");
     browser.press("ana");
     browser.press("bob");
-    let copy = json!({ "kind": "key", "action": "down", "key": "c", "code": "KeyC", "modifiers": 4 });
+    let copy =
+        json!({ "kind": "key", "action": "down", "key": "c", "code": "KeyC", "modifiers": 4 });
     browser.say("ana", copy);
     let copied = |browser: &mut Browser, text| {
         browser.live.copy(text);

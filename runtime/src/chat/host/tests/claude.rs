@@ -76,6 +76,19 @@ fn a_claude_offer_never_grants_unlisted_rules_or_directories() {
 }
 
 #[test]
+fn claude_gets_no_yes_from_the_chat_that_it_would_not_hear_but_a_stop() {
+    let mut play = Play::new("claude");
+    play.take(json!({"k":"turn"}));
+    play.take(json!({"k":"ask","ask":"a","terminal":true,"tool":"Write","input":{}}));
+    assert_eq!(play.view.asks[0].body, AskBody::Terminal);
+    assert_eq!(play.answer(&ChatAnswer::Allow), None);
+    let (waits, mut decision) = oneshot::channel();
+    play.chat.asks.wait("a", waits);
+    assert!(play.stop().is_empty());
+    assert_eq!(decision.try_recv().unwrap()["behavior"], "deny");
+}
+
+#[test]
 fn a_message_that_claude_gave_back_waits_and_one_that_it_may_have_does_not_go_again() {
     let did = |key: &str, words: &str| json!({"k":"did","n":1, key:words});
     let ends = || json!({"k":"end","reason":"prompt_input_exit"});
@@ -162,21 +175,22 @@ fn messages_stay_behind_when_claude_shows_another_conversation() {
         if !command.is_empty() {
             play.says(command);
         }
+        let mut waiting = vec![("Before", true), ("Next", true)];
         play.says("Before");
         play.says("Next");
         let sent = play.sent.len();
         if !command.is_empty() {
+            let shown = play.view.destination.clone();
             play.take(json!({"k":"end","reason":reason}));
+            play.says("Between");
+            waiting.push(("Between", true));
+            assert_eq!(play.view.destination, shown, "until the next one is here");
         }
         play.take(
             json!({"k":"hello","agent":"claude","session":session,"rewound":command.is_empty()}),
         );
         play.take(json!({"k":"did","n":1}));
-        assert_eq!(
-            play.waiting(),
-            [("Before", true), ("Next", true)],
-            "{command}"
-        );
+        assert_eq!(play.waiting(), waiting, "{command}");
         assert_eq!(play.sent.len(), sent, "{command}");
     }
 }

@@ -12,7 +12,7 @@ use crate::chat::{
         MOST_TARGET,
         agent::{list, number, parts, said_in, sources, text},
         cut::start_of,
-        pictures,
+        diff, pictures,
         places::Places,
         state::Chat,
     },
@@ -111,6 +111,14 @@ impl Claude {
         chat.change_tool(item, |tool| {
             if tool.state.is_open() && !works {
                 tool.state = ToolState::Done;
+            }
+            if tool.name == "NotebookEdit"
+                && let Some(ToolDetail::Change { files }) = &tool.detail
+                && let [file] = files.as_slice()
+            {
+                // Only the result has the words before.
+                let change = diff::between(text(result, "old_source"), text(result, "new_source"));
+                tool.detail = Some(change.detail(file.path.clone()));
             }
             match &mut tool.detail {
                 Some(ToolDetail::Command {

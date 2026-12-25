@@ -58,7 +58,7 @@ pub(super) struct Claude {
     handed: VecDeque<Handed>,
     sent: u64,
     changing: Option<HashMap<String, String>>,
-    /// The old conversation is gone, and the next one is not here yet.
+    /// Claude left the conversation that the chat shows, and the next one is not here yet.
     switches: bool,
     conversation: String,
     model: Option<String>,
@@ -158,8 +158,8 @@ impl Claude {
     fn hello(&mut self, chat: &mut Chat, event: &Value) {
         let conversation = text(event, "session");
         let other = !self.conversation.is_empty() && self.conversation != conversation;
-        self.switches = false;
-        if other || event["rewound"] == true {
+        let other = other || event["rewound"] == true;
+        if other {
             // The command that led here is done. What else waits was for the old conversation.
             let mut sent = chat.queue.active().iter();
             let done = sent.find(|message| message.out && message.is_command());
@@ -168,6 +168,8 @@ impl Claude {
             }
             self.handed.clear();
             chat.return_messages();
+        }
+        if other || self.switches {
             self.renew(chat);
         }
         conversation.clone_into(&mut self.conversation);
@@ -240,7 +242,6 @@ impl Claude {
 
     fn end(&mut self, chat: &mut Chat, reason: &str) {
         if matches!(reason, "clear" | "resume") {
-            self.renew(chat);
             self.switches = true;
             return;
         }
@@ -273,6 +274,8 @@ impl Agent for Claude {
         match kind {
             "hello" => self.hello(chat, event),
             "history" => self.history(chat, event),
+            // The next conversation brings all its rows when it is here.
+            "row" if self.switches => {}
             "row" => self.row(chat, event, at),
             "turn" if helper.is_empty() => {
                 self.turn = Some(Turn { stopped: false });
@@ -395,7 +398,7 @@ impl Agent for Claude {
 
     fn does(&self) -> Doing {
         if self.switches {
-            Doing::Away
+            Doing::Rests
         } else if self.compacting {
             Doing::Works(Some(ChatNow::Compacting))
         } else if self.turn.is_some() {
@@ -466,6 +469,20 @@ impl Agent for Claude {
             }
         }
         commands
+    }
+
+    /// Claude says when a view closes, but not when a choice does, so that command goes at once.
+    fn closes(&mut self, chat: &mut Chat, queued: &str) -> bool {
+        let mut handed = self.handed.iter();
+        let Some(index) = handed.position(|handed| handed.queued == queued) else {
+            return false;
+        };
+        let receipt = self.handed[index].receipt;
+        if receipt == Receipt::Choice {
+            self.handed.remove(index);
+            chat.queue.remove(queued);
+        }
+        matches!(receipt, Receipt::View | Receipt::Choice)
     }
 
     fn change(&mut self, line: &str) -> Vec<Value> {
