@@ -40,23 +40,24 @@ ChatEntry {
         id: foot
 
         readonly property bool copies: !!root.line.text
+        readonly property bool cut: (root.line.end || "done") !== "done"
 
-        leftPadding: copies ? -6 : 0
+        leftPadding: copies && !cut ? -6 : 0
         spacing: 8
 
+        WordPill {
+            anchors.verticalCenter: parent.verticalCenter
+            visible: foot.cut
+            look: root.look
+            text: root.line.end === "stopped" ? qsTr("Stopped") : root.line.end === "failed" ? qsTr("Failed")
+                : root.line.end === "refused" ? qsTr("Refused") : ""
+        }
         CopyKey {
             anchors.verticalCenter: parent.verticalCenter
             visible: foot.copies
             shown: root.line.latest === true || root.pointed || root.activeFocus
             message: root.line.text || ""
             terminalLook: root.look
-        }
-        WordPill {
-            anchors.verticalCenter: parent.verticalCenter
-            visible: (root.line.end || "done") !== "done"
-            look: root.look
-            text: root.line.end === "stopped" ? qsTr("Stopped") : root.line.end === "failed" ? qsTr("Failed")
-                : root.line.end === "refused" ? qsTr("Refused") : ""
         }
         Caption {
             anchors.verticalCenter: parent.verticalCenter

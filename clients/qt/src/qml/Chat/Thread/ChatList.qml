@@ -97,6 +97,7 @@ ListView {
             contentY = Math.max(originY - topMargin, Math.min(item.y + Math.min(reading.offset, Math.max(0, item.height - 2)), lowest));
     }
 
+    // Without reuseItems: Qt would keep rows of the conversation before and show their words in this one.
     model: resetting ? null : thread
     clip: true
     boundsBehavior: Flickable.StopAtBounds
