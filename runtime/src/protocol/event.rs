@@ -152,23 +152,23 @@ pub enum EventBody {
         operation: String,
         message: Text,
     },
-    #[serde(rename = "document.opened")]
-    DocumentOpened { pipe: String },
-    #[serde(rename = "document.lost")]
-    DocumentLost {
+    #[serde(rename = "pipe.opened")]
+    PipeOpened { pipe: String },
+    #[serde(rename = "pipe.lost")]
+    PipeLost {
         pipe: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         message: Option<Text>,
     },
-    #[serde(rename = "document.frame")]
-    DocumentFrame {
+    #[serde(rename = "pipe.frame")]
+    PipeFrame {
         pipe: String,
         sequence: u64,
         more: bool,
         data: String,
     },
-    #[serde(rename = "document.closed")]
-    DocumentClosed { pipe: String },
+    #[serde(rename = "pipe.closed")]
+    PipeClosed { pipe: String },
     #[serde(rename = "notes.frame")]
     NotesFrame { frame: String },
     #[serde(rename = "notes.state")]

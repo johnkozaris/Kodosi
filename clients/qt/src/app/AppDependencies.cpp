@@ -116,14 +116,14 @@ void AppDependencies::followRuntime()
         m_canvas.reset();
         m_canvasFiles.reset();
         m_chats.reset();
-        m_documents.closeAll();
+        m_pipes.closeAll();
         m_history.reset();
         m_providerFiles.reset();
         m_launcher.reset();
     });
     connect(&m_workspace, &Workspace::hostReady, this, [this](int awaySeconds) {
         m_presence.connected(awaySeconds);
-        m_documents.renewPipes();
+        m_pipes.renewPipes();
         m_chats.reopenWatched();
         emit m_notes.lost();
         m_launcher.lookAgain();
@@ -168,7 +168,7 @@ void AppDependencies::provideViews()
     [this](auto&... models) { (qml::provide(*m_engine, models), ...); }(m_workspace, m_workspace.account(),
         m_workspace.people(), m_workspace.devices(), m_workspace.projects(), m_workspace.dosi(), m_workspace.opener(),
         m_workspace.sessionActions(), m_workspace.sharing(), m_history, m_providerFiles, m_launcher, m_appearance, m_settings, m_windows,
-        m_stage, m_workbench, m_sessions, m_tiling, m_files, m_lifecycle, m_surfaces, m_tray, m_links, m_canvas, m_canvasFiles, m_documents,
+        m_stage, m_workbench, m_sessions, m_tiling, m_files, m_lifecycle, m_surfaces, m_tray, m_links, m_canvas, m_canvasFiles, m_pipes,
         m_notes, m_canvasWeb, m_shortcuts, m_chats, m_prose, m_browserSettings, m_screenSharing);
     auto* chatImages = new ChatImages(m_chats);
     m_engine->addImageProvider(u"canvas"_s, new CanvasImages(m_canvasFiles));

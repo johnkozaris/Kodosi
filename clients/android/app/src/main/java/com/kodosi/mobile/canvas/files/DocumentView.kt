@@ -21,6 +21,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
 import com.kodosi.mobile.canvas.CanvasItem
+import com.kodosi.mobile.runtime.PipeLink
+import com.kodosi.mobile.runtime.PipeLinks
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.ui.ErrorNote
@@ -105,7 +107,7 @@ fun DocumentView(
 
 internal class DocumentPages(
     private val context: Context,
-    private val links: DocumentLinks,
+    private val links: PipeLinks,
     private val scope: CoroutineScope,
     private val failure: (String) -> Unit
 ) {
@@ -166,7 +168,7 @@ internal class DocumentPages(
 internal class DocumentPage(
     context: Context,
     scope: CoroutineScope,
-    private val link: DocumentLink,
+    private val link: PipeLink,
     private val kind: String,
     private val failure: (String) -> Unit
 ) : ViewHost(context, scope, name = "document", bundle = "documents", policy = POLICY) {
@@ -191,11 +193,11 @@ internal class DocumentPage(
         }
         link.onNews = { news ->
             when (news) {
-                DocumentLink.News.Open -> if (live) inOrder("attach()")
+                PipeLink.News.Open -> if (live) inOrder("attach()")
 
-                is DocumentLink.News.Lost -> inOrder("detach()")
+                is PipeLink.News.Lost -> inOrder("detach()")
 
-                is DocumentLink.News.Closed -> {
+                is PipeLink.News.Closed -> {
                     inOrder("detach()")
                     openFailed = live
                 }

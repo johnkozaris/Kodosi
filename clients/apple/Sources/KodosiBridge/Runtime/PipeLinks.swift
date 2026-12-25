@@ -1,12 +1,12 @@
 import Foundation
 
-/// The links this device has open to sessions: documents, the browser, the screen and chats. A runtime
-/// event or a lost connection reaches each of them through here.
+/// The pipes that this device has open to sessions. A runtime event or a lost connection reaches each of them
+/// through here.
 @MainActor
-public final class DocumentLinks {
+public final class PipeLinks {
     private let commands: CommandSink
     private let videoPipes: VideoPipes
-    private let open = NSHashTable<DocumentLink>.weakObjects()
+    private let open = NSHashTable<PipeLink>.weakObjects()
 
     public init(commands: CommandSink, videoPipes: VideoPipes = VideoPipes()) {
         self.commands = commands
@@ -14,8 +14,8 @@ public final class DocumentLinks {
     }
 
     /// A link to one thing of a session. The browser and the screen also carry video.
-    func link(to key: String, of session: String, video: Bool = false) -> DocumentLink {
-        let link = DocumentLink(commands: commands, session: session, key: key, videoPipes: video ? videoPipes : nil)
+    func link(to key: String, of session: String, video: Bool = false) -> PipeLink {
+        let link = PipeLink(commands: commands, session: session, key: key, videoPipes: video ? videoPipes : nil)
         open.add(link)
         return link
     }
@@ -28,7 +28,7 @@ public final class DocumentLinks {
         }
     }
 
-    private func link(of pipe: String) -> DocumentLink? {
+    private func link(of pipe: String) -> PipeLink? {
         open.allObjects.first { $0.pipe == pipe }
     }
 

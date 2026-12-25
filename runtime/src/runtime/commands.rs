@@ -76,7 +76,7 @@ impl Runtime {
             Command::OpenRemote { session_id, .. } => {
                 self.open_view(parse_id(session_id)?, command, client)
             }
-            Command::DocumentOpen {
+            Command::PipeOpen {
                 session_id,
                 pipe,
                 key,
@@ -192,10 +192,10 @@ impl Runtime {
                     Ok(crate::canvas::CanvasAnswer::Attached { key })
                 });
             }
-            Command::DocumentSend {
+            Command::PipeSend {
                 pipe, more, data, ..
             } => self.pipes.send(parse_id(pipe)?, *more, data, &self.scope)?,
-            Command::DocumentClose { pipe, .. } => {
+            Command::PipeClose { pipe, .. } => {
                 self.pipes.close(parse_id(pipe)?);
             }
             Command::ChatSend { .. } => self.send_to_chat(command)?,

@@ -6,10 +6,10 @@ import android.os.PowerManager
 import android.util.Log
 import androidx.compose.ui.unit.IntSize
 import com.kodosi.mobile.canvas.browser.BrowserFeed
-import com.kodosi.mobile.canvas.files.DocumentLink
 import com.kodosi.mobile.canvas.screen.ScreenFeed
 import com.kodosi.mobile.canvas.screen.hasDesktopRun
 import com.kodosi.mobile.runtime.CommandSink
+import com.kodosi.mobile.runtime.PipeLink
 import com.kodosi.mobile.runtime.RuntimeEvent
 import com.kodosi.mobile.runtime.RuntimeHandle
 import com.kodosi.mobile.sessions.RuntimeSession
@@ -45,7 +45,7 @@ class VideoPipes(
     var paced = false
 
     private val work = CoroutineScope(SupervisorJob() + dispatcher)
-    private val links = mutableListOf<DocumentLink>()
+    private val links = mutableListOf<PipeLink>()
     private val feeds = mutableListOf<VideoFeed>()
     private val watched = ConcurrentHashMap<String, VideoFeed>()
 
@@ -122,8 +122,8 @@ class VideoPipes(
         feeds.forEach(VideoFeed::rescale)
     }
 
-    internal fun link(feed: VideoFeed, key: String): DocumentLink {
-        val link = DocumentLink(commands, work, feed.session, key, onClose = { links.remove(it) }) { pipe, open ->
+    internal fun link(feed: VideoFeed, key: String): PipeLink {
+        val link = PipeLink(commands, work, feed.session, key, onClose = { links.remove(it) }) { pipe, open ->
             if (open) {
                 watched[pipe] = feed
                 runtime?.watchVideo(pipe)
@@ -145,7 +145,7 @@ class VideoPipes(
         execute { links.toList().forEach { it.receive(event) } }
     }
 
-    fun renewPipes() = execute { links.toList().forEach(DocumentLink::renewAfterLoss) }
+    fun renewPipes() = execute { links.toList().forEach(PipeLink::renewAfterLoss) }
 
     fun choose(session: String, part: String) = execute {
         chosen[session] = part
@@ -225,7 +225,7 @@ class VideoPipes(
         kept.values.forEach(::drop)
         kept.clear()
         execute {
-            links.toList().forEach(DocumentLink::close)
+            links.toList().forEach(PipeLink::close)
             chosen.clear()
         }
     }
@@ -235,7 +235,7 @@ class VideoPipes(
         val QUIET = 5.seconds
         const val SCREEN = "screen"
         const val BROWSER = "browser"
-        val LIFECYCLE = setOf("document.opened", "document.lost", "document.closed")
+        val LIFECYCLE = setOf("pipe.opened", "pipe.lost", "pipe.closed")
     }
 }
 

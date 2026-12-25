@@ -59,6 +59,16 @@ a person cannot use a session now, how words read as Markdown, what a step of an
 how a picture is prepared for an agent, and which video frames reach a decoder, live in the runtime.
 Each app gets them in its events or calls its C interface.
 
+An app and its runtime talk through that C interface: a command is one question with one answer, and
+events tell what changed. A chat, a file, the browser and a screen send many parts in both directions,
+often to a session on another computer, so each of them has a line of its own through the interface, a
+pipe. `pipe.open` names the session and the thing, `pipe.send` and `pipe.frame` carry the parts in
+their order, and the app opens a pipe that breaks again
+([PipeLink.swift](../clients/apple/Sources/KodosiBridge/Runtime/PipeLink.swift),
+[PipeLink.kt](../clients/android/app/src/main/java/com/kodosi/mobile/runtime/PipeLink.kt),
+[Pipes.cpp](../clients/qt/src/presentation/Pipes.cpp)). Pictures and sound of a pipe take a call of
+their own, without the way through JSON.
+
 The backend is a single ASP.NET Core service with PostgreSQL. It stores accounts, metadata, and
 ciphertext, connects devices, and relays their encrypted traffic. It reads each session's name,
 agent type and reported state, never terminal text.

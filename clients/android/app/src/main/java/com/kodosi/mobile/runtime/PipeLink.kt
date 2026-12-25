@@ -1,12 +1,5 @@
-package com.kodosi.mobile.canvas.files
+package com.kodosi.mobile.runtime
 
-import com.kodosi.mobile.runtime.CommandSink
-import com.kodosi.mobile.runtime.Ffi
-import com.kodosi.mobile.runtime.RuntimeEvent
-import com.kodosi.mobile.runtime.UuidV7
-import com.kodosi.mobile.runtime.fields
-import com.kodosi.mobile.runtime.number
-import com.kodosi.mobile.runtime.string
 import java.io.ByteArrayOutputStream
 import java.util.Base64
 import kotlinx.coroutines.CancellationException
@@ -15,12 +8,13 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-class DocumentLink(
+/** A pipe to one thing of a session: a file, the browser, the screen or the chat. It opens again when it breaks. */
+class PipeLink(
     private val commands: CommandSink,
     private val scope: CoroutineScope,
     val session: String,
     private val key: String,
-    private val onClose: (DocumentLink) -> Unit,
+    private val onClose: (PipeLink) -> Unit,
     /** Hears of each pipe that opens and closes. */
     private val watch: (pipe: String, open: Boolean) -> Unit = { _, _ -> }
 ) {
@@ -51,7 +45,7 @@ class DocumentLink(
         val opening = UuidV7.generate()
         pipe = opening
         try {
-            commands.request("document.open", fields("sessionId" to session, "pipe" to opening, "key" to key))
+            commands.request("pipe.open", fields("sessionId" to session, "pipe" to opening, "key" to key))
             if (pipe == opening) watch(opening, true)
         } catch (failure: Exception) {
             // A newer pipe has taken the place of this one. How it goes is not told here.
@@ -86,7 +80,7 @@ class DocumentLink(
         while (offset < bytes.size) {
             val end = minOf(offset + PART_BYTES, bytes.size)
             val result = commands.send(
-                "document.send",
+                "pipe.send",
                 fields(
                     "pipe" to pipe,
                     "more" to (end < bytes.size),
@@ -107,19 +101,19 @@ class DocumentLink(
         val pipe = pipe ?: return
         if (event.string("pipe") != pipe) return
         when (event.type) {
-            "document.opened" -> {
+            "pipe.opened" -> {
                 filling = null
                 next = 0
                 onNews(News.Open)
             }
 
-            "document.lost" -> {
+            "pipe.lost" -> {
                 next = null
                 filling = null
                 onNews(News.Lost(event.string("message")))
             }
 
-            "document.closed" -> {
+            "pipe.closed" -> {
                 this.pipe = null
                 next = null
                 filling = null
@@ -127,7 +121,7 @@ class DocumentLink(
                 onNews(News.Closed(failed = false))
             }
 
-            "document.frame" -> frame(event)
+            "pipe.frame" -> frame(event)
         }
     }
 
@@ -155,7 +149,7 @@ class DocumentLink(
         next = null
         filling = null
         watch(current, false)
-        commands.send("document.close", fields("pipe" to current))
+        commands.send("pipe.close", fields("pipe" to current))
     }
 
     fun detach() {
@@ -181,21 +175,21 @@ class DocumentLink(
  * The links this device has open to sessions: documents and chats. A runtime event or a lost connection
  * reaches each of them through here.
  */
-class DocumentLinks(private val commands: CommandSink, private val scope: CoroutineScope) {
-    private val open = mutableSetOf<DocumentLink>()
+class PipeLinks(private val commands: CommandSink, private val scope: CoroutineScope) {
+    private val open = mutableSetOf<PipeLink>()
 
-    fun link(session: String, key: String): DocumentLink =
-        DocumentLink(commands, scope, session, key, onClose = { open.remove(it) }).also { open.add(it) }
+    fun link(session: String, key: String): PipeLink =
+        PipeLink(commands, scope, session, key, onClose = { open.remove(it) }).also { open.add(it) }
 
     fun receive(event: RuntimeEvent) {
         open.toList().forEach { it.receive(event) }
     }
 
     fun renewAfterLoss() {
-        open.toList().forEach(DocumentLink::renewAfterLoss)
+        open.toList().forEach(PipeLink::renewAfterLoss)
     }
 
     fun closeAll() {
-        open.toList().forEach(DocumentLink::close)
+        open.toList().forEach(PipeLink::close)
     }
 }

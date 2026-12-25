@@ -30,14 +30,14 @@ class ChatFrameTest {
         val store = testChatStore(sent.sink, backgroundScope)
         val chat = store.chat("session")
         backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { chat.watch() }
-        val pipe = sent.last("document.open").string("pipe")
-        sent.reply("document.open")
-        store.links.receive(event("document.opened", """"pipe":"$pipe""""))
+        val pipe = sent.last("pipe.open").string("pipe")
+        sent.reply("pipe.open")
+        store.links.receive(event("pipe.opened", """"pipe":"$pipe""""))
         return chat
     }
 
     private fun SentCommands.action(): JsonObject {
-        val bytes = Base64.getDecoder().decode(last("document.send").string("data"))
+        val bytes = Base64.getDecoder().decode(last("pipe.send").string("data"))
         return RuntimeJson.parseToJsonElement(bytes.decodeToString()).jsonObject
     }
 
@@ -192,7 +192,7 @@ class ChatFrameTest {
         chat.draft.words.setTextAndPlaceCursorAtEnd("new conversation")
         chat.keep("late speech", target)
         assertEquals("new conversation", chat.draft.words.text.toString())
-        assertEquals(listOf("document.open"), sent.types)
+        assertEquals(listOf("pipe.open"), sent.types)
     }
 
     @Test
@@ -237,9 +237,9 @@ class ChatFrameTest {
         val chat = store.chat("session")
         chat.restore(null)
         val watching = backgroundScope.launch(start = CoroutineStart.UNDISPATCHED) { chat.watch() }
-        val pipe = sent.last("document.open").string("pipe")
-        sent.reply("document.open")
-        store.links.receive(event("document.opened", """"pipe":"$pipe""""))
+        val pipe = sent.last("pipe.open").string("pipe")
+        sent.reply("pipe.open")
+        store.links.receive(event("pipe.opened", """"pipe":"$pipe""""))
         chat.receive(
             """{"snapshot":{"destination":"one","revision":1,"state":"idle","facts":{},"items":[]}}"""
                 .encodeToByteArray()
@@ -253,12 +253,12 @@ class ChatFrameTest {
         assertEquals("one", chat.view.value.chat?.destination)
         assertTrue(chat.draft.sending)
         assertTrue(!chat.submit(ChatTarget("one")))
-        assertEquals(listOf("document.open", "chat.send"), sent.types)
+        assertEquals(listOf("pipe.open", "chat.send"), sent.types)
         sent.reply("chat.send")
         testScheduler.runCurrent()
         assertEquals("", chat.draft.words.text.toString())
         assertTrue(!chat.draft.sending)
-        assertEquals(listOf("document.open", "chat.send", "document.close"), sent.types)
+        assertEquals(listOf("pipe.open", "chat.send", "pipe.close"), sent.types)
     }
 
     @Test
@@ -383,7 +383,7 @@ class ChatFrameTest {
         )
         val first = requireNotNull(chat.view.value.question)
         assertTrue(!chat.submit(chat.view.value.target))
-        assertEquals(listOf("document.open"), sent.types)
+        assertEquals(listOf("pipe.open"), sent.types)
         assertTrue(!chat.answer(chat.view.value.replies[1].ask, ChatAnswer.Plan(PlanChoice.GO)))
         assertTrue(chat.answer(first, ChatAnswer.Deny(null)))
         assertEquals("second", chat.view.value.question?.id)
@@ -431,7 +431,7 @@ class ChatFrameTest {
         reply("Do not write")
         show()
         assertEquals("Wait", chat.field().text.toString())
-        assertEquals(2, sent.types.count { it == "document.send" })
+        assertEquals(2, sent.types.count { it == "pipe.send" })
         assertTrue(chat.submit(chat.view.value.target))
         assertEquals("Do not write", chat.field().text.toString())
         assertTrue(chat.submit(chat.view.value.target))
@@ -448,7 +448,7 @@ class ChatFrameTest {
         reply("For this conversation")
         show(destination = "two", first = "Publish")
         assertTrue(chat.field().text.isEmpty())
-        assertEquals(6, sent.types.count { it == "document.send" })
+        assertEquals(6, sent.types.count { it == "pipe.send" })
 
         val closed = """{"update":{"revision":2,"changes":[{"change":"asks","asks":[]}]}}""".encodeToByteArray()
         for (edited in listOf(null, "For review", "My changes")) {
@@ -463,7 +463,7 @@ class ChatFrameTest {
             chat.receive(closed)
             assertEquals(if (edited == "My changes") edited else "", chat.draft.words.text.toString())
         }
-        assertEquals(9, sent.types.count { it == "document.send" })
+        assertEquals(9, sent.types.count { it == "pipe.send" })
 
         show()
         reply("Check")
@@ -475,7 +475,7 @@ class ChatFrameTest {
         chat.field().setTextAndPlaceCursorAtEnd("Edit")
         chat.receive(rejected)
         assertEquals("Edit", chat.field().text.toString())
-        assertEquals(11, sent.types.count { it == "document.send" })
+        assertEquals(11, sent.types.count { it == "pipe.send" })
         assertTrue(chat.submit(chat.view.value.target))
         assertNull(chat.view.value.question)
     }

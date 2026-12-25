@@ -13,7 +13,7 @@
 #include "presentation/Notes.hpp"
 #include "presentation/WorkbenchModel.hpp"
 #include "presentation/Workspace.hpp"
-#include "presentation/canvas/CanvasDocuments.hpp"
+#include "presentation/Pipes.hpp"
 #include "presentation/canvas/CanvasFiles.hpp"
 #include "presentation/canvas/CanvasModel.hpp"
 #include "presentation/chat/ChatProse.hpp"
@@ -79,8 +79,8 @@ private:
     Workspace m_workspace { m_runtime, m_sessions, m_canvas, m_stage, m_workbench, m_windows, m_settings };
     BrowserSettingsModel m_browserSettings { m_runtime };
     ScreenSharingModel m_screenSharing { m_runtime };
-    CanvasDocuments m_documents { m_runtime, m_runtime, m_sessions };
-    SessionChats m_chats { m_runtime, m_documents, m_sessions };
+    Pipes m_pipes { m_runtime, m_runtime, m_sessions };
+    SessionChats m_chats { m_runtime, m_pipes, m_sessions };
     ChatProse m_prose;
     CanvasWeb m_canvasWeb { m_canvasFiles };
     Notes m_notes { m_runtime, m_canvasWeb.available() };

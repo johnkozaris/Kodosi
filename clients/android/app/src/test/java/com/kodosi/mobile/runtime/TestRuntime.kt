@@ -1,9 +1,9 @@
 package com.kodosi.mobile.runtime
 
 import com.kodosi.mobile.canvas.CanvasStore
-import com.kodosi.mobile.canvas.files.DocumentLinks
 import com.kodosi.mobile.chat.ChatStore
 import com.kodosi.mobile.chat.UnsentWords
+import com.kodosi.mobile.runtime.PipeLinks
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -17,7 +17,7 @@ fun testCanvasStore(sink: CommandSink, scope: CoroutineScope) =
 
 fun testChatStore(sink: CommandSink, scope: CoroutineScope): ChatStore {
     UnsentWords.rule = ::testDraftRule
-    return ChatStore(sink, TestWords, DocumentLinks(sink, scope), scope)
+    return ChatStore(sink, TestWords, PipeLinks(sink, scope), scope)
 }
 
 /**

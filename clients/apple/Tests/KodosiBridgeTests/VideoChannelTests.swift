@@ -27,7 +27,7 @@ struct ScreenDisplay: VideoDisplay {
 @MainActor
 struct VideoChannelTests {
     private let channel = VideoChannel<String>()
-    private let link = DocumentLink(commands: CommandSink(), session: "desktop", key: "screen")
+    private let link = PipeLink(commands: CommandSink(), session: "desktop", key: "screen")
 
     private func frame(x: CGFloat = 20) throws -> Bool {
         try ScreenDisplay.frame.withUnsafeBytes { buffer in
@@ -41,7 +41,7 @@ struct VideoChannelTests {
         let old = try #require(link.video)
         let news = link.onNews
         channel.stop()
-        let fresh = DocumentLink(commands: CommandSink(), session: "desktop", key: "screen")
+        let fresh = PipeLink(commands: CommandSink(), session: "desktop", key: "screen")
         let events = try #require(await channel.start(fresh))
         old.stale(true)
         old.message(Data(#""old""#.utf8))

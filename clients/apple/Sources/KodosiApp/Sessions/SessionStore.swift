@@ -49,7 +49,7 @@ public final class SessionStore {
     @ObservationIgnored public let commands: CommandSink
     public let canvas: CanvasStore
     public let chats: ChatStore
-    @ObservationIgnored public let links: DocumentLinks
+    @ObservationIgnored public let links: PipeLinks
     @ObservationIgnored public let documentPages = CanvasDocumentPages()
     @ObservationIgnored public let live: LiveTerminals
     /// Runs for every change of the list, also when it empties, before anything else reads it.
@@ -64,7 +64,7 @@ public final class SessionStore {
         beep: @escaping @MainActor () -> Void = {},
     ) {
         self.commands = commands
-        links = DocumentLinks(commands: commands, videoPipes: runtime.videoPipes)
+        links = PipeLinks(commands: commands, videoPipes: runtime.videoPipes)
         canvas = CanvasStore(commands: commands, links: links)
         chats = ChatStore(commands: commands, links: links)
         live = LiveTerminals(runtime: runtime, commands: commands, style: style, beep: beep)
@@ -136,7 +136,7 @@ public final class SessionStore {
             if case let .sessions(list) = event.frequent { try receive(list) }
         case "session.file":
             try live.receiveFile(event)
-        case let type where type.hasPrefix("document."):
+        case let type where type.hasPrefix("pipe."):
             links.receive(event)
         default:
             break

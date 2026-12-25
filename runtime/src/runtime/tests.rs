@@ -213,7 +213,7 @@ pub(in crate::runtime) fn open_pipe_as(
     let client = joined(runtime, origin);
     let events = runtime.clients.listen_directly(client.id);
     let pipe = Uuid::now_v7();
-    let open = Command::DocumentOpen {
+    let open = Command::PipeOpen {
         request_id: Uuid::now_v7().to_string(),
         session_id: session.to_string(),
         pipe: pipe.to_string(),

@@ -31,13 +31,14 @@ private:
     qint64 m_next = -1;
 };
 
-class CanvasDocuments final : public QObject {
+/// The pipes to things of sessions: files, the browser, the screen and chats. One opens again when it breaks.
+class Pipes final : public QObject {
     Q_OBJECT
 
 public:
-    CanvasDocuments(
+    Pipes(
         CommandSink& commands, VideoWatcher& videos, SessionCatalogModel& sessions, QObject* parent = nullptr);
-    ~CanvasDocuments() override;
+    ~Pipes() override;
 
     Q_INVOKABLE [[nodiscard]] QString open(const QString& sessionId, const QString& key);
     [[nodiscard]] QString openChat(const QString& sessionId);
@@ -68,8 +69,6 @@ private:
         QString connection;
     };
 
-    using Pipes = QHash<QString, Pipe>;
-
     QString openPipe(const QString& sessionId, const QString& key, std::shared_ptr<VideoSink> video);
     /// Opens a connection for the pipe. What an earlier one still says goes to nobody.
     void connectPipe(const QString& pipe, const QString& connection);
@@ -83,6 +82,6 @@ private:
     CommandSink& m_commands;
     VideoWatcher& m_videos;
     SessionCatalogModel& m_sessions;
-    Pipes m_pipes;
+    QHash<QString, Pipe> m_open;
 };
 }

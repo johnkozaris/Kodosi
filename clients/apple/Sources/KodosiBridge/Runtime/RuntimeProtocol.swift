@@ -7,7 +7,7 @@ public struct RuntimeEvent: DecodableWithConfiguration, Sendable {
     public enum Frequent: Sendable {
         case sessions(SessionList)
         case dosi(DosiItem)
-        case part(DocumentPart)
+        case part(PipePart)
         case notes(String)
     }
 
@@ -38,7 +38,7 @@ public struct RuntimeEvent: DecodableWithConfiguration, Sendable {
         frequent = switch type {
         case "sessions.snapshot": try .sessions(SessionList(from: decoder))
         case "dosi.item": try .dosi(fields.decode(DosiItem.self, forKey: "item"))
-        case "document.frame": try .part(DocumentPart(from: decoder))
+        case "pipe.frame": try .part(PipePart(from: decoder))
         case "notes.frame": try .notes(fields.decode(String.self, forKey: "frame"))
         default: nil
         }

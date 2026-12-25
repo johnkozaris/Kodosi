@@ -184,7 +184,7 @@ public final class SessionChat {
             return !text.isEmpty && answer(question, .deny(text))
         }
         guard !text.isEmpty || quote != nil || !attachments.isEmpty, attachments.preparing == 0,
-              let document = link.document else { return false }
+              let pipe = link.pipe else { return false }
         let message = unsent.words
         let sentPictures = attachments.pictures
         let sentFiles = attachments.files
@@ -199,8 +199,8 @@ public final class SessionChat {
                 link.detach()
             }
             do {
-                try await document.sendMessage(message, to: target.destination, of: target.draftKey,
-                                               pictures: sentPictures.map(\.data), files: sentFiles.map(\.url))
+                try await pipe.sendMessage(message, to: target.destination, of: target.draftKey,
+                                           pictures: sentPictures.map(\.data), files: sentFiles.map(\.url))
                 attachments.sent(sentPictures, sentFiles)
                 // A chat that has not named its conversation yet can begin anew, and the box still shows this message.
                 if sameDraft(as: target) || (target.draftKey == nil && unsent.place == nil) { unsent.sent(message) }
@@ -214,7 +214,7 @@ public final class SessionChat {
     public func sendShared(
         _ text: String, attachments: DraftAttachments, to expected: String, stillCurrent: @MainActor @Sendable () -> Bool,
     ) async throws {
-        guard messageDestination == expected, let document = link.document else { throw RuntimeError.unavailable }
+        guard messageDestination == expected, let pipe = link.pipe else { throw RuntimeError.unavailable }
         link.attach()
         sendingAttachments = attachments
         attachments.holdForSend()
@@ -223,8 +223,8 @@ public final class SessionChat {
             sendingAttachments = nil
             link.detach()
         }
-        try await document.sendMessage(MessageWords(text: text, literal: true), to: expected, of: nil,
-                                       pictures: attachments.pictures.map(\.data), files: attachments.files.map(\.url))
+        try await pipe.sendMessage(MessageWords(text: text, literal: true), to: expected, of: nil,
+                                   pictures: attachments.pictures.map(\.data), files: attachments.files.map(\.url))
         {
             destination == expected && canWriteMessage && stillCurrent()
         }

@@ -26,14 +26,14 @@ public extension SessionChat {
     }
 
     func pictureFile(_ picture: ChatPicture) async throws -> URL {
-        guard let document = link.document else { throw RuntimeError.unavailable }
-        return try await document.picture(picture.name, small: false)
+        guard let pipe = link.pipe else { throw RuntimeError.unavailable }
+        return try await pipe.picture(picture.name, small: false)
     }
 
     private func fetchFile(_ key: ChatPictureLoads.Key) async -> URL? {
-        guard let document = link.document else { return nil }
+        guard let pipe = link.pipe else { return nil }
         do {
-            return try await document.picture(key.name, small: key.small)
+            return try await pipe.picture(key.name, small: key.small)
         } catch is CancellationError {
             return nil
         } catch {

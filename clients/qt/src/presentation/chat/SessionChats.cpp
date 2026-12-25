@@ -1,5 +1,5 @@
 #include "presentation/chat/SessionChats.hpp"
-#include "presentation/canvas/CanvasDocuments.hpp"
+#include "presentation/Pipes.hpp"
 #include "presentation/sessions/SessionCatalogModel.hpp"
 
 #include <QClipboard>
@@ -18,25 +18,25 @@ using namespace Qt::StringLiterals;
 
 namespace kodosi {
 
-SessionChats::SessionChats(CommandSink& commands, CanvasDocuments& documents, SessionCatalogModel& sessions, QObject* parent)
+SessionChats::SessionChats(CommandSink& commands, Pipes& pipes, SessionCatalogModel& sessions, QObject* parent)
     : QObject(parent)
     , m_commands(commands)
-    , m_documents(documents)
+    , m_pipes(pipes)
     , m_sessions(sessions)
 {
-    connect(&documents, &CanvasDocuments::opened, this, [this](const QString& pipe) {
+    connect(&pipes, &Pipes::opened, this, [this](const QString& pipe) {
         if (auto* chat = byPipe(pipe))
             chat->pipeOpened();
     });
-    connect(&documents, &CanvasDocuments::chatReceived, this, [this](const QString& pipe, const QByteArray& frame) {
+    connect(&pipes, &Pipes::chatReceived, this, [this](const QString& pipe, const QByteArray& frame) {
         if (auto* chat = byPipe(pipe))
             chat->receive(frame);
     });
-    connect(&documents, &CanvasDocuments::lost, this, [this](const QString& pipe, const QString& reason) {
+    connect(&pipes, &Pipes::lost, this, [this](const QString& pipe, const QString& reason) {
         if (auto* chat = byPipe(pipe))
             chat->lose(reason);
     });
-    connect(&documents, &CanvasDocuments::closed, this, [this](const QString& pipe) {
+    connect(&pipes, &Pipes::closed, this, [this](const QString& pipe) {
         if (auto* chat = byPipe(pipe))
             chat->pipeClosed();
     });
@@ -50,7 +50,7 @@ SessionChat* SessionChats::chat(const QString& sessionId)
 {
     auto* chat = m_chats.value(sessionId);
     if (chat == nullptr) {
-        chat = new SessionChat(m_commands, m_documents, sessionId, this);
+        chat = new SessionChat(m_commands, m_pipes, sessionId, this);
         m_chats.insert(sessionId, chat);
     }
     return chat;
@@ -73,7 +73,7 @@ void SessionChats::reset()
 void SessionChats::pictureFile(const QString& sessionId, const QString& name, bool smallCopy, std::function<void(const QString&)> done)
 {
     const auto* chat = m_chats.value(sessionId);
-    const auto pipe = chat ? m_documents.connection(chat->pipe()) : QString {};
+    const auto pipe = chat ? m_pipes.connection(chat->pipe()) : QString {};
     if (pipe.isEmpty()) {
         done({});
         return;

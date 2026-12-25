@@ -17,13 +17,13 @@ class BrowserSound;
 class BrowserSurface;
 class VideoFrame;
 class VideoStream;
-class CanvasDocuments;
+class Pipes;
 class CanvasModel;
 
 /// A video in the canvas of a session, and the way of the person's hand back into it.
 class StreamVideo : public QQuickItem {
     Q_OBJECT
-    Q_PROPERTY(QObject* documents READ documents WRITE setDocuments FINAL)
+    Q_PROPERTY(QObject* pipes READ pipes WRITE setPipes FINAL)
     Q_PROPERTY(QObject* canvas READ canvas WRITE setCanvas FINAL)
     Q_PROPERTY(QString sessionId READ sessionId WRITE setSessionId FINAL)
     Q_PROPERTY(bool active READ active WRITE setActive FINAL)
@@ -37,8 +37,8 @@ class StreamVideo : public QQuickItem {
 public:
     ~StreamVideo() override;
 
-    [[nodiscard]] QObject* documents() const;
-    void setDocuments(QObject* documents);
+    [[nodiscard]] QObject* pipes() const;
+    void setPipes(QObject* pipes);
     [[nodiscard]] QObject* canvas() const;
     void setCanvas(QObject* canvas);
     [[nodiscard]] QString sessionId() const { return m_sessionId; }
@@ -144,7 +144,7 @@ private:
     qint64 m_generation = 0;
     qint64 m_authorized = 0;
     bool m_fresh = false;
-    QPointer<CanvasDocuments> m_documents;
+    QPointer<Pipes> m_pipes;
     QPointer<CanvasModel> m_canvas;
     QString m_sessionId;
     QString m_pipe;

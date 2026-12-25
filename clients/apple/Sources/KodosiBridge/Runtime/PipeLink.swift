@@ -3,14 +3,15 @@ import KodosiKit
 import Synchronization
 
 /// A piece of what came through a pipe.
-public struct DocumentPart: Decodable, Sendable {
+public struct PipePart: Decodable, Sendable {
     let pipe: String
     let sequence: UInt64
     let more: Bool
     let data: Data
 }
 
-public final class DocumentLink: Sendable {
+/// A pipe to one thing of a session: a file, the browser, the screen or the chat. It opens again when it breaks.
+public final class PipeLink: Sendable {
     public enum News: Equatable, Sendable {
         case open
         case lost(String?)
@@ -54,8 +55,8 @@ public final class DocumentLink: Sendable {
     private static let tries = 9
     private static let partBytes = 256 * 1024
 
-    private let commands: CommandSink
-    private let account: CommandSink.Account
+    let commands: CommandSink
+    let account: CommandSink.Account
     let session: String
     private let key: String
     private let videoPipes: VideoPipes?
@@ -73,7 +74,8 @@ public final class DocumentLink: Sendable {
         state.withLock { $0.pipe }
     }
 
-    private var readyPipe: String? {
+    /// The pipe, once something can go through it.
+    var readyPipe: String? {
         state.withLock { $0.next == nil ? nil : $0.pipe }
     }
 
@@ -129,7 +131,7 @@ public final class DocumentLink: Sendable {
             var offset = frame.startIndex
             while offset < frame.endIndex {
                 let end = min(offset + Self.partBytes, frame.endIndex)
-                let result = commands.post("document.send", [
+                let result = commands.post("pipe.send", [
                     "pipe": .string(pipe), "more": .bool(end < frame.endIndex),
                     "data": .string(frame[offset ..< end].base64EncodedString()),
                 ], for: account)
@@ -151,38 +153,6 @@ public final class DocumentLink: Sendable {
         return sent
     }
 
-    @MainActor
-    func sendMessage(
-        _ message: MessageWords, to destination: String, of conversation: String?, pictures: [Data], files: [URL],
-        stillCurrent: @MainActor @Sendable () -> Bool = { true },
-    ) async throws {
-        guard let pipe = readyPipe, commands.account == account else { throw RuntimeError.unavailable }
-        @MainActor func send(_ written: [URL]) async throws {
-            guard readyPipe == pipe, commands.account == account, stillCurrent() else { throw RuntimeError.unavailable }
-            _ = try await commands.request("chat.send", [
-                "pipe": .string(pipe), "destination": .string(destination), "conversation": conversation.map(JSONValue.string),
-                "draft": message.json, "pictures": .strings(written.map(\.path)), "files": .strings(files.map(\.path)),
-            ])
-        }
-        if pictures.isEmpty {
-            try await send([])
-        } else {
-            try await AgentPicture.withFiles(pictures, send)
-        }
-    }
-
-    @MainActor
-    func picture(_ name: String, small: Bool) async throws -> URL {
-        guard let pipe = readyPipe, commands.account == account else { throw RuntimeError.unavailable }
-        let answer = try await commands.request("chat.picture", [
-            "pipe": .string(pipe), "name": .string(name), "small": .bool(small),
-        ])
-        guard let file = answer.string("file") else {
-            throw RuntimeError.invalidResponse(String(localized: "Kodosi got an incomplete answer.", bundle: .module))
-        }
-        return URL(filePath: file)
-    }
-
     public func close() {
         guard let pipe = state.withLock({ $0.close() }) else { return }
         retire(pipe)
@@ -192,7 +162,7 @@ public final class DocumentLink: Sendable {
     private func retire(_ pipe: String) -> Task<Void, Never> {
         videoPipes?.unwatch(pipe)
         return Task.immediate { @MainActor [commands, account] in
-            _ = try? await Busy.retry(Self.tries) { try commands.give("document.close", ["pipe": .string(pipe)], for: account) }
+            _ = try? await Busy.retry(Self.tries) { try commands.give("pipe.close", ["pipe": .string(pipe)], for: account) }
         }
     }
 
@@ -206,7 +176,7 @@ public final class DocumentLink: Sendable {
         hear(news(event, of: pipe), of: pipe)
     }
 
-    func receive(_ part: DocumentPart) {
+    func receive(_ part: PipePart) {
         hear(take(part), of: part.pipe)
     }
 
@@ -230,15 +200,15 @@ public final class DocumentLink: Sendable {
         state.withLock { state in
             guard state.pipe == pipe else { return .nothing }
             switch event.type {
-            case "document.opened":
+            case "pipe.opened":
                 state.filling = Data()
                 state.next = 0
                 return .news(.open, state.onNews)
-            case "document.lost":
+            case "pipe.lost":
                 state.filling = Data()
                 state.next = nil
                 return .news(.lost(event.string("message")), state.onNews)
-            case "document.closed":
+            case "pipe.closed":
                 state.close()
                 return .news(.closed(failed: false), state.onNews)
             default:
@@ -247,7 +217,7 @@ public final class DocumentLink: Sendable {
         }
     }
 
-    private func take(_ part: DocumentPart) -> Heard {
+    private func take(_ part: PipePart) -> Heard {
         state.withLock { state in
             guard state.pipe == part.pipe, let expected = state.next else { return .nothing }
             guard part.sequence == expected else { return .broken }
@@ -264,7 +234,7 @@ public final class DocumentLink: Sendable {
         try await Busy.retry(Self.tries) {
             guard self.pipe == pipe else { return }
             guard account == commands.account else { throw RuntimeError.accountChanged }
-            _ = try await commands.request("document.open", [
+            _ = try await commands.request("pipe.open", [
                 "sessionId": .string(session), "pipe": .string(pipe), "key": .string(key),
             ])
             if self.pipe == pipe, let video {

@@ -15,7 +15,7 @@ private func canvasEvent(_ type: String, fields: JSONValue = [:]) throws -> Runt
 /// A canvas store for these tests, which run without the runtime: its canvas views draw nothing.
 @MainActor
 func canvasStore(commands: CommandSink, videoPipes: VideoPipes = VideoPipes()) -> CanvasStore {
-    let store = CanvasStore(commands: commands, links: DocumentLinks(commands: commands, videoPipes: videoPipes))
+    let store = CanvasStore(commands: commands, links: PipeLinks(commands: commands, videoPipes: videoPipes))
     store.viewStep = { _, _ in nil }
     return store
 }
@@ -23,7 +23,7 @@ func canvasStore(commands: CommandSink, videoPipes: VideoPipes = VideoPipes()) -
 @MainActor
 func chatStore(commands: CommandSink = CommandSink()) -> ChatStore {
     UnsentWords.rule = draftRule
-    return ChatStore(commands: commands, links: DocumentLinks(commands: commands))
+    return ChatStore(commands: commands, links: PipeLinks(commands: commands))
 }
 
 func canvasTerminal(canvas: JSONValue?, remote: Bool = false, overrides: [String: JSONValue] = [:]) throws -> RuntimeSession {
@@ -123,26 +123,26 @@ func canvasFile(_ name: String) throws -> CanvasItem {
     let first = try await rig.open()
     try await opening.value
     let registering = Task { try await waiting.open() }
-    let unanswered = try await log.next("document.open")
+    let unanswered = try await log.next("pipe.open")
     let second = try #require(unanswered["pipe"] as? String)
 
     rig.commands.abandonPending()
     links.renewAfterLoss()
-    try links.receive(canvasEvent("document.opened", fields: ["pipe": .string(second)]))
+    try links.receive(canvasEvent("pipe.opened", fields: ["pipe": .string(second)]))
     #expect(!waiting.send(Data([1])))
     _ = try await rig.open()
     _ = try await rig.open()
-    let closed = [log.take("document.close"), log.take("document.close")].compactMap { $0?["pipe"] as? String }
+    let closed = [log.take("pipe.close"), log.take("pipe.close")].compactMap { $0?["pipe"] as? String }
     #expect(Set(closed) == [first, second])
     try await registering.value
 
     _ = try opened(unanswered, on: rig.commands, in: links)
     for old in [first, second] {
-        try links.receive(canvasEvent("document.closed", fields: ["pipe": .string(old)]))
+        try links.receive(canvasEvent("pipe.closed", fields: ["pipe": .string(old)]))
     }
     #expect(open.send(Data([2])) && waiting.send(Data([3])))
-    #expect(log.take("document.send")?["pipe"] as? String == open.pipe)
-    #expect(log.take("document.send")?["pipe"] as? String == waiting.pipe)
+    #expect(log.take("pipe.send")?["pipe"] as? String == open.pipe)
+    #expect(log.take("pipe.send")?["pipe"] as? String == waiting.pipe)
 }
 
 @MainActor

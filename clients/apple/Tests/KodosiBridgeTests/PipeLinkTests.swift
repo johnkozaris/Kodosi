@@ -6,7 +6,7 @@ import KodosiKit
 import Observation
 import Testing
 
-func documentEvent(_ type: String, _ fields: [String: Any]) throws -> RuntimeEvent {
+func pipeEvent(_ type: String, _ fields: [String: Any]) throws -> RuntimeEvent {
     var payload = fields
     payload["type"] = type
     payload["accountEpoch"] = 0
@@ -22,11 +22,11 @@ func waitForUpdate(_ ready: @escaping @MainActor () -> Bool) async throws {
 }
 
 @MainActor
-func opened(_ command: [String: Any], on commands: CommandSink, in links: DocumentLinks) throws -> String {
+func opened(_ command: [String: Any], on commands: CommandSink, in links: PipeLinks) throws -> String {
     let pipe = try #require(command["pipe"] as? String)
-    let reply = try documentEvent("command.done", ["operation": "document.open", "requestId": #require(command["requestId"])])
+    let reply = try pipeEvent("command.done", ["operation": "pipe.open", "requestId": #require(command["requestId"])])
     commands.receive(reply)
-    try links.receive(documentEvent("document.opened", ["pipe": pipe]))
+    try links.receive(pipeEvent("pipe.opened", ["pipe": pipe]))
     return pipe
 }
 
@@ -50,12 +50,12 @@ struct CanvasRig {
     }
 
     func open() async throws -> String {
-        try await opened(log.next("document.open"), on: commands, in: store.links)
+        try await opened(log.next("pipe.open"), on: commands, in: store.links)
     }
 
     /// What the app sent through a picture's pipe, if anything.
     func sent() throws -> [String: Any]? {
-        guard let message = log.take("document.send")?["data"] as? String else { return nil }
+        guard let message = log.take("pipe.send")?["data"] as? String else { return nil }
         return try JSONSerialization.jsonObject(with: #require(Data(base64Encoded: message)).dropFirst()) as? [String: Any]
     }
 
@@ -78,7 +78,7 @@ func `a rejected part retires the whole pipe before another edit can complete th
     let log = rig.log
     let link = try rig.store.document(canvasFile("draft"), in: "session")
     defer { link.close() }
-    nonisolated(unsafe) var news: [DocumentLink.News] = []
+    nonisolated(unsafe) var news: [PipeLink.News] = []
     link.onNews = { news.append($0) }
     let opening = Task { try await link.open() }
     let old = try await rig.open()
@@ -95,16 +95,16 @@ func `a rejected part retires the whole pipe before another edit can complete th
     #expect(!link.send(Data(repeating: 1, count: 2 * 256 * 1024 + 1)))
     #expect(!link.send(Data([2])))
     for index in 1 ... part {
-        #expect(log.take("document.send")?["more"] as? Bool == (index < 3))
+        #expect(log.take("pipe.send")?["more"] as? Bool == (index < 3))
     }
-    #expect(log.take("document.send") == nil)
-    let reopening = try await log.next("document.open")
-    try rig.store.links.receive(documentEvent("document.opened", ["pipe": old]))
+    #expect(log.take("pipe.send") == nil)
+    let reopening = try await log.next("pipe.open")
+    try rig.store.links.receive(pipeEvent("pipe.opened", ["pipe": old]))
     #expect(!link.send(Data([3])))
     let fresh = try opened(reopening, on: rig.commands, in: rig.store.links)
     #expect(fresh != old && news == [.open, .lost(nil), .open])
     #expect(link.send(Data([4])))
-    #expect(log.take("document.send")?["pipe"] as? String == fresh)
+    #expect(log.take("pipe.send")?["pipe"] as? String == fresh)
 }
 
 @MainActor
@@ -116,7 +116,7 @@ func `a rejected part retires the whole pipe before another edit can complete th
     let watching = Task { await feed.watch() }
     defer { watching.cancel() }
     let pipe = try await rig.open()
-    _ = try await rig.log.next("document.send")
+    _ = try await rig.log.next("pipe.send")
     rig.video[pipe]?.message(Data(#"""
     {"source":{"kind":"display","id":2},"width":640,"height":480,"pointer":{"x":1,"y":10,"shape":1},
      "access":{"screen":true,"input":true},"control":true}
@@ -137,7 +137,7 @@ func `a rejected part retires the whole pipe before another edit can complete th
     feed.send(.key(.keyDown, key: "b", code: "KeyB"))
     feed.send(.mouse(.mousePressed, x: 40, y: 10, button: .right))
     feed.paste("clipboard")
-    #expect(rig.log.take("document.send") == nil)
+    #expect(rig.log.take("pipe.send") == nil)
     feed.send(.mouse(.mouseReleased, x: 20, y: 10, button: .left))
     feed.send(.key(.keyUp, key: "a", code: "KeyA"))
     #expect(try rig.input()?["action"] as? String == "release")
@@ -148,7 +148,7 @@ func `a rejected part retires the whole pipe before another edit can complete th
     for text in ["cut\0here", String(repeating: "é", count: 512 * 1024 + 1)] {
         feed.paste(text)
     }
-    #expect(rig.log.take("document.send") == nil)
+    #expect(rig.log.take("pipe.send") == nil)
     feed.paste("the whole message")
     #expect(try rig.sent()?["text"] as? String == "the whole message")
 }
@@ -160,7 +160,7 @@ func `a rejected part retires the whole pipe before another edit can complete th
     let watching = Task { await feed.watch() }
     defer { watching.cancel() }
     let pipe = try await rig.open()
-    _ = try await rig.log.next("document.send")
+    _ = try await rig.log.next("pipe.send")
     func late(_ stale: Bool) async throws {
         rig.video[pipe]?.stale(stale)
         try await waitForUpdate { feed.showing == (stale ? .resting : .live) }
@@ -194,7 +194,7 @@ func `a rejected part retires the whole pipe before another edit can complete th
     let watching = Task { await feed.watch() }
     defer { watching.cancel() }
     let pipe = try await rig.open()
-    _ = try await rig.log.next("document.send")
+    _ = try await rig.log.next("pipe.send")
     func choose(_ id: String) async throws -> BrowserWindow.Chooser {
         rig.video[pipe]?.message(Data(#"""
         {"width":800,"height":600,"shape":"text","pointers":[],"chooser":{"id":"\#(id)","several":false}}
@@ -210,7 +210,7 @@ func `a rejected part retires the whole pipe before another edit can complete th
     let giving = Task { await feed.give([file], to: first) }
     let attach = try await rig.log.next("canvas.attach")
     let second = try await choose("second")
-    try rig.commands.receive(documentEvent("command.result", [
+    try rig.commands.receive(pipeEvent("command.result", [
         "operation": "canvas.attach", "requestId": #require(attach["requestId"]), "answer": ["key": "saved"],
     ]))
     await giving.value

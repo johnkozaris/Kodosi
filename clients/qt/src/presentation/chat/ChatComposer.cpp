@@ -1,6 +1,6 @@
 #include "presentation/chat/SessionChat.hpp"
 #include "presentation/chat/ChatDock.hpp"
-#include "presentation/canvas/CanvasDocuments.hpp"
+#include "presentation/Pipes.hpp"
 #include "runtime/CommandSink.hpp"
 
 #include <algorithm>
@@ -100,11 +100,11 @@ bool SessionChat::submit()
         const auto words = draft().trimmed();
         return !words.isEmpty() && sendAnswer({ { u"kind"_s, u"deny"_s }, { u"text"_s, words } });
     }
-    if ((m_unsent.blank() && m_attachments.empty()) || m_attachments.preparing() > 0 || !m_documents || m_pipe.isEmpty())
+    if ((m_unsent.blank() && m_attachments.empty()) || m_attachments.preparing() > 0 || !m_pipes || m_pipe.isEmpty())
         return false;
     const auto attached = m_attachments.contents();
     const auto place = m_unsent.place();
-    const QJsonObject message { { u"pipe"_s, m_documents->connection(m_pipe) }, { u"destination"_s, m_chat->destination },
+    const QJsonObject message { { u"pipe"_s, m_pipes->connection(m_pipe) }, { u"destination"_s, m_chat->destination },
         { u"conversation"_s, place["conversation"_L1] }, { u"draft"_s, m_unsent.words().json() },
         { u"pictures"_s, QJsonArray::fromStringList(attached.pictures) }, { u"files"_s, QJsonArray::fromStringList(attached.files) } };
     m_runtime.ask("chat.send"_L1, message, this,

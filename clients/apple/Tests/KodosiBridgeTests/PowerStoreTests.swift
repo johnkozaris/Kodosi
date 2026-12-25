@@ -15,7 +15,7 @@ import Testing
             "system": "mac", "canWake": false, "canTest": true, "keepAwake": "agents",
         ]
         record["sleepWarning"] = warning
-        try power.receive(documentEvent("power.state", ["computers": [record]]))
+        try power.receive(pipeEvent("power.state", ["computers": [record]]))
         return try #require(power["desk"])
     }
     let old = try receive(nil)

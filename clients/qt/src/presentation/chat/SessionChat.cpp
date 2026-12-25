@@ -1,5 +1,5 @@
 #include "presentation/chat/SessionChat.hpp"
-#include "presentation/canvas/CanvasDocuments.hpp"
+#include "presentation/Pipes.hpp"
 #include "presentation/chat/ChatDock.hpp"
 
 #include <QDebug>
@@ -13,10 +13,10 @@ using namespace Qt::StringLiterals;
 namespace kodosi {
 using namespace chat;
 
-SessionChat::SessionChat(CommandSink& runtime, CanvasDocuments& documents, QString sessionId, QObject* parent)
+SessionChat::SessionChat(CommandSink& runtime, Pipes& pipes, QString sessionId, QObject* parent)
     : QObject(parent)
     , m_runtime(runtime)
-    , m_documents(&documents)
+    , m_pipes(&pipes)
     , m_sessionId(std::move(sessionId))
     , m_unsent(runtime)
 {
@@ -27,8 +27,8 @@ SessionChat::SessionChat(CommandSink& runtime, CanvasDocuments& documents, QStri
 
 SessionChat::~SessionChat()
 {
-    if (m_documents && !m_pipe.isEmpty())
-        m_documents->close(m_pipe);
+    if (m_pipes && !m_pipe.isEmpty())
+        m_pipes->close(m_pipe);
 }
 
 QString SessionChat::state() const
@@ -66,9 +66,9 @@ void SessionChat::watch(bool shown)
 
 void SessionChat::openIfNeeded()
 {
-    if (!watched() || !m_pipe.isEmpty() || !m_documents)
+    if (!watched() || !m_pipe.isEmpty() || !m_pipes)
         return;
-    m_pipe = m_documents->openChat(m_sessionId);
+    m_pipe = m_pipes->openChat(m_sessionId);
 }
 
 void SessionChat::unwatch(bool shown)
@@ -85,8 +85,8 @@ void SessionChat::closeIfIdle()
 {
     if (watched() || sending())
         return;
-    if (m_documents && !m_pipe.isEmpty())
-        m_documents->close(m_pipe);
+    if (m_pipes && !m_pipe.isEmpty())
+        m_pipes->close(m_pipe);
     m_pipe.clear();
     setLinked(false);
     QMetaObject::invokeMethod(this, &SessionChat::releaseIdleHistory, Qt::QueuedConnection);
@@ -158,9 +158,9 @@ void SessionChat::set(const QString& key, const QString& value)
 
 bool SessionChat::request(const QJsonObject& request)
 {
-    if (!m_documents || m_pipe.isEmpty())
+    if (!m_pipes || m_pipe.isEmpty())
         return false;
-    if (m_documents->send(m_pipe, QString::fromLatin1(QJsonDocument(request).toJson(QJsonDocument::Compact).toBase64())))
+    if (m_pipes->send(m_pipe, QString::fromLatin1(QJsonDocument(request).toJson(QJsonDocument::Compact).toBase64())))
         return true;
     setLinked(false);
     return false;
@@ -194,15 +194,15 @@ void SessionChat::setLinked(bool linked)
 
 void SessionChat::renew()
 {
-    if (!m_documents || m_pipe.isEmpty())
+    if (!m_pipes || m_pipe.isEmpty())
         return;
     setLinked(false);
-    m_documents->renew(m_pipe);
+    m_pipes->renew(m_pipe);
 }
 
 void SessionChat::retire()
 {
-    m_documents.clear();
+    m_pipes.clear();
     pipeClosed();
     deleteLater();
 }
