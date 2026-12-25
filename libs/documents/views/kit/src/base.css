@@ -103,10 +103,12 @@ body {
   font-weight: 600;
 }
 
+/* The bar keeps its place while it is away: a page that fits the width would change size with it and call it back. */
 .document-page {
   flex: 1;
   min-height: 0;
   overflow: auto;
+  scrollbar-gutter: stable;
 }
 
 .document-closed,

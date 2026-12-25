@@ -198,7 +198,7 @@ public struct MenuPicker<Value: Hashable>: View {
                 .buttonStyle(.kodosi(.secondary))
                 .accessibilityLabel(Text(title)).accessibilityValue(label(selection)).accessibilityIdentifier(identifier)
                 .kodosiPopover(isPresented: $expanded, arrowEdge: .bottom) {
-                    ScrollView {
+                    SteadyScrollView(upTo: 352) {
                         VStack(alignment: .leading, spacing: 1) {
                             ForEach(values.enumerated(), id: \.offset) { _, value in
                                 Button { selection = value; expanded = false } label: {
@@ -207,7 +207,7 @@ public struct MenuPicker<Value: Hashable>: View {
                             }
                         }.padding(6)
                     }
-                    .frame(minWidth: 200, maxHeight: 352)
+                    .frame(minWidth: 200)
                     .popoverSheet()
                 }
         #else

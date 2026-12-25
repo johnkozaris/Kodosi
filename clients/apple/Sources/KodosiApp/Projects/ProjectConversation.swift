@@ -60,7 +60,7 @@ public struct ProjectConversation: View {
         let messages = state.displayedMessages(snapshot.messages)
         let pending = state.pendingPost?.id
         let new = projects.newMessages(in: projectId)
-        return SteadyScrollView {
+        return SteadyScrollView(page: messages.isEmpty ? .center : .top) {
             if messages.isEmpty {
                 ProjectWelcome(name: projects.project(projectId)?.name ?? "", key: projectId, steps: steps)
                     .frame(maxWidth: .infinity)
@@ -92,7 +92,6 @@ public struct ProjectConversation: View {
             .frame(maxWidth: .infinity)
         }
         .followsEnd($state.followsLatest, position: $position) { restoringEarlier = false }
-        .defaultScrollAnchor(messages.isEmpty ? .center : nil, for: .alignment)
         .scrollDismissesKeyboard(.interactively)
         .onChange(of: messages.last?.id) { _, _ in
             guard state.followsLatest else { return }

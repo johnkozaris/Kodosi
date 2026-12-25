@@ -53,7 +53,7 @@ public struct DosiThread: View {
                 if finding {
                     ChatFindBar(query: $query, hits: hits, selection: $match, close: { finding = false })
                 }
-                SteadyScrollView {
+                SteadyScrollView(page: welcome ? .center : .bottom) {
                     VStack(spacing: 0) {
                         if welcome {
                             DosiWelcome(listening: listening).transition(.opacity)
@@ -69,7 +69,6 @@ public struct DosiThread: View {
                 .followsEnd($following, position: $position, holding: $finding, marker: proxy) {
                     if restoringEarlier { restoringEarlier = false }
                 }
-                .defaultScrollAnchor(welcome ? .center : .bottom, for: .alignment)
                 .onDisappear { restoringEarlier = false }
                 .onChange(of: finding) { restoringEarlier = false }
                 .onChange(of: hit) { _, selected in
@@ -82,7 +81,6 @@ public struct DosiThread: View {
                         proxy.scrollTo("latest", anchor: .bottom)
                     }
                 }
-                .scrollIndicators(.automatic)
                 .scrollDismissesKeyboard(.interactively)
                 .task(id: place.dosi.status.pending) { await showThinking() }
                 .onChange(of: place.dosi.snapshot?.conversation?.id) { _, _ in
@@ -127,7 +125,7 @@ public struct DosiThread: View {
                     }
                     .id(row.id).transition(Self.row)
             }
-            if thinking, place.dosi.status.pending {
+            if thinking, place.dosi.status.pending, !welcome {
                 DosiTurnRow(turn: "", starts: starts, live: "") { DosiThinking() }
                     .transition(.asymmetric(insertion: Self.row, removal: .opacity))
             }

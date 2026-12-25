@@ -110,13 +110,11 @@ public struct SessionChatView<ModelKey: View, BarKey: View>: View {
                     VStack(spacing: 0) {
                         thread
                         // In a stacked tile even the smallest question and draft can exceed the available height.
-                        SteadyScrollView {
+                        SteadyScrollView(upTo: room) {
                             HeightLimit(room) { dock }
                         }
                         .defaultScrollAnchor(.bottom)
                         .scrollBounceBehavior(.basedOnSize)
-                        .frame(maxHeight: room)
-                        .fixedSize(horizontal: false, vertical: true)
                         .layoutPriority(1)
                     }
                 }
