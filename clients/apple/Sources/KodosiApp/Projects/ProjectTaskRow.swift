@@ -23,7 +23,7 @@ struct ProjectTaskRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .top, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
                 check
                 Button(action: open) {
                     VStack(alignment: .leading, spacing: 6) {
