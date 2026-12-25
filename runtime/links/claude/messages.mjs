@@ -1,6 +1,6 @@
 // The messages and commands of people, from the chat and from Claude's own prompt box, and what became of them.
 import { optional } from '../chat.mjs'
-import { ran } from './facts.mjs'
+import { isKnown, ran } from './facts.mjs'
 import { claude, isOpen, pause, post, reason, tell } from './link.mjs'
 
 const COMMAND = /^\s*\/(\S+)\s*([\s\S]*)$/
@@ -45,7 +45,17 @@ async function runCommand($, { n, text }) {
     const [, command, args] = COMMAND.exec(text)
     optional(() => runs(sent, () => $.command.run({ command, args })))
   }
-  if (!await within($, SHOWN_MS, over)) tell(claude.turn ? 'did' : 'waits', { n })
+  for (let told = false; isOpen() && !await within($, SHOWN_MS, over); told = true) {
+    if (claude.turn) return tell('did', { n })
+    if (await covered($)) return tell('waits', { n })
+    if (!told) tell('works', { n })
+  }
+}
+
+// Whether something stands over Claude's prompt box. The box takes nothing then, not even no words.
+async function covered($) {
+  const filled = await optional(() => $.prompt.fill({ text: '', mode: 'append' }))
+  return filled?.refusal === 'dialog'
 }
 
 // Claude names whoever submits a prompt as its author. So what a person sends goes into Claude's own
@@ -90,18 +100,20 @@ async function submit(words, give) {
   return became.result
 }
 
-// Runs a command of the chat, and says what became of it.
+// Runs a command, and says what became of it when it comes from the chat.
 async function runs({ n, text, over }, run) {
   const [, name, args] = COMMAND.exec(text)
-  const model = name === 'model' ? args.trim().toLowerCase() : ''
+  const model = n && name === 'model' ? args.trim().toLowerCase() : ''
   if (model) chosen = model
   const became = await outcome(run)
   if (chosen === model) chosen = ''
-  if (CHOICES.has(name) && !became.result?.drop && !became.error) {
+  // Claude says when it begins to compact and when it has, but not that it gave up.
+  if (name === 'compact') tell('compact', { phase: 'over' })
+  if (n && CHOICES.has(name) && !became.result?.drop && !became.error) {
     choosing = n
     tell('waits', { n, choice: true })
   } else did(n, became)
-  over(true)
+  over?.(true)
   if (became.error) throw became.error
   return became.result
 }
@@ -141,14 +153,14 @@ function leave(list, one) {
 }
 
 export function hearMessages(on) {
-  // The Enter took what was in the box. Claude keeps what it cannot take up now, and it says nothing of a command
-  // that it does not know.
+  // The Enter took what was in the box, so Claude has it, and nothing may bring it a second time. It can take it up
+  // much later: after its turn, or after its hooks for the start. It says nothing of a command that it does not know.
   on('prompt.change', { origin: { kind: 'clear' } }, ($, e, next) => {
     const sent = boxed.at(-1)
     if (sent) {
       sent.left = true
-      if (claude.turn) sent.taken(true)
-      else if (sent.kind === 'command') pause($, UNKNOWN_MS).then(() => sent.taken(false))
+      if (claude.turn || sent.kind !== 'command' || isKnown(COMMAND.exec(sent.text)?.[1])) sent.taken(true)
+      else pause($, UNKNOWN_MS).then(() => sent.taken(false))
     }
     return next(e)
   })
@@ -163,7 +175,7 @@ export function hearMessages(on) {
     const said = `/${e.command} ${e.args}`.trim()
     const sent = takesUp('command', said)
     if (!sent) tell('row', { door: 'prompt', said })
-    const result = await (sent ? runs(sent, () => next(e)) : next(e))
+    const result = await runs(sent ?? { text: said }, () => next(e))
     ran($, e.command)
     return result
   })

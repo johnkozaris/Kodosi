@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 
 use super::{Codex, IMPLEMENT, threads::Follows};
 use crate::chat::{
+    facts::ChatMode,
     host::{
         MOST_TARGET, MOST_TEXT,
         agents::bodies::answer,
@@ -306,10 +307,13 @@ impl Codex {
                 self.calls.ask(
                     "thread/settings/update",
                     params,
-                    move |codex, chat, _, reply| match reply {
+                    move |codex, chat, at, reply| match reply {
                         Ok(_) => {
                             codex.handed.take_if(|handed| handed.queued == queued);
-                            chat.queue.remove(&queued);
+                            chat.ran(&queued, at);
+                            codex.command_tail = Some(queued);
+                            // Codex itself tells of it only with the first turn.
+                            chat.change_facts(|facts| facts.mode = Some(ChatMode::Plan));
                         }
                         Err(error) => codex.refused(chat, &queued, error),
                     },

@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 
 use super::{Codex, refused};
 use crate::{
-    agents::{Agent, Permissions},
+    agents::Permissions,
     chat::{
         facts::{ChatCommand, ChatContext, ChatControl, ChatMode},
         host::{
@@ -14,6 +14,104 @@ use crate::{
         },
     },
 };
+
+/// The commands of Codex with its own words for them, by its list of 0.180.0. Its server tells of none.
+const COMMANDS: [(&str, &str); 4] = [
+    (
+        "compact",
+        "summarize conversation to prevent hitting the context limit",
+    ),
+    ("goal", "set or view the goal for a long-running task"),
+    ("plan", "switch to Plan mode"),
+    (
+        "skills",
+        "use skills to improve how Codex performs specific tasks",
+    ),
+];
+/// Those that open the menu of the model.
+const SETTINGS: [(&str, &str); 3] = [
+    ("fast", "1.5x speed, increased usage"),
+    ("model", "choose what model and reasoning effort to use"),
+    ("permissions", "choose what Codex is allowed to do"),
+];
+/// Those that only its terminal has.
+const IN_TERMINAL: [(&str, &str); 48] = [
+    ("agents", "open the agent command center"),
+    ("app", "continue this session in the Desktop app"),
+    (
+        "approve",
+        "approve one retry of a recent auto-review denial",
+    ),
+    ("archive", "archive this session"),
+    ("cd", "change the current working directory"),
+    ("clear", "clear the terminal and start a new chat"),
+    ("config", "configure Codex preferences"),
+    ("copy", "copy the last response or part of it"),
+    ("daemon", "manage the local background server"),
+    ("daybreak", "turn Daybreak on or off"),
+    ("delete", "permanently delete this session"),
+    ("diff", "show git diff (including untracked files)"),
+    ("exit", "exit Codex"),
+    ("experimental", "toggle experimental features"),
+    ("export", "export the conversation as markdown"),
+    ("feedback", "send logs to maintainers or save a ZIP"),
+    ("fork", "fork the current chat"),
+    ("hooks", "view and manage lifecycle hooks"),
+    (
+        "ide",
+        "include current selection, open files, and other context from your IDE",
+    ),
+    (
+        "import",
+        "import setup, this project, and recent chats from Claude Code",
+    ),
+    (
+        "init",
+        "create an AGENTS.md file with instructions for Codex",
+    ),
+    ("keymap", "remap TUI shortcuts"),
+    ("logout", "log out of Codex"),
+    ("mcp", "list MCP tools"),
+    ("memories", "configure memory use and generation"),
+    ("mention", "mention a file"),
+    ("new", "start a new chat during a conversation"),
+    ("persistent", "enable persistent mode"),
+    ("pets", "choose or hide the terminal pet"),
+    ("plugins", "browse plugins"),
+    ("presets", "run or save reusable prompts and slash commands"),
+    ("ps", "list background terminals"),
+    ("pwd", "show the current working directory"),
+    (
+        "raw",
+        "toggle raw scrollback mode for copy-friendly terminal selection",
+    ),
+    (
+        "rc",
+        "manage remote control for the local background server",
+    ),
+    ("recap", "summarize the current conversation now"),
+    ("resume", "resume a saved chat"),
+    ("side", "start a side conversation"),
+    (
+        "status",
+        "show current session configuration and token usage",
+    ),
+    (
+        "statusline",
+        "configure which items appear in the status line",
+    ),
+    ("stop", "stop all background terminals"),
+    ("subagents", "switch between this session's subagents"),
+    ("theme", "choose a syntax highlighting theme"),
+    (
+        "title",
+        "configure which items appear in the terminal title",
+    ),
+    ("tui", "choose the TUI mode for the next launch"),
+    ("vim", "toggle Vim mode for the composer"),
+    ("voice", "start or stop voice"),
+    ("warnings", "view retained warnings and diagnostic details"),
+];
 
 impl Codex {
     pub(super) fn plan_settings(&self, chat: &Chat) -> Option<Value> {
@@ -161,20 +259,25 @@ pub(super) fn limits(chat: &mut Chat, result: &Value) {
 }
 
 pub(super) fn offer_commands(chat: &mut Chat) {
-    let own = ["compact", "plan", "rename", "goal", "skills"].map(native_command);
     let review = ChatCommand {
         hint: "[--uncommitted | --base main | --commit <sha>]".to_owned(),
-        ..native_command("review")
+        ..native_command(("review", "review my current changes and find issues"))
     };
-    let settings = ["model", "fast", "permissions"].map(|name| ChatCommand {
+    let settings = SETTINGS.map(|command| ChatCommand {
         opens: Some(ChatControl::Model),
-        ..native_command(name)
+        ..native_command(command)
     });
-    let in_terminal = Agent::Codex.known().terminal_commands;
-    let in_terminal = in_terminal.split_whitespace().map(|name| ChatCommand {
+    let in_terminal = IN_TERMINAL.map(|command| ChatCommand {
         terminal: true,
-        ..native_command(name)
+        ..native_command(command)
     });
-    let commands = own.into_iter().chain([review]).chain(settings);
-    chat.set_commands(commands.chain(in_terminal));
+    let rename = ChatCommand {
+        hint: "<name>".to_owned(),
+        ..native_command(("rename", "rename the current thread"))
+    };
+    let own = COMMANDS
+        .into_iter()
+        .map(native_command)
+        .chain([rename, review]);
+    chat.set_commands(own.chain(settings).chain(in_terminal));
 }

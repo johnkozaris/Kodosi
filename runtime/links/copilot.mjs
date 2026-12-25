@@ -2,7 +2,7 @@
 import { joinSession } from '@microsoft/copilot-sdk/extension'
 
 import { runCommands } from './chat.mjs'
-import { run, turnEnded } from './copilot/commands.mjs'
+import { follow, run, turnEnded } from './copilot/commands.mjs'
 import { shaped } from './copilot/events.mjs'
 import { facts, readCredits, readQuota, readTasks } from './copilot/facts.mjs'
 import { restore } from './copilot/history.mjs'
@@ -22,6 +22,7 @@ function heard(event) {
   if (!event.agentId && (event.type === 'assistant.idle' || event.type === 'session.idle')) turnEnded()
   if (!copilot.early) for (const read of READ_AGAIN[event.type] ?? []) read()
   const shown = shaped(event, assets)
+  follow(event)
   if (!shown) return
   if (shown.data.attachments) fit(shown.data.attachments)
   if (copilot.early) {

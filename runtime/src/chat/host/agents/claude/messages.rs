@@ -41,6 +41,8 @@ pub(super) struct Handed {
 pub(super) enum Receipt {
     /// A command runs, and nothing else goes out.
     Command,
+    /// It takes longer, so the chat says that Claude works.
+    Works,
     /// A command shows something in the terminal until somebody closes it. The next command waits.
     View,
     /// A command offers a choice in the terminal. Whatever comes next ends it.
@@ -52,7 +54,10 @@ pub(super) enum Receipt {
 
 impl Receipt {
     pub(super) const fn is_command(self) -> bool {
-        matches!(self, Self::Command | Self::View | Self::Choice)
+        matches!(
+            self,
+            Self::Command | Self::Works | Self::View | Self::Choice
+        )
     }
 }
 
@@ -69,7 +74,7 @@ impl Claude {
             let mut handed = self.handed.iter();
             handed.any(|handed| receipt(handed.receipt))
         };
-        let runs = any(|receipt| receipt == Receipt::Command);
+        let runs = any(|receipt| matches!(receipt, Receipt::Command | Receipt::Works));
         if self.switches || self.compacting || runs || !chat.asks.is_empty() {
             return commands;
         }
@@ -227,6 +232,21 @@ impl Claude {
         } else {
             chat.queue.rests = false;
             chat.push(at, pictured(words, None, pictures));
+        }
+    }
+
+    /// Whether a command takes its time.
+    pub(super) fn runs_command(&self) -> bool {
+        let mut handed = self.handed.iter();
+        handed.any(|handed| handed.receipt == Receipt::Works)
+    }
+
+    pub(super) fn works_on(&mut self, chat: &mut Chat, event: &Value) {
+        let n = event["n"].as_u64();
+        let mut handed = self.handed.iter_mut();
+        if let Some(handed) = handed.find(|handed| Some(handed.n) == n) {
+            chat.give(&handed.queued, ChatGiven::Turn);
+            handed.receipt = Receipt::Works;
         }
     }
 

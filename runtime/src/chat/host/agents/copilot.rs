@@ -18,7 +18,7 @@ use crate::{
     chat::{
         facts::{ChatFacts, ChatMode, ChatNow},
         host::{
-            command::{is_command, native_command, plan_command},
+            command::{native_command, slash},
             json::{list, number, text, words},
             mention::person,
             state::{Chat, Doing},
@@ -28,7 +28,7 @@ use crate::{
 };
 
 use asks::refusal;
-use facts::OF_THE_PRESENT;
+use facts::{COMPACT, OF_THE_PERSON, OF_THE_PRESENT, PLAN};
 use helpers::Helper;
 use messages::Handed;
 use turn::Turn;
@@ -89,7 +89,7 @@ impl Copilot {
             ..ChatFacts::default()
         };
         chat.greeted(same, facts);
-        chat.set_commands(["compact", "plan"].map(native_command));
+        chat.set_commands([COMPACT, PLAN].map(native_command));
     }
 
     /// The conversation is shown again from its start.
@@ -247,13 +247,11 @@ impl Agent for Copilot {
     }
 
     fn route(&self, text: &str, literal: bool) -> Result<Route, crate::text::Text> {
-        Ok(
-            if !literal && is_command(text) && plan_command(text).is_none() {
-                Route::Command
-            } else {
-                Route::Message
-            },
-        )
+        Ok(match slash(text).filter(|_| !literal) {
+            Some((name, _)) if OF_THE_PERSON.contains(&name) => Route::Terminal,
+            Some(("plan", _)) | None => Route::Message,
+            Some(_) => Route::Command,
+        })
     }
 
     fn commands(&mut self, chat: &mut Chat) -> Vec<Value> {
