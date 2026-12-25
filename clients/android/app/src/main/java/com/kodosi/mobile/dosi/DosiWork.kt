@@ -117,7 +117,7 @@ private val Openable = setOf(
 )
 
 /** A stretch of work, sorted by what its parts show. */
-private class WorkParts(items: List<DosiItem>, plan: DosiLine.Work) {
+private class WorkParts(private val items: List<DosiItem>, plan: DosiLine.Work) {
     private fun tool(id: String) = items.firstOrNull { it.id == id }?.body as? DosiBody.Tool
     val tools = items.filter { it.body is DosiBody.Tool }
     val reasoning = items.mapNotNull { (it.body as? DosiBody.Reasoning)?.text?.takeIf(String::isNotBlank) }
