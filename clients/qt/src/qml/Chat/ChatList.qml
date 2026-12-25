@@ -32,6 +32,9 @@ ListView {
     }
     function toEnd(): void {
         reading = null;
+        // What comes in now moves the list by itself.
+        if (atYEnd)
+            return;
         latest.from = contentY;
         latest.to = lowest;
         latest.restart();
