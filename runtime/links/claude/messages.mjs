@@ -41,15 +41,16 @@ async function say($, { n, text }) {
 // What comes next waits until the command is done, or until it shows something in the terminal.
 async function runCommand($, { n, text }) {
   const sent = { n, text, kind: 'command' }
-  const over = new Promise(resolve => { sent.over = resolve })
+  const over = sent.ended = new Promise(resolve => { sent.over = resolve })
   if (!await goesIn($, sent)) {
     const [, command, args] = COMMAND.exec(text)
     optional(() => runs(sent, () => $.command.run({ command, args })))
   }
-  for (let told = false; isOpen() && !await within($, SHOWN_MS, over); told = true) {
+  while (isOpen() && !await within($, SHOWN_MS, over)) {
     if (claude.turn) return tell('did', { n })
     if (await covered($)) return tell('waits', { n })
-    if (!told) tell('works', { n })
+    if (!sent.works) tell('works', { n })
+    sent.works = true
   }
 }
 
@@ -65,12 +66,12 @@ async function goesIn($, sent) {
   return await enter($, sent) || Boolean(sent.held && await pause($, TYPED_MS) && await enter($, sent))
 }
 
-// Claude names whoever submits a prompt as its author. So what a person sends goes into Claude's own
-// prompt box, commands too, and Kodosi's terminal gives the Enter. Then the box has their draft again.
+// Claude names whoever submits a prompt as its author, and takes no command of a plugin after a stop. So what a person
+// sends goes into Claude's own prompt box, commands too, and Kodosi's terminal gives the Enter. Then the box has their
+// draft again.
 async function enter($, sent) {
   const draft = await optional(() => $.prompt.read())
-  // A command can open a view, and then the box would not take the draft back.
-  if (!draft || (sent.kind === 'command' && draft.text)) return false
+  if (!draft) return false
   const filled = await optional(() => $.prompt.fill({ text: sent.text, cursor: 0 }))
   if (!filled?.isFilled) return false
   const taken = new Promise(resolve => { sent.taken = resolve })
@@ -80,8 +81,15 @@ async function enter($, sent) {
   const went = !sent.held && await within($, ENTER_MS, taken)
   // A late Enter finds nothing, so the words cannot go in twice.
   if (!sent.left || draft.text) await optional(() => $.prompt.fill(draft))
+  if (draft.text) sent.ended?.then(() => afterView($, sent, draft))
   if (!went) leave(boxed, sent)
   return went
+}
+
+// A view that a command opens takes the box away, and the draft with it.
+async function afterView($, sent, draft) {
+  const box = await optional(() => $.prompt.read())
+  if (!sent.works && box?.text === '') await optional(() => $.prompt.fill(draft))
 }
 
 // What Claude takes up now, when it comes from the chat. While Claude works, it keeps commands and words that begin
