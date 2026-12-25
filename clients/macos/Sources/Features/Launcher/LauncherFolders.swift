@@ -1,6 +1,69 @@
+import KodosiApp
 import KodosiBridge
 import KodosiDesign
 import SwiftUI
+
+/// The folder that the session starts in.
+struct LauncherFolderKey: View {
+    @Environment(AppDependencies.self) private var deps
+    let new: NewSession
+    @Binding var menu: LauncherMenu?
+    @State private var picking: Task<Void, Never>?
+
+    private var computer: String? {
+        new.place?.computer
+    }
+
+    var body: some View {
+        let path = new.folder.map { computer == nil ? tilde($0) : new.launcher.places?.shown($0) ?? $0 }
+        LauncherKey(
+            title: path ?? "~", boxed: true, monospaced: true, maxWidth: 230, open: menu == .folder,
+            identifier: "launcher.folder", label: String(localized: "Folder"), help: path,
+        ) {
+            Image(icon: .folder.fill).font(scaled: 11, weight: .semibold).foregroundStyle(TileTint.teal)
+        } accessory: {} action: {
+            $menu.toggle(.folder)
+        }
+        .kodosiPopover(isPresented: $menu.shows(.folder), alignment: .leading) {
+            let launcher = new.launcher
+            if let computer {
+                RemoteFolders(
+                    launcher: launcher, computer: deps.computerName(computer), system: deps.power.system(of: computer), current: new.folder,
+                ) { pick($0, on: launcher) }
+            } else {
+                RecentFolders(
+                    rows: PickerRow.folders(recents, places: launcher.places, current: new.folder) { pick($0, on: launcher) }, browse: browse,
+                )
+                .task { _ = try? await launcher.folders() }
+            }
+        }
+        .onDisappear { picking?.cancel() }
+    }
+
+    /// The folders of this Mac that a person can want again, the home folder last.
+    private var recents: [String] {
+        let home = deps.storageBootstrap.defaultWorkingDirectory?.path
+        var seen = Set([home].compactMap(\.self))
+        let recent = new.launcher.places?.recent ?? deps.sessions.entries.filter { $0.kind == .local }.compactMap(\.localDirectory)
+        let candidates = [new.chosenFolder, deps.settings.lastWorkingDir].compactMap(\.self) + recent
+        return candidates.filter { seen.insert($0).inserted } + [home].compactMap(\.self)
+    }
+
+    private func pick(_ folder: String, on launcher: LauncherState) {
+        new.choose(folder: folder, on: launcher)
+        menu = nil
+    }
+
+    private func browse() {
+        menu = nil
+        picking?.cancel()
+        picking = Task { [new, launcher = new.launcher, folder = new.folder] in
+            if let folder = await pickWorkingDirectory(initialDirectory: folder), !Task.isCancelled {
+                new.choose(folder: folder, on: launcher)
+            }
+        }
+    }
+}
 
 struct RecentFolders: View {
     let rows: [PickerRow]

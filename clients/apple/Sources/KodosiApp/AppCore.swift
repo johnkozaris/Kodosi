@@ -257,6 +257,12 @@ open class AppCore {
         return launcher(for: host)
     }
 
+    /// What another computer is called where a session starts. It says when that computer is away.
+    public func computerName(_ id: String) -> String {
+        guard let device = account.devices.first(where: { $0.deviceId == id }) else { return String(localized: "Offline") }
+        return power[id]?.canStart == true ? device.label : String(localized: "\(device.label) is offline")
+    }
+
     /// The computer that the person chose last for a new session.
     public var lastComputer: String? {
         get { UserDefaults.standard.string(forKey: "session.lastComputer") }

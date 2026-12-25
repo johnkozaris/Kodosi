@@ -1,6 +1,23 @@
 import KodosiDesign
 import SwiftUI
 
+/// The lists that the keys of the launcher open, one at a time.
+enum LauncherMenu {
+    case computer, folder, project, account, model, modes
+}
+
+extension Binding<LauncherMenu?> {
+    func toggle(_ menu: LauncherMenu) {
+        wrappedValue = wrappedValue == menu ? nil : menu
+    }
+
+    func shows(_ menu: LauncherMenu) -> Binding<Bool> {
+        Binding<Bool> { wrappedValue == menu } set: { shown in
+            if !shown, wrappedValue == menu { wrappedValue = nil }
+        }
+    }
+}
+
 /// A key that says what is chosen and opens the choices.
 struct LauncherKey<Glyph: View, Accessory: View>: View {
     @Environment(\.theme) private var theme

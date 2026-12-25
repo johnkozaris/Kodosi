@@ -1,21 +1,17 @@
+import KodosiApp
 import KodosiBridge
 import KodosiDesign
 import SwiftUI
 
 /// Where the person starts a session: on the start page, and over the window for a new one beside others.
 struct AgentLauncher: View {
-    enum Menu {
-        case computer, folder, project, account, model, modes
-    }
-
     @Environment(AppDependencies.self) private var deps
     @Environment(\.theme) private var theme
     var centered = false
     var focus = 0
     var close: (() -> Void)?
     @State private var showsAll = false
-    @State private var menu: Menu?
-    @State private var pickingFolder: Task<Void, Never>?
+    @State private var opened: LauncherMenu?
     @State private var focusRequest = 1
 
     private static let bandHeight: CGFloat = 42
@@ -23,6 +19,15 @@ struct AgentLauncher: View {
 
     private var new: NewSession {
         deps.newSession
+    }
+
+    /// The list that is open. When it closes, the words get the keyboard back.
+    private var menu: Binding<LauncherMenu?> {
+        Binding { opened } set: { next in
+            guard next != opened else { return }
+            withAnimation(theme.motion.snappy) { opened = next }
+            if next == nil { focusRequest += 1 }
+        }
     }
 
     private var active: Bool {
@@ -41,23 +46,13 @@ struct AgentLauncher: View {
         computer != nil || !deps.power.startable.isEmpty || !deps.power.asleep.isEmpty
     }
 
-    private var computerName: String {
-        guard let computer else { return String(localized: "This Mac") }
-        guard let device = deps.account.devices.first(where: { $0.deviceId == computer }) else { return String(localized: "Offline") }
-        return available ? device.label : String(localized: "\(device.label) is offline")
-    }
-
     private var launcher: LauncherState {
         new.launcher
     }
 
-    private var terminalTheme: AppTheme {
-        let base = AppTheme(look: deps.look.terminals)
-        return AppTheme(colors: base.colors, motion: theme.motion, isDark: base.isDark, textScale: theme.textScale, appFont: theme.appFont)
-    }
-
+    /// The colors of the terminal that it looks like.
     private var ink: AppTheme.Colors {
-        terminalTheme.colors
+        theme.looking(deps.look.terminals).colors
     }
 
     private var choice: AgentChoice {
@@ -91,10 +86,6 @@ struct AgentLauncher: View {
         return members.filter { eligible.contains($0.userId) }
     }
 
-    private var sharedPeople: [AvatarStack.Person] {
-        sharedMembers.map { AvatarStack.Person(id: $0.userId, name: $0.personName) }
-    }
-
     private var tabItems: [AgentTabs.Item] {
         let agents = launcher.agents ?? []
         let shown = agents.filter { $0.installed || showsAll || $0.agent == choice.agent }
@@ -119,12 +110,9 @@ struct AgentLauncher: View {
         .task(id: available ? computer ?? "" : nil) {
             if available { _ = try? await launcher.folders() }
         }
-        .onChange(of: subject) { closeMenu() }
+        .onChange(of: subject) { menu.wrappedValue = nil }
         .onChange(of: focus, initial: true) { new.settle() }
-        .onDisappear {
-            new.leave()
-            pickingFolder?.cancel()
-        }
+        .onDisappear { new.leave() }
         .task(id: subject) {
             if available { await launcher.look(models: choice.agent, plan: choice.agent) }
         }
@@ -158,7 +146,9 @@ struct AgentLauncher: View {
             band
             VStack(alignment: .leading, spacing: 10) {
                 commandLine
-                promptBody
+                LauncherPrompt(new: new, focusRequest: focus + focusRequest, submit: start)
+                    .frame(maxWidth: .infinity, minHeight: centered ? 68 : 54, alignment: .topLeading)
+                    .padding(.leading, 2)
                 footer.disabled(!available)
             }
             .padding(.horizontal, 16)
@@ -191,7 +181,7 @@ struct AgentLauncher: View {
             .layoutPriority(1)
             Spacer(minLength: 6)
             if showsProjectControl {
-                projectKey
+                LauncherProjectKey(new: new, members: sharedMembers, tabs: tabItems.count, menu: menu)
                     .padding(.bottom, 5)
             }
             if let close {
@@ -207,26 +197,15 @@ struct AgentLauncher: View {
     private var commandLine: some View {
         HStack(spacing: 5) {
             if hasOtherComputers {
-                computerKey
+                LauncherComputerKey(new: new, menu: menu)
                 Text(verbatim: "/")
                     .appTextStyle(.footnote)
                     .foregroundStyle(ink.inkFaint.opacity(0.6))
                     .accessibilityHidden(true)
             }
-            folderKey.disabled(!available)
+            LauncherFolderKey(new: new, menu: menu).disabled(!available)
             if let info, info.installed {
-                Text(verbatim: "❯")
-                    .font(Font(ComposerTextField.commandFont(terminalTheme) as CTFont))
-                    .foregroundStyle(ink.accent)
-                    .padding(.leading, 4)
-                    .fixedSize()
-                    .layoutPriority(1)
-                    .accessibilityHidden(true)
-                Text(verbatim: info.program)
-                    .font(Font(ComposerTextField.commandFont(terminalTheme) as CTFont))
-                    .foregroundStyle(info.kind.commandInk(in: terminalTheme))
-                    .fixedSize()
-                    .layoutPriority(1)
+                LauncherProgram(info: info)
                 if !info.addsAccounts, info.accounts.count == 1, let limit = plan.usage(of: plan.account) {
                     UsageDial(limit: limit, size: 24)
                         .tip(verbatim: limit.spokenWithReset)
@@ -237,67 +216,19 @@ struct AgentLauncher: View {
         }
     }
 
-    private var promptBody: some View {
-        @Bindable var new = new
-        return Group {
-            if let info, !info.installed {
-                HStack(spacing: 6) {
-                    Text(verbatim: "❯")
-                        .foregroundStyle(ink.accent)
-                    Text(verbatim: info.install)
-                        .foregroundStyle(ink.inkMuted)
-                        .lineLimit(2)
-                    CursorBlock(width: 9, height: 18, blink: .typing).id(info.install)
-                }
-                .font(Font(ComposerTextField.commandFont(terminalTheme) as CTFont))
-            } else if let info {
-                ComposerTextField(
-                    text: $new.prompt,
-                    placeholder: String(localized: "Ask \(info.kind.label)…"),
-                    style: .prompt,
-                    maxLines: 9,
-                    identifier: "launcher.prompt",
-                    accessibilityLabel: String(localized: "First prompt"),
-                    focusRequest: .init(focus + focusRequest),
-                    onSubmit: start,
-                )
-            } else {
-                HStack(alignment: .top, spacing: 7) {
-                    Text(verbatim: "❯")
-                        .font(Font(ComposerTextField.commandFont(terminalTheme) as CTFont))
-                        .foregroundStyle(ink.accent)
-                        .controlHeight(ComposerTextField.launcherRowHeight)
-                        .accessibilityHidden(true)
-                    ComposerTextField(
-                        text: $new.command,
-                        placeholder: String(localized: "Type a command"),
-                        style: .command,
-                        maxLines: 5,
-                        identifier: "launcher.prompt",
-                        accessibilityLabel: String(localized: "Command"),
-                        focusRequest: .init(focus + focusRequest),
-                        onSubmit: start,
-                    )
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, minHeight: centered ? 68 : 54, alignment: .topLeading)
-        .padding(.leading, 2)
-    }
-
     private var footer: some View {
         let options = HStack(spacing: 2) {
             if let info, info.installed {
                 if info.accounts.count > 1 || info.addsAccounts {
-                    accountKey(info).transition(AnyTransition.pop)
+                    LauncherAccountKey(info: info, new: new, menu: menu, change: change).transition(AnyTransition.pop)
                 }
                 if plan.listsModels || !plan.efforts.isEmpty || info.fast {
-                    modelKey(info)
+                    LauncherModelKey(info: info, new: new, menu: menu, change: change)
                         .layoutPriority(1)
                         .transition(AnyTransition.pop)
                 }
                 if info.permissions.count > 1 || !plan.outputs.isEmpty {
-                    modesKey(info).transition(AnyTransition.pop)
+                    LauncherModesKey(info: info, new: new, menu: menu).transition(AnyTransition.pop)
                 }
             }
         }
@@ -350,130 +281,6 @@ struct AgentLauncher: View {
         .accessibilityIdentifier("launcher.resume")
     }
 
-    private var projectKey: some View {
-        let crowded = tabItems.count > 5
-        let compact = tabItems.count > 4
-        return Group {
-            if let id = new.project {
-                LauncherKey(
-                    title: deps.projects.selectionLabel(id), boxed: true, maxWidth: crowded ? 68 : compact ? 92 : 132,
-                    open: menu == .project, identifier: "launcher.project", label: String(localized: "Project"),
-                ) {
-                    ProjectSigil(key: id, size: 15)
-                } accessory: {
-                    if !sharedPeople.isEmpty {
-                        AvatarStack(people: sharedPeople, size: 15, limit: crowded ? 1 : compact ? 2 : 3, ring: ink.band)
-                    }
-                } action: {
-                    toggle(.project)
-                }
-            } else {
-                IconButton(
-                    title: "Put in a project", symbol: .projects, identifier: "launcher.project", size: 26,
-                    open: menu == .project,
-                ) {
-                    toggle(.project)
-                }
-            }
-        }
-        .disabled(new.starting)
-        .kodosiPopover(isPresented: presented(.project), alignment: .trailing) {
-            PickerList(rows: PickerRow.projects(deps, current: new.project) { new.project = $0; closeMenu() },
-                       identifier: "launcher.list.project", width: 268, close: closeMenu)
-        }
-    }
-
-    private var computerKey: some View {
-        let system: ComputerPower.System? = computer == nil ? .mac : deps.power.system(of: computer)
-        return LauncherKey(
-            title: computerName, boxed: true, maxWidth: 150, open: menu == .computer,
-            identifier: "launcher.computer", label: String(localized: "Computer"),
-        ) {
-            Image(icon: .computer(system)).font(scaled: 11, weight: .semibold).foregroundStyle(ink.inkMuted)
-        } accessory: {} action: {
-            toggle(.computer)
-        }
-        .kodosiPopover(isPresented: presented(.computer), alignment: .leading) {
-            PickerList(rows: PickerRow.computers(deps, current: new.place) { new.choose($0); closeMenu() },
-                       identifier: "launcher.list.computer", width: 250, close: closeMenu)
-                .truncationMode(.middle)
-        }
-    }
-
-    private var folderKey: some View {
-        let folder = new.folder
-        let path = folder.map { computer == nil ? tilde($0) : launcher.places?.shown($0) ?? $0 }
-        return LauncherKey(
-            title: path ?? "~", boxed: true, monospaced: true, maxWidth: 230, open: menu == .folder,
-            identifier: "launcher.folder", label: String(localized: "Folder"), help: path,
-        ) {
-            Image(icon: .folder.fill).font(scaled: 11, weight: .semibold).foregroundStyle(TileTint.teal)
-        } accessory: {} action: {
-            toggle(.folder)
-        }
-        .kodosiPopover(isPresented: presented(.folder), alignment: .leading) {
-            let launcher = launcher
-            if let computer {
-                RemoteFolders(launcher: launcher, computer: computerName, system: deps.power.system(of: computer), current: folder) { path in
-                    pick(path, on: launcher)
-                }
-            } else {
-                RecentFolders(
-                    rows: PickerRow.folders(recents, places: launcher.places, current: folder) { pick($0, on: launcher) }, browse: browse,
-                )
-                .task { _ = try? await launcher.folders() }
-            }
-        }
-    }
-
-    /// The folders of this Mac that a person can want again, the home folder last.
-    private var recents: [String] {
-        let home = deps.storageBootstrap.defaultWorkingDirectory?.path
-        var seen = Set([home].compactMap(\.self))
-        let recent = launcher.places?.recent ?? deps.sessions.entries.filter { $0.kind == .local }.compactMap(\.localDirectory)
-        let candidates = [new.chosenFolder, deps.settings.lastWorkingDir].compactMap(\.self) + recent
-        return candidates.filter { seen.insert($0).inserted } + [home].compactMap(\.self)
-    }
-
-    private func pick(_ folder: String, on launcher: LauncherState) {
-        new.choose(folder: folder, on: launcher)
-        closeMenu()
-    }
-
-    private func browse() {
-        closeMenu()
-        pickingFolder?.cancel()
-        pickingFolder = Task { [new, launcher, folder = new.folder] in
-            if let folder = await pickWorkingDirectory(initialDirectory: folder), !Task.isCancelled {
-                new.choose(folder: folder, on: launcher)
-            }
-        }
-    }
-
-    private func presented(_ kind: Menu) -> Binding<Bool> {
-        Binding {
-            menu == kind
-        } set: { shown in
-            if !shown, menu == kind {
-                closeMenu()
-            }
-        }
-    }
-
-    private func toggle(_ kind: Menu) {
-        guard menu != kind else { return closeMenu() }
-        if kind == .account {
-            launcher.lookAgain()
-        }
-        withAnimation(theme.motion.snappy) { menu = kind }
-    }
-
-    private func closeMenu() {
-        guard menu != nil else { return }
-        withAnimation(theme.motion.snappy) { menu = nil }
-        focusRequest += 1
-    }
-
     private var startTitle: LocalizedStringKey {
         guard let info else { return "Open" }
         return info.installed ? "Start" : "Install"
@@ -483,7 +290,7 @@ struct AgentLauncher: View {
     private func choose(_ choice: () -> Void) {
         choice()
         deps.workbench.keyboard.stopWriting()
-        if menu == nil { focusRequest += 1 } else { closeMenu() }
+        if opened == nil { focusRequest += 1 } else { menu.wrappedValue = nil }
     }
 
     private func change(_ change: (inout AgentPick) -> Void) {
@@ -501,103 +308,24 @@ struct AgentLauncher: View {
     }
 }
 
-private extension AgentLauncher {
-    func accountKey(_ info: AgentInfo) -> some View {
-        let account = plan.account
-        let fallback = account?.title ?? String(localized: "Account")
-        let singleDefault = info.accounts.count <= 1 && (account == nil || account?.name == info.program || account?.name == "default")
-        let title = singleDefault ? String(localized: "Account") : fallback
-        let initial = String((account?.identity ?? title).prefix(1))
-        let usage = plan.usage(of: account)
-        let loading = account?.usagePending == true
-        let help = [account?.identity, usage?.spoken].compactMap(\.self).joined(separator: "\n")
-        return LauncherKey(
-            title: title, open: menu == .account, identifier: "launcher.account",
-            label: String(localized: "Account"), help: help.isEmpty ? nil : help,
-        ) {
-            AccountMark(
-                initial: initial, key: account?.signIn ?? "", signedIn: account?.identity != nil,
-                size: usage == nil && !loading ? 16 : 19, usage: usage, loading: loading,
-                tint: info.kind.tint(account: info.accounts.firstIndex { $0.name == account?.name }),
-            )
-        } accessory: {} action: {
-            toggle(.account)
-        }
-        .kodosiPopover(isPresented: presented(.account), alignment: .leading) {
-            // Adding an account takes a while, and the person can be somewhere else then.
-            AccountMenu(info: info, plan: plan, launcher: launcher, close: { if menu == .account { closeMenu() } }) { name in
-                change { $0.account = name }
-            }
-        }
-    }
+/// The command line of the agent, as a terminal shows it.
+private struct LauncherProgram: View {
+    @Environment(\.theme) private var theme
+    let info: AgentInfo
 
-    func modesKey(_ info: AgentInfo) -> some View {
-        let permissions = plan.permissions
-        let output = info.outputs.isEmpty ? info.defaultOutput : plan.output
-        let caution = permissions == .unrestricted
-        let title = if !plan.outputs.isEmpty, output != info.defaultOutput {
-            "\(permissions.label) · \(output.label)"
-        } else {
-            permissions.label
-        }
-        return LauncherKey(
-            title: title, caution: caution, open: menu == .modes,
-            identifier: "launcher.modes", label: String(localized: "Permissions"),
-            help: permissions.detail(for: info.kind),
-        ) {
-            if caution {
-                Image(icon: permissions.symbol).font(scaled: 11, weight: .semibold).foregroundStyle(ink.caution)
-            }
-        } accessory: {} action: {
-            toggle(.modes)
-        }
-        .kodosiPopover(isPresented: presented(.modes), alignment: .leading) {
-            VStack(spacing: 0) {
-                if info.permissions.count > 1 {
-                    ChoiceBar(permissions, of: info.permissions, for: info.kind, identifier: "launcher.permissions") { picked in
-                        new.choose { $0.permissions = picked }
-                    }
-                }
-                if !plan.outputs.isEmpty {
-                    if info.permissions.count > 1 {
-                        Rectangle().fill(theme.colors.hairline.opacity(0.6)).frame(height: 0.5)
-                    }
-                    ChoiceBar(output, of: plan.outputs, identifier: "launcher.output") { picked in new.choose { $0.output = picked } }
-                }
-            }
-            .frame(width: 300)
-        }
-    }
-
-    func modelKey(_ info: AgentInfo) -> some View {
-        let named = plan.model?.label ?? plan.pick?.model
-        let title = named ?? String(localized: "Model")
-        let level = plan.efforts.firstIndex { $0.id == plan.pick?.effort }
-        let context = plan.context
-        return LauncherKey(
-            title: title,
-            value: [title, level.map { plan.efforts[$0].label }, context?.label].compactMap(\.self).joined(separator: ", "),
-            loading: info.modelsPending,
-            open: menu == .model, identifier: "launcher.model", label: String(localized: "Model and effort"),
-        ) {} accessory: {
-            if let level {
-                EffortBars(level: level, count: plan.efforts.count, height: 10)
-                    .transition(AnyTransition.pop)
-            }
-            if let context {
-                Text(verbatim: context.label).foregroundStyle(ink.inkMuted)
-                    .transition(AnyTransition.pop)
-            }
-            if plan.fast {
-                Image(icon: .bolt.fill).font(scaled: 9, weight: .bold).foregroundStyle(ink.accent)
-                    .transition(AnyTransition.pop)
-            }
-        } action: {
-            toggle(.model)
-        }
-        .kodosiPopover(isPresented: presented(.model), alignment: .leading) {
-            ModelPicker(plan, fast: info.fast, identifier: "launcher", close: closeMenu, pick: change)
-                .task { await launcher.askModels(info.agent) }
-        }
+    var body: some View {
+        let font = Font(ComposerTextField.commandFont(theme) as CTFont)
+        Text(verbatim: "❯")
+            .font(font)
+            .foregroundStyle(theme.colors.accent)
+            .padding(.leading, 4)
+            .fixedSize()
+            .layoutPriority(1)
+            .accessibilityHidden(true)
+        Text(verbatim: info.program)
+            .font(font)
+            .foregroundStyle(info.kind.commandInk(in: theme))
+            .fixedSize()
+            .layoutPriority(1)
     }
 }
