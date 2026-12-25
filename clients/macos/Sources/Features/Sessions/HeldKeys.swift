@@ -85,7 +85,8 @@ final class HeldKeys {
             for key in typeAhead.arrive(at: id, takes: takes) {
                 guard self.view(of: id) === view else { return }
                 guard let clipboard = key.clipboard else {
-                    view.keyDown(with: key.event)
+                    // SwiftUI hears an arrow or Escape in the window, not in the view.
+                    view.window?.sendEvent(key.event)
                     continue
                 }
                 guard NSPasteboard.general.changeCount == clipboard, view.tryToPerform(#selector(NSText.paste(_:)), with: nil) else { return }
