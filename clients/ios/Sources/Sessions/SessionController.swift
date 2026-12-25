@@ -6,17 +6,6 @@ import KodosiTerminalSessions
 import Observation
 import UIKit
 
-enum TerminalMessage {
-    static func text(from draft: String) -> String? {
-        var text = draft
-        while let last = text.unicodeScalars.last, CharacterSet.newlines.contains(last) {
-            text.unicodeScalars.removeLast()
-        }
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-        return text
-    }
-}
-
 /// One session on the screen of the phone: whether the person sees it, what lies over it, and where their keys go.
 @Observable
 final class SessionController {
@@ -213,8 +202,21 @@ final class SessionController {
         refresh()
     }
 
+    /// What of the draft goes into the terminal. A line break at its end would send it before the person does.
+    private var message: String? {
+        var text = draft
+        while let last = text.unicodeScalars.last, CharacterSet.newlines.contains(last) {
+            text.unicodeScalars.removeLast()
+        }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : text
+    }
+
+    var canSend: Bool {
+        canType && message != nil
+    }
+
     func send() -> Bool {
-        guard let text = TerminalMessage.text(from: draft), canType, let renderer = terminal?.renderer, renderer.pasteText(text) else { return false }
+        guard let message, canType, let renderer = terminal?.renderer, renderer.pasteText(message) else { return false }
         renderer.sendKeyPress(.keyboardReturnOrEnter)
         draft = ""
         sent += 1

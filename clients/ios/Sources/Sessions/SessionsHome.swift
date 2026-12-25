@@ -277,18 +277,6 @@ private struct FolderHeader: View {
     }
 }
 
-struct NothingMatches: View {
-    @Environment(\.theme) private var theme
-
-    var body: some View {
-        Text("Nothing matches.")
-            .appTextStyle(.footnote)
-            .foregroundStyle(theme.colors.inkMuted)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            .padding(.top, 40)
-    }
-}
-
 /// In a list the system sets an icon and its words apart, as in its own rows. In a card and its keys they stand together.
 private struct CardLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {

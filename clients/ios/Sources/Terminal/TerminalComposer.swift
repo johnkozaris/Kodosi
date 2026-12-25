@@ -16,10 +16,6 @@ struct TerminalComposer: View {
         session.agent.isAgent ? String(localized: "Message \(session.agent.label)") : String(localized: "Type a command")
     }
 
-    private var canSend: Bool {
-        controller.canType && TerminalMessage.text(from: controller.draft) != nil
-    }
-
     var body: some View {
         let focused = composing.wrappedValue
         HStack(alignment: .bottom, spacing: 8) {
@@ -38,7 +34,7 @@ struct TerminalComposer: View {
                     .padding(.leading, 11)
                     .padding(.vertical, 7)
                     .accessibilityIdentifier("terminal.composer.field")
-                SendKey(enabled: canSend, size: 32, action: send)
+                SendKey(enabled: controller.canSend, size: 32, action: send)
                     .keyboardShortcut(.return, modifiers: .command)
                     .accessibilityLabel(Text("Send"))
                     .accessibilityIdentifier("terminal.composer.send")
@@ -46,7 +42,7 @@ struct TerminalComposer: View {
             .composerField(focused: focused)
         }
         .animation(theme.motion.hover, value: focused)
-        .animation(theme.motion.snappy, value: canSend)
+        .animation(theme.motion.snappy, value: controller.canSend)
         .task {
             if focusesOnAppear {
                 composing.wrappedValue = true

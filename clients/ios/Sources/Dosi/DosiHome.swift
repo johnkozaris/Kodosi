@@ -83,7 +83,7 @@ private struct DosiScreen: View {
                             Button("Find in chat", icon: .search) { finding.toggle() }
                                 .accessibilityIdentifier("dosi.find")
                         } label: {
-                            ActionsKey(lit: false).touchTarget()
+                            ActionsKey().touchTarget()
                         }
                         .accessibilityLabel(Text("More"))
                     }

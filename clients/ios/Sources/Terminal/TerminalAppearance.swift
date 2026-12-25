@@ -1,7 +1,7 @@
+import Foundation
 import KodosiBridge
 import KodosiKit
 import KodosiTerminal
-import UIKit
 
 enum TerminalAppearance {
     enum TextSize: String, CaseIterable {
@@ -37,30 +37,5 @@ enum TerminalAppearance {
             colors: kodosi_terminal_colors(look == .light),
             scrollbackBytes: kodosi_terminal_scrollback_bytes(5000),
         )
-    }
-}
-
-enum ScreenAwake {
-    static let storageKey = "terminal.keepScreenOn"
-    private static var sessions = 0
-    private static var talks = false
-
-    static func talk(on: Bool) {
-        talks = on
-        update()
-    }
-
-    static func sessionShown() {
-        sessions += 1
-        update()
-    }
-
-    static func sessionGone() {
-        sessions = max(0, sessions - 1)
-        update()
-    }
-
-    static func update() {
-        UIApplication.shared.isIdleTimerDisabled = talks || (sessions > 0 && UserDefaults.standard.bool(forKey: storageKey))
     }
 }
