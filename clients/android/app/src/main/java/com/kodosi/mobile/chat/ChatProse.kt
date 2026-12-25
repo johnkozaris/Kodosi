@@ -1,6 +1,5 @@
 package com.kodosi.mobile.chat
 
-import android.util.LruCache
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,7 +15,6 @@ import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,205 +37,23 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
-import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import com.kodosi.mobile.R
-import com.kodosi.mobile.runtime.NativeRuntime
-import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
-import com.kodosi.mobile.ui.KodosiColors
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
-import com.kodosi.mobile.ui.LinkOpener
-import com.kodosi.mobile.ui.LocalLinkOpener
-import com.kodosi.mobile.ui.linkTo
-import java.net.URI
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.SerializationException
-import kotlinx.serialization.decodeFromString
-
-@Immutable
-@Serializable
-internal data class ProseBlock(
-    val kind: Kind,
-    val lists: List<Int> = emptyList(),
-    val quote: Int = 0,
-    val mark: Mark? = null,
-    val number: Long = 0,
-    val level: Int = 0,
-    val runs: List<ProseRun> = emptyList(),
-    val language: String = "",
-    val text: String = "",
-    val sides: List<Side> = emptyList(),
-    val header: List<List<ProseRun>> = emptyList(),
-    val rows: List<List<List<ProseRun>>> = emptyList()
-) {
-    @Serializable
-    enum class Kind { TEXT, HEADING, CODE, TABLE, RULE }
-
-    @Serializable
-    enum class Mark { BULLET, NUMBER, DONE, TODO }
-
-    @Serializable
-    enum class Side { START, CENTER, END }
-
-    fun continues(before: ProseBlock): Boolean {
-        val list = lists.firstOrNull() ?: return false
-        val listBefore = before.lists.firstOrNull() ?: return false
-        return (list > 0) == (listBefore > 0)
-    }
-
-    companion object {
-        fun of(text: String, folder: String?, shown: List<String> = emptyList()): List<ProseBlock> {
-            val json = NativeRuntime.prose(
-                text.encodeToByteArray(),
-                (folder ?: "").encodeToByteArray(),
-                shown.joinToString("\n").encodeToByteArray()
-            ) ?: return emptyList()
-            return try {
-                RuntimeJson.decodeFromString<List<ProseBlock>>(json.decodeToString())
-            } catch (_: SerializationException) {
-                emptyList()
-            }
-        }
-
-        fun written(text: ByteArray, folder: String?, shown: List<String>, drawn: Int): ProseWritten? {
-            val json = NativeRuntime.proseWritten(
-                text,
-                (folder ?: "").encodeToByteArray(),
-                shown.joinToString("\n").encodeToByteArray(),
-                drawn
-            ) ?: return null
-            return try {
-                RuntimeJson.decodeFromString<ProseWritten>(json.decodeToString())
-            } catch (_: SerializationException) {
-                null
-            }
-        }
-    }
-}
-
-@Serializable
-internal data class ProseWritten(val blocks: List<ProseBlock>, val settled: Int, val from: Int, val drawn: Int)
-
-private class GrowingProse(private val folder: String?, private val shown: List<String>) {
-    private var blocks = emptyList<ProseBlock>()
-    private var settled = 0
-    private var unread = ByteArray(0)
-    private var taken = 0
-    private var drawn = 0
-    private var rewritten = 0
-
-    fun read(version: ChatWriting.Version): List<ProseBlock> {
-        val (text, rewritten) = version
-        if (rewritten != this.rewritten || text.length < taken) {
-            this.rewritten = rewritten
-            blocks = emptyList()
-            settled = 0
-            unread = ByteArray(0)
-            taken = 0
-            drawn = 0
-        }
-        if (text.length == taken) return blocks
-        val more = text.encodeToByteArray(startIndex = taken)
-        unread = if (unread.isEmpty()) more else unread + more
-        taken = text.length
-        val written = ProseBlock.written(unread, folder, shown, drawn) ?: return blocks
-        blocks = blocks.subList(0, settled) + written.blocks
-        settled += written.settled
-        if (written.from > 0) unread = unread.copyOfRange(written.from, unread.size)
-        drawn = written.drawn
-        return blocks
-    }
-}
-
-@Immutable
-@Serializable
-internal data class ProseRun(
-    val text: String,
-    val strong: Boolean = false,
-    val emphasis: Boolean = false,
-    val code: Boolean = false,
-    val struck: Boolean = false,
-    val link: String? = null,
-    val file: String? = null,
-    val mention: Int? = null
-) {
-    companion object {
-        fun of(text: String, names: List<List<String>> = emptyList()): List<ProseRun> {
-            val json = NativeRuntime.proseInline(
-                text.encodeToByteArray(),
-                RuntimeJson.encodeToString(names).encodeToByteArray()
-            )
-            return try {
-                json?.let { RuntimeJson.decodeFromString<List<ProseRun>>(it.decodeToString()) }
-            } catch (_: SerializationException) {
-                null
-            } ?: listOf(ProseRun(text))
-        }
-    }
-}
-
-private typealias BlockKey = Triple<String, String?, List<String>>
-
-private typealias RunKey = Pair<String, List<List<String>>>
-
-internal class ChatProseCache {
-    private val blocks by lazy {
-        object : LruCache<BlockKey, List<ProseBlock>>(1 shl 22) {
-            override fun sizeOf(key: BlockKey, value: List<ProseBlock>) =
-                1 + key.first.length + (key.second?.length ?: 0) + key.third.sumOf { it.length } + 128 * value.size
-        }
-    }
-
-    private val runs by lazy {
-        object : LruCache<RunKey, List<ProseRun>>(1 shl 21) {
-            override fun sizeOf(key: RunKey, value: List<ProseRun>) =
-                1 + key.first.length + key.second.sumOf { names -> names.sumOf { it.length } } + 64 * value.size
-        }
-    }
-
-    fun clear() {
-        blocks.evictAll()
-        runs.evictAll()
-    }
-
-    fun cached(key: BlockKey): List<ProseBlock>? = blocks[key]
-
-    fun keep(key: BlockKey, result: List<ProseBlock>) {
-        blocks.put(key, result)
-    }
-
-    fun of(key: BlockKey) = cached(key) ?: ProseBlock.of(key.first, key.second, key.third).also { keep(key, it) }
-
-    fun runs(text: String, names: List<List<String>> = emptyList()): List<ProseRun> {
-        val key = text to names
-        return runs[key] ?: ProseRun.of(text, names).also { runs.put(key, it) }
-    }
-}
-
-internal val LocalChatProse = staticCompositionLocalOf<ChatProseCache> { error("Missing chat store") }
-
-internal val List<ProseRun>.plain: String get() = joinToString("") { it.text }
 
 internal val LocalProseFolder = staticCompositionLocalOf<String?> { null }
 
@@ -298,7 +114,7 @@ private const val STREAM_STEP_MILLIS = 1000L
 private const val SYNC_PROSE_LIMIT = 2048
 
 @Composable
-private fun rememberBlocks(text: String, folder: String?, shown: List<String>): List<ProseBlock> {
+internal fun rememberBlocks(text: String, folder: String?, shown: List<String>): List<ProseBlock> {
     val words = Triple(text, folder, shown)
     val cache = LocalChatProse.current
     var read by remember(cache) {
@@ -457,84 +273,6 @@ private val cursor = mapOf(
         TypingCursor(Modifier.fillMaxSize())
     }
 )
-
-@Composable
-internal fun rememberRuns(runs: List<ProseRun>): AnnotatedString {
-    val colors = KodosiTheme.colors
-    val links = LocalLinkOpener.current
-    return remember(runs, colors, links) { buildAnnotatedString { appendRuns(runs, colors, links) } }
-}
-
-@Composable
-internal fun rememberLines(text: String): AnnotatedString {
-    val blocks = rememberBlocks(text, LocalProseFolder.current, LocalProseShown.current)
-    val colors = KodosiTheme.colors
-    val links = LocalLinkOpener.current
-    return remember(blocks, colors, links) {
-        buildAnnotatedString {
-            for (block in blocks) {
-                val runs = when (block.kind) {
-                    ProseBlock.Kind.TEXT, ProseBlock.Kind.HEADING -> block.runs
-
-                    ProseBlock.Kind.CODE -> listOf(ProseRun(block.text, code = true))
-
-                    ProseBlock.Kind.TABLE -> (listOf(block.header) + block.rows).flatMapIndexed { index, row ->
-                        val cells = row.flatMapIndexed { at, cell ->
-                            if (at == 0) cell else listOf(ProseRun(", ")) + cell
-                        }
-                        if (index == 0) cells else listOf(ProseRun("\n")) + cells
-                    }
-
-                    ProseBlock.Kind.RULE -> emptyList()
-                }
-                if (runs.all { it.text.isEmpty() }) continue
-                if (length > 0) append('\n')
-                when (block.mark) {
-                    ProseBlock.Mark.NUMBER -> append("${block.number}. ")
-                    ProseBlock.Mark.DONE -> append("\u2713 ")
-                    ProseBlock.Mark.BULLET, ProseBlock.Mark.TODO -> append("\u2022 ")
-                    null -> Unit
-                }
-                appendRuns(runs, colors, links)
-            }
-        }
-    }
-}
-
-private fun AnnotatedString.Builder.appendRuns(runs: List<ProseRun>, colors: KodosiColors, links: LinkOpener) {
-    for (run in runs) appendRun(run, colors, links)
-}
-
-internal fun AnnotatedString.Builder.appendRun(run: ProseRun, colors: KodosiColors, links: LinkOpener) {
-    val start = length
-    append(run.text)
-    if (run.strong || run.emphasis || run.code || run.struck) {
-        addStyle(
-            SpanStyle(
-                fontWeight = if (run.strong) FontWeight.SemiBold else null,
-                fontStyle = if (run.emphasis) FontStyle.Italic else null,
-                fontFamily = if (run.code) FontFamily.Monospace else null,
-                fontSize = if (run.code) 0.9.em else TextUnit.Unspecified,
-                background = if (run.code) colors.ink.copy(alpha = 0.07f) else Color.Unspecified,
-                textDecoration = if (run.struck) TextDecoration.LineThrough else null
-            ),
-            start,
-            length
-        )
-    }
-    (run.link ?: run.file?.let(::fileLink))?.let { addLink(linkTo(it, colors, links), start, length) }
-}
-
-internal fun fileLink(path: String): String? = when {
-    path.startsWith("~/") -> path
-
-    path.startsWith("/") -> URI("file", null, path, null).toString()
-
-    path.length > 2 && path[0].lowercaseChar() in 'a'..'z' && path[1] == ':' && path[2] in "\\/" ->
-        URI("file", "", "/" + path.replace('\\', '/'), null).toString()
-
-    else -> null
-}
 
 private val MarkType get() = KodosiType.body.copy(fontFeatureSettings = "tnum")
 
