@@ -133,7 +133,7 @@ enum AppShortcut: String, CaseIterable, Identifiable {
     var movesKeys: Bool {
         switch self {
         case .previousTerminal, .nextTerminal, .numberedTerminal, .leftTerminal, .rightTerminal, .upTerminal, .downTerminal,
-             .newTerminal, .sameAgent, .quickTerminal, .face, .goTo, .newProject: true
+             .newTerminal, .sameAgent, .quickTerminal, .face, .goTo, .newProject, .dosi: true
         default: false
         }
     }
