@@ -109,7 +109,7 @@ public sealed class ProjectTests(PostgresFixture postgres)
 
         await store.BefriendAsync(cara, ben);
         await socket.ChangedAsync("projects");
-        Assert.Equal("[]", await FriendOnlyAsync(cara));
+        Assert.Equal(0, await FriendOnlyAsync(cara));
         Assert.Single(await store.Sessions.ListAsync(cara.User.Id, cara.Device.Id, ct));
     }
 
