@@ -3,7 +3,7 @@
 use serde_json::Value;
 use tokio::time::Instant;
 
-use super::{Claude, Handed, NO_CONTENT, PROMPT_RECEIPT_LIMIT, Receipt, STOPPED};
+use super::{Claude, Handed, NO_CONTENT, PROMPT_RECEIPT_LIMIT, RENAME, Receipt, STOPPED};
 use crate::{
     chat::{
         host::{
@@ -44,16 +44,21 @@ impl Claude {
                 let index = self.handed.iter().position(|handed| handed.n == n)?;
                 self.handed.remove(index)
             });
-            self.person_said(chat, &words, handed, pictures, at);
+            // Kodosi names a conversation so. In the record nothing tells it from a person.
+            self.renaming = handed.is_none() && words.starts_with(RENAME);
+            if !self.renaming {
+                self.person_said(chat, &words, handed, pictures, at);
+            }
         }
     }
 
     /// What a command answered. The command itself comes as words of the person who ran it.
-    pub(super) fn answered(chat: &mut Chat, row: &str, at: u64) {
+    pub(super) fn answered(&mut self, chat: &mut Chat, row: &str, at: u64) {
         if let Some(output) = between(row, "<local-command-stdout>", "</local-command-stdout>") {
             let output = without_escapes(output);
             let output = output.trim();
-            if !output.is_empty() && output != NO_CONTENT {
+            let named = std::mem::take(&mut self.renaming);
+            if !named && !output.is_empty() && output != NO_CONTENT {
                 chat.push(at, answer(output, false));
             }
         } else if let Some(error) =
@@ -128,6 +133,7 @@ impl Claude {
 
     pub(super) fn ran_command(&mut self, chat: &mut Chat, handed: Handed, at: u64) {
         self.end_writing(chat);
+        self.renaming = false;
         chat.read(&handed.queued, at, |by| person(&handed.text, by));
     }
 }

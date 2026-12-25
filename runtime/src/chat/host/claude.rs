@@ -39,6 +39,7 @@ const REFUSED_WITH_WORDS: &str = "The user doesn't want to proceed with this too
     tell you how to proceed, the user said:\n";
 const MOST_ROWS: usize = 4096;
 const NO_CONTENT: &str = "(no content)";
+const RENAME: &str = "/rename ";
 const PROMPT_RECEIPT_LIMIT: Duration = Duration::from_mins(1);
 const STOPPED: [&str; 2] = [
     "the prompt was removed from the queue before it ran",
@@ -55,6 +56,8 @@ pub(super) struct Claude {
     turn: Option<Turn>,
     now: Option<ChatNow>,
     compacting: bool,
+    /// Claude answers next that its conversation has a new name. The name stands above the chat.
+    renaming: bool,
     handed: VecDeque<Handed>,
     sent: u64,
     changing: Option<HashMap<String, String>>,
@@ -502,6 +505,7 @@ impl Agent for Claude {
 
     fn change(&mut self, line: &str) -> Vec<Value> {
         self.sent += 1;
+        self.renaming = line.starts_with(RENAME);
         vec![json!({"do": "command", "n": self.sent, "text": line})]
     }
 

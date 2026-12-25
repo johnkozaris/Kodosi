@@ -39,7 +39,7 @@ impl Claude {
         for block in list(event, "content") {
             match (door, text(block, "type")) {
                 ("command", "text") if helper.is_empty() => {
-                    Self::answered(chat, text(block, "text"), at);
+                    self.answered(chat, text(block, "text"), at);
                 }
                 ("response", "text" | "thinking") if helper.is_empty() => {
                     self.written(chat, block, at)
