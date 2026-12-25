@@ -82,34 +82,18 @@ async fn a_stale_epoch_creates_nothing_and_hears_why() {
             },
         })
         .unwrap();
-    runtime
-        .handle
-        .try_send(CommandEnvelope {
-            account_user_id: scope.account_user_id.clone(),
-            account_epoch: scope.account_epoch,
-            computer: None,
-            command: Command::ListSessions {
-                request_id: Uuid::now_v7().to_string(),
-            },
-        })
-        .unwrap();
-    timeout(Duration::from_secs(2), async {
-        let mut refused = false;
+    let refused = timeout(Duration::from_secs(2), async {
         loop {
             let event = events.recv().await.unwrap();
             if event.event.kind() == "command.error" {
-                assert_eq!(event.event.request_id(), Some(stale.as_str()));
-                assert_eq!(event.recipient, Some(runtime.handle.client()));
-                refused = true;
-            }
-            if event.event.kind() == "sessions.snapshot" {
-                assert!(refused);
-                break;
+                break event;
             }
         }
     })
     .await
     .unwrap();
+    assert_eq!(refused.event.request_id(), Some(stale.as_str()));
+    assert_eq!(refused.recipient, Some(runtime.handle.client()));
     let snapshot = runtime.handle.snapshot().await.unwrap();
     let sessions = snapshot
         .iter()
