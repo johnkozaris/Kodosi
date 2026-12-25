@@ -56,6 +56,40 @@ async fn a_busy_restore_waits_for_capacity_and_a_failed_start_keeps_the_session(
     assert!(!screen.exists());
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_host_that_starts_again_gives_its_folders_with_the_first_answer() {
+    let storage = tempfile::tempdir().unwrap();
+    let folder = kodosi_os::fs::canonicalize(storage.path()).unwrap();
+    let mut config = Config::isolated(&folder).unwrap();
+    config.initial_shell = Some(SHELL.to_owned());
+    let saved = json!([{"id": Uuid::now_v7(), "name": "Build", "folder": folder}]);
+    std::fs::create_dir_all(&config.data_root).unwrap();
+    std::fs::write(config.data_root.join("terminals.json"), saved.to_string()).unwrap();
+    let handle = crate::runtime::start(config).await.unwrap();
+    let app = handle.command_client(Origin::App);
+    let (seen, _) = app.observe().await.unwrap();
+    let restore = CommandEnvelope {
+        account_user_id: seen[0].account_user_id.clone(),
+        account_epoch: seen[0].account_epoch,
+        computer: None,
+        command: Command::RestoreSessions {
+            request_id: Uuid::now_v7().to_string(),
+        },
+    };
+    let device = handle.command_client(Origin::Device);
+    let asked = json!({"type": "session.details", "requestId": Uuid::now_v7()});
+    let (answer, ()) = tokio::join!(device.answer_call(asked), async {
+        app.try_send(restore).unwrap();
+    });
+    assert_eq!(
+        answer["details"][0]["workingDir"],
+        json!(folder),
+        "{answer}"
+    );
+    drop((app, device));
+    handle.shutdown().await;
+}
+
 #[tokio::test]
 async fn an_unreadable_session_list_cannot_discard_the_files_and_screen_of_a_session() {
     let root = tempfile::tempdir().unwrap();

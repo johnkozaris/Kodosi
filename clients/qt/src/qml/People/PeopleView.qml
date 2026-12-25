@@ -61,6 +61,7 @@ Item {
 
                 Item {
                     Layout.fillWidth: true
+                    Layout.preferredWidth: 440
                     Layout.maximumWidth: 440
                     implicitHeight: 40
 

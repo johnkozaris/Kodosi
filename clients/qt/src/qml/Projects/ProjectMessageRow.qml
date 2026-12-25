@@ -130,7 +130,7 @@ Column {
                         fill: chip.hovered ? KodosiTheme.mix(KodosiTheme.accentSoft, KodosiTheme.accent, 0.2) : KodosiTheme.accentSoft
                         onClicked: root.terminalRequested(root.modelData.terminalId)
                     }
-                    PlainLabel { text: Qt.formatTime(root.sent, "hh:mm"); color: KodosiTheme.inkFaint; font.pixelSize: KodosiTheme.fontCaption2 }
+                    PlainLabel { text: root.sent.toLocaleTimeString(Qt.locale(), Locale.ShortFormat); color: KodosiTheme.inkFaint; font.pixelSize: KodosiTheme.fontCaption2 }
                     Item { Layout.fillWidth: true }
                 }
                 Item {

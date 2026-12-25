@@ -155,14 +155,9 @@ impl Runtime {
         let response = self.target(id)?.end(closing);
         self.views.hold(id, command);
         if closing {
-            let key = id.to_string();
-            let chat = self.session_entries().any(|entry| {
-                entry.id == key
-                    && self.faces.shown(self.scope.user.as_deref(), &entry)
-                        == crate::agents::SessionFace::Chat
-            });
-            if chat {
-                self.faces.close_chat(&key);
+            if let Some(entry) = self.entry(id) {
+                let face = self.faces.shown(self.scope.user.as_deref(), &entry);
+                self.faces.close(&entry.id, face);
             }
             self.here.closing(id);
             self.publish_catalog();

@@ -397,13 +397,26 @@ void TerminalView::dropComposition()
     inputMethod->update(Qt::ImEnabled | Qt::ImCursorRectangle);
 }
 
+void TerminalView::pick(Qt::FocusReason reason)
+{
+    forceActiveFocus(reason);
+    if (!m_terminal) {
+        m_focusMovedHere = hasActiveFocus();
+    } else if (std::exchange(m_terminal->returning, false)) {
+        m_terminal->focused = false;
+        tellFocus();
+    }
+}
+
 void TerminalView::focusInEvent(QFocusEvent* event)
 {
     QQuickItem::focusInEvent(event);
-    m_focusMovedHere = true;
-    tellFocus();
+    // A menu or a dialog that closes gives the keyboard back.
+    const auto reason = event->reason();
+    m_focusMovedHere = reason != Qt::PopupFocusReason && reason != Qt::OtherFocusReason;
+    tellFocus(!m_focusMovedHere);
     updateBlinkTimer();
-    if (event->reason() != Qt::ActiveWindowFocusReason)
+    if (reason != Qt::ActiveWindowFocusReason)
         emit focused();
 }
 
@@ -447,9 +460,9 @@ void TerminalView::tellFocus(bool returning)
     if (!m_terminal)
         return;
     const bool focused = hasActiveFocus() && m_canType && interactionAvailable();
-    m_terminal->returning = focused && returning;
     if (focused == m_terminal->focused)
         return;
+    m_terminal->returning = focused && returning;
     const auto fields = m_terminal->returning ? QJsonObject { { u"returning"_s, true } } : QJsonObject {};
     if (tell(focused ? "session.focus"_L1 : "session.blur"_L1, fields)) {
         m_terminal->focused = focused;

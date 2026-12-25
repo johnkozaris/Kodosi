@@ -1,3 +1,5 @@
+//! What a call of Antigravity is, in words of the chat.
+
 use serde_json::Value;
 
 use crate::chat::{

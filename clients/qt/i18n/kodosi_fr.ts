@@ -3681,6 +3681,10 @@
         <translation>Inviter</translation>
     </message>
     <message>
+        <source>Invited</source>
+        <translation>Invité</translation>
+    </message>
+    <message>
         <source>Add friends</source>
         <translation>Ajouter des amis</translation>
     </message>

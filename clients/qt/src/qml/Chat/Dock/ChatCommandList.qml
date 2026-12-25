@@ -92,57 +92,58 @@ Item {
                 look: root.look
             }
             contentItem: Item {
-                Caption {
-                    x: 10
-                    anchors.bottom: parent.bottom
-                    anchors.bottomMargin: 2
-                    width: parent.width - 20
-                    text: [row.modelData.origin, row.modelData.description].filter(Boolean).join("  ")
-                    color: root.look.inkMuted
-                }
-                Row {
+                Column {
                     x: 10
                     width: parent.width - 20
-                    anchors.top: parent.top
-                    anchors.topMargin: 2
-                    spacing: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    spacing: 1
 
-                    Footnote {
-                        id: words
+                    Row {
+                        width: parent.width
+                        spacing: 10
 
-                        width: Math.min(implicitWidth, parent.width * (row.modelData.terminal ? 0.6 : 1))
-                        text: "/" + row.modelData.name + (row.modelData.hint ? " " + row.modelData.hint : "")
-                        color: root.look.ink
-                        font.family: "monospace"
-                    }
-                    Rectangle {
-                        anchors.verticalCenter: words.verticalCenter
-                        visible: row.modelData.terminal === true
-                        width: Math.min(needsTerminal.implicitWidth + 16, Math.max(0, parent.width - words.width - 10))
-                        height: KodosiTheme.scaled(20)
-                        radius: height / 2
-                        color: root.look.accentSoft
-                        clip: true
+                        Footnote {
+                            id: words
 
-                        Row {
-                            id: needsTerminal
+                            width: Math.min(implicitWidth, parent.width * (row.modelData.terminal ? 0.6 : 1))
+                            text: "/" + row.modelData.name + (row.modelData.hint ? " " + row.modelData.hint : "")
+                            color: root.look.ink
+                            font.family: "monospace"
+                        }
+                        Rectangle {
+                            anchors.verticalCenter: words.verticalCenter
+                            visible: row.modelData.terminal === true
+                            width: Math.min(needsTerminal.implicitWidth + 16, Math.max(0, parent.width - words.width - 10))
+                            height: KodosiTheme.scaled(20)
+                            radius: height / 2
+                            color: root.look.accentSoft
+                            clip: true
 
-                            anchors.centerIn: parent
-                            spacing: 4
+                            Row {
+                                id: needsTerminal
 
-                            KIcon {
-                                anchors.verticalCenter: parent.verticalCenter
-                                size: KodosiTheme.scaled(10)
-                                name: "terminal"
-                                color: root.look.accentStrong
-                            }
-                            Caption {
-                                anchors.verticalCenter: parent.verticalCenter
-                                text: qsTr("Command needs terminal view")
-                                color: root.look.accentStrong
-                                font.weight: Font.Medium
+                                anchors.centerIn: parent
+                                spacing: 4
+
+                                KIcon {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    size: KodosiTheme.scaled(10)
+                                    name: "terminal"
+                                    color: root.look.accentStrong
+                                }
+                                Caption {
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: qsTr("Command needs terminal view")
+                                    color: root.look.accentStrong
+                                    font.weight: Font.Medium
+                                }
                             }
                         }
+                    }
+                    Caption {
+                        width: parent.width
+                        text: [row.modelData.origin, row.modelData.description].filter(Boolean).join("  ")
+                        color: root.look.inkMuted
                     }
                 }
             }

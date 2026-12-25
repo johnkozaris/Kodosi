@@ -3661,6 +3661,10 @@
         <translation>초대</translation>
     </message>
     <message>
+        <source>Invited</source>
+        <translation>초대됨</translation>
+    </message>
+    <message>
         <source>Add friends</source>
         <translation>친구 추가</translation>
     </message>

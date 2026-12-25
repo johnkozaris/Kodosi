@@ -199,7 +199,7 @@ ApplicationWindow {
         target: Models.SessionOpener
     }
     KeyboardRest {
-        onRested: sheets.stage?.takeKeys()
+        onRested: sheets.stage?.returnKeys()
     }
     Item {
         id: documentParking

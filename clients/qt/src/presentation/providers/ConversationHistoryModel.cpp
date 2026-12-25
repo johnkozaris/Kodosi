@@ -100,6 +100,12 @@ void ConversationHistoryModel::readPage(qsizetype page)
             if (const auto next = result["nextBeforeByte"_L1].toInteger(); next > 0)
                 m_boundaries.append(next);
             m_entries = result["entries"_L1].toArray().toVariantList();
+            m_prose.retain({});
+            for (qsizetype entry = 0; entry < m_entries.size(); ++entry) {
+                const auto said = m_entries.at(entry).toMap();
+                if (said.value(u"role"_s) == u"assistant"_s)
+                    m_prose.show(QString::number(entry), said.value(u"content"_s).toString());
+            }
             m_error = result["degradedReason"_L1].toString();
             emit entriesChanged();
         });

@@ -20,7 +20,7 @@ use crate::chat::{
         state::Chat,
     },
     items::ChatNote,
-    steps::{ToolDetail, ToolState},
+    steps::{ToolDetail, ToolKind, ToolState},
 };
 
 impl Codex {
@@ -148,6 +148,12 @@ impl Codex {
             "mcpToolCall" => Some(mcp_call(item)),
             _ => None,
         };
+        // It waits for its helpers, and each of them has a step of its own.
+        if matches!(&detail, Some(ToolDetail::Agent { name, children, .. })
+            if name == "wait" && children.is_empty())
+        {
+            return;
+        }
         let known = self.items.get(id).cloned();
         if done
             && let Some(shown) = &known
@@ -189,6 +195,28 @@ impl Codex {
             && let Some(shown) = self.items.get(id)
         {
             chat.set_sources(shown, at, sources(list(item, "results")));
+        }
+    }
+
+    /// What an edit changes, as far as Codex knows it while it waits or runs.
+    pub(super) fn patched(&mut self, chat: &mut Chat, params: &Value, at: u64) {
+        let id = text(params, "itemId");
+        if !is_name(id) {
+            return;
+        }
+        let known = self.items.get(id);
+        if known.is_none_or(|row| {
+            chat.tool(row).is_some_and(|tool| {
+                tool.state == ToolState::Running
+                    && matches!(tool.kind, ToolKind::Edit | ToolKind::Write)
+            })
+        }) && let Some(tool) = change(params, &Places::of(chat))
+        {
+            if let Some(row) = known {
+                chat.put(row, tool);
+            } else {
+                self.items.show(chat, id, at, tool);
+            }
         }
     }
 

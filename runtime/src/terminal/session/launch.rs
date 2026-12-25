@@ -185,7 +185,7 @@ impl LocalActor {
             screen: Screen::new(incarnation, emulator, (size, cell), output),
             controllers: Views::default(),
             typing,
-            program: Program::new(),
+            program: Program::new(chat.linked()),
             record: Record::new(id, record, waits, prompt, changes),
             viewers: crate::canvas::Viewers::of(canvas.clone()),
             beside: Beside {
