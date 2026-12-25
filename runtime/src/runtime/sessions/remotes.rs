@@ -302,21 +302,23 @@ impl Runtime {
         });
         for remote in orphaned {
             // The server ends an earlier session itself, when the one that goes on from it is there.
-            if remote.owner_user_id != identity.user_id
-                || self.goes_on_from(remote.id)
-                || self.publications.unpublishes(remote.id)
-                || self.job_capacity().is_err()
-            {
-                continue;
+            if remote.owner_user_id == identity.user_id && !self.goes_on_from(remote.id) {
+                self.end_publication(remote.id, remote.incarnation_id);
             }
-            self.publications.unpublish(remote.id);
-            let (id, run) = (remote.id, remote.incarnation_id);
-            self.ask_server(
-                move |network| async move { network.end_hosted(id, run).await },
-                move |runtime, result| runtime.unpublished(id, result),
-            );
         }
         remotes
+    }
+
+    /// Ends a session at the server that this computer does not have any more.
+    pub(in crate::runtime) fn end_publication(&mut self, id: Uuid, run: Uuid) {
+        if self.publications.unpublishes(id) || self.job_capacity().is_err() {
+            return;
+        }
+        self.publications.unpublish(id);
+        self.ask_server(
+            move |network| async move { network.end_hosted(id, run).await },
+            move |runtime, result| runtime.unpublished(id, result),
+        );
     }
 
     pub(in crate::runtime) fn unpublished(&mut self, id: Uuid, result: network::Result<()>) {

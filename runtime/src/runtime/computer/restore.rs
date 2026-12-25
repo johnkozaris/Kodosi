@@ -16,6 +16,7 @@ use super::{Here, MAX_JOBS, Runtime, local::Local, restart};
 use crate::{
     Command,
     agents::{Agent, AgentLine, Front, only_shows},
+    network::Earlier,
     saver::{SaveState, Saver, read_json},
     text::Text,
     worktree::Worktree,
@@ -67,6 +68,15 @@ pub(super) struct Saved {
     pub chat: Option<Agent>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub busy: bool,
+}
+
+impl Saved {
+    pub(super) fn earlier(&self) -> Earlier {
+        Earlier {
+            id: self.id,
+            run: self.run,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -250,9 +260,9 @@ impl Restore {
         self.starting.insert(id, saved);
     }
 
-    /// Whether the session that starts with this id comes back from the last host.
-    pub(super) fn brings_back(&self, id: Uuid) -> bool {
-        self.starting.contains_key(&id)
+    /// The session of the last host that comes back as this one, while it starts.
+    pub(super) fn brings_back(&self, id: Uuid) -> Option<Earlier> {
+        self.starting.get(&id).map(Saved::earlier)
     }
 
     /// The session runs again. Gives what it was saved with.
