@@ -43,7 +43,8 @@ struct CommandPalette: View {
                     Image(icon: .search).font(scaled: 13, weight: .semibold).foregroundStyle(theme.colors.inkMuted)
                     TextField("Go to a session, a project or a person", text: $query)
                         .textFieldStyle(.plain).appTextStyle(.body).startsFocused($focused)
-                        .onSubmit { run(results) }
+                        // The list of the last drawing can be older than the last letter.
+                        .onSubmit { run(items) }
                         .onKeyPress(.downArrow) { move(1, in: results); return .handled }
                         .onKeyPress(.upArrow) { move(-1, in: results); return .handled }
                         .onKeyPress(.escape) { close(); return .handled }
