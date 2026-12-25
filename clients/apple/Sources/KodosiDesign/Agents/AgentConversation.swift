@@ -350,7 +350,9 @@ private struct FollowsEnd: ViewModifier {
                 let visible = max(0, new.containerSize.height - new.contentInsets.top - new.contentInsets.bottom)
                 let end = max(0, new.contentSize.height - visible)
                 let offset = new.contentOffset.y + new.contentInsets.top
-                place.top = offset
+                #if os(macOS)
+                    place.top = offset
+                #endif
                 let fits = visible > 0 && new.contentSize.height <= visible
                 let nearEnd = fits || offset >= end - 40
                 if let atEnd { endUpdate.set(nearEnd, on: atEnd) }
