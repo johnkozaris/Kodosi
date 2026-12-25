@@ -644,6 +644,7 @@
     <string name="chat_latest">Più recenti</string>
     <plurals name="new_count">
         <item quantity="one">%1$d nuovo</item>
+        <item quantity="many">%1$d nuovi</item>
         <item quantity="other">%1$d nuovi</item>
     </plurals>
     <string name="chat_context_used">Contesto: %1$d%% usato</string>

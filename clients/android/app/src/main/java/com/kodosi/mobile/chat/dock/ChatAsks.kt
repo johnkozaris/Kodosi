@@ -26,7 +26,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -74,6 +73,7 @@ import com.kodosi.mobile.ui.Popping
 import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.SlidingFace
 import com.kodosi.mobile.ui.compactIme
+import com.kodosi.mobile.ui.compactWindow
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.rememberTouch
 import com.kodosi.mobile.ui.sinking
@@ -230,7 +230,7 @@ private fun PermissionKeys(chat: SessionChat, view: ChatView, ask: ChatAsk, alwa
 @Composable
 private fun PlanKeys(chat: SessionChat, view: ChatView, ask: ChatAsk, choices: List<PlanChoice>) {
     // A phone on its side is wide and low, so there the keys stand side by side.
-    Keys(stacked = LocalConfiguration.current.screenWidthDp < 600) { modifier ->
+    Keys(stacked = compactWindow()) { modifier ->
         choices.forEachIndexed { index, choice ->
             AnswerKey(
                 chat,
