@@ -34,11 +34,10 @@ static const struct {
     const char *signature;
 } callbacks[CALLBACKS] = {
     [ON_EVENT] = {"onEvent", "([B)V"},
-    [ON_TERMINAL_DATA] = {"onTerminalData", "(Ljava/lang/String;Ljava/lang/String;JJLjava/nio/ByteBuffer;)V"},
-    [ON_TERMINAL_CONTROL] = {"onTerminalControl", "(Ljava/lang/String;Ljava/lang/String;J[B)V"},
-    [ON_TERMINAL_CONNECT_RESULT] = {"onTerminalConnectResult", "(Ljava/lang/String;Ljava/lang/String;JI)V"},
-    [ON_TERMINAL_CHECKPOINT] = {"onTerminalCheckpoint",
-                                "(Ljava/lang/String;Ljava/lang/String;JJIIZLjava/nio/ByteBuffer;)I"},
+    [ON_TERMINAL_DATA] = {"onTerminalData", "(JLjava/nio/ByteBuffer;)V"},
+    [ON_TERMINAL_CONTROL] = {"onTerminalControl", "(J[B)V"},
+    [ON_TERMINAL_CONNECT_RESULT] = {"onTerminalConnectResult", "(JI)V"},
+    [ON_TERMINAL_CHECKPOINT] = {"onTerminalCheckpoint", "(JIIZLjava/nio/ByteBuffer;)I"},
     [ON_VIDEO_FRAME] = {"onVideoFrame", "(Ljava/lang/String;IIII[FLjava/nio/ByteBuffer;)I"},
     [ON_VIDEO_MESSAGE] = {"onVideoMessage", "(Ljava/lang/String;[B)V"},
     [ON_VIDEO_DETAIL] = {"onVideoDetail", "(Ljava/lang/String;III[S[S[B)V"},
@@ -113,60 +112,38 @@ static void event_callback(const uint8_t *json, uintptr_t length, void *userdata
     leave(env);
 }
 
-static void data_callback(const char *session, const char *subscription, uint64_t generation, uint64_t sequence,
-                          const uint8_t *bytes, uintptr_t length, void *userdata) {
+static void data_callback(uint64_t view, const uint8_t *bytes, uintptr_t length, void *userdata) {
     JNIEnv *env = enter();
     if (env == NULL) return;
-    jstring session_id = (*env)->NewStringUTF(env, session);
-    jstring subscription_id = (*env)->NewStringUTF(env, subscription);
     jobject buffer = borrowed(env, bytes, length);
-    if (READY(env)) {
-        (*env)->CallVoidMethod(env, (jobject)userdata, methods[ON_TERMINAL_DATA], session_id, subscription_id,
-                               (jlong)generation, (jlong)sequence, buffer);
-    }
+    if (READY(env)) (*env)->CallVoidMethod(env, (jobject)userdata, methods[ON_TERMINAL_DATA], (jlong)view, buffer);
     leave(env);
 }
 
-static void control_callback(const char *session, const char *subscription, uint64_t generation, const uint8_t *json,
-                             uintptr_t length, void *userdata) {
+static void control_callback(uint64_t view, const uint8_t *json, uintptr_t length, void *userdata) {
     JNIEnv *env = enter();
     if (env == NULL) return;
-    jstring session_id = (*env)->NewStringUTF(env, session);
-    jstring subscription_id = (*env)->NewStringUTF(env, subscription);
     jbyteArray array = byte_array(env, json, length);
-    if (READY(env)) {
-        (*env)->CallVoidMethod(env, (jobject)userdata, methods[ON_TERMINAL_CONTROL], session_id, subscription_id,
-                               (jlong)generation, array);
-    }
+    if (READY(env)) (*env)->CallVoidMethod(env, (jobject)userdata, methods[ON_TERMINAL_CONTROL], (jlong)view, array);
     leave(env);
 }
 
-static void connect_result_callback(const char *session, const char *subscription, uint64_t generation, int32_t result,
-                                    void *userdata) {
+static void connect_result_callback(uint64_t view, int32_t result, void *userdata) {
     JNIEnv *env = enter();
     if (env == NULL) return;
-    jstring session_id = (*env)->NewStringUTF(env, session);
-    jstring subscription_id = (*env)->NewStringUTF(env, subscription);
-    if (READY(env)) {
-        (*env)->CallVoidMethod(env, (jobject)userdata, methods[ON_TERMINAL_CONNECT_RESULT], session_id,
-                               subscription_id, (jlong)generation, (jint)result);
-    }
+    (*env)->CallVoidMethod(env, (jobject)userdata, methods[ON_TERMINAL_CONNECT_RESULT], (jlong)view, (jint)result);
     leave(env);
 }
 
-static int32_t checkpoint_callback(const char *session, const char *subscription, uint64_t generation,
-                                   uint64_t next_sequence, uint16_t rows, uint16_t cols, bool console,
-                                   const uint8_t *snapshot, uintptr_t length, void *userdata) {
+static int32_t checkpoint_callback(uint64_t view, uint16_t rows, uint16_t cols, bool console, const uint8_t *snapshot,
+                                   uintptr_t length, void *userdata) {
     JNIEnv *env = enter();
     if (env == NULL) return KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED;
     jint answer = KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED;
-    jstring session_id = (*env)->NewStringUTF(env, session);
-    jstring subscription_id = (*env)->NewStringUTF(env, subscription);
     jobject buffer = borrowed(env, snapshot, length);
     if (READY(env)) {
-        answer = (*env)->CallIntMethod(env, (jobject)userdata, methods[ON_TERMINAL_CHECKPOINT], session_id,
-                                       subscription_id, (jlong)generation, (jlong)next_sequence, (jint)rows,
-                                       (jint)cols, (jboolean)console, buffer);
+        answer = (*env)->CallIntMethod(env, (jobject)userdata, methods[ON_TERMINAL_CHECKPOINT], (jlong)view,
+                                       (jint)rows, (jint)cols, (jboolean)console, buffer);
     }
     return leave(env) ? answer : KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED;
 }
@@ -224,7 +201,7 @@ static void video_detail_callback(const char *pipe, const kodosi_video_detail_t 
 
 static void video_sound_callback(const char *pipe, uint32_t stream, const int16_t *samples, uintptr_t count,
                                  void *userdata) {
-    JNIEnv *env = count == 960 ? enter() : NULL;
+    JNIEnv *env = enter();
     if (env == NULL) return;
     jstring pipe_id = (*env)->NewStringUTF(env, pipe);
     jshortArray pcm = READY(env) ? (*env)->NewShortArray(env, (jsize)count) : NULL;
@@ -520,38 +497,25 @@ NATIVE(jint, pictureSide, jbyteArray head, jint width, jint height, jlong length
     return (jint)side;
 }
 
-typedef int32_t (*terminal_call)(void *, const char *, const char *, uint64_t);
-
-static jint call_terminal(JNIEnv *env, terminal_call call, jlong handle, jstring session, jstring subscription,
-                          jlong generation) {
-    const jstring strings[] = {session, subscription};
-    const char *ids[2] = {NULL};
+NATIVE(jint, terminalConnect, jlong handle, jstring session, jlong view) {
+    const char *id = NULL;
     jint result = KODOSI_FFI_DESER_FAILED;
-    if (hold_strings(env, strings, ids, 2)) result = call(RUNTIME(handle), ids[0], ids[1], (uint64_t)generation);
-    release_strings(env, strings, ids, 2);
+    if (hold_strings(env, &session, &id, 1)) result = kodosi_terminal_connect(RUNTIME(handle), id, (uint64_t)view);
+    release_strings(env, &session, &id, 1);
     return result;
 }
 
-NATIVE(jint, terminalConnect, jlong handle, jstring session, jstring subscription, jlong generation) {
-    return call_terminal(env, kodosi_terminal_connect, handle, session, subscription, generation);
+NATIVE(jint, terminalDisconnect, jlong handle, jlong view) {
+    return kodosi_terminal_disconnect(RUNTIME(handle), (uint64_t)view);
 }
 
-NATIVE(jint, terminalDisconnect, jlong handle, jstring session, jstring subscription, jlong generation) {
-    return call_terminal(env, kodosi_terminal_disconnect, handle, session, subscription, generation);
-}
-
-NATIVE(jint, terminalInput, jlong handle, jstring session, jstring incarnation, jstring subscription,
-       jlong generation, jbyteArray input) {
-    const jstring strings[] = {session, incarnation, subscription};
-    const char *ids[3] = {NULL};
+NATIVE(jint, terminalInput, jlong handle, jlong view, jbyteArray input) {
     span_t typed = {0};
     jint result = KODOSI_FFI_DESER_FAILED;
-    if (hold_strings(env, strings, ids, 3) && hold(env, input, &typed)) {
-        result = kodosi_terminal_input(RUNTIME(handle), ids[0], ids[1], ids[2], (uint64_t)generation, typed.bytes,
-                                       typed.length);
+    if (hold(env, input, &typed)) {
+        result = kodosi_terminal_input(RUNTIME(handle), (uint64_t)view, typed.bytes, typed.length);
     }
     release(env, input, typed);
-    release_strings(env, strings, ids, 3);
     return result;
 }
 

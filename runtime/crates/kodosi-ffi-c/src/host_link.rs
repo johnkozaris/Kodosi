@@ -2,10 +2,7 @@
 
 use std::{
     path::{Path, PathBuf},
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicU64, Ordering},
-    },
+    sync::{Arc, Mutex},
     time::Duration,
 };
 
@@ -33,9 +30,9 @@ use super::{
     callbacks::{State, lock},
     instance::{Done, Instance, code},
     pending::Pending,
-    subscriptions::SubscriptionState,
     typing::Typing,
     video,
+    views::View,
 };
 
 const VIDEO_QUEUE: usize = 4;
@@ -72,7 +69,6 @@ pub(super) struct Runner {
 }
 
 pub(super) struct Connected {
-    pub(super) incarnation: Uuid,
     controls: mpsc::Sender<Box<CommandEnvelope>>,
     typing: Arc<Typing>,
 }
@@ -124,17 +120,17 @@ impl Link {
         &self,
         instance: &Instance,
         session: Uuid,
-        subscription: Arc<SubscriptionState>,
+        view: Arc<View>,
     ) -> Done {
         let root = self.root.clone();
         let state = Arc::clone(&instance.state);
         instance.spawn(async move {
             tokio::select! {
                 biased;
-                () = subscription.cancel.cancelled() => {}
-                () = stream_terminal(&root, &state, session, &subscription) => {}
+                () = view.cancel.cancelled() => {}
+                () = stream_terminal(&root, &state, session, &view) => {}
             }
-            state.ended(session, &subscription);
+            state.ended(&view);
         })
     }
 
@@ -170,14 +166,14 @@ impl Connected {
     pub(super) fn control(
         &self,
         _instance: &Instance,
-        _subscription: &Arc<SubscriptionState>,
+        _view: &Arc<View>,
         envelope: CommandEnvelope,
     ) -> Done {
         let control = Box::new(envelope);
         give(&self.controls, control, KODOSI_FFI_SESSION_NOT_FOUND)
     }
 
-    pub(super) fn input(&self, _instance: &Instance, _session: Uuid, bytes: &[u8]) -> Done {
+    pub(super) fn input(&self, _instance: &Instance, bytes: &[u8]) -> Done {
         self.typing.put(bytes)
     }
 }
@@ -317,85 +313,62 @@ async fn reconnect(root: &Path) -> local_host::Client {
     }
 }
 
-async fn stream_terminal(root: &Path, state: &State, session: Uuid, token: &SubscriptionState) {
+async fn stream_terminal(root: &Path, state: &State, session: Uuid, view: &View) {
     let mut client = match local_host::TerminalClient::connect(root, session, ClientKind::App).await
     {
         Ok(client) => client,
         Err(error) => {
-            state.result(token, connect_code(&error));
+            state.result(view, connect_code(&error));
             return;
         }
     };
-    let restored = match local_host::read_terminal(&mut client.reader).await {
-        Ok(TerminalFrame::Checkpoint {
-            bytes,
-            console,
-            next_sequence,
-        }) => restore(state, token, bytes, console, next_sequence).then_some(next_sequence),
-        _ => None,
+    let shown = match local_host::read_terminal(&mut client.reader).await {
+        Ok(TerminalFrame::Checkpoint { bytes, console, .. }) => {
+            restore(state, view, bytes, console)
+        }
+        _ => false,
     };
-    let Some(first) = restored else {
-        state.result(token, KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED);
+    if !shown {
+        state.result(view, KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED);
         return;
-    };
-    let next = AtomicU64::new(first);
+    }
     let (controls, mut asked) = mpsc::channel(WAITING_COMMANDS);
     let typing = Arc::new(Typing::default());
-    *lock(&token.connected) = Some(Connected {
-        incarnation: client.incarnation_id,
+    *lock(&view.connected) = Some(Connected {
         controls,
         typing: Arc::clone(&typing),
     });
-    state.result(token, KODOSI_FFI_OK);
+    state.result(view, KODOSI_FFI_OK);
     let local_host::TerminalClient {
         mut reader,
         mut writer,
-        ..
     } = client;
-    let (reason, final_sequence) = tokio::select! {
-        closed = read_frames(&mut reader, state, token, &next, &typing) => closed,
-        () = write_frames(&mut writer, session, token, &mut asked, &typing) => (text!("The connection to the session ended."), next.load(Ordering::Acquire)),
+    let reason = tokio::select! {
+        closed = read_frames(&mut reader, state, view, &typing) => closed,
+        () = write_frames(&mut writer, session, view, &mut asked, &typing) => text!("The connection to the session ended."),
     };
-    state.closed(token, &reason, final_sequence);
+    state.closed(view, &reason);
 }
 
 async fn read_frames<R: tokio::io::AsyncRead + Unpin>(
     reader: &mut local_host::FrameReader<R>,
     state: &State,
-    token: &SubscriptionState,
-    next: &AtomicU64,
+    view: &View,
     typing: &Typing,
-) -> (Text, u64) {
+) -> Text {
     loop {
-        let frame = match local_host::read_terminal(reader).await {
-            Ok(frame) => frame,
-            Err(error) => return (error.text(), next.load(Ordering::Acquire)),
-        };
-        match frame {
-            TerminalFrame::Data { bytes, sequence } => {
-                next.store(sequence.saturating_add(1), Ordering::Release);
-                state.data(token, sequence, &bytes);
-            }
-            TerminalFrame::Resize(resize) => state.resized(token, resize),
-            TerminalFrame::Checkpoint {
-                bytes,
-                console,
-                next_sequence,
-            } => {
-                if !restore(state, token, bytes, console, next_sequence) {
-                    return (
-                        Text::plain("the terminal snapshot could not be restored"),
-                        next.load(Ordering::Acquire),
-                    );
+        match local_host::read_terminal(reader).await {
+            Err(error) => return error.text(),
+            Ok(TerminalFrame::Data { bytes, .. }) => state.data(view, &bytes),
+            Ok(TerminalFrame::Resize(resize)) => state.resized(view, resize),
+            Ok(TerminalFrame::Checkpoint { bytes, console, .. }) => {
+                if !restore(state, view, bytes, console) {
+                    return Text::plain("the terminal snapshot could not be restored");
                 }
-                next.store(next_sequence, Ordering::Release);
             }
-            TerminalFrame::Closed {
-                reason,
-                final_sequence,
-            } => return (reason, final_sequence),
-            TerminalFrame::Answer(answer) => state.control(token, answer),
-            TerminalFrame::InputAck(ack) => {
+            Ok(TerminalFrame::Closed { reason, .. }) => return reason,
+            Ok(TerminalFrame::Answer(answer)) => state.control(view, answer),
+            Ok(TerminalFrame::InputAck(ack)) => {
                 typing.confirmed();
                 if !ack.accepted && !ack.ended && !ack.shown {
                     tracing::warn!(message = ?ack.message, "the terminal did not take the input");
@@ -408,13 +381,13 @@ async fn read_frames<R: tokio::io::AsyncRead + Unpin>(
 async fn write_frames<W: tokio::io::AsyncWrite + Unpin>(
     writer: &mut W,
     session: Uuid,
-    token: &SubscriptionState,
+    view: &View,
     asked: &mut mpsc::Receiver<Box<CommandEnvelope>>,
     typing: &Typing,
 ) {
     loop {
         let written = tokio::select! {
-            () = token.refresh.notified() => local_host::write_refresh(writer).await,
+            () = view.refresh.notified() => local_host::write_refresh(writer).await,
             typed = typing.next() => local_host::write_input(writer, &typed).await,
             control = asked.recv() => match control {
                 Some(control) => local_host::write_control(writer, &control).await,
@@ -482,15 +455,9 @@ async fn stream_video(
     );
 }
 
-fn restore(
-    state: &State,
-    token: &SubscriptionState,
-    bytes: Bytes,
-    console: bool,
-    next_sequence: u64,
-) -> bool {
+fn restore(state: &State, view: &View, bytes: Bytes, console: bool) -> bool {
     terminal::Checkpoint::new(bytes, console)
-        .is_ok_and(|checkpoint| state.checkpoint(token, &checkpoint, next_sequence))
+        .is_ok_and(|checkpoint| state.checkpoint(view, &checkpoint))
 }
 
 fn connect_code(error: &Error) -> i32 {

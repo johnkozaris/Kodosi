@@ -59,7 +59,7 @@ final class AppDependencies: AppCore {
         let runtime = RuntimeHandle()
         let sessions = SessionStore(
             commands: commands, runtime: runtime,
-            style: { TerminalStyle(settings: settings.terminalSettings, look: $0) }, beep: { NSSound.beep() },
+            style: { TerminalStyle(settings: settings.terminalSettings, look: $0) },
         )
         let dosi = DosiStore(commands: commands)
         let presence = PresenceReporter(source: presenceSource) { state in

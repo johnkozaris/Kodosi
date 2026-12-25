@@ -1,12 +1,11 @@
 import Foundation
-@testable import KodosiBridge
 import KodosiKit
 @testable import KodosiTerminalSessions
 import Testing
 
 struct TerminalInputTests {
     @Test func `typing goes only to the screen that the person sees`() {
-        let line = TerminalConnection(TerminalSubscription(to: "s1"), send: { _ in Int32(KODOSI_FFI_OK) }, failed: { _ in })
+        let line = TerminalConnection(send: { _, _ in Int32(KODOSI_FFI_OK) }, failed: { _ in })
         let (view, second) = (UUID(), UUID())
         line.allowInput(true, by: view)
         #expect(!line.takesInput)
@@ -22,21 +21,5 @@ struct TerminalInputTests {
         #expect(line.takesInput && line.attach(3) == .refresh && !line.takesInput)
         line.close()
         #expect(!line.restored(3) && !line.takesInput)
-    }
-
-    @Test func `a late refusal cannot end the subscription that replaced it or one that the runtime took`() {
-        let terminals = TerminalSubscriptions()
-        func add() -> TerminalSubscription {
-            let subscription = TerminalSubscription(to: "terminal")
-            terminals.add(subscription, TerminalReceiver { _ in } control: { _ in } checkpoint: { _, _, _, _ in 0 } refused: { _ in })
-            return subscription
-        }
-        let first = add()
-        let second = add()
-        #expect(terminals.refuse(first) == nil && terminals[second] != nil)
-        terminals.accept(second)
-        #expect(terminals.refuse(second) == nil && terminals[second] != nil)
-        let third = add()
-        #expect(terminals.refuse(third) != nil && terminals[third] == nil)
     }
 }

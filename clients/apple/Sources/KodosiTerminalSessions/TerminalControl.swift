@@ -6,7 +6,6 @@ enum TerminalControl: Decodable {
     case closed(reason: String?)
     case size(TerminalViewport)
     case resize(request: String, accepted: Bool, reason: String?)
-    case bell
     case other
 
     private enum Key: String, CodingKey {
@@ -27,7 +26,6 @@ enum TerminalControl: Decodable {
             ))
         case "term.resizeApplied": self = try .resize(request: request(), accepted: true, reason: nil)
         case "term.resizeRejected": self = try .resize(request: request(), accepted: false, reason: reason())
-        case "term.bell": self = .bell
         default: self = .other
         }
     }

@@ -19,13 +19,6 @@
         __attribute__((unused)) JNIEnv *env, __attribute__((unused)) jclass type, ##__VA_ARGS__)
 
 enum {
-    KERNEL_OK = 0,
-    KERNEL_NOT_READY = 1,
-    KERNEL_OUT_OF_ORDER = 2,
-    KERNEL_REJECTED = 3,
-};
-
-enum {
     KEY_ENTER,
     KEY_BACKSPACE,
     KEY_TAB,
@@ -70,12 +63,11 @@ enum {
 
 // TerminalKernel.kt makes one call at a time.
 typedef struct {
+    // There is none before the first checkpoint.
     GhosttyTerminal terminal;
     GhosttyRenderState render;
     GhosttyKeyEncoder keys;
     GhosttyMouseEncoder mouse;
-    uint64_t next_sequence;
-    bool admitted;
     bool light;
     KodosiVtLegible legible;
     uint8_t *clipboard;
@@ -269,7 +261,7 @@ static jbyteArray byte_array(JNIEnv *env, const uint8_t *bytes, size_t length) {
     return array;
 }
 
-NATIVE(jint, Install, jlong handle, jobject buffer, jlong next_sequence, jint rows, jint cols, jboolean console) {
+NATIVE(jboolean, Install, jlong handle, jobject buffer, jint rows, jint cols, jboolean console) {
     Kernel *kernel = kernel_of(handle);
     uint8_t *snapshot = NULL;
     const size_t size = direct(env, buffer, &snapshot);
@@ -298,34 +290,29 @@ NATIVE(jint, Install, jlong handle, jobject buffer, jlong next_sequence, jint ro
         ghostty_mouse_encoder_free(mouse);
         ghostty_render_state_free(render);
         ghostty_terminal_free(terminal);
-        return KERNEL_REJECTED;
+        return false;
     }
     release(kernel);
     kernel->terminal = terminal;
     kernel->render = render;
     kernel->keys = keys;
     kernel->mouse = mouse;
-    kernel->next_sequence = (uint64_t)next_sequence;
-    kernel->admitted = true;
-    return KERNEL_OK;
+    return true;
 }
 
-NATIVE(jint, Write, jlong handle, jobject buffer, jlong sequence) {
+NATIVE(jboolean, Write, jlong handle, jobject buffer) {
     Kernel *kernel = kernel_of(handle);
     uint8_t *bytes = NULL;
     const size_t length = direct(env, buffer, &bytes);
-    if (bytes == NULL) return KERNEL_REJECTED;
-    if (!kernel->admitted) return KERNEL_NOT_READY;
-    if ((uint64_t)sequence != kernel->next_sequence) return KERNEL_OUT_OF_ORDER;
+    if (bytes == NULL || kernel->terminal == NULL) return false;
     ghostty_terminal_vt_write(kernel->terminal, bytes, length);
     bool failed = false;
     if (ghostty_terminal_get(kernel->terminal, GHOSTTY_TERMINAL_DATA_VT_PROCESSING_ERROR, &failed) != GHOSTTY_SUCCESS ||
         failed) {
         release(kernel);
-        return KERNEL_REJECTED;
+        return false;
     }
-    kernel->next_sequence++;
-    return KERNEL_OK;
+    return true;
 }
 
 typedef struct {
@@ -382,14 +369,13 @@ static GhosttyResult grapheme(GhosttyRenderStateRowCells cells, Output *output, 
     return result;
 }
 
-// The bytes that were written, or below zero why there is no frame: a result, or the bytes that it needs.
+// The bytes that were written, zero when there is no frame, or below zero the bytes that it needs.
 NATIVE(jint, Frame, jlong handle, jobject buffer, jboolean whole) {
     Kernel *kernel = kernel_of(handle);
     Output frame = {0};
     Output *output = &frame;
     output->capacity = direct(env, buffer, &output->start);
-    if (output->start == NULL) return -KERNEL_REJECTED;
-    if (!kernel->admitted) return -KERNEL_NOT_READY;
+    if (output->start == NULL || kernel->terminal == NULL) return 0;
     GhosttyRenderState render = kernel->render;
     const kodosi_terminal_colors_t look = kodosi_terminal_colors(kernel->light);
     GhosttyResult result = ghostty_render_state_update(render, kernel->terminal);
@@ -407,7 +393,7 @@ NATIVE(jint, Frame, jlong handle, jobject buffer, jboolean whole) {
     THEN(ghostty_render_state_get(render, GHOSTTY_RENDER_STATE_DATA_DIRTY, &dirty));
     THEN(ghostty_render_state_get(render, GHOSTTY_RENDER_STATE_DATA_IMAGE_PLACEMENTS_GENERATION, &placements));
     THEN(ghostty_terminal_get(kernel->terminal, GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING, &mouse_tracking));
-    if (result != GHOSTTY_SUCCESS) return -KERNEL_REJECTED;
+    if (result != GHOSTTY_SUCCESS) return 0;
     const bool every = whole || dirty == GHOSTTY_RENDER_STATE_DIRTY_FULL;
     uint8_t *header = reserve(output, FRAME_HEADER_BYTES);
     if (header != NULL) {
@@ -538,7 +524,7 @@ NATIVE(jint, Frame, jlong handle, jobject buffer, jboolean whole) {
         result = GHOSTTY_INVALID_VALUE;
     }
     if (result != GHOSTTY_SUCCESS) {
-        return -KERNEL_REJECTED;
+        return 0;
     }
     if (output->used > output->capacity) {
         return -(jint)output->used;
@@ -582,7 +568,7 @@ static GhosttyMods mods_of(jint modifiers) {
 NATIVE(jbyteArray, EncodeKey, jlong handle, jint key, jint modifiers, jstring text) {
     Kernel *kernel = kernel_of(handle);
     GhosttyKeyEvent event = NULL;
-    if (!kernel->admitted || ghostty_key_event_new(NULL, &event) != GHOSTTY_SUCCESS) return NULL;
+    if (kernel->terminal == NULL || ghostty_key_event_new(NULL, &event) != GHOSTTY_SUCCESS) return NULL;
     const char *utf8 = text != NULL ? (*env)->GetStringUTFChars(env, text, NULL) : NULL;
     ghostty_key_encoder_set_from_terminal(kernel->keys, kernel->terminal);
     ghostty_key_event_set_action(event, GHOSTTY_KEY_ACTION_PRESS);
@@ -606,7 +592,7 @@ NATIVE(jbyteArray, EncodePaste, jlong handle, jbyteArray text) {
     Kernel *kernel = kernel_of(handle);
     const size_t length = (size_t)(*env)->GetArrayLength(env, text);
     GhosttyTerminalModeConfig bracketed = {.mode = GHOSTTY_MODE_BRACKETED_PASTE, .value = false};
-    if (!kernel->admitted || length == 0 ||
+    if (kernel->terminal == NULL || length == 0 ||
         ghostty_terminal_get(kernel->terminal, GHOSTTY_TERMINAL_DATA_MODE, &bracketed) != GHOSTTY_SUCCESS) {
         return NULL;
     }
@@ -645,30 +631,24 @@ NATIVE(void, Destroy, jlong handle) {
     free(kernel);
 }
 
-NATIVE(jint, Resize, jlong handle, jlong at_sequence, jint rows, jint cols, jint cell_width, jint cell_height) {
+NATIVE(jboolean, Resize, jlong handle, jint rows, jint cols, jint cell_width, jint cell_height) {
     Kernel *kernel = kernel_of(handle);
-    if (rows <= 0 || cols <= 0 || rows > UINT16_MAX || cols > UINT16_MAX || cell_width < 0 || cell_height < 0) {
-        return KERNEL_REJECTED;
-    }
-    if (!kernel->admitted) return KERNEL_NOT_READY;
-    if ((uint64_t)at_sequence != kernel->next_sequence) return KERNEL_OUT_OF_ORDER;
-    return ghostty_terminal_resize(kernel->terminal, (uint16_t)cols, (uint16_t)rows, (uint32_t)cell_width,
-                                   (uint32_t)cell_height) == GHOSTTY_SUCCESS
-               ? KERNEL_OK
-               : KERNEL_REJECTED;
+    return kernel->terminal != NULL &&
+           ghostty_terminal_resize(kernel->terminal, (uint16_t)cols, (uint16_t)rows, (uint32_t)cell_width,
+                                   (uint32_t)cell_height) == GHOSTTY_SUCCESS;
 }
 
 NATIVE(void, Look, jlong handle, jboolean light) {
     Kernel *kernel = kernel_of(handle);
     kernel->light = light;
     memset(&kernel->legible, 0, sizeof(kernel->legible));
-    if (kernel->admitted) configure(kernel->terminal, light);
+    if (kernel->terminal != NULL) configure(kernel->terminal, light);
 }
 
 // True when the screen moved.
 NATIVE(jboolean, Scroll, jlong handle, jint rows) {
     Kernel *kernel = kernel_of(handle);
-    if (!kernel->admitted) return false;
+    if (kernel->terminal == NULL) return false;
     GhosttyTerminalScrollbar before = {0};
     GhosttyTerminalScrollbar after = {0};
     GhosttyTerminalScrollViewport move = {0};
@@ -681,7 +661,7 @@ NATIVE(jboolean, Scroll, jlong handle, jint rows) {
 }
 
 static GhosttyResult viewport_ref(Kernel *kernel, jint column, jint row, GhosttyGridRef *ref) {
-    if (!kernel->admitted || column < 0 || column > UINT16_MAX || row < 0) {
+    if (kernel->terminal == NULL || column < 0 || column > UINT16_MAX || row < 0) {
         return GHOSTTY_INVALID_VALUE;
     }
     GhosttyPoint point = {.tag = GHOSTTY_POINT_TAG_VIEWPORT};
@@ -736,7 +716,7 @@ static void extend_selection(Kernel *kernel, GhosttyGridRef to, GhosttySelection
 
 NATIVE(void, Select, jlong handle, jint column, jint row, jboolean word) {
     Kernel *kernel = kernel_of(handle);
-    if (kernel->admitted) {
+    if (kernel->terminal != NULL) {
         GhosttySelection selection = {0};
         GhosttyResult result = GHOSTTY_NO_VALUE;
         if (column == -2) {
@@ -768,7 +748,7 @@ NATIVE(jbyteArray, Selected, jlong handle) {
     const bool unwrap = true;
     size_t length = 0;
     jbyteArray result = NULL;
-    if (kernel->admitted &&
+    if (kernel->terminal != NULL &&
         ghostty_terminal_get(kernel->terminal, GHOSTTY_TERMINAL_DATA_SELECTION, &selection) == GHOSTTY_SUCCESS &&
         ghostty_formatter_terminal_new(NULL, &formatter, kernel->terminal) == GHOSTTY_SUCCESS &&
         ghostty_formatter_set(formatter, GHOSTTY_FORMATTER_OPT_UNWRAP, &unwrap) == GHOSTTY_SUCCESS &&
@@ -793,7 +773,7 @@ NATIVE(jbyteArray, Mouse, jlong handle, jint action, jfloat x, jfloat y, jint wi
     Kernel *kernel = kernel_of(handle);
     GhosttyMouseEvent event = NULL;
     jbyteArray result = NULL;
-    if (kernel->admitted && ghostty_mouse_event_new(NULL, &event) == GHOSTTY_SUCCESS) {
+    if (kernel->terminal != NULL && ghostty_mouse_event_new(NULL, &event) == GHOSTTY_SUCCESS) {
         GhosttyMouseEncoder encoder = kernel->mouse;
         ghostty_mouse_encoder_set_from_terminal(encoder, kernel->terminal);
         GhosttyMouseEncoderSize size = {.size = sizeof(size), .screen_width = (uint32_t)width,
@@ -851,7 +831,7 @@ NATIVE(jlong, Tick, jlong handle, jlong now) {
     GhosttyKittyGraphics graphics = NULL;
     uint64_t next = 0;
     jlong result = -1;
-    if (kernel->admitted &&
+    if (kernel->terminal != NULL &&
         ghostty_terminal_get(kernel->terminal, GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS, &graphics) == GHOSTTY_SUCCESS &&
         ghostty_kitty_graphics_animation_tick(graphics, (uint64_t)now, &next) == GHOSTTY_SUCCESS) {
         result = next > (uint64_t)now ? (jlong)(next - (uint64_t)now) : 0;
@@ -866,7 +846,7 @@ NATIVE(jlongArray, Images, jlong handle) {
     jlong *placements = NULL;
     size_t count = 0;
     size_t capacity = 0;
-    if (kernel->admitted &&
+    if (kernel->terminal != NULL &&
         ghostty_terminal_get(kernel->terminal, GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS, &graphics) == GHOSTTY_SUCCESS &&
         ghostty_render_state_image_iterator_new(NULL, &iterator) == GHOSTTY_SUCCESS &&
         ghostty_render_state_get(kernel->render, GHOSTTY_RENDER_STATE_DATA_IMAGE_ITERATOR, &iterator) == GHOSTTY_SUCCESS) {
@@ -926,7 +906,7 @@ NATIVE(jobject, Image, jlong handle, jlong id, jlong expected_generation, jlong 
     GhosttyString pixels = {0};
     GhosttyKittyImageFormat format;
     jobject bitmap = NULL;
-    if (!kernel->admitted ||
+    if (kernel->terminal == NULL ||
         ghostty_terminal_get(kernel->terminal, GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS, &graphics) != GHOSTTY_SUCCESS ||
         (image = ghostty_kitty_graphics_image(graphics, (uint32_t)id)) == NULL ||
         ghostty_kitty_graphics_image_get(image, GHOSTTY_KITTY_GRAPHICS_IMAGE_DATA_GENERATION, &generation) !=

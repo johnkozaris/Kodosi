@@ -5,7 +5,7 @@ import android.view.KeyEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.kodosi.mobile.BuildConfig.KODOSI_FFI_OK
-import com.kodosi.mobile.BuildConfig.KODOSI_FFI_STALE_SUBSCRIPTION
+import com.kodosi.mobile.BuildConfig.KODOSI_FFI_STALE
 import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.RuntimeEvent
 import com.kodosi.mobile.runtime.RuntimeJson
@@ -41,13 +41,13 @@ class TerminalConnectionTest {
     fun aRejectedInputInvalidatesTheLinkBeforeLaterKeystrokes() = runBlocking {
         Fixture().use { fixture ->
             val link = withTimeout(5_000) { fixture.runtime.connections.receive() }
-            fixture.runtime.inputResult = KODOSI_FFI_STALE_SUBSCRIPTION
+            fixture.runtime.inputResult = KODOSI_FFI_STALE
             assertTrue(fixture.connection.send("first".encodeToByteArray()))
             assertTrue(fixture.connection.send("\r".encodeToByteArray()))
             assertEquals(KODOSI_FFI_OK, install(link))
             fixture.runtime.succeed(link)
             withTimeout(5_000) { fixture.connection.state.first { it is TerminalConnection.State.Failed } }
-            assertEquals(KODOSI_FFI_STALE_SUBSCRIPTION, install(link))
+            assertEquals(KODOSI_FFI_STALE, install(link))
             assertArrayEquals("first".encodeToByteArray(), fixture.runtime.inputs.tryReceive().getOrThrow())
             assertTrue(fixture.runtime.inputs.tryReceive().isFailure)
         }
@@ -81,7 +81,7 @@ class TerminalConnectionTest {
                 fixture.connection.close()
 
                 fixture.runtime.succeed(link)
-                assertEquals(KODOSI_FFI_STALE_SUBSCRIPTION, install(link))
+                assertEquals(KODOSI_FFI_STALE, install(link))
                 withTimeout(5_000) { fixture.scope.coroutineContext[Job]!!.children.toList().joinAll() }
                 assertTrue(fixture.runtime.inputs.tryReceive().isFailure)
             }
@@ -150,7 +150,7 @@ class TerminalConnectionTest {
 
             fixture.store.watch("fixture", false)
             fixture.connection.park()
-            assertEquals(KODOSI_FFI_STALE_SUBSCRIPTION, install(first))
+            assertEquals(KODOSI_FFI_STALE, install(first))
         }
     }
 
@@ -200,7 +200,7 @@ class TerminalConnectionTest {
             assertFalse(fixture.connection.send("1\r".encodeToByteArray()))
             assertFalse(fixture.connection.paste(held))
             val bracketed = "\u001b[?2004h".encodeToByteArray()
-            second.onData(7, ByteBuffer.allocateDirect(bracketed.size).put(bracketed).apply { flip() })
+            second.onData(ByteBuffer.allocateDirect(bracketed.size).put(bracketed).apply { flip() })
             held.reviewing = true
             held.words.edit { append("\r") }
             assertFalse(fixture.connection.paste(held))
@@ -229,7 +229,7 @@ class TerminalConnectionTest {
             val held = requireNotNull(connection.interrupted.value)
             assertTrue(fixture.runtime.inputs.tryReceive().isFailure)
             held.reviewing = true
-            fixture.runtime.inputResult = KODOSI_FFI_STALE_SUBSCRIPTION
+            fixture.runtime.inputResult = KODOSI_FFI_STALE
             assertFalse(withTimeout(5_000) { connection.paste(held) })
             assertArrayEquals(text.encodeToByteArray(), fixture.runtime.inputs.tryReceive().getOrThrow())
             assertEquals(text, held.words.text.toString())
@@ -390,12 +390,12 @@ class TerminalConnectionTest {
             return KODOSI_FFI_OK
         }
 
-        override fun disconnect(sessionId: String, link: TerminalLink) {
+        override fun disconnect(link: TerminalLink) {
             if (connected === link) connected = null
         }
 
-        override fun input(sessionId: String, incarnationId: String, link: TerminalLink, bytes: ByteArray): Int {
-            if (connected !== link) return KODOSI_FFI_STALE_SUBSCRIPTION
+        override fun input(link: TerminalLink, bytes: ByteArray): Int {
+            if (connected !== link) return KODOSI_FFI_STALE
             inputs.trySend(bytes.copyOf())
             return inputResult
         }
@@ -406,5 +406,5 @@ private fun install(link: TerminalLink): Int {
     val context = InstrumentationRegistry.getInstrumentation().context
     val bytes = context.assets.open("visual-checkpoint.snapshot").use { it.readBytes() }
     val checkpoint = ByteBuffer.allocateDirect(bytes.size).put(bytes).apply { flip() }
-    return link.onCheckpoint(7, 2, 8, false, checkpoint)
+    return link.onCheckpoint(2, 8, false, checkpoint)
 }

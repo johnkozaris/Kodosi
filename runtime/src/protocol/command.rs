@@ -3,7 +3,7 @@
 use super::{
     AppLifecycle, BrowserCopyScope, ChatDraft, DraftPlace, KeepAwake, ListenSide, ListenWord,
     MeetingAction, MeetingReport, MeetingTarget, Presence, PushEnvironment, PushPlatform,
-    ResizeIdentity, SignInBrowser, StartSize, WakeDetails, area, check, parse_id,
+    SignInBrowser, StartSize, WakeDetails, area, check, parse_id,
 };
 use crate::agents::{Agent, AgentChoiceChange, AgentStart, AgentsLook};
 use crate::dosi::{DosiContext, MAX_ANSWER_BYTES, MAX_OPTION_BYTES, MAX_QUESTION_BYTES};
@@ -1005,35 +1005,33 @@ pub enum Command {
         #[serde(default)]
         cue: bool,
     },
+    /// The size that a view of the terminal wants. `view` is the number that the app gave it.
     #[serde(rename = "session.resize")]
-    #[request_in(identity)]
     Resize {
+        request_id: String,
         session_id: String,
-        #[serde(flatten)]
-        #[check]
-        identity: ResizeIdentity,
+        expected_runtime_incarnation_id: String,
+        view: u64,
+        cols: u16,
+        rows: u16,
+        cell_width_pixels: u32,
+        cell_height_pixels: u32,
     },
     #[serde(rename = "session.focus")]
     Focus {
         request_id: String,
         session_id: String,
         expected_runtime_incarnation_id: String,
-        #[check(id)]
-        subscription_id: String,
-        #[check(not_zero)]
-        subscription_generation: u64,
+        view: u64,
         #[serde(default)]
         returning: bool,
     },
     #[serde(rename = "session.blur")]
     Blur {
+        request_id: String,
         session_id: String,
         expected_runtime_incarnation_id: String,
-        #[check(id)]
-        subscription_id: String,
-        #[check(not_zero)]
-        subscription_generation: u64,
-        request_id: String,
+        view: u64,
     },
 }
 

@@ -44,20 +44,15 @@ int32_t kodosi_send_command(void*, const uint8_t* bytes, uintptr_t size)
         = QByteArray(reinterpret_cast<const char*>(bytes), static_cast<qsizetype>(size));
     return KODOSI_FFI_OK;
 }
-int32_t kodosi_terminal_input(
-    void*, const char*, const char*, const char*, uint64_t, const uint8_t*, uintptr_t)
+int32_t kodosi_terminal_input(void*, uint64_t, const uint8_t*, uintptr_t)
 {
     return KODOSI_FFI_RUNTIME_STOPPED;
 }
-int32_t kodosi_terminal_connect(void*, const char*, const char*, uint64_t)
+int32_t kodosi_terminal_connect(void*, const char*, uint64_t)
 {
     return KODOSI_FFI_RUNTIME_STOPPED;
 }
-int32_t kodosi_terminal_refresh(void*, const char*, const char*, uint64_t)
-{
-    return KODOSI_FFI_RUNTIME_STOPPED;
-}
-int32_t kodosi_terminal_disconnect(void*, const char*, const char*, uint64_t)
+int32_t kodosi_terminal_disconnect(void*, uint64_t)
 {
     return KODOSI_FFI_RUNTIME_STOPPED;
 }

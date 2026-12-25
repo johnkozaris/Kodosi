@@ -59,15 +59,12 @@ public final class SessionStore {
     /// Runs for each list in which no session is missing.
     @ObservationIgnored public var completed: (_ sessions: [RuntimeSession]) -> Void = { _ in }
 
-    public init(
-        commands: CommandSink, runtime: RuntimeHandle, style: @escaping @MainActor (TerminalLook) -> TerminalStyle,
-        beep: @escaping @MainActor () -> Void = {},
-    ) {
+    public init(commands: CommandSink, runtime: RuntimeHandle, style: @escaping @MainActor (TerminalLook) -> TerminalStyle) {
         self.commands = commands
         links = PipeLinks(commands: commands, videoPipes: runtime.videoPipes)
         canvas = CanvasStore(commands: commands, links: links)
         chats = ChatStore(commands: commands, links: links)
-        live = LiveTerminals(runtime: runtime, commands: commands, style: style, beep: beep)
+        live = LiveTerminals(runtime: runtime, commands: commands, style: style)
     }
 
     public func reset() {

@@ -56,8 +56,6 @@ struct Welcome {
     #[serde(default)]
     terminals: usize,
     #[serde(default)]
-    terminal: Option<TerminalWelcome>,
-    #[serde(default)]
     refusal: Option<Refusal>,
 }
 
@@ -106,11 +104,6 @@ impl Refusal {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct TerminalWelcome {
-    incarnation_id: Uuid,
-}
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
 enum ClientRequest {

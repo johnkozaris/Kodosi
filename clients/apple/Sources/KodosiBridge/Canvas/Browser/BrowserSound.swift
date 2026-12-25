@@ -160,7 +160,7 @@ final class BrowserSound: @unchecked Sendable {
         #endif
 
         init?() {
-            guard let format = AVAudioFormat(standardFormatWithSampleRate: 48000, channels: 2) else { return nil }
+            guard let format = AVAudioFormat(standardFormatWithSampleRate: SoundRate.page, channels: 2) else { return nil }
             self.format = format
             #if os(iOS)
                 let session = AVAudioSession.sharedInstance()

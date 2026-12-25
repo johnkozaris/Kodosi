@@ -106,7 +106,7 @@ struct SessionStage: View {
         }
         .onDisappear { controller.keyboard.terminalGone() }
         .padding(5)
-        .id(terminal.connection.subscription)
+        .id(terminal.connection.view)
     }
 
     private func notes(on session: RuntimeSession?) -> some View {

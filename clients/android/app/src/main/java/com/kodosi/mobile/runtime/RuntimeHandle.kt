@@ -5,7 +5,7 @@ import androidx.compose.ui.unit.IntSize
 import com.kodosi.mobile.BuildConfig.KODOSI_FFI_OK
 import com.kodosi.mobile.BuildConfig.KODOSI_FFI_RUNTIME_STOPPED
 import com.kodosi.mobile.BuildConfig.KODOSI_FFI_SESSION_NOT_FOUND
-import com.kodosi.mobile.BuildConfig.KODOSI_FFI_STALE_SUBSCRIPTION
+import com.kodosi.mobile.BuildConfig.KODOSI_FFI_STALE
 import com.kodosi.mobile.BuildConfig.KODOSI_TALK_HUSH
 import com.kodosi.mobile.BuildConfig.KODOSI_TALK_SENTENCE_END
 import com.kodosi.mobile.BuildConfig.KODOSI_TALK_SOUND
@@ -19,31 +19,30 @@ import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
-interface TerminalLink {
-    val subscriptionId: String
-    val generation: Long
+/** A view of a terminal, as the runtime talks with it. */
+abstract class TerminalLink {
+    /** The number that the runtime knows it by. */
+    val view: Long = views.incrementAndGet()
 
-    fun onData(sequence: Long, bytes: ByteBuffer)
+    abstract fun onData(bytes: ByteBuffer)
 
-    fun onControl(json: ByteArray)
+    abstract fun onControl(json: ByteArray)
 
-    fun onCheckpoint(nextSequence: Long, rows: Int, cols: Int, console: Boolean, snapshot: ByteBuffer): Int
+    abstract fun onCheckpoint(rows: Int, cols: Int, console: Boolean, snapshot: ByteBuffer): Int
 
-    fun onConnectResult(result: Int)
+    abstract fun onConnectResult(result: Int)
 
-    companion object {
-        private val generations = AtomicLong()
-
-        fun nextGeneration(): Long = generations.incrementAndGet()
+    private companion object {
+        val views = AtomicLong()
     }
 }
 
 interface TerminalRuntime {
     fun connect(sessionId: String, link: TerminalLink): Int
 
-    fun disconnect(sessionId: String, link: TerminalLink)
+    fun disconnect(link: TerminalLink)
 
-    fun input(sessionId: String, incarnationId: String, link: TerminalLink, bytes: ByteArray): Int
+    fun input(link: TerminalLink, bytes: ByteArray): Int
 }
 
 /**
@@ -66,7 +65,7 @@ class RuntimeHandle(private val video: VideoPipes) : TerminalRuntime {
 
     @Volatile
     internal var talkSpeaker: TalkPlayback? = null
-    private val links = ConcurrentHashMap<String, TerminalLink>()
+    private val links = ConcurrentHashMap<Long, TerminalLink>()
 
     fun start(context: Context, language: String): Start {
         if (!NativeRuntime.matches()) return Start.Incompatible
@@ -91,27 +90,20 @@ class RuntimeHandle(private val video: VideoPipes) : TerminalRuntime {
     fun send(json: ByteArray): Int? = handle.takeIf { it != 0L }?.let { NativeRuntime.sendCommand(it, json) }
 
     override fun connect(sessionId: String, link: TerminalLink): Int {
-        links[sessionId] = link
+        links[link.view] = link
         val current = handle.takeIf { it != 0L } ?: return KODOSI_FFI_RUNTIME_STOPPED
-        return NativeRuntime.terminalConnect(current, sessionId, link.subscriptionId, link.generation)
+        return NativeRuntime.terminalConnect(current, sessionId, link.view)
     }
 
-    override fun disconnect(sessionId: String, link: TerminalLink) {
-        links.remove(sessionId, link)
+    override fun disconnect(link: TerminalLink) {
+        links.remove(link.view)
         val current = handle.takeIf { it != 0L } ?: return
-        NativeRuntime.terminalDisconnect(current, sessionId, link.subscriptionId, link.generation)
+        NativeRuntime.terminalDisconnect(current, link.view)
     }
 
-    override fun input(sessionId: String, incarnationId: String, link: TerminalLink, bytes: ByteArray): Int {
+    override fun input(link: TerminalLink, bytes: ByteArray): Int {
         val current = handle.takeIf { it != 0L } ?: return KODOSI_FFI_RUNTIME_STOPPED
-        return NativeRuntime.terminalInput(
-            current,
-            sessionId,
-            incarnationId,
-            link.subscriptionId,
-            link.generation,
-            bytes
-        )
+        return NativeRuntime.terminalInput(current, link.view, bytes)
     }
 
     fun watchVideo(pipe: String) = video(pipe, "watch", NativeRuntime::videoWatch)
@@ -126,34 +118,22 @@ class RuntimeHandle(private val video: VideoPipes) : TerminalRuntime {
         if (result != KODOSI_FFI_OK && result != KODOSI_FFI_SESSION_NOT_FOUND) RuntimeEventFaults.video(act, result)
     }
 
-    private fun link(sessionId: String, subscriptionId: String, generation: Long): TerminalLink? =
-        links[sessionId]?.takeIf { it.subscriptionId == subscriptionId && it.generation == generation }
-
     fun onEvent(json: ByteArray) = events.push(json)
 
-    fun onTerminalData(sessionId: String, subscriptionId: String, generation: Long, sequence: Long, bytes: ByteBuffer) {
-        link(sessionId, subscriptionId, generation)?.onData(sequence, bytes)
+    fun onTerminalData(view: Long, bytes: ByteBuffer) {
+        links[view]?.onData(bytes)
     }
 
-    fun onTerminalControl(sessionId: String, subscriptionId: String, generation: Long, json: ByteArray) {
-        link(sessionId, subscriptionId, generation)?.onControl(json)
+    fun onTerminalControl(view: Long, json: ByteArray) {
+        links[view]?.onControl(json)
     }
 
-    fun onTerminalConnectResult(sessionId: String, subscriptionId: String, generation: Long, result: Int) {
-        link(sessionId, subscriptionId, generation)?.onConnectResult(result)
+    fun onTerminalConnectResult(view: Long, result: Int) {
+        links[view]?.onConnectResult(result)
     }
 
-    fun onTerminalCheckpoint(
-        sessionId: String,
-        subscriptionId: String,
-        generation: Long,
-        nextSequence: Long,
-        rows: Int,
-        cols: Int,
-        console: Boolean,
-        snapshot: ByteBuffer
-    ): Int = link(sessionId, subscriptionId, generation)?.onCheckpoint(nextSequence, rows, cols, console, snapshot)
-        ?: KODOSI_FFI_STALE_SUBSCRIPTION
+    fun onTerminalCheckpoint(view: Long, rows: Int, cols: Int, console: Boolean, snapshot: ByteBuffer): Int =
+        links[view]?.onCheckpoint(rows, cols, console, snapshot) ?: KODOSI_FFI_STALE
 
     fun onVideoFrame(
         pipe: String,

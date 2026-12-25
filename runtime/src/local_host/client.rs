@@ -133,22 +133,14 @@ pub async fn wait_until_stopped(root: &Path) -> Result<()> {
 pub struct TerminalClient {
     pub reader: FrameReader<ReadHalf>,
     pub writer: WriteHalf,
-    pub incarnation_id: Uuid,
 }
 
 impl TerminalClient {
     pub async fn connect(root: &Path, session: Uuid, client: ClientKind) -> Result<Self> {
-        let (stream, welcome) = connect(root, Some(session), None, client).await?;
-        let terminal = welcome
-            .terminal
-            .ok_or_else(|| Error::Invalid("the host did not name the terminal".into()))?;
+        let (stream, _) = connect(root, Some(session), None, client).await?;
         let (reader, writer) = tokio::io::split(stream);
         let reader = FrameReader::up_to(TERMINAL_FRAME_MAX, reader);
-        Ok(Self {
-            reader,
-            writer,
-            incarnation_id: terminal.incarnation_id,
-        })
+        Ok(Self { reader, writer })
     }
 }
 

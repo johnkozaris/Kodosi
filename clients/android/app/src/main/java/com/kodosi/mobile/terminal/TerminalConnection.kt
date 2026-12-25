@@ -2,13 +2,12 @@ package com.kodosi.mobile.terminal
 
 import com.kodosi.mobile.BuildConfig.KODOSI_FFI_OK
 import com.kodosi.mobile.BuildConfig.KODOSI_FFI_PAYLOAD_TOO_LARGE
-import com.kodosi.mobile.BuildConfig.KODOSI_FFI_STALE_SUBSCRIPTION
+import com.kodosi.mobile.BuildConfig.KODOSI_FFI_STALE
 import com.kodosi.mobile.BuildConfig.KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED
 import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.TerminalLink
 import com.kodosi.mobile.runtime.TerminalRuntime
-import com.kodosi.mobile.runtime.UuidV7
 import com.kodosi.mobile.runtime.Words
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.runtime.number
@@ -269,10 +268,9 @@ class TerminalConnection(
     }
 
     private fun connect(session: RuntimeSession) {
-        val next = Link(UuidV7.generate(), TerminalLink.nextGeneration(), session.incarnationId)
+        val next = Link(session.incarnationId)
         link = next
         terminal = Terminal(session)
-        focus.reset()
         size.forget()
         state.value = State.Connecting
         val result = runtime.connect(sessionId, next)
@@ -280,11 +278,12 @@ class TerminalConnection(
     }
 
     private fun leave(current: Link) {
-        giveKeyboard()
+        clipboardRequest = null
+        focus.reset()
         current.active = false
         typing.end()
         current.live.complete(false)
-        runtime.disconnect(sessionId, current)
+        runtime.disconnect(current)
         link = null
         size.stop()
         showsKeptScreen.value = holdsScreen
@@ -301,7 +300,7 @@ class TerminalConnection(
         focus.give()
     }
 
-    private fun askSize(size: Viewport, surface: Long): Boolean {
+    private fun askSize(size: Viewport): Boolean {
         val current = link ?: return false
         if (!focus.held || store.session(sessionId)?.canControl != true) return false
         current.tell(
@@ -309,11 +308,8 @@ class TerminalConnection(
             fields(
                 "cols" to size.cols,
                 "rows" to size.rows,
-                "widthPixels" to size.cols * size.cellWidth,
-                "heightPixels" to size.rows * size.cellHeight,
                 "cellWidthPixels" to size.cellWidth,
-                "cellHeightPixels" to size.cellHeight,
-                "surfaceGeneration" to surface
+                "cellHeightPixels" to size.cellHeight
             )
         )
         return true
@@ -332,11 +328,8 @@ class TerminalConnection(
         }
     }
 
-    private inner class Link(
-        override val subscriptionId: String,
-        override val generation: Long,
-        private val incarnation: String
-    ) : TerminalLink,
+    private inner class Link(private val incarnation: String) :
+        TerminalLink(),
         TypingLink {
         val live = CompletableDeferred<Boolean>()
         private var checkpointInstalled = false
@@ -353,8 +346,7 @@ class TerminalConnection(
         fun tell(command: String, said: JsonObject): Boolean {
             val link = fields(
                 "sessionId" to sessionId,
-                "subscriptionId" to subscriptionId,
-                "subscriptionGeneration" to generation,
+                "view" to view,
                 "expectedRuntimeIncarnationId" to incarnation
             )
             return commands.send(command, link + said) == KODOSI_FFI_OK
@@ -365,7 +357,7 @@ class TerminalConnection(
         override fun takesKeys(): Boolean = link === this && active && commands.accountEpoch == accountEpoch && shown
 
         override fun input(bytes: ByteArray): Boolean {
-            when (runtime.input(sessionId, incarnation, this, bytes)) {
+            when (runtime.input(this, bytes)) {
                 KODOSI_FFI_OK -> return true
                 KODOSI_FFI_PAYLOAD_TOO_LARGE -> scope.launch { commands.onFailure(words.inputTooLarge) }
                 else -> fellBehind()
@@ -388,9 +380,9 @@ class TerminalConnection(
             live.complete(true)
         }
 
-        override fun onData(sequence: Long, bytes: ByteBuffer) {
+        override fun onData(bytes: ByteBuffer) {
             if (!active) return
-            if (kernel.write(bytes, sequence) == TerminalKernel.OK) {
+            if (kernel.write(bytes)) {
                 onChange()
             } else {
                 holdsScreen = false
@@ -414,22 +406,14 @@ class TerminalConnection(
         private fun resize(fields: JsonObject): Boolean {
             val rows = fields.number("rows") ?: return false
             val cols = fields.number("cols") ?: return false
-            val at = fields.number("atSequence") ?: return false
             val cellWidth = fields.number("cellWidthPixels") ?: 0
             val cellHeight = fields.number("cellHeightPixels") ?: 0
-            val resized = kernel.resize(at, rows.toInt(), cols.toInt(), cellWidth.toInt(), cellHeight.toInt())
-            return resized == TerminalKernel.OK
+            return kernel.resize(rows.toInt(), cols.toInt(), cellWidth.toInt(), cellHeight.toInt())
         }
 
-        override fun onCheckpoint(
-            nextSequence: Long,
-            rows: Int,
-            cols: Int,
-            console: Boolean,
-            snapshot: ByteBuffer
-        ): Int {
-            if (!active) return KODOSI_FFI_STALE_SUBSCRIPTION
-            if (kernel.install(snapshot, nextSequence, rows, cols, console) != TerminalKernel.OK) {
+        override fun onCheckpoint(rows: Int, cols: Int, console: Boolean, snapshot: ByteBuffer): Int {
+            if (!active) return KODOSI_FFI_STALE
+            if (!kernel.install(snapshot, rows, cols, console)) {
                 return KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED
             }
             holdsScreen = true

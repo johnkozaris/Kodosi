@@ -97,7 +97,6 @@ struct GhosttyTerminalKernel::Screen {
     bool pressing = false;
     TerminalImages images;
     TerminalClipboardOperations clipboard;
-    std::uint64_t nextSequence = 0;
     std::uint64_t viewportRevision = 1;
     std::uint64_t displayRevision = 0;
     Frame shown;
@@ -107,7 +106,7 @@ struct GhosttyTerminalKernel::Screen {
     /// What the terminal holds is not known any more. Only a new checkpoint helps.
     bool failed = false;
 
-    GhosttyResult restore(const TerminalCheckpoint& checkpoint, const TerminalKernelSettings& settings)
+    GhosttyResult restore(const TerminalSink::Checkpoint& checkpoint, const TerminalKernelSettings& settings)
     {
         const auto size = static_cast<std::size_t>(checkpoint.snapshot.size());
         const auto* bytes = reinterpret_cast<const std::uint8_t*>(checkpoint.snapshot.constData());
@@ -275,13 +274,12 @@ bool GhosttyTerminalKernel::ready() const
     return m_screen && !m_screen->failed;
 }
 
-GhosttyTerminalKernel::Result GhosttyTerminalKernel::installCheckpoint(const TerminalCheckpoint& checkpoint)
+GhosttyTerminalKernel::Result GhosttyTerminalKernel::installCheckpoint(const TerminalSink::Checkpoint& checkpoint)
 {
     const std::scoped_lock lock(m_mutex);
     auto screen = std::make_unique<Screen>();
     if (const auto result = screen->restore(checkpoint, m_settings); result != GHOSTTY_SUCCESS)
         return ghosttyFailed(u"terminal checkpoint", result);
-    screen->nextSequence = checkpoint.nextSequence;
     if (m_screen) {
         screen->viewportRevision = m_screen->viewportRevision + 1;
         screen->displayRevision = m_screen->displayRevision;
@@ -294,22 +292,19 @@ GhosttyTerminalKernel::Result GhosttyTerminalKernel::installCheckpoint(const Ter
     return frame;
 }
 
-std::expected<bool, Failure> GhosttyTerminalKernel::writeData(const TerminalData& data)
+std::expected<bool, Failure> GhosttyTerminalKernel::writeData(QByteArrayView bytes)
 {
     const std::scoped_lock lock(m_mutex);
     if (!ready())
         return needsCheckpoint();
-    if (data.sequence != m_screen->nextSequence)
-        return refused(Failure::Code::SequenceMismatch, u"The output of the terminal does not follow what came before."_s);
-    ghostty_terminal_vt_write(m_screen->terminal.get(), reinterpret_cast<const std::uint8_t*>(data.bytes.constData()),
-        static_cast<std::size_t>(data.bytes.size()));
+    ghostty_terminal_vt_write(m_screen->terminal.get(), reinterpret_cast<const std::uint8_t*>(bytes.data()),
+        static_cast<std::size_t>(bytes.size()));
     bool stopped = false;
     const auto status = ghostty_terminal_get(m_screen->terminal.get(), GHOSTTY_TERMINAL_DATA_VT_PROCESSING_ERROR, &stopped);
     if (status != GHOSTTY_SUCCESS || stopped)
         return m_screen->broken(u"terminal write", status);
     if (const auto result = m_screen->endExpiredHold(); result != GHOSTTY_SUCCESS)
         return m_screen->broken(u"render hold release", result);
-    ++m_screen->nextSequence;
     if (m_screen->holdUntil && !m_screen->held)
         return false;
     ++m_screen->viewportRevision;
@@ -330,13 +325,11 @@ TerminalClipboardOperations GhosttyTerminalKernel::takeClipboardOperations()
 }
 
 GhosttyTerminalKernel::Result GhosttyTerminalKernel::applyResize(
-    std::uint64_t atSequence, std::uint16_t rows, std::uint16_t columns, std::uint32_t cellWidth, std::uint32_t cellHeight)
+    std::uint16_t rows, std::uint16_t columns, std::uint32_t cellWidth, std::uint32_t cellHeight)
 {
     const std::scoped_lock lock(m_mutex);
     if (!ready())
         return needsCheckpoint();
-    if (rows == 0 || columns == 0 || atSequence != m_screen->nextSequence)
-        return refused(Failure::Code::SequenceMismatch, u"The size of the terminal does not follow what came before."_s);
     const auto terminal = m_screen->terminal.get();
     ghostty_selection_gesture_reset(m_screen->gesture.get(), terminal);
     m_screen->pressing = false;
@@ -583,12 +576,6 @@ GhosttyTerminalKernel::Result GhosttyTerminalKernel::configure(const TerminalKer
     if (const auto result = applySettings(m_screen->terminal.get(), settings); result != GHOSTTY_SUCCESS)
         return m_screen->broken(u"terminal settings", result);
     return settings.scrollbackLines == previous.scrollbackLines ? m_screen->repaint() : m_screen->moved();
-}
-
-std::optional<std::uint64_t> GhosttyTerminalKernel::nextSequence() const
-{
-    const std::scoped_lock lock(m_mutex);
-    return m_screen ? std::optional { m_screen->nextSequence } : std::nullopt;
 }
 
 bool GhosttyTerminalKernel::compressHistory()

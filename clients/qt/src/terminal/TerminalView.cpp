@@ -42,11 +42,6 @@ QFont terminalFont(const TerminalSettings& settings)
     return font;
 }
 
-template <typename... Handlers>
-struct Overloaded : Handlers... {
-    using Handlers::operator()...;
-};
-
 }
 
 TerminalView::TerminalView(QQuickItem* parent)
@@ -62,14 +57,14 @@ TerminalView::TerminalView(QQuickItem* parent)
     qmlAttachedPropertiesObject<QQuickAccessibleAttached>(this, true);
     m_historyCompressionTimer.setSingleShot(true);
     connect(&m_historyCompressionTimer, &QTimer::timeout, this, [this] {
-        if (m_terminal && m_terminal->kernel->compressHistory())
+        if (m_terminal && m_terminal->feed->kernel.compressHistory())
             m_historyCompressionTimer.start(0);
     });
     m_refreshTimer.setSingleShot(true);
     m_refreshTimer.setTimerType(Qt::PreciseTimer);
     connect(&m_refreshTimer, &QTimer::timeout, this, [this] {
         if (m_terminal)
-            show(m_terminal->kernel->refreshFrame());
+            show(m_terminal->feed->kernel.refreshFrame());
     });
     m_cursorBlinkTimer.setInterval(500);
     connect(&m_cursorBlinkTimer, &QTimer::timeout, this, [this] {
@@ -185,7 +180,7 @@ TerminalKernelSettings TerminalView::kernelSettings() const
 void TerminalView::configureKernel()
 {
     if (m_terminal)
-        show(m_terminal->kernel->configure(kernelSettings()));
+        show(m_terminal->feed->kernel.configure(kernelSettings()));
 }
 
 void TerminalView::setCanType(bool canType)
@@ -210,30 +205,14 @@ void TerminalView::setCanType(bool canType)
     emit canTypeChanged();
 }
 
-CommandSink::Sent TerminalView::attach(TerminalSessionRegistry& registry, TerminalChannel& runtime, const TerminalSubscription& subscription,
-    const QString& incarnationId, std::uint64_t surfaceGeneration)
+CommandSink::Sent TerminalView::attach(TerminalChannel& runtime, const QString& sessionId, const QString& incarnationId)
 {
     detach();
-    const TerminalSurfaceIdentity surface { .subscription = subscription, .surfaceGeneration = surfaceGeneration };
-    const auto terminal = std::make_shared<Attachment>(registry, runtime, surface, incarnationId);
-    const auto registered = registry.registerSurface(
-        surface,
-        [this, inbox = &terminal->inbox](TerminalEvent event) {
-            if (inbox->put(std::move(event)))
-                QMetaObject::invokeMethod(this, &TerminalView::takeEvents, Qt::QueuedConnection);
-        },
-        kernelSettings());
-    if (!registered)
-        return std::unexpected(Refusal {});
-    terminal->kernel = registered->kernel;
-    const auto connected = registered->requiresConnection ? runtime.connectTerminal(subscription)
-        : registered->requiresRefresh                     ? runtime.refreshTerminal(subscription)
-                                                          : TerminalChannel::Sent {};
-    if (!connected) {
-        (void)registry.unregisterSurface(surface);
+    auto feed = std::make_shared<TerminalFeed>(
+        kernelSettings(), [this] { QMetaObject::invokeMethod(this, &TerminalView::takeNews, Qt::QueuedConnection); });
+    if (const auto connected = runtime.connectTerminal(sessionId, feed); !connected)
         return connected;
-    }
-    m_terminal = terminal;
+    m_terminal = std::make_shared<Attachment>(runtime, sessionId, incarnationId, std::move(feed));
     catchUpLater();
     return {};
 }
@@ -243,10 +222,8 @@ void TerminalView::detach()
     const auto terminal = std::exchange(m_terminal, nullptr);
     if (!terminal)
         return;
-    if (terminal->focused && terminal->runtime.isRunning())
-        sendFocus(*terminal, false);
-    if (terminal->registry.unregisterSurface(terminal->surface) && terminal->runtime.isRunning())
-        (void)terminal->runtime.disconnectTerminal(terminal->surface.subscription);
+    terminal->feed->leave();
+    terminal->runtime.disconnectTerminal(terminal->feed->view);
     m_catchUp.stop();
     m_wheelRest = 0;
     m_clipboardRead.reset();
@@ -255,43 +232,32 @@ void TerminalView::detach()
     forgetRaster();
 }
 
-void TerminalView::takeEvents()
+void TerminalView::takeNews()
 {
     const auto terminal = m_terminal;
     if (!terminal)
         return;
-    auto told = terminal->inbox.take(!m_frame || onScreen());
-    if (told.overflowed)
-        return fallBehind(u"what it waits for does not fit any more"_s);
-    if (told.frame)
-        show(told.frame);
-    if (told.output)
-        show(terminal->kernel->latestFrame());
-    for (auto& event : told.events) {
-        if (m_terminal != terminal)
-            return;
-        std::visit(
-            Overloaded {
-                [this](GhosttyTerminalKernel::Failure& failure) { fallBehind(failure.message); },
-                [&](TerminalConnected& connected) {
-                    emit connectionCompleted(connected.result);
-                    if (connected.result != KODOSI_FFI_OK || m_terminal != terminal)
-                        return;
-                    tellFocus(!m_focusMovedHere);
-                    catchUpLater();
-                },
-                [&](TerminalResizeOutcome& outcome) {
-                    if (outcome.requestId == terminal->sizeRequest && !outcome.applied)
-                        terminal->grid.reset();
-                },
-                [this](TerminalClipboardOperations& operations) { applyClipboard(operations); },
-                [this](TerminalClosed& closed) {
-                    detach();
-                    emit terminalClosed(closed.reason);
-                },
-                [](auto&) { },
-            },
-            event);
+    const auto news = terminal->feed->take(!m_frame || onScreen());
+    if (news.failure)
+        return fallBehind(*news.failure);
+    if (news.frame)
+        show(news.frame);
+    if (news.output && !show(terminal->feed->kernel.latestFrame()))
+        return;
+    applyClipboard(news.clipboard);
+    if (!news.refusedSize.isEmpty() && news.refusedSize == terminal->sizeRequest)
+        terminal->grid.reset();
+    if (news.connected)
+        emit connectionCompleted(*news.connected);
+    if (m_terminal != terminal)
+        return;
+    if (news.connected == KODOSI_FFI_OK) {
+        tellFocus(!m_focusMovedHere);
+        catchUpLater();
+    }
+    if (news.closed) {
+        detach();
+        emit terminalClosed(*news.closed);
     }
 }
 
@@ -348,7 +314,7 @@ void TerminalView::fallBehind(const QString& why)
 {
     qWarning().noquote() << "A view lets its terminal go:" << why;
     detach();
-    emit fellBehind();
+    emit terminalClosed(CommandSink::words(KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED));
 }
 
 void TerminalView::refuse(const GhosttyTerminalKernel::Failure& failure)
@@ -403,7 +369,7 @@ bool TerminalView::interactionAvailable() const
 
 void TerminalView::synchronizeInteraction()
 {
-    takeEvents();
+    takeNews();
     if (!interactionAvailable())
         endInteraction();
     updateBlinkTimer();
@@ -478,60 +444,42 @@ void TerminalView::catchUpLater()
 /// The person is at this terminal, or no longer. The one that they use last decides its size on every device.
 void TerminalView::tellFocus(bool returning)
 {
-    if (!m_terminal || !m_terminal->runtime.isRunning())
+    if (!m_terminal)
         return;
     const bool focused = hasActiveFocus() && m_canType && interactionAvailable();
     m_terminal->returning = focused && returning;
-    if (focused != m_terminal->focused)
-        sendFocus(*m_terminal, focused);
-}
-
-void TerminalView::sendFocus(Attachment& terminal, bool focused)
-{
-    const auto& subscription = terminal.surface.subscription;
-    QJsonObject fields { { u"requestId"_s, CommandSink::newId() }, { u"sessionId"_s, subscription.sessionId },
-        { u"expectedRuntimeIncarnationId"_s, terminal.incarnationId }, { u"subscriptionId"_s, subscription.subscriptionId },
-        { u"subscriptionGeneration"_s, static_cast<qint64>(subscription.generation) } };
-    if (terminal.returning && focused)
-        fields.insert("returning"_L1, true);
-    if (const auto sent = terminal.runtime.send(focused ? "session.focus"_L1 : "session.blur"_L1, fields)) {
-        terminal.focused = focused;
+    if (focused == m_terminal->focused)
+        return;
+    const auto fields = m_terminal->returning ? QJsonObject { { u"returning"_s, true } } : QJsonObject {};
+    if (tell(focused ? "session.focus"_L1 : "session.blur"_L1, fields)) {
+        m_terminal->focused = focused;
         m_focusMovedHere = false;
-    } else {
-        notTaken(sent.error());
     }
 }
 
 void TerminalView::tellSize()
 {
     const auto cell = terminalCellSize();
-    if (!m_frame || !m_terminal->runtime.isRunning() || !m_canType || !interactionAvailable() || size().isEmpty() || cell.isEmpty())
+    if (!m_frame || !m_canType || !interactionAvailable() || size().isEmpty() || cell.isEmpty())
         return;
     const auto grid = gridOfView(size(), cell, devicePixelRatio());
     if (m_terminal->grid == grid)
         return;
-    const auto& [subscription, surfaceGeneration] = m_terminal->surface;
     const auto request = CommandSink::newId();
-    const QJsonObject fields { { u"requestId"_s, request }, { u"sessionId"_s, subscription.sessionId },
-        { u"expectedRuntimeIncarnationId"_s, m_terminal->incarnationId }, { u"subscriptionId"_s, subscription.subscriptionId },
-        { u"subscriptionGeneration"_s, static_cast<qint64>(subscription.generation) },
-        { u"surfaceGeneration"_s, static_cast<qint64>(surfaceGeneration) }, { u"cols"_s, grid.columns }, { u"rows"_s, grid.rows },
-        { u"widthPixels"_s, qint64 { grid.columns } * grid.cellWidthPixels },
-        { u"heightPixels"_s, qint64 { grid.rows } * grid.cellHeightPixels }, { u"cellWidthPixels"_s, qint64 { grid.cellWidthPixels } },
-        { u"cellHeightPixels"_s, qint64 { grid.cellHeightPixels } } };
-    if (const auto sent = m_terminal->runtime.send("session.resize"_L1, fields)) {
+    const QJsonObject fields { { u"requestId"_s, request }, { u"cols"_s, grid.columns }, { u"rows"_s, grid.rows },
+        { u"cellWidthPixels"_s, qint64 { grid.cellWidthPixels } }, { u"cellHeightPixels"_s, qint64 { grid.cellHeightPixels } } };
+    if (tell("session.resize"_L1, fields)) {
         m_terminal->grid = grid;
         m_terminal->sizeRequest = request;
-    } else {
-        notTaken(sent.error());
     }
 }
 
-/// A terminal that has no connection yet is told again as soon as it has one.
-void TerminalView::notTaken(const Refusal& refusal)
+bool TerminalView::tell(QLatin1StringView command, QJsonObject fields)
 {
-    if (refusal.code != KODOSI_FFI_SESSION_NOT_FOUND)
-        emit operationError(refusal.message);
+    fields.insert("sessionId"_L1, m_terminal->sessionId);
+    fields.insert("expectedRuntimeIncarnationId"_L1, m_terminal->incarnationId);
+    fields.insert("view"_L1, static_cast<qint64>(m_terminal->feed->view));
+    return m_terminal->runtime.send(command, std::move(fields)).has_value();
 }
 
 }

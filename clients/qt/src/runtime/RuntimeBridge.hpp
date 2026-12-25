@@ -75,33 +75,27 @@ public:
     virtual void unwatch(const QString& pipe) = 0;
 };
 
-struct TerminalSubscription {
-    QString sessionId;
-    QString subscriptionId;
-    std::uint64_t generation;
+/// Takes what the runtime says of one view of a terminal, on the runtime's own threads.
+class TerminalSink {
+public:
+    struct Checkpoint {
+        std::uint16_t rows = 0;
+        std::uint16_t columns = 0;
+        bool console = false;
+        QByteArrayView snapshot;
+    };
+    virtual ~TerminalSink() = default;
+    /// The whole screen, in place of what was there. False when it cannot be shown.
+    [[nodiscard]] virtual bool restore(const Checkpoint& checkpoint) noexcept = 0;
+    virtual void data(QByteArrayView bytes) noexcept = 0;
+    virtual void control(QByteArrayView json) noexcept = 0;
+    virtual void connected(std::int32_t result) noexcept = 0;
 
-    bool operator==(const TerminalSubscription&) const = default;
-};
-struct TerminalData {
-    TerminalSubscription subscription;
-    std::uint64_t sequence;
-    QByteArray bytes;
-};
-struct TerminalControl {
-    TerminalSubscription subscription;
-    QByteArray json;
-};
-struct TerminalConnectResult {
-    TerminalSubscription subscription;
-    std::int32_t result;
-};
-struct TerminalCheckpoint {
-    TerminalSubscription subscription;
-    std::uint64_t nextSequence;
-    std::uint16_t rows;
-    std::uint16_t columns;
-    QByteArray snapshot;
-    bool console = false;
+    /// The number that the runtime knows the view by.
+    const std::uint64_t view = next();
+
+private:
+    [[nodiscard]] static std::uint64_t next();
 };
 
 /// What a terminal view asks of the runtime.
@@ -109,23 +103,10 @@ class TerminalChannel : public CommandSink {
 public:
     using CommandSink::CommandSink;
 
-    [[nodiscard]] virtual bool isRunning() const noexcept = 0;
-    [[nodiscard]] virtual Sent connectTerminal(const TerminalSubscription& subscription) = 0;
-    [[nodiscard]] virtual Sent refreshTerminal(const TerminalSubscription& subscription) = 0;
-    [[nodiscard]] virtual Sent disconnectTerminal(const TerminalSubscription& subscription) = 0;
-    [[nodiscard]] virtual Sent sendTerminalInput(const TerminalSubscription& subscription,
-        const QString& expectedRuntimeIncarnationId, QByteArrayView bytes)
-        = 0;
-};
-
-class TerminalEventSink {
-public:
-    virtual ~TerminalEventSink() = default;
-    virtual void receiveData(TerminalData data) noexcept = 0;
-    virtual void receiveControl(TerminalControl control) noexcept = 0;
-    virtual void receiveConnectResult(TerminalConnectResult result) noexcept = 0;
-
-    [[nodiscard]] virtual bool installCheckpoint(TerminalCheckpoint checkpoint) noexcept = 0;
+    /// Shows a session's terminal in one more view.
+    [[nodiscard]] virtual Sent connectTerminal(const QString& sessionId, std::shared_ptr<TerminalSink> sink) = 0;
+    virtual void disconnectTerminal(std::uint64_t view) = 0;
+    [[nodiscard]] virtual Sent sendTerminalInput(std::uint64_t view, QByteArrayView bytes) = 0;
 };
 
 class RuntimeBridge : public TerminalChannel, public VideoWatcher {
@@ -134,12 +115,11 @@ public:
     using Started = std::expected<void, StartFailure>;
 
     explicit RuntimeBridge(QObject* parent = nullptr);
-    RuntimeBridge(TerminalEventSink& terminalSink, QObject* parent = nullptr);
     ~RuntimeBridge() override;
     RuntimeBridge(const RuntimeBridge&) = delete;
     RuntimeBridge& operator=(const RuntimeBridge&) = delete;
 
-    [[nodiscard]] bool isRunning() const noexcept override;
+    [[nodiscard]] bool isRunning() const noexcept;
     [[nodiscard]] bool hostForeground() const noexcept { return m_hostForeground; }
     virtual void startAsync(std::function<void(Started)> completion);
     virtual void stop() noexcept;
@@ -147,32 +127,25 @@ public:
     virtual void stopHostAsync(StopPolicy policy, std::function<void(HostStop)> completion);
     void watch(const QString& pipe, std::shared_ptr<VideoSink> sink) override;
     void unwatch(const QString& pipe) override;
-    [[nodiscard]] Sent connectTerminal(const TerminalSubscription& subscription) override;
-    [[nodiscard]] Sent refreshTerminal(const TerminalSubscription& subscription) override;
-    [[nodiscard]] Sent disconnectTerminal(const TerminalSubscription& subscription) override;
-    [[nodiscard]] Sent sendTerminalInput(const TerminalSubscription& subscription,
-        const QString& expectedRuntimeIncarnationId, QByteArrayView bytes) override;
+    [[nodiscard]] Sent connectTerminal(const QString& sessionId, std::shared_ptr<TerminalSink> sink) override;
+    void disconnectTerminal(std::uint64_t view) override;
+    [[nodiscard]] Sent sendTerminalInput(std::uint64_t view, QByteArrayView bytes) override;
 
 signals:
     void runningChanged(bool running);
     void hostForegroundChanged();
 
 protected:
-    // Callbacks can run synchronously under the runtime's lock, so holding a mutex they take across this call deadlocks.
     [[nodiscard]] std::int32_t post(const QByteArray& command) override;
 
 private:
+    /// What the runtime's threads find when they call. The runtime can also call back while the app calls it, so nobody calls it
+    /// with the mutex held.
     struct CallbackContext {
-        std::recursive_mutex mutex;
+        std::mutex mutex;
         RuntimeBridge* bridge = nullptr;
-    };
-    /// The terminals, while one of the runtime's threads calls. The bridge and they stay until the call is over.
-    struct CalledTerminals {
-        std::unique_lock<std::recursive_mutex> held;
-        TerminalEventSink* sink;
-
-        explicit operator bool() const noexcept { return sink != nullptr; }
-        TerminalEventSink* operator->() const noexcept { return sink; }
+        QHash<QByteArray, std::shared_ptr<VideoSink>> videos;
+        QHash<std::uint64_t, std::shared_ptr<TerminalSink>> terminals;
     };
     struct Backlog {
         int events = 0;
@@ -188,32 +161,25 @@ private:
     bool m_hostForeground = false;
     QList<QueuedEvent> m_startupEvents;
     std::atomic<void*> m_handle { nullptr };
-    TerminalEventSink* m_terminalSink = nullptr;
     std::atomic<std::uint64_t> m_activeGeneration { 0 };
     std::mutex m_queueMutex;
     std::uint64_t m_dropGeneration = 0;
     Backlog m_queued;
     Backlog m_dropped;
     std::uint64_t m_nextGeneration = 0;
-    std::mutex m_videosMutex;
-    QHash<QByteArray, std::shared_ptr<VideoSink>> m_videos;
-    [[nodiscard]] Sent subscriptionCommand(const TerminalSubscription& subscription,
-        std::int32_t (*command)(void*, const char*, const char*, std::uint64_t)) const;
     void queueEvent(const std::uint8_t* json, std::uintptr_t length);
     [[nodiscard]] bool dequeue(std::uint64_t generation, const QueuedEvent& event);
     void forgetQueue();
     void receiveQueued(std::uint64_t generation, const QueuedEvent& event);
     void catchUp(std::uint64_t generation);
     void deliverEvent(const QByteArray& payload);
-    [[nodiscard]] static CalledTerminals calledTerminals(void* userdata) noexcept;
     static void runtimeEvent(const std::uint8_t* json, std::uintptr_t length, void* userdata) noexcept;
-    static void terminalData(const char*, const char*, std::uint64_t, std::uint64_t, const std::uint8_t*,
-        std::uintptr_t, void*) noexcept;
-    static void terminalControl(
-        const char*, const char*, std::uint64_t, const std::uint8_t*, std::uintptr_t, void*) noexcept;
-    static void terminalConnectResult(const char*, const char*, std::uint64_t, std::int32_t, void*) noexcept;
-    static std::int32_t terminalCheckpoint(const char*, const char*, std::uint64_t, std::uint64_t,
-        std::uint16_t, std::uint16_t, bool, const std::uint8_t*, std::uintptr_t, void*) noexcept;
+    static std::shared_ptr<TerminalSink> terminalSink(std::uint64_t view, void* userdata) noexcept;
+    static void terminalData(std::uint64_t, const std::uint8_t*, std::uintptr_t, void*) noexcept;
+    static void terminalControl(std::uint64_t, const std::uint8_t*, std::uintptr_t, void*) noexcept;
+    static void terminalConnectResult(std::uint64_t, std::int32_t, void*) noexcept;
+    static std::int32_t terminalCheckpoint(
+        std::uint64_t, std::uint16_t, std::uint16_t, bool, const std::uint8_t*, std::uintptr_t, void*) noexcept;
     static std::shared_ptr<VideoSink> videoSink(const char* pipe, void* userdata) noexcept;
     static std::int32_t videoFrame(const char*, const kodosi_video_frame_t*, void*) noexcept;
     static void videoMessage(const char*, const std::uint8_t*, std::uintptr_t, void*) noexcept;

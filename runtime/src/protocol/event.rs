@@ -8,8 +8,7 @@ use super::{
     AccountState, ApprovalOutcome, BlockedEntry, Command, ComputerPower, Cue, DeviceEntry,
     DeviceLinkOutcome, DeviceLinkRequest, DeviceReset, ErrorCause, FileState, FriendEntry,
     FriendRequestEntry, KeepAwake, MeetingAction, MeetingTarget, ProjectEntry,
-    ProjectInvitationEntry, ProjectNews, Reply, ResizeResult, SessionComputer, SessionEntry, Talk,
-    is_final,
+    ProjectInvitationEntry, ProjectNews, Reply, SessionComputer, SessionEntry, Talk, is_final,
 };
 use crate::{Result, text::Text};
 
@@ -246,27 +245,15 @@ pub enum EventBody {
 
 /// What a view hears about the size that it asked for. Nothing else that it tells has an answer.
 pub fn control_answer(command: &Command, result: Result<()>) -> Option<Value> {
-    let Command::Resize {
-        session_id,
-        identity,
-    } = command
-    else {
+    let Command::Resize { request_id, .. } = command else {
         return None;
     };
-    let kind = if result.is_ok() {
-        "term.resizeApplied"
-    } else {
-        "term.resizeRejected"
-    };
-    let answer = ResizeResult {
-        session_id: session_id.clone(),
-        runtime_incarnation_id: identity.expected_runtime_incarnation_id.clone(),
-        identity: identity.clone(),
-        reason: result.err().map(|error| error.to_string()),
-    };
-    let mut value = serde_json::to_value(answer).ok()?;
-    value["type"] = json!(kind);
-    Some(value)
+    Some(match result {
+        Ok(()) => json!({"type":"term.resizeApplied","requestId":request_id}),
+        Err(error) => {
+            json!({"type":"term.resizeRejected","requestId":request_id,"reason":error.text()})
+        }
+    })
 }
 
 impl EventBody {

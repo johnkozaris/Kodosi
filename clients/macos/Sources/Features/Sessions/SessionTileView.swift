@@ -224,7 +224,7 @@ struct SessionTileView: View, Equatable {
                     live.unfocus(by: surfaceId)
                 }
             }
-            .id(live.connection.subscription)
+            .id(live.connection.view)
             .onChange(of: takesKeys) { _, takes in
                 if !takes { deps.keys.lose(at: session.id) }
             }

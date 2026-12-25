@@ -21,11 +21,9 @@ namespace {
     {
         return QByteArray(reinterpret_cast<const char*>(bytes), static_cast<qsizetype>(length));
     }
-    TerminalSubscription copySubscription(
-        const char* sessionId, const char* subscriptionId, std::uint64_t generation)
+    QByteArrayView view(const std::uint8_t* bytes, std::uintptr_t length)
     {
-        return { sessionId ? QString::fromUtf8(sessionId) : QString {},
-            subscriptionId ? QString::fromUtf8(subscriptionId) : QString {}, generation };
+        return { bytes, static_cast<qsizetype>(length) };
     }
     StartFailure startFailure()
     {
@@ -42,14 +40,14 @@ namespace {
     }
 }
 
+std::uint64_t TerminalSink::next()
+{
+    static std::atomic<std::uint64_t> views { 0 };
+    return ++views;
+}
+
 RuntimeBridge::RuntimeBridge(QObject* parent)
     : TerminalChannel(parent)
-{
-    m_callbacks->bridge = this;
-}
-RuntimeBridge::RuntimeBridge(TerminalEventSink& sink, QObject* parent)
-    : TerminalChannel(parent)
-    , m_terminalSink(&sink)
 {
     m_callbacks->bridge = this;
 }
@@ -134,8 +132,9 @@ void RuntimeBridge::stop() noexcept
         return;
     kodosi_stop(handle);
     {
-        std::lock_guard lock(m_videosMutex);
-        m_videos.clear();
+        std::lock_guard lock(m_callbacks->mutex);
+        m_callbacks->videos.clear();
+        m_callbacks->terminals.clear();
     }
     setAccount({});
     emit runningChanged(false);
@@ -181,13 +180,13 @@ void RuntimeBridge::watch(const QString& pipe, std::shared_ptr<VideoSink> sink)
     if (!handle || !sink)
         return;
     {
-        std::lock_guard lock(m_videosMutex);
-        m_videos.insert(id, std::move(sink));
+        std::lock_guard lock(m_callbacks->mutex);
+        m_callbacks->videos.insert(id, std::move(sink));
     }
     if (const auto result = kodosi_video_watch(handle, id.constData()); result != KODOSI_FFI_OK) {
         qWarning().noquote() << "the app could not watch a video:" << result;
-        std::lock_guard lock(m_videosMutex);
-        m_videos.remove(id);
+        std::lock_guard lock(m_callbacks->mutex);
+        m_callbacks->videos.remove(id);
     }
 }
 
@@ -196,45 +195,48 @@ void RuntimeBridge::unwatch(const QString& pipe)
     const auto id = pipe.toUtf8();
     std::shared_ptr<VideoSink> watched;
     {
-        std::lock_guard lock(m_videosMutex);
-        watched = m_videos.take(id);
+        std::lock_guard lock(m_callbacks->mutex);
+        watched = m_callbacks->videos.take(id);
     }
     if (auto* handle = m_handle.load(std::memory_order_acquire); watched && handle)
         kodosi_video_unwatch(handle, id.constData());
 }
 
-CommandSink::Sent RuntimeBridge::connectTerminal(const TerminalSubscription& subscription)
+CommandSink::Sent RuntimeBridge::connectTerminal(const QString& sessionId, std::shared_ptr<TerminalSink> sink)
 {
-    return subscriptionCommand(subscription, kodosi_terminal_connect);
-}
-CommandSink::Sent RuntimeBridge::refreshTerminal(const TerminalSubscription& subscription)
-{
-    return subscriptionCommand(subscription, kodosi_terminal_refresh);
-}
-CommandSink::Sent RuntimeBridge::disconnectTerminal(const TerminalSubscription& subscription)
-{
-    return subscriptionCommand(subscription, kodosi_terminal_disconnect);
-}
-CommandSink::Sent RuntimeBridge::subscriptionCommand(const TerminalSubscription& subscription,
-    std::int32_t (*command)(void*, const char*, const char*, std::uint64_t)) const
-{
-    if (!isRunning())
+    auto* handle = m_handle.load(std::memory_order_acquire);
+    if (!handle)
         return taken(KODOSI_FFI_RUNTIME_STOPPED);
-    const auto session = subscription.sessionId.toUtf8();
-    const auto id = subscription.subscriptionId.toUtf8();
-    return taken(command(m_handle.load(std::memory_order_acquire), session.constData(), id.constData(), subscription.generation));
+    const auto view = sink->view;
+    {
+        std::lock_guard lock(m_callbacks->mutex);
+        m_callbacks->terminals.insert(view, std::move(sink));
+    }
+    const auto result = kodosi_terminal_connect(handle, sessionId.toUtf8().constData(), view);
+    if (result != KODOSI_FFI_OK) {
+        std::lock_guard lock(m_callbacks->mutex);
+        m_callbacks->terminals.remove(view);
+    }
+    return taken(result);
 }
-CommandSink::Sent RuntimeBridge::sendTerminalInput(const TerminalSubscription& subscription,
-    const QString& expectedRuntimeIncarnationId, QByteArrayView bytes)
+
+void RuntimeBridge::disconnectTerminal(std::uint64_t view)
 {
-    if (!isRunning())
+    {
+        std::lock_guard lock(m_callbacks->mutex);
+        m_callbacks->terminals.remove(view);
+    }
+    if (auto* handle = m_handle.load(std::memory_order_acquire))
+        kodosi_terminal_disconnect(handle, view);
+}
+
+CommandSink::Sent RuntimeBridge::sendTerminalInput(std::uint64_t view, QByteArrayView bytes)
+{
+    auto* handle = m_handle.load(std::memory_order_acquire);
+    if (!handle)
         return taken(KODOSI_FFI_RUNTIME_STOPPED);
-    const auto session = subscription.sessionId.toUtf8();
-    const auto id = subscription.subscriptionId.toUtf8();
-    const auto incarnation = expectedRuntimeIncarnationId.toUtf8();
-    return taken(kodosi_terminal_input(m_handle.load(std::memory_order_acquire), session.constData(), incarnation.constData(),
-                     id.constData(), subscription.generation, reinterpret_cast<const std::uint8_t*>(bytes.data()),
-                     static_cast<std::uintptr_t>(bytes.size())));
+    return taken(kodosi_terminal_input(handle, view, reinterpret_cast<const std::uint8_t*>(bytes.data()),
+        static_cast<std::uintptr_t>(bytes.size())));
 }
 
 void RuntimeBridge::queueEvent(const std::uint8_t* json, std::uintptr_t length)
@@ -331,14 +333,6 @@ void RuntimeBridge::deliverEvent(const QByteArray& payload)
     }
     receive(event);
 }
-RuntimeBridge::CalledTerminals RuntimeBridge::calledTerminals(void* userdata) noexcept
-{
-    auto& callbacks = *static_cast<CallbackContext*>(userdata);
-    CalledTerminals terminals { .held = std::unique_lock(callbacks.mutex), .sink = nullptr };
-    if (const auto* bridge = callbacks.bridge; bridge && bridge->m_activeGeneration.load(std::memory_order_acquire))
-        terminals.sink = bridge->m_terminalSink;
-    return terminals;
-}
 void RuntimeBridge::runtimeEvent(const std::uint8_t* json, std::uintptr_t length, void* userdata) noexcept
 {
     auto& callbacks = *static_cast<CallbackContext*>(userdata);
@@ -346,51 +340,41 @@ void RuntimeBridge::runtimeEvent(const std::uint8_t* json, std::uintptr_t length
     if (callbacks.bridge)
         callbacks.bridge->queueEvent(json, length);
 }
-void RuntimeBridge::terminalData(const char* session, const char* subscription, std::uint64_t generation,
-    std::uint64_t sequence, const std::uint8_t* bytes, std::uintptr_t length, void* userdata) noexcept
+std::shared_ptr<TerminalSink> RuntimeBridge::terminalSink(std::uint64_t view, void* userdata) noexcept
 {
-    const auto terminals = calledTerminals(userdata);
-    if (!terminals)
-        return;
-    terminals->receiveData({ copySubscription(session, subscription, generation), sequence, copied(bytes, length) });
+    auto& callbacks = *static_cast<CallbackContext*>(userdata);
+    std::lock_guard lock(callbacks.mutex);
+    return callbacks.terminals.value(view);
 }
-void RuntimeBridge::terminalControl(const char* session, const char* subscription, std::uint64_t generation,
-    const std::uint8_t* json, std::uintptr_t length, void* userdata) noexcept
+void RuntimeBridge::terminalData(
+    std::uint64_t number, const std::uint8_t* bytes, std::uintptr_t length, void* userdata) noexcept
 {
-    const auto terminals = calledTerminals(userdata);
-    if (!terminals)
-        return;
-    terminals->receiveControl({ copySubscription(session, subscription, generation), copied(json, length) });
+    if (const auto sink = terminalSink(number, userdata))
+        sink->data(view(bytes, length));
 }
-void RuntimeBridge::terminalConnectResult(const char* session, const char* subscription,
-    std::uint64_t generation, std::int32_t result, void* userdata) noexcept
+void RuntimeBridge::terminalControl(
+    std::uint64_t number, const std::uint8_t* json, std::uintptr_t length, void* userdata) noexcept
 {
-    const auto terminals = calledTerminals(userdata);
-    if (!terminals)
-        return;
-    terminals->receiveConnectResult(
-        { copySubscription(session, subscription, generation), result });
+    if (const auto sink = terminalSink(number, userdata))
+        sink->control(view(json, length));
 }
-std::int32_t RuntimeBridge::terminalCheckpoint(const char* session, const char* subscription,
-    std::uint64_t generation, std::uint64_t nextSequence, std::uint16_t rows, std::uint16_t columns,
-    bool console, const std::uint8_t* snapshot, std::uintptr_t length, void* userdata) noexcept
+void RuntimeBridge::terminalConnectResult(std::uint64_t number, std::int32_t result, void* userdata) noexcept
 {
-    const auto terminals = calledTerminals(userdata);
-    if (!terminals)
-        return KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED;
-    return terminals->installCheckpoint({ copySubscription(session, subscription, generation), nextSequence, rows, columns,
-               copied(snapshot, length), console })
-        ? KODOSI_FFI_OK
-        : KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED;
+    if (const auto sink = terminalSink(number, userdata))
+        sink->connected(result);
+}
+std::int32_t RuntimeBridge::terminalCheckpoint(std::uint64_t number, std::uint16_t rows, std::uint16_t columns, bool console,
+    const std::uint8_t* snapshot, std::uintptr_t length, void* userdata) noexcept
+{
+    const auto sink = terminalSink(number, userdata);
+    const TerminalSink::Checkpoint checkpoint { .rows = rows, .columns = columns, .console = console, .snapshot = view(snapshot, length) };
+    return sink && sink->restore(checkpoint) ? KODOSI_FFI_OK : KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED;
 }
 std::shared_ptr<VideoSink> RuntimeBridge::videoSink(const char* pipe, void* userdata) noexcept
 {
     auto& callbacks = *static_cast<CallbackContext*>(userdata);
     std::lock_guard lock(callbacks.mutex);
-    if (!callbacks.bridge || !pipe)
-        return {};
-    std::lock_guard videos(callbacks.bridge->m_videosMutex);
-    return callbacks.bridge->m_videos.value(QByteArray::fromRawData(pipe, static_cast<qsizetype>(qstrlen(pipe))));
+    return callbacks.videos.value(QByteArray::fromRawData(pipe, static_cast<qsizetype>(qstrlen(pipe))));
 }
 std::int32_t RuntimeBridge::videoFrame(const char* pipe, const kodosi_video_frame_t* frame, void* userdata) noexcept
 {

@@ -26,7 +26,7 @@ use uuid::Uuid;
 
 use super::{
     ClientRequest, FromHost, HELLO_TIMEOUT, Hello, HostDescription, LOCK_RETRY, LOCK_WAIT,
-    MAX_CONNECTIONS, TerminalWelcome, VERSION, Welcome, desktop,
+    MAX_CONNECTIONS, VERSION, Welcome, desktop,
     framing::{
         CONTROL, Control, FrameReader, INPUT, REFRESH, RESIZE, control_frame, input_ack_frame,
         read_frame, read_json, read_took, write_checkpoint, write_data, write_frame, write_json,
@@ -267,9 +267,6 @@ async fn serve_connection(
     };
     let welcome = Welcome {
         version: VERSION,
-        terminal: Some(TerminalWelcome {
-            incarnation_id: subscription.incarnation_id,
-        }),
         ..Welcome::default()
     };
     write_json(&mut stream, &welcome).await?;

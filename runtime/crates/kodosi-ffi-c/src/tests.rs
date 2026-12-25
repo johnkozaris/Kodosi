@@ -1,16 +1,14 @@
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
-use std::{
-    ffi::CString,
-    sync::atomic::{AtomicUsize, Ordering},
-};
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bytes::Bytes;
 use tokio_util::sync::CancellationToken;
+use uuid::Uuid;
 
 use super::{
     callbacks::{Gate, State, UserData},
-    subscriptions::SubscriptionState,
+    views::View,
     *,
 };
 
@@ -32,12 +30,6 @@ pub(super) fn state<T>(callbacks: KodosiCallbacks, userdata: &T) -> State {
         callbacks,
         UserData(ptr::from_ref(userdata).cast_mut().cast()),
     )
-}
-
-fn subscription(session: Uuid, generation: u64) -> Arc<SubscriptionState> {
-    let session = session.to_string();
-    let view = SubscriptionState::new(&session, "view", generation, CancellationToken::new());
-    Arc::new(view.unwrap())
 }
 
 #[test]
@@ -89,28 +81,12 @@ fn callback_shutdown_waits_for_inflight_borrowed_userdata() {
 }
 
 #[test]
-fn old_subscription_completion_cannot_remove_a_replacement() {
+fn callbacks_can_retire_their_own_view_without_deadlock() {
     let state = state(NO_CALLBACKS, &());
-    let session = Uuid::now_v7();
-    let old = subscription(session, 1);
-    let current = subscription(session, 2);
-    lock(&state.subscriptions)
-        .entries
-        .insert(session, Arc::clone(&current));
-    state.ended(session, &old);
-    assert!(Arc::ptr_eq(
-        lock(&state.subscriptions).entries.get(&session).unwrap(),
-        &current
-    ));
-}
-
-#[test]
-fn callbacks_can_retire_their_own_subscription_without_deadlock() {
-    let state = state(NO_CALLBACKS, &());
-    let token = subscription(Uuid::now_v7(), 1);
-    assert!(state.callback(Some(&token), || token.retire()).is_some());
-    assert!(state.callback(Some(&token), || ()).is_none());
-    token.gate.wait();
+    let view = View::new(1, CancellationToken::new());
+    assert!(state.callback(Some(&view), || view.retire()).is_some());
+    assert!(state.callback(Some(&view), || ()).is_none());
+    view.gate.wait();
 }
 
 #[test]
@@ -164,10 +140,7 @@ fn no_video_call_runs_once_the_app_ended_its_watch() {
         ..NO_CALLBACKS
     };
     let state = Arc::new(state(callbacks, &calls));
-    let watch = Arc::new(video::Watch::new(
-        CString::new(Uuid::now_v7().to_string()).unwrap(),
-        CancellationToken::new(),
-    ));
+    let watch = Arc::new(video::Watch::new(Uuid::now_v7(), CancellationToken::new()));
     let (shown, watched) = tokio::sync::mpsc::channel(4);
     let (took, mut answers) = tokio::sync::mpsc::channel(4);
     let serving = executor.spawn(video::serve(

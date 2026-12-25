@@ -1,5 +1,7 @@
+import AppKit
 import KodosiBridge
 import KodosiDesign
+import KodosiTerminalSessions
 
 /// What the person chose outside the window, until it can open.
 enum Asked: Equatable {
@@ -42,6 +44,8 @@ extension AppDependencies {
             openProject(id: id)
         case "session.notice":
             event.string("message").map(show)
+        case "term.bell":
+            if let id = event.string("sessionId"), sessions.live[id] != nil { NSSound.beep() }
         case "term.attention", "term.notification":
             receiveCue(event)
         default:

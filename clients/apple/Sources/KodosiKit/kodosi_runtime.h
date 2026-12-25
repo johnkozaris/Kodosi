@@ -32,7 +32,7 @@
 
 #define KODOSI_FFI_SESSION_NOT_FOUND 7
 
-#define KODOSI_FFI_STALE_SUBSCRIPTION 8
+#define KODOSI_FFI_STALE 8
 
 #define KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED 9
 
@@ -104,6 +104,8 @@
 
 #define KODOSI_DETAIL_RESET 2
 
+#define KODOSI_VIDEO_SOUND_RATE 48000
+
 #define KODOSI_PIPE_PART_BYTES 262144
 
 #define KODOSI_MICROPHONE_RATE 16000
@@ -155,31 +157,13 @@ typedef void (*kodosi_activation_cb_t)(const uint8_t*, uintptr_t, void*);
 
 typedef void (*kodosi_event_cb_t)(const uint8_t*, uintptr_t, void*);
 
-typedef void (*kodosi_terminal_data_cb_t)(const char*,
-                                          const char*,
-                                          uint64_t,
-                                          uint64_t,
-                                          const uint8_t*,
-                                          uintptr_t,
-                                          void*);
+typedef void (*kodosi_terminal_data_cb_t)(uint64_t, const uint8_t*, uintptr_t, void*);
 
-typedef void (*kodosi_terminal_control_cb_t)(const char*,
-                                             const char*,
-                                             uint64_t,
-                                             const uint8_t*,
-                                             uintptr_t,
-                                             void*);
+typedef void (*kodosi_terminal_control_cb_t)(uint64_t, const uint8_t*, uintptr_t, void*);
 
-typedef void (*kodosi_terminal_connect_result_cb_t)(const char*,
-                                                    const char*,
-                                                    uint64_t,
-                                                    int32_t,
-                                                    void*);
+typedef void (*kodosi_terminal_connect_result_cb_t)(uint64_t, int32_t, void*);
 
-typedef int32_t (*kodosi_terminal_checkpoint_cb_t)(const char*,
-                                                   const char*,
-                                                   uint64_t,
-                                                   uint64_t,
+typedef int32_t (*kodosi_terminal_checkpoint_cb_t)(uint64_t,
                                                    uint16_t,
                                                    uint16_t,
                                                    bool,
@@ -441,36 +425,13 @@ int32_t kodosi_talk_words(void *handle,
  int32_t kodosi_talk_sounded(void *handle, uint64_t sentence, int32_t ended) ;
 #endif
 
+ int32_t kodosi_terminal_connect(void *handle, const char *session_id, uint64_t view) ;
 
-int32_t kodosi_terminal_input(void *handle,
-                              const char *session_id,
-                              const char *expected_runtime_incarnation_id,
-                              const char *subscription_id,
-                              uint64_t subscription_generation,
-                              const uint8_t *bytes,
-                              uintptr_t len)
-;
+ int32_t kodosi_terminal_input(void *handle, uint64_t view, const uint8_t *bytes, uintptr_t len) ;
 
+ int32_t kodosi_terminal_refresh(void *handle, uint64_t view) ;
 
-int32_t kodosi_terminal_connect(void *handle,
-                                const char *session_id,
-                                const char *subscription_id,
-                                uint64_t generation)
-;
-
-
-int32_t kodosi_terminal_refresh(void *handle,
-                                const char *session_id,
-                                const char *subscription_id,
-                                uint64_t generation)
-;
-
-
-int32_t kodosi_terminal_disconnect(void *handle,
-                                   const char *session_id,
-                                   const char *subscription_id,
-                                   uint64_t generation)
-;
+ int32_t kodosi_terminal_disconnect(void *handle, uint64_t view) ;
 
  struct kodosi_terminal_colors_t kodosi_terminal_colors(bool light) ;
 

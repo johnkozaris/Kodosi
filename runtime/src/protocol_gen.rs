@@ -702,8 +702,6 @@ mod tests {
                 ("branch", json!("fix/login")),
                 ("rows", json!(24)),
                 ("cols", json!(80)),
-                ("widthPixels", json!(800)),
-                ("heightPixels", json!(480)),
                 ("cellWidthPixels", json!(10)),
                 ("cellHeightPixels", json!(20)),
                 ("hardware", json!("02:11:22:33:44:55")),

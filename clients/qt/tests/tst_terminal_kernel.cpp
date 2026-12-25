@@ -1,7 +1,6 @@
 #include "SessionFixture.hpp"
 #include "presentation/Link.hpp"
 #include "terminal/GhosttyTerminalKernel.hpp"
-#include "terminal/TerminalSessionRegistry.hpp"
 #include "terminal/TerminalSurfaceController.hpp"
 #include "terminal/TerminalView.hpp"
 
@@ -21,29 +20,36 @@
 #include <ghostty/vt.h>
 #include <kodosi_runtime.h>
 
-#include <optional>
+#include <memory>
 #include <utility>
 
 using namespace Qt::StringLiterals;
 using kodosi::GhosttyTerminalKernel;
 
 namespace {
-/// A runtime that keeps what a terminal sends.
+/// A runtime that keeps what a terminal sends. `terminal` hears what the runtime says.
 class Channel final : public kodosi::TerminalChannel {
 public:
     QList<QJsonObject> commands;
     QList<QByteArray> input;
-    QStringList inputFor;
+    std::shared_ptr<kodosi::TerminalSink> terminal;
     std::int32_t answer = KODOSI_FFI_OK;
 
-    bool isRunning() const noexcept override { return true; }
-    Sent connectTerminal(const kodosi::TerminalSubscription&) override { return {}; }
-    Sent refreshTerminal(const kodosi::TerminalSubscription&) override { return {}; }
-    Sent disconnectTerminal(const kodosi::TerminalSubscription&) override { return {}; }
-    Sent sendTerminalInput(const kodosi::TerminalSubscription& subscription, const QString& incarnation, QByteArrayView bytes) override
+    Sent connectTerminal(const QString&, std::shared_ptr<kodosi::TerminalSink> sink) override
     {
+        terminal = std::move(sink);
+        return {};
+    }
+    void disconnectTerminal(std::uint64_t view) override
+    {
+        if (terminal && terminal->view == view)
+            terminal.reset();
+    }
+    Sent sendTerminalInput(std::uint64_t view, QByteArrayView bytes) override
+    {
+        if (!terminal || terminal->view != view)
+            return taken(KODOSI_FFI_STALE);
         input.append(bytes.toByteArray());
-        inputFor.append(subscription.sessionId + u' ' + incarnation);
         return taken(answer);
     }
     [[nodiscard]] QStringList types() const
@@ -90,13 +96,10 @@ QString textOf(const GhosttyTerminalKernel::Result& frame)
 }
 
 struct Terminal {
-    kodosi::TerminalSessionRegistry registry;
     Channel channel;
     QQuickWindow window;
     QQuickItem place { window.contentItem() };
     kodosi::TerminalView view { &place };
-    kodosi::TerminalSubscription subscription;
-    std::uint64_t next = 1;
 
     explicit Terminal(bool canType = true)
     {
@@ -105,22 +108,20 @@ struct Terminal {
         view.setSize(place.size());
         view.setCanType(canType);
         window.show();
-        attach(u"session"_s, 1);
+        attach(u"session"_s);
     }
-    void attach(const QString& session, std::uint64_t generation)
+    void attach(const QString& session)
     {
-        subscription = { .sessionId = session, .subscriptionId = u"subscription"_s, .generation = generation };
-        next = 1;
-        QVERIFY(view.attach(registry, channel, subscription, session + u"-run"_s));
-        QVERIFY(registry.installCheckpoint({ .subscription = subscription, .nextSequence = next, .rows = 24, .columns = 80,
-            .snapshot = checkpoint("ready") }));
-        registry.receiveConnectResult({ .subscription = subscription, .result = KODOSI_FFI_OK });
+        QVERIFY(view.attach(channel, session, session + u"-run"_s));
+        const auto screen = checkpoint("ready");
+        QVERIFY(channel.terminal->restore({ .rows = 24, .columns = 80, .snapshot = screen }));
+        channel.terminal->connected(KODOSI_FFI_OK);
         QCoreApplication::processEvents();
         QVERIFY(view.terminalReady());
     }
     void print(const QByteArray& output)
     {
-        registry.receiveData({ .subscription = subscription, .sequence = next++, .bytes = output });
+        channel.terminal->data(output);
         QCoreApplication::processEvents();
     }
     void type(int key, const QString& text, Qt::KeyboardModifiers modifiers = {})
@@ -156,58 +157,34 @@ class TerminalKernelTest final : public QObject {
 private slots:
     void initTestCase() { qRegisterMetaType<kodosi::TerminalView*>(); }
 
-    void aTerminalTakesACheckpointAndThenEveryPartInOrder()
+    void aDamagedCheckpointLeavesTheTerminalAsItWas()
     {
-        using Code = GhosttyTerminalKernel::Failure::Code;
-        const kodosi::TerminalSubscription subscription { .sessionId = u"session"_s, .subscriptionId = u"one"_s, .generation = 7 };
         GhosttyTerminalKernel kernel;
-        const auto write = [&](std::uint64_t sequence, const QByteArray& bytes) {
-            return kernel.writeData({ .subscription = subscription, .sequence = sequence, .bytes = bytes });
-        };
-        QCOMPARE(write(12, "early").error().code, Code::MissingCheckpoint);
+        QCOMPARE(kernel.writeData("early").error().code, GhosttyTerminalKernel::Failure::Code::MissingCheckpoint);
         const auto install = [&](const QByteArray& snapshot) {
-            return kernel.installCheckpoint(
-                { .subscription = subscription, .nextSequence = 12, .rows = 3, .columns = 20, .snapshot = snapshot });
+            return kernel.installCheckpoint({ .rows = 3, .columns = 20, .snapshot = snapshot });
         };
         QVERIFY(textOf(install(checkpoint("checkpoint", 20, 3))).contains(u"checkpoint"_s));
         QVERIFY(!install("damaged"));
-        QVERIFY(write(12, "+raw"));
+        QVERIFY(kernel.writeData("+raw"));
         QVERIFY(textOf(kernel.latestFrame()).contains(u"checkpoint+raw"_s));
-        QCOMPARE(write(12, "again").error().code, Code::SequenceMismatch);
-        QCOMPARE(write(14, "later").error().code, Code::SequenceMismatch);
-        QCOMPARE(kernel.applyResize(14, 4, 24, 9, 18).error().code, Code::SequenceMismatch);
-        const auto resized = kernel.applyResize(13, 4, 24, 9, 18);
-        QVERIFY(resized && (*resized)->rows == 4 && (*resized)->columns == 24);
     }
 
-    void theControlsOfTheRuntimeKeepTheirWholeNumbers()
+    void aViewTakesWhatTheRuntimeSaysOfItsTerminal()
     {
-        constexpr std::uint64_t sequence = 9'007'199'254'740'993ULL;
-        const kodosi::TerminalSubscription subscription { .sessionId = u"session"_s, .subscriptionId = u"one"_s, .generation = 4 };
-        GhosttyTerminalKernel::Frame frame;
-        QStringList heard;
-        kodosi::TerminalSessionRegistry registry;
-        QVERIFY(registry.registerSurface({ subscription, sequence }, [&](const kodosi::TerminalEvent& event) {
-            if (const auto* next = std::get_if<GhosttyTerminalKernel::Frame>(&event))
-                frame = *next;
-            else if (const auto* size = std::get_if<kodosi::TerminalResizeOutcome>(&event))
-                heard.append(size->requestId + (size->applied ? u" applied"_s : u" refused"_s));
-            else if (const auto* closed = std::get_if<kodosi::TerminalClosed>(&event))
-                heard.append(closed->reason);
-            else
-                heard.append(u"failed"_s);
-        }));
-        QVERIFY(registry.installCheckpoint(
-            { .subscription = subscription, .nextSequence = sequence, .rows = 2, .columns = 12, .snapshot = checkpoint("control", 12, 2) }));
-        const auto say = [&](const QByteArray& json) { registry.receiveControl({ .subscription = subscription, .json = json }); };
-        say(R"({"type":"term.resize","rows":4,"cols":24,"cellWidthPixels":9,"cellHeightPixels":18,"atSequence":9007199254740993})");
-        QVERIFY(frame && frame->rows == 4 && frame->columns == 24);
-        say(R"({"type":"term.resizeApplied","sessionId":"session","requestId":"size","expectedRuntimeIncarnationId":"run",
-            "subscriptionId":"one","subscriptionGeneration":4,"surfaceGeneration":9007199254740993,"cols":24,"rows":4,
-            "widthPixels":216,"heightPixels":72,"cellWidthPixels":9,"cellHeightPixels":18})");
-        say(R"({"type":"term.later","sessionId":"session"})");
-        say(R"({"type":"term.closed","reason":"ended","finalSequence":9007199254740993})");
-        QCOMPARE(heard, (QStringList { u"size applied"_s, u"ended"_s }));
+        int woken = 0;
+        kodosi::TerminalFeed feed({}, [&] { ++woken; });
+        const auto screen = checkpoint("control", 12, 2);
+        QVERIFY(feed.restore({ .rows = 2, .columns = 12, .snapshot = screen }));
+        feed.control(R"({"type":"term.resize","rows":4,"cols":24,"cellWidthPixels":9,"cellHeightPixels":18,"atSequence":1})");
+        feed.control(R"({"type":"term.resizeApplied","requestId":"first"})");
+        feed.control(R"({"type":"term.resizeRejected","requestId":"second","reason":"no"})");
+        feed.control(R"({"type":"term.closed","reason":"ended"})");
+        const auto news = feed.take(true);
+        QVERIFY(news.frame && news.frame->rows == 4 && news.frame->columns == 24);
+        QCOMPARE(news.refusedSize, u"second"_s);
+        QVERIFY(news.closed == u"ended"_s);
+        QCOMPARE(woken, 1);
     }
 
     void aPersonWithoutControlChangesNothing()
@@ -229,7 +206,10 @@ private slots:
         t.view.setCanType(true);
         t.type(Qt::Key_C, u"c"_s);
         QCOMPARE(t.channel.input, (QList<QByteArray> { "b", "c" }));
-        QCOMPARE(t.channel.inputFor.last(), u"session session-run"_s);
+        const auto about = t.channel.commands.last();
+        QCOMPARE(about["sessionId"_L1].toString(), u"session"_s);
+        QCOMPARE(about["expectedRuntimeIncarnationId"_L1].toString(), u"session-run"_s);
+        QCOMPARE(about["view"_L1].toInteger(), static_cast<qint64>(t.channel.terminal->view));
     }
 
     void nothingIsTypedIntoATerminalThatIsNotOnTheScreen()
@@ -288,7 +268,7 @@ private slots:
             meanwhile();
             QCoreApplication::sendPostedEvents(QCoreApplication::instance(), QEvent::MetaCall);
         };
-        paste([&] { t.attach(u"another"_s, 2); });
+        paste([&] { t.attach(u"another"_s); });
         paste([&] {
             t.view.setCanType(false);
             t.view.setCanType(true);
@@ -348,8 +328,7 @@ private slots:
 #endif
         Terminal t;
         QSignalSpy followed(&t.view, &kodosi::TerminalView::linkActivated);
-        t.registry.receiveData({ .subscription = t.subscription, .sequence = 1,
-            .bytes = "\r\x1b[2K\x1b]8;;https://example.com/not-visible\x1b\\link\x1b]8;;\x1b\\" });
+        t.channel.terminal->data("\r\x1b[2K\x1b]8;;https://example.com/not-visible\x1b\\link\x1b]8;;\x1b\\");
         const auto cell = t.view.terminalCellSize() * t.view.viewportScale();
         const QPointF point(cell.width() / 2, cell.height() / 2);
         for (const auto kind : { QEvent::MouseButtonPress, QEvent::MouseButtonRelease }) {
@@ -362,10 +341,9 @@ private slots:
 
     void aViewLetsGoOfASessionThatWasReplaced()
     {
-        kodosi::TerminalSessionRegistry registry;
-        kodosi::RuntimeBridge runtime(registry);
+        kodosi::RuntimeBridge runtime;
         kodosi::SessionCatalogModel sessions(runtime);
-        kodosi::TerminalSurfaceController controller(registry, runtime, sessions);
+        kodosi::TerminalSurfaceController controller(runtime, sessions);
         kodosi::TerminalView view;
         QSignalSpy lost(&controller, &kodosi::TerminalSurfaceController::attachmentLost);
         const auto list = [&](const QJsonArray& listed) {

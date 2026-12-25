@@ -3,8 +3,7 @@
 use std::collections::BTreeSet;
 
 use super::{
-    Command, MESSAGE_MAX_BYTES, PushEnvironment, PushPlatform, REPORT_NOTE_BYTES, ResizeIdentity,
-    StartSize,
+    Command, MESSAGE_MAX_BYTES, PushEnvironment, PushPlatform, REPORT_NOTE_BYTES, StartSize,
     check::{self, Checked, id, invalid, text, writing},
     parse_id,
 };
@@ -137,7 +136,6 @@ impl Command {
                     );
                 }
             }
-            Self::Resize { identity, .. } => drop(identity.size()?),
             _ => {}
         }
         Ok(())
@@ -388,20 +386,5 @@ impl StartSize {
             height: self.cell_height_pixels,
         };
         Ok((size, cell))
-    }
-}
-
-impl ResizeIdentity {
-    pub(crate) fn size(&self) -> Result<crate::terminal::ViewSize> {
-        crate::terminal::ViewSize::new(
-            self.rows,
-            self.cols,
-            [
-                self.width_pixels,
-                self.height_pixels,
-                self.cell_width_pixels,
-                self.cell_height_pixels,
-            ],
-        )
     }
 }

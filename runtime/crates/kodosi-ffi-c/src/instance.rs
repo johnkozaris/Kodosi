@@ -17,9 +17,9 @@ use uuid::Uuid;
 use super::{
     KODOSI_FFI_BUSY, KODOSI_FFI_DESER_FAILED, KODOSI_FFI_NULL_HANDLE, KODOSI_FFI_OK,
     KODOSI_FFI_PANIC, KODOSI_FFI_PAYLOAD_TOO_LARGE, KODOSI_FFI_RUNTIME_STOPPED,
-    KODOSI_FFI_SESSION_NOT_FOUND, KODOSI_FFI_STALE_SUBSCRIPTION,
-    KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED, KODOSI_START_ALREADY_ACTIVE, KODOSI_START_FAILED,
-    KODOSI_START_INVALID_CALLBACKS, KodosiCallbacks, MOST_BYTES, STOP_BUDGET, Started,
+    KODOSI_FFI_SESSION_NOT_FOUND, KODOSI_FFI_STALE, KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED,
+    KODOSI_START_ALREADY_ACTIVE, KODOSI_START_FAILED, KODOSI_START_INVALID_CALLBACKS,
+    KodosiCallbacks, MOST_BYTES, STOP_BUDGET, Started,
     callbacks::{State, UserData, lock},
     here,
     link::{Link, Runner},
@@ -163,21 +163,13 @@ pub(super) unsafe fn answered(
     })
 }
 
-pub(super) unsafe fn name<'a>(value: *const c_char) -> Result<&'a str, i32> {
+pub(super) unsafe fn id(value: *const c_char) -> Result<Uuid, i32> {
     if value.is_null() {
         return Err(KODOSI_FFI_DESER_FAILED);
     }
-    let value = unsafe { CStr::from_ptr(value) }.to_str().ok();
-    value
-        .filter(|value| value.len() <= 256)
+    let name = unsafe { CStr::from_ptr(value) }.to_str().ok();
+    name.and_then(|name| Uuid::parse_str(name).ok())
         .ok_or(KODOSI_FFI_DESER_FAILED)
-}
-
-// Parse the identity once, retaining the caller's spelling for callbacks.
-pub(super) unsafe fn named_id<'a>(value: *const c_char) -> Result<(Uuid, &'a str), i32> {
-    let name = unsafe { name(value) }?;
-    let id = Uuid::parse_str(name).map_err(|_| KODOSI_FFI_DESER_FAILED)?;
-    Ok((id, name))
 }
 
 pub(super) unsafe fn payload<'a>(bytes: *const u8, len: usize) -> Result<&'a [u8], i32> {
@@ -196,7 +188,7 @@ pub(super) fn code(error: &Error) -> i32 {
         Error::Busy => KODOSI_FFI_BUSY,
         Error::Stopped => KODOSI_FFI_RUNTIME_STOPPED,
         Error::NotFound => KODOSI_FFI_SESSION_NOT_FOUND,
-        Error::Stale => KODOSI_FFI_STALE_SUBSCRIPTION,
+        Error::Stale => KODOSI_FFI_STALE,
         _ => KODOSI_FFI_DESER_FAILED,
     }
 }
@@ -207,7 +199,7 @@ pub(super) fn code_words(code: i32) -> text::Text {
         KODOSI_FFI_BUSY => Error::Busy.text(),
         KODOSI_FFI_RUNTIME_STOPPED => Error::Stopped.text(),
         KODOSI_FFI_SESSION_NOT_FOUND => Error::NotFound.text(),
-        KODOSI_FFI_STALE_SUBSCRIPTION => Error::Stale.text(),
+        KODOSI_FFI_STALE => Error::Stale.text(),
         KODOSI_FFI_PAYLOAD_TOO_LARGE => text!("This message is too large to send."),
         KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED => text!("This session fell behind. Try again."),
         _ => text!("That did not work."),

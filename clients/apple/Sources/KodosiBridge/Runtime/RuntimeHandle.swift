@@ -12,7 +12,7 @@ public final class RuntimeHandle: Sendable {
 
     private let life = Mutex(Life())
     private let inbox = Mutex(RuntimeEventInbox())
-    let terminals = TerminalSubscriptions()
+    let terminals = TerminalViews()
     public let videoPipes = VideoPipes()
     #if os(iOS)
         let talkSpeaker = TalkSpeakerSlot()

@@ -13,9 +13,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{
-    KODOSI_FFI_OK, KODOSI_FFI_STALE_SUBSCRIPTION, KodosiCallbacks, MOST_BYTES,
-    subscriptions::{SubscriptionState, Subscriptions},
-    video::Watch,
+    KODOSI_FFI_OK, KODOSI_FFI_STALE, KodosiCallbacks, MOST_BYTES, video::Watch, views::View,
 };
 
 thread_local! {
@@ -102,13 +100,9 @@ pub(super) struct State {
     pub(super) gate: Gate,
     pub(super) serial: Mutex<()>,
     pub(super) cancel: CancellationToken,
-    pub(super) subscriptions: Mutex<Subscriptions>,
+    pub(super) views: Mutex<HashMap<u64, Arc<View>>>,
     pub(super) watches: Mutex<HashMap<Uuid, Arc<Watch>>>,
 }
-fn id_in(value: &Value, name: &str) -> Option<Uuid> {
-    Uuid::parse_str(value.get(name)?.as_str()?).ok()
-}
-
 impl State {
     pub(super) fn new(callbacks: KodosiCallbacks, userdata: UserData) -> Self {
         Self {
@@ -117,40 +111,26 @@ impl State {
             gate: Gate::default(),
             serial: Mutex::default(),
             cancel: CancellationToken::new(),
-            subscriptions: Mutex::default(),
+            views: Mutex::default(),
             watches: Mutex::default(),
         }
     }
 
-    pub(super) fn subscription(
-        &self,
-        session: Uuid,
-        id: &str,
-        generation: u64,
-    ) -> Result<Arc<SubscriptionState>, i32> {
-        lock(&self.subscriptions)
-            .entries
-            .get(&session)
-            .filter(|entry| entry.matches(id, generation) && !entry.cancel.is_cancelled())
-            .cloned()
-            .ok_or(KODOSI_FFI_STALE_SUBSCRIPTION)
+    pub(super) fn view(&self, number: u64) -> Result<Arc<View>, i32> {
+        let view = lock(&self.views).get(&number).cloned();
+        view.ok_or(KODOSI_FFI_STALE)
     }
 
-    /// Lets go of this view. A newer one of the same session stays.
-    pub(super) fn ended(&self, session: Uuid, view: &Arc<SubscriptionState>) {
+    pub(super) fn ended(&self, view: &View) {
         view.retire();
-        lock(&self.subscriptions).remove_if(session, |entry| Arc::ptr_eq(entry, view));
+        lock(&self.views).remove(&view.number);
     }
 
-    pub(super) fn callback<R>(
-        &self,
-        subscription: Option<&SubscriptionState>,
-        action: impl FnOnce() -> R,
-    ) -> Option<R> {
-        let _serial = lock(subscription.map_or(&self.serial, |view| &view.serial));
+    pub(super) fn callback<R>(&self, view: Option<&View>, action: impl FnOnce() -> R) -> Option<R> {
+        let _serial = lock(view.map_or(&self.serial, |view| &view.serial));
         let _permit = self.gate.enter()?;
-        let _subscription = match subscription {
-            Some(subscription) => Some(subscription.gate.enter()?),
+        let _view = match view {
+            Some(view) => Some(view.gate.enter()?),
             None => None,
         };
         let _scope = CallbackScope::enter(&self.gate);
@@ -170,86 +150,54 @@ impl State {
             );
             return;
         }
-        if kind == Some("sessions.snapshot")
-            && let Some(sessions) = event.get("sessions").and_then(Value::as_array)
-        {
-            let sessions = sessions.iter().filter_map(|session| id_in(session, "id"));
-            lock(&self.subscriptions).catalog(sessions.collect());
-        }
-        if kind.is_some_and(|kind| kind.starts_with("term.") && kind != "term.notification")
-            && let Some(session) = id_in(&event, "sessionId")
-        {
-            let entry = lock(&self.subscriptions).entries.get(&session).cloned();
-            if let Some(entry) = entry {
-                self.send_control(&entry, &event);
-            }
-        }
         if let Some(callback) = self.callbacks.on_event {
             self.callback(None, || unsafe {
                 callback(bytes.as_ptr(), bytes.len(), self.userdata.get());
             });
         }
     }
-    pub(super) fn control(&self, subscription: &SubscriptionState, mut payload: Value) {
+    pub(super) fn control(&self, view: &View, mut payload: Value) {
         text::render(&mut payload, text::language());
-        self.send_control(subscription, &payload);
-    }
-
-    pub(super) fn resized(&self, subscription: &SubscriptionState, resize: terminal::Resize) {
-        let mut payload = json!(resize);
-        payload["type"] = "term.resize".into();
-        self.send_control(subscription, &payload);
-    }
-
-    pub(super) fn closed(&self, subscription: &SubscriptionState, reason: &text::Text, last: u64) {
-        let payload = json!({"type":"term.closed","reason":reason,"finalSequence":last});
-        self.control(subscription, payload);
-    }
-
-    fn send_control(&self, subscription: &SubscriptionState, payload: &Value) {
-        let Ok(bytes) = serde_json::to_vec(payload) else {
+        let (Some(callback), Ok(bytes)) = (
+            self.callbacks.on_terminal_control,
+            serde_json::to_vec(&payload),
+        ) else {
             return;
         };
-        if let Some(callback) = self.callbacks.on_terminal_control {
-            self.callback(Some(subscription), || unsafe {
-                callback(
-                    subscription.session.as_ptr(),
-                    subscription.id.as_ptr(),
-                    subscription.generation,
-                    bytes.as_ptr(),
-                    bytes.len(),
-                    self.userdata.get(),
-                );
-            });
-        }
+        self.callback(Some(view), || unsafe {
+            callback(
+                view.number,
+                bytes.as_ptr(),
+                bytes.len(),
+                self.userdata.get(),
+            );
+        });
     }
-    pub(super) fn result(&self, subscription: &SubscriptionState, result: i32) {
+
+    pub(super) fn resized(&self, view: &View, resize: terminal::Resize) {
+        let mut payload = json!(resize);
+        payload["type"] = "term.resize".into();
+        self.control(view, payload);
+    }
+
+    pub(super) fn closed(&self, view: &View, reason: &text::Text) {
+        self.control(view, json!({"type":"term.closed","reason":reason}));
+    }
+
+    pub(super) fn result(&self, view: &View, result: i32) {
         if let Some(callback) = self.callbacks.on_terminal_connect_result {
-            self.callback(Some(subscription), || unsafe {
-                callback(
-                    subscription.session.as_ptr(),
-                    subscription.id.as_ptr(),
-                    subscription.generation,
-                    result,
-                    self.userdata.get(),
-                );
+            self.callback(Some(view), || unsafe {
+                callback(view.number, result, self.userdata.get());
             });
         }
     }
-    pub(super) fn checkpoint(
-        &self,
-        subscription: &SubscriptionState,
-        checkpoint: &terminal::Checkpoint,
-        next_sequence: u64,
-    ) -> bool {
+
+    pub(super) fn checkpoint(&self, view: &View, checkpoint: &terminal::Checkpoint) -> bool {
         let bytes = checkpoint.snapshot();
         self.callbacks.on_terminal_checkpoint.and_then(|callback| {
-            self.callback(Some(subscription), || unsafe {
+            self.callback(Some(view), || unsafe {
                 callback(
-                    subscription.session.as_ptr(),
-                    subscription.id.as_ptr(),
-                    subscription.generation,
-                    next_sequence,
+                    view.number,
                     checkpoint.rows(),
                     checkpoint.cols(),
                     checkpoint.console,
@@ -260,14 +208,12 @@ impl State {
             })
         }) == Some(KODOSI_FFI_OK)
     }
-    pub(super) fn data(&self, subscription: &SubscriptionState, sequence: u64, bytes: &[u8]) {
+
+    pub(super) fn data(&self, view: &View, bytes: &[u8]) {
         if let Some(callback) = self.callbacks.on_terminal_data {
-            self.callback(Some(subscription), || unsafe {
+            self.callback(Some(view), || unsafe {
                 callback(
-                    subscription.session.as_ptr(),
-                    subscription.id.as_ptr(),
-                    subscription.generation,
-                    sequence,
+                    view.number,
                     bytes.as_ptr(),
                     bytes.len(),
                     self.userdata.get(),
@@ -275,11 +221,12 @@ impl State {
             });
         }
     }
+
     pub(super) fn close(&self) {
         self.gate.close();
         self.cancel.cancel();
-        for (_, subscription) in lock(&self.subscriptions).entries.drain() {
-            subscription.retire();
+        for (_, view) in lock(&self.views).drain() {
+            view.retire();
         }
         for (_, watch) in lock(&self.watches).drain() {
             watch.retire();

@@ -6,6 +6,8 @@ import Synchronization
 /// A terminal's line to the runtime, from its first screen until it closes. It takes typing only while a view that may
 /// type shows the terminal's present screen.
 public final class TerminalConnection: Sendable {
+    private static let latest = Mutex<UInt64>(0)
+
     enum Attachment {
         case connect
         case refresh
@@ -19,16 +21,17 @@ public final class TerminalConnection: Sendable {
         var restored = false
     }
 
-    public let subscription: TerminalSubscription
+    /// The number that the runtime knows it by.
+    public let view = latest.withLock { latest in
+        latest += 1
+        return latest
+    }
+
     private let state = Mutex(State())
-    private let send: @Sendable (Data) -> Int32?
+    private let send: @Sendable (Data, UInt64) -> Int32?
     private let failed: @Sendable (String) -> Void
 
-    public init(
-        _ subscription: TerminalSubscription,
-        send: @escaping @Sendable (Data) -> Int32?, failed: @escaping @Sendable (String) -> Void,
-    ) {
-        self.subscription = subscription
+    init(send: @escaping @Sendable (Data, UInt64) -> Int32?, failed: @escaping @Sendable (String) -> Void) {
         self.send = send
         self.failed = failed
     }
@@ -81,7 +84,7 @@ public final class TerminalConnection: Sendable {
 
     public func type(_ data: Data) {
         guard takesInput, !data.isEmpty else { return }
-        let result = send(data)
+        let result = send(data, view)
         if result != Int32(KODOSI_FFI_OK) { failed(Self.words(for: result)) }
     }
 

@@ -115,7 +115,7 @@ bool TerminalView::pressKey(QKeyEvent& event)
             && copySelection(QClipboard::Clipboard))
             return true;
         if (const auto scroll = historyScroll(event, m_frame->rows)) {
-            show(m_terminal->kernel->scroll(*scroll));
+            show(m_terminal->feed->kernel.scroll(*scroll));
             return true;
         }
         if (!pastes(event))
@@ -167,7 +167,7 @@ bool TerminalView::sendKey(const QKeyEvent& event, TerminalKeyAction action)
         const QChar character(static_cast<char16_t>(key->character));
         text = event.modifiers().testFlag(Qt::ShiftModifier) ? character.toUpper() : character;
     }
-    if (const auto encoded = m_terminal->kernel->encodeKey({ .key = *key, .action = action, .text = text, .modifiers = event.modifiers() }))
+    if (const auto encoded = m_terminal->feed->kernel.encodeKey({ .key = *key, .action = action, .text = text, .modifiers = event.modifiers() }))
         sendInput(*encoded);
     else
         refuse(encoded.error());
@@ -207,9 +207,9 @@ QVariant TerminalView::inputMethodQuery(Qt::InputMethodQuery query) const
 bool TerminalView::sendInput(const QByteArray& bytes)
 {
     const auto terminal = m_terminal;
-    if (!takesInput() || bytes.isEmpty() || !show(terminal->kernel->scroll({ TerminalScroll::By::ToBottom })) || m_terminal != terminal)
+    if (!takesInput() || bytes.isEmpty() || !show(terminal->feed->kernel.scroll({ TerminalScroll::By::ToBottom })) || m_terminal != terminal)
         return false;
-    const auto sent = terminal->runtime.sendTerminalInput(terminal->surface.subscription, terminal->incarnationId, bytes);
+    const auto sent = terminal->runtime.sendTerminalInput(terminal->feed->view, bytes);
     if (!sent && sent.error().code == KODOSI_FFI_PAYLOAD_TOO_LARGE)
         emit operationError(tr("That paste is too large, so Kodosi did not send it."));
     else if (!sent)
@@ -240,7 +240,7 @@ void TerminalView::paste(QClipboard::Mode mode)
         emit filesPasted(files);
     } else if (text.isEmpty()) {
         pastePicture(*mime);
-    } else if (const auto encoded = m_terminal->kernel->encodePaste(text)) {
+    } else if (const auto encoded = m_terminal->feed->kernel.encodePaste(text)) {
         sendInput(*encoded);
     } else {
         refuse(encoded.error());
@@ -340,7 +340,7 @@ bool TerminalView::copySelection(QClipboard::Mode mode)
 {
     if (!m_terminal)
         return false;
-    const auto text = m_terminal->kernel->selectedText();
+    const auto text = m_terminal->feed->kernel.selectedText();
     if (!text)
         refuse(text.error());
     else if (!text->isEmpty())

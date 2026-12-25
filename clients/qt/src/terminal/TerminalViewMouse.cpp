@@ -75,7 +75,7 @@ bool TerminalView::pressMouse(const QMouseEvent& event)
         return true;
     constexpr std::uint64_t nanoseconds = 1'000'000;
     const auto interval = static_cast<std::uint64_t>(QGuiApplication::styleHints()->mouseDoubleClickInterval());
-    m_selecting = show(m_terminal->kernel->pressSelection(m_frame->viewportRevision,
+    m_selecting = show(m_terminal->feed->kernel.pressSelection(m_frame->viewportRevision,
         { .pointer = selectionPointer(*cell, event.position()), .timeNs = event.timestamp() * nanoseconds,
             .repeatIntervalNs = interval * nanoseconds, .repeatDistance = terminalCellSize().width() * devicePixelRatio(),
             .output = event.modifiers().testFlag(Qt::ControlModifier) }));
@@ -114,7 +114,7 @@ bool TerminalView::releaseMouse(const QMouseEvent& event)
     dragSelection(event.position(), event.modifiers());
     m_selecting = false;
     if (m_terminal)
-        m_terminal->kernel->releaseSelection();
+        m_terminal->feed->kernel.releaseSelection();
     if (QGuiApplication::clipboard()->supportsSelection())
         copySelection(QClipboard::Selection);
     return true;
@@ -127,12 +127,12 @@ void TerminalView::dragSelection(const QPointF& position, Qt::KeyboardModifiers 
     if (!cell || !terminal)
         return;
     const auto size = terminalCellSize() * devicePixelRatio();
-    m_selecting = show(terminal->kernel->dragSelection(m_frame->viewportRevision,
+    m_selecting = show(terminal->feed->kernel.dragSelection(m_frame->viewportRevision,
         { .pointer = selectionPointer(*cell, position), .cellWidth = static_cast<std::uint32_t>(std::lround(size.width())),
             .screenHeight = static_cast<std::uint32_t>(std::lround(size.height() * m_frame->rows)),
             .rectangle = modifiers.testFlags(Qt::ControlModifier | Qt::AltModifier) }));
     if (!m_selecting && m_terminal == terminal)
-        show(terminal->kernel->clearSelection());
+        show(terminal->feed->kernel.clearSelection());
 }
 
 TerminalSelectionPointer TerminalView::selectionPointer(const QPoint& cell, const QPointF& position) const
@@ -166,7 +166,7 @@ void TerminalView::wheelEvent(QWheelEvent* event)
     if (rows == 0)
         return;
     if (!report()) {
-        show(m_terminal->kernel->scroll({ TerminalScroll::By::Rows, rows }));
+        show(m_terminal->feed->kernel.scroll({ TerminalScroll::By::Rows, rows }));
         return;
     }
     for (int row = 1; row < std::abs(rows); ++row)
@@ -201,7 +201,7 @@ bool TerminalView::reportMouse(TerminalMouseAction action, TerminalMouseButton b
     if (cell.isEmpty() || point.x() < 0 || point.y() < 0 || point.x() >= grid.width() || point.y() >= grid.height())
         return false;
     const auto pixels = [](qreal size) { return static_cast<std::uint32_t>(std::ceil(size)); };
-    const auto encoded = m_terminal->kernel->encodeMouse({ .action = action, .button = button, .modifiers = modifiers,
+    const auto encoded = m_terminal->feed->kernel.encodeMouse({ .action = action, .button = button, .modifiers = modifiers,
         .x = static_cast<float>(point.x()), .y = static_cast<float>(point.y()), .screenWidth = pixels(grid.width()),
         .screenHeight = pixels(grid.height()), .cellWidth = pixels(cell.width()), .cellHeight = pixels(cell.height()),
         .anyButtonPressed = anyButtonPressed });
@@ -230,7 +230,7 @@ std::optional<QString> TerminalView::linkAt(const QPoint& cell) const
     const auto column = static_cast<std::uint16_t>(cell.x());
     const auto row = static_cast<std::uint16_t>(cell.y());
     if (m_frame->cell(column, row)->hyperlink) {
-        auto link = m_terminal->kernel->linkAt(m_frame->viewportRevision, column, row);
+        auto link = m_terminal->feed->kernel.linkAt(m_frame->viewportRevision, column, row);
         if (!link)
             return std::nullopt;
         if (!link->isEmpty())

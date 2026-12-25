@@ -58,20 +58,11 @@ internal object NativeRuntime {
 
     @JvmStatic external fun pictureSide(head: ByteArray, width: Int, height: Int, length: Long): Int
 
-    @JvmStatic
-    external fun terminalConnect(handle: Long, sessionId: String, subscriptionId: String, generation: Long): Int
+    @JvmStatic external fun terminalConnect(handle: Long, sessionId: String, view: Long): Int
 
-    @JvmStatic
-    external fun terminalDisconnect(handle: Long, sessionId: String, subscriptionId: String, generation: Long): Int
+    @JvmStatic external fun terminalDisconnect(handle: Long, view: Long): Int
 
-    @JvmStatic external fun terminalInput(
-        handle: Long,
-        sessionId: String,
-        incarnationId: String,
-        subscriptionId: String,
-        generation: Long,
-        bytes: ByteArray
-    ): Int
+    @JvmStatic external fun terminalInput(handle: Long, view: Long, bytes: ByteArray): Int
 
     @JvmStatic external fun videoWatch(handle: Long, pipe: String): Int
 

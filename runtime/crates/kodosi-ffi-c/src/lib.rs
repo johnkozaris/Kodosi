@@ -10,7 +10,6 @@ use kodosi_runtime::{
     CommandEnvelope, Error, EventBody, HostKind, dosi, files, protocol, speech, terminal, text,
 };
 use serde_json::{Value, json};
-use uuid::Uuid;
 
 #[cfg(target_os = "android")]
 mod android;
@@ -30,7 +29,6 @@ mod pending;
 mod picture;
 mod prose;
 mod stage;
-mod subscriptions;
 #[cfg(feature = "phone")]
 mod talk;
 mod terminal_bridge;
@@ -38,6 +36,7 @@ mod terminal_look;
 #[cfg(feature = "host")]
 mod typing;
 mod video;
+mod views;
 
 pub use app::{kodosi_close_app, kodosi_forward_activation, kodosi_log, kodosi_prepare};
 pub use instance::kodosi_start;
@@ -60,7 +59,7 @@ pub const KODOSI_FFI_PAYLOAD_TOO_LARGE: i32 = 4;
 pub const KODOSI_FFI_RUNTIME_STOPPED: i32 = 5;
 pub const KODOSI_FFI_BUSY: i32 = 6;
 pub const KODOSI_FFI_SESSION_NOT_FOUND: i32 = 7;
-pub const KODOSI_FFI_STALE_SUBSCRIPTION: i32 = 8;
+pub const KODOSI_FFI_STALE: i32 = 8;
 pub const KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED: i32 = 9;
 pub const KODOSI_FFI_PLATFORM_FAILED: i32 = 10;
 pub const KODOSI_FFI_PANIC: i32 = -1;
@@ -99,6 +98,7 @@ pub const KODOSI_DETAIL_EXACT: u8 = 0;
 pub const KODOSI_DETAIL_CLEAR: u8 = 1;
 /// The whole picture shows the video again.
 pub const KODOSI_DETAIL_RESET: u8 = 2;
+pub const KODOSI_VIDEO_SOUND_RATE: usize = 48_000;
 pub const KODOSI_PIPE_PART_BYTES: usize = 262_144;
 pub const KODOSI_MICROPHONE_RATE: u32 = 16_000;
 pub const KODOSI_VOICE_RATE: u32 = 24_000;
@@ -117,6 +117,7 @@ const _: () = assert!(
     KODOSI_VIDEO_H264 == kodosi_runtime::video::Codec::H264.wire()
         && KODOSI_VIDEO_HEVC == kodosi_runtime::video::Codec::Hevc.wire()
 );
+const _: () = assert!(KODOSI_VIDEO_SOUND_RATE == stream::sound::RATE);
 const _: () = assert!(KODOSI_PIPE_PART_BYTES == kodosi_runtime::pipe::PART_BYTES);
 const _: () = assert!(
     KODOSI_MICROPHONE_RATE == speech::MICROPHONE_RATE && KODOSI_VOICE_RATE == speech::VOICE_RATE
@@ -139,27 +140,11 @@ const STOP_BUDGET: Duration = Duration::from_secs(10);
 
 type ActivationCb = Option<unsafe extern "C" fn(*const u8, usize, *mut c_void)>;
 type EventCb = Option<unsafe extern "C" fn(*const u8, usize, *mut c_void)>;
-type TerminalDataCb = Option<
-    unsafe extern "C" fn(*const c_char, *const c_char, u64, u64, *const u8, usize, *mut c_void),
->;
-type TerminalControlCb =
-    Option<unsafe extern "C" fn(*const c_char, *const c_char, u64, *const u8, usize, *mut c_void)>;
-type TerminalConnectResultCb =
-    Option<unsafe extern "C" fn(*const c_char, *const c_char, u64, i32, *mut c_void)>;
-type TerminalCheckpointCb = Option<
-    unsafe extern "C" fn(
-        *const c_char,
-        *const c_char,
-        u64,
-        u64,
-        u16,
-        u16,
-        bool,
-        *const u8,
-        usize,
-        *mut c_void,
-    ) -> i32,
->;
+type TerminalDataCb = Option<unsafe extern "C" fn(u64, *const u8, usize, *mut c_void)>;
+type TerminalControlCb = Option<unsafe extern "C" fn(u64, *const u8, usize, *mut c_void)>;
+type TerminalConnectResultCb = Option<unsafe extern "C" fn(u64, i32, *mut c_void)>;
+type TerminalCheckpointCb =
+    Option<unsafe extern "C" fn(u64, u16, u16, bool, *const u8, usize, *mut c_void) -> i32>;
 type VideoFrameCb =
     Option<unsafe extern "C" fn(*const c_char, *const KodosiVideoFrame, *mut c_void) -> i32>;
 type VideoMessageCb = Option<unsafe extern "C" fn(*const c_char, *const u8, usize, *mut c_void)>;
@@ -476,43 +461,12 @@ fn refusal(command: &Value, error: &serde_json::Error) -> Option<Value> {
 /// What a person does to one view of a terminal goes with that view, everything else to the runtime.
 fn dispatch(instance: &Arc<Instance>, envelope: CommandEnvelope) -> Done {
     use protocol::Command::{Blur, Focus, Resize};
-    let (session, view, generation, incarnation) = match &envelope.command {
-        Resize {
-            session_id,
-            identity,
-        } => (
-            session_id,
-            &identity.subscription_id,
-            identity.subscription_generation,
-            &identity.expected_runtime_incarnation_id,
-        ),
-        Focus {
-            session_id,
-            expected_runtime_incarnation_id,
-            subscription_id,
-            subscription_generation,
-            ..
-        }
-        | Blur {
-            session_id,
-            expected_runtime_incarnation_id,
-            subscription_id,
-            subscription_generation,
-            ..
-        } => (
-            session_id,
-            subscription_id,
-            *subscription_generation,
-            expected_runtime_incarnation_id,
-        ),
+    let view = match &envelope.command {
+        Resize { view, .. } | Focus { view, .. } | Blur { view, .. } => *view,
         _ => return instance.link.command(envelope),
     };
-    let id = |id| Uuid::parse_str(id).map_err(|_| KODOSI_FFI_DESER_FAILED);
-    let (session, incarnation) = (id(session)?, id(incarnation)?);
-    let view = instance.state.subscription(session, view, generation)?;
-    view.showing(incarnation, |connected| {
-        connected.control(instance, &view, envelope)
-    })
+    let view = instance.state.view(view)?;
+    view.showing(|connected| connected.control(instance, &view, envelope))
 }
 
 #[cfg(test)]

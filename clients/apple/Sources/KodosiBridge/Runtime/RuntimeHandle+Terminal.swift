@@ -3,32 +3,7 @@ import KodosiKit
 import os
 import Synchronization
 
-/// One view's subscription to a terminal. A later one for the same session takes its place.
-public struct TerminalSubscription: Hashable, Sendable {
-    private static let latest = Mutex<UInt64>(0)
-
-    public let session: String
-    public let id: String
-    public let generation: UInt64
-
-    public init(to session: String) {
-        self.session = session
-        id = UUIDv7.generate()
-        generation = Self.latest.withLock { latest in
-            latest += 1
-            return latest
-        }
-    }
-
-    init?(_ session: UnsafePointer<CChar>?, _ id: UnsafePointer<CChar>?, _ generation: UInt64) {
-        guard let session, let id else { return nil }
-        self.session = String(cString: session)
-        self.id = String(cString: id)
-        self.generation = generation
-    }
-}
-
-/// What the runtime tells the view of a terminal, on the runtime's own threads.
+/// What the runtime tells a view of a terminal, on the runtime's own threads.
 public struct TerminalReceiver: Sendable {
     let data: @Sendable (Data) -> Void
     let control: @Sendable (Data) -> Void
@@ -47,127 +22,89 @@ public struct TerminalReceiver: Sendable {
     }
 }
 
-final class TerminalSubscriptions: Sendable {
-    private struct Entry {
-        let subscription: TerminalSubscription
-        let receiver: TerminalReceiver
-        var accepted = false
+/// The views of terminals that the app has open, by the number that it gave each of them.
+final class TerminalViews: Sendable {
+    private let open = Mutex<[UInt64: TerminalReceiver]>([:])
+
+    subscript(view: UInt64) -> TerminalReceiver? {
+        open.withLock { $0[view] }
     }
 
-    private let entries = Mutex<[String: Entry]>([:])
-
-    subscript(subscription: TerminalSubscription) -> TerminalReceiver? {
-        entries.withLock { $0[subscription.session].flatMap { $0.subscription == subscription ? $0.receiver : nil } }
+    func add(_ view: UInt64, _ receiver: TerminalReceiver) {
+        open.withLock { $0[view] = receiver }
     }
 
-    func add(_ subscription: TerminalSubscription, _ receiver: TerminalReceiver) {
-        entries.withLock { $0[subscription.session] = Entry(subscription: subscription, receiver: receiver) }
-    }
-
-    func remove(_ subscription: TerminalSubscription) -> Bool {
-        entries.withLock { entries in
-            guard entries[subscription.session]?.subscription == subscription else { return false }
-            entries[subscription.session] = nil
-            return true
-        }
-    }
-
-    func accept(_ subscription: TerminalSubscription) {
-        entries.withLock { entries in
-            if entries[subscription.session]?.subscription == subscription {
-                entries[subscription.session]?.accepted = true
-            }
-        }
-    }
-
-    /// The one to tell, unless the runtime took the subscription before or another one replaced it.
-    func refuse(_ subscription: TerminalSubscription) -> TerminalReceiver? {
-        entries.withLock { entries in
-            guard let entry = entries[subscription.session], entry.subscription == subscription, !entry.accepted else { return nil }
-            entries[subscription.session] = nil
-            return entry.receiver
-        }
+    @discardableResult
+    func remove(_ view: UInt64) -> TerminalReceiver? {
+        open.withLock { $0.removeValue(forKey: view) }
     }
 
     func removeAll() {
-        entries.withLock { $0.removeAll() }
+        open.withLock { $0.removeAll() }
     }
 }
 
 public extension RuntimeHandle {
-    func connectTerminal(_ subscription: TerminalSubscription, _ receiver: TerminalReceiver) {
-        terminals.add(subscription, receiver)
-        let result = call { kodosi_terminal_connect($0, subscription.session, subscription.id, subscription.generation) }
-            ?? Int32(KODOSI_FFI_RUNTIME_STOPPED)
-        if result != Int32(KODOSI_FFI_OK) { refuse(subscription, result) }
+    func connectTerminal(_ view: UInt64, to session: String, _ receiver: TerminalReceiver) {
+        terminals.add(view, receiver)
+        let result = call { kodosi_terminal_connect($0, session, view) } ?? Int32(KODOSI_FFI_RUNTIME_STOPPED)
+        if result != Int32(KODOSI_FFI_OK) { refuse(view, result) }
     }
 
-    private func refuse(_ subscription: TerminalSubscription, _ code: Int32) {
+    private func refuse(_ view: UInt64, _ code: Int32) {
         let words = RuntimeError.words(for: code)
         Logger.terminal.error("The runtime refused a terminal: \(words, privacy: .public)")
-        terminals.refuse(subscription)?.refused(words)
+        terminals.remove(view)?.refused(words)
     }
 
-    func refreshTerminal(_ subscription: TerminalSubscription) {
-        guard terminals[subscription] != nil else { return }
-        let result = call { kodosi_terminal_refresh($0, subscription.session, subscription.id, subscription.generation) }
+    func refreshTerminal(_ view: UInt64) {
+        guard terminals[view] != nil else { return }
+        let result = call { kodosi_terminal_refresh($0, view) }
         if result != Int32(KODOSI_FFI_OK) {
             Logger.terminal.error("The runtime did not send a terminal's screen again: \(result ?? Int32(KODOSI_FFI_RUNTIME_STOPPED))")
         }
     }
 
-    func disconnectTerminal(_ subscription: TerminalSubscription) {
-        guard terminals.remove(subscription) else { return }
-        call { kodosi_terminal_disconnect($0, subscription.session, subscription.id, subscription.generation) }
+    func disconnectTerminal(_ view: UInt64) {
+        guard terminals.remove(view) != nil else { return }
+        call { kodosi_terminal_disconnect($0, view) }
     }
 
     /// Gives a terminal what a person typed. Nil when the runtime does not run.
-    func type(_ data: Data, in subscription: TerminalSubscription, incarnation: String) -> Int32? {
+    func type(_ data: Data, in view: UInt64) -> Int32? {
         call { handle in
             data.withUnsafeBytes { bytes in
-                kodosi_terminal_input(
-                    handle, subscription.session, incarnation, subscription.id, subscription.generation,
-                    bytes.bindMemory(to: UInt8.self).baseAddress, UInt(bytes.count),
-                )
+                kodosi_terminal_input(handle, view, bytes.bindMemory(to: UInt8.self).baseAddress, UInt(bytes.count))
             }
         }
     }
 }
 
 extension RuntimeHandle {
-    static let onTerminalData: kodosi_terminal_data_cb_t = { session, id, generation, _, bytes, len, ud in
+    static let onTerminalData: kodosi_terminal_data_cb_t = { view, bytes, len, ud in
         autoreleasepool {
-            guard let bytes, let subscription = TerminalSubscription(session, id, generation),
-                  let receiver = resolve(ud)?.terminals[subscription] else { return }
+            guard let bytes, let receiver = resolve(ud)?.terminals[view] else { return }
             receiver.data(Data(bytes: bytes, count: Int(len)))
         }
     }
 
-    static let onTerminalControl: kodosi_terminal_control_cb_t = { session, id, generation, json, len, ud in
+    static let onTerminalControl: kodosi_terminal_control_cb_t = { view, json, len, ud in
         autoreleasepool {
-            guard let json, let subscription = TerminalSubscription(session, id, generation),
-                  let receiver = resolve(ud)?.terminals[subscription] else { return }
+            guard let json, let receiver = resolve(ud)?.terminals[view] else { return }
             receiver.control(Data(bytes: json, count: Int(len)))
         }
     }
 
-    static let onTerminalCheckpoint: kodosi_terminal_checkpoint_cb_t = { session, id, generation, _, rows, cols, console, bytes, len, ud in
+    static let onTerminalCheckpoint: kodosi_terminal_checkpoint_cb_t = { view, rows, cols, console, bytes, len, ud in
         autoreleasepool {
-            guard let bytes, let subscription = TerminalSubscription(session, id, generation), let runtime = resolve(ud)
-            else { return Int32(KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED) }
-            guard let receiver = runtime.terminals[subscription] else { return Int32(KODOSI_FFI_STALE_SUBSCRIPTION) }
+            guard let bytes, let receiver = resolve(ud)?.terminals[view] else { return Int32(KODOSI_FFI_STALE) }
             return receiver.checkpoint(UnsafeBufferPointer(start: bytes, count: Int(len)).span, console, cols, rows)
         }
     }
 
-    static let onTerminalConnectResult: kodosi_terminal_connect_result_cb_t = { session, id, generation, result, ud in
+    static let onTerminalConnectResult: kodosi_terminal_connect_result_cb_t = { view, result, ud in
         autoreleasepool {
-            guard let subscription = TerminalSubscription(session, id, generation), let runtime = resolve(ud) else { return }
-            if result == Int32(KODOSI_FFI_OK) {
-                runtime.terminals.accept(subscription)
-            } else {
-                runtime.refuse(subscription, result)
-            }
+            if result != Int32(KODOSI_FFI_OK) { resolve(ud)?.refuse(view, result) }
         }
     }
 }

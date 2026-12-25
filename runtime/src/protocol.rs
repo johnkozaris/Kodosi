@@ -124,27 +124,6 @@ pub struct BrowserSource {
     pub protected: bool,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type, Checked)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ResizeIdentity {
-    #[check(id)]
-    pub request_id: String,
-    #[check(id)]
-    pub expected_runtime_incarnation_id: String,
-    #[check(id)]
-    pub subscription_id: String,
-    #[check(not_zero)]
-    pub subscription_generation: u64,
-    #[check(not_zero)]
-    pub surface_generation: u64,
-    pub cols: u16,
-    pub rows: u16,
-    pub width_pixels: u32,
-    pub height_pixels: u32,
-    pub cell_width_pixels: u32,
-    pub cell_height_pixels: u32,
-}
-
 #[derive(
     Debug,
     Clone,
@@ -311,17 +290,6 @@ pub struct RepositoryChoice {
 pub struct RepositoryList {
     pub github: GitHubState,
     pub repositories: Vec<RepositoryChoice>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ResizeResult {
-    pub session_id: String,
-    pub runtime_incarnation_id: String,
-    #[serde(flatten)]
-    pub identity: ResizeIdentity,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reason: Option<String>,
 }
 
 pub fn answer_time(operation: &str) -> std::time::Duration {

@@ -223,13 +223,7 @@
         "requestId": "string",
         "sessionId": "string"
       },
-      "session.blur": {
-        "expectedRuntimeIncarnationId": "string",
-        "requestId": "string",
-        "sessionId": "string",
-        "subscriptionGeneration": "u64",
-        "subscriptionId": "string"
-      },
+      "session.blur": {"expectedRuntimeIncarnationId":"string","requestId":"string","sessionId":"string","view":"u64"},
       "session.changes": {"expectedRuntimeIncarnationId":"string","requestId":"string","sessionId":"string"},
       "session.close": {"expectedRuntimeIncarnationId":"string","requestId":"string","sessionId":"string"},
       "session.continue": {"expectedRuntimeIncarnationId":"string","requestId":"string","sessionId":"string"},
@@ -255,8 +249,7 @@
         "requestId": "string",
         "returning?": "boolean",
         "sessionId": "string",
-        "subscriptionGeneration": "u64",
-        "subscriptionId": "string"
+        "view": "u64"
       },
       "session.hide": {"expectedRuntimeIncarnationId":"string","requestId":"string","sessionId":"string"},
       "session.input": {
@@ -299,14 +292,10 @@
         "cellWidthPixels": "u32",
         "cols": "u16",
         "expectedRuntimeIncarnationId": "string",
-        "heightPixels": "u32",
         "requestId": "string",
         "rows": "u16",
         "sessionId": "string",
-        "subscriptionGeneration": "u64",
-        "subscriptionId": "string",
-        "surfaceGeneration": "u64",
-        "widthPixels": "u32"
+        "view": "u64"
       },
       "session.restore": {"requestId":"string"},
       "session.run": {
@@ -1288,19 +1277,6 @@
     },
     "RepositoryChoice": {"folder":"string | null","name":"string","private":"boolean","provider":"string","url":"string"},
     "RepositoryList": {"github":"GitHubState","repositories":"[RepositoryChoice]"},
-    "ResizeIdentity": {
-      "cellHeightPixels": "u32",
-      "cellWidthPixels": "u32",
-      "cols": "u16",
-      "expectedRuntimeIncarnationId": "string",
-      "heightPixels": "u32",
-      "requestId": "string",
-      "rows": "u16",
-      "subscriptionGeneration": "u64",
-      "subscriptionId": "string",
-      "surfaceGeneration": "u64",
-      "widthPixels": "u32"
-    },
     "ScreenAccess": {"input":"boolean","screen":"boolean"},
     "ScreenShown": {"by kind":{"screen":{},"window":{"words":"string"}}},
     "SessionComputer": {
