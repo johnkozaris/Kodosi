@@ -196,6 +196,8 @@ internal class DosiTalk(
             "talk.finish" -> if (phase == Phase.ON && !ending && event.bool("last") == true) {
                 words?.settle()
             }
+
+            else -> event.untaken()
         }
     }
 

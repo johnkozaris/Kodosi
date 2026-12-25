@@ -1,4 +1,4 @@
-//! Where the providers keep their conversations, and which one belongs to which folder.
+//! How the files of every provider are opened and read, within limits and never through a link.
 
 use std::{
     fs::{DirEntry, File},
@@ -7,16 +7,11 @@ use std::{
     time::SystemTime,
 };
 
-use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde_json::Value;
 
-use super::decode;
-use crate::provider::{ConversationRef, Provider};
+use crate::provider::Provider;
 
 pub(super) const MAX_DIRECTORY_ENTRIES: usize = 4_096;
-const COPILOT_INDEX: &str = "session-store.db";
-const MAX_IDENTITY_BYTES: u64 = 16 * 1024;
-const MAX_CATALOG_BYTES: u64 = MAX_IDENTITY_BYTES * 2 + 1;
 
 pub(super) fn canonical_directory(value: &str) -> Result<PathBuf, String> {
     let path = Path::new(value);
@@ -39,11 +34,6 @@ pub(super) fn canonical_directory(value: &str) -> Result<PathBuf, String> {
 }
 
 pub(super) fn conversation_id(value: &str) -> Result<String, String> {
-    validate_conversation_id(value)?;
-    Ok(value.to_owned())
-}
-
-pub(super) fn validate_conversation_id(value: &str) -> Result<(), String> {
     let id = uuid::Uuid::parse_str(value)
         .map_err(|_| "Conversation ID must be a canonical UUID".to_owned())?;
     if id.is_nil()
@@ -54,22 +44,7 @@ pub(super) fn validate_conversation_id(value: &str) -> Result<(), String> {
     {
         return Err("Conversation ID must be a canonical nonzero UUID".to_owned());
     }
-    Ok(())
-}
-
-pub(super) fn encoded_claude_directory(directory: &Path) -> Result<String, String> {
-    let value = directory
-        .to_str()
-        .ok_or_else(|| "Working directory must be UTF-8".to_owned())?;
-    let mut encoded = String::with_capacity(value.len());
-    for character in value.chars() {
-        if character.is_ascii_alphanumeric() {
-            encoded.push(character);
-        } else {
-            encoded.extend(std::iter::repeat_n('-', character.len_utf16()));
-        }
-    }
-    Ok(encoded)
+    Ok(value.to_owned())
 }
 
 fn provider_home(provider: Provider) -> Result<(&'static str, &'static str), String> {
@@ -107,13 +82,6 @@ pub(super) fn resolve_provider_root(
     Ok(root)
 }
 
-pub(super) fn transcript_root(root: &Path, provider: Provider) -> PathBuf {
-    root.join(match provider {
-        Provider::Claude => "projects",
-        Provider::Copilot => "session-state",
-    })
-}
-
 /// What a folder holds, as far as Kodosi looks.
 pub(super) fn listed(folder: &Path) -> impl Iterator<Item = DirEntry> + use<> {
     let entries = std::fs::read_dir(folder).into_iter().flatten();
@@ -130,40 +98,6 @@ pub(super) fn open_directory(root: &Path, name: &str) -> Result<File, String> {
 pub(super) fn open_file(directory: &File, name: &str) -> Result<File, String> {
     kodosi_os::fs::open_file_beneath(directory, name)
         .map_err(|error| format!("Provider file unavailable: {error}"))
-}
-
-pub(super) fn conversation_file(
-    state_root: &Path,
-    provider: Provider,
-    directory: &Path,
-    id: &str,
-) -> Result<File, String> {
-    let root = transcript_root(state_root, provider);
-    match provider {
-        Provider::Claude => {
-            let project = open_directory(&root, &encoded_claude_directory(directory)?)?;
-            let mut file = open_file(&project, &format!("{id}.jsonl"))?;
-            let head = read(&mut file, MAX_IDENTITY_BYTES)
-                .map_err(|error| format!("Could not read conversation identity: {error}"))?;
-            if claude_directory(&head)?.as_deref() != Some(directory) {
-                return Err(
-                    "Claude conversation does not belong to this working directory".to_owned(),
-                );
-            }
-            file.rewind().map_err(|error| error.to_string())?;
-            Ok(file)
-        }
-        Provider::Copilot => {
-            let session = open_directory(&root, id)?;
-            let stored = copilot_directory(state_root, id)?;
-            if canonical_directory(&stored)? != directory {
-                return Err(
-                    "Copilot conversation does not belong to this working directory".to_owned(),
-                );
-            }
-            open_file(&session, "events.jsonl")
-        }
-    }
 }
 
 /// At most this many bytes from where the file stands.
@@ -188,111 +122,8 @@ pub(super) fn record(line: &[u8]) -> Option<Value> {
     serde_json::from_slice(line).ok()
 }
 
-fn claude_directory(head: &[u8]) -> Result<Option<PathBuf>, String> {
-    let mut records = lines(head).take(32).filter_map(record);
-    let directory = records.find_map(|record| record["cwd"].as_str().map(canonical_directory));
-    directory.transpose()
-}
-
-pub(super) fn claude_conversation(file: &mut File, id: &str) -> Option<ConversationRef> {
-    let metadata = file.metadata().ok()?;
-    let split = metadata.len() > MAX_CATALOG_BYTES;
-    let head = read(
-        file,
-        if split {
-            MAX_IDENTITY_BYTES
-        } else {
-            MAX_CATALOG_BYTES
-        },
-    )
-    .ok()?;
-    let identity = &head[..head.len().min(MAX_IDENTITY_BYTES as usize)];
-    let directory = claude_directory(identity).ok()??;
-    let mut end = Vec::new();
-    if split {
-        (end, _) = read_end(file, MAX_IDENTITY_BYTES + 1).ok()?;
-    }
-
-    // The end may start within a record.
-    let records = lines(&head).chain(lines(&end).skip(1)).filter_map(record);
-    let (mut custom, mut automatic, mut summary, mut prompt) = (None, None, None, None);
-    for record in records {
-        let label = |key: &str| record[key].as_str().and_then(claude_label);
-        custom = label("customTitle").or(custom);
-        automatic = label("aiTitle").or(automatic);
-        summary = label("summary").or(summary);
-        prompt = prompt.or_else(|| claude_label(&decode::claude_user_text(&record)?));
-    }
-    Some(ConversationRef {
-        provider: Provider::Claude,
-        native_conversation_id: id.to_owned(),
-        working_directory: directory.to_string_lossy().into_owned(),
-        title: custom.or(automatic).or(summary).or(prompt),
-        title_names: false,
-        created_at: metadata.created().ok().and_then(timestamp),
-        updated_at: metadata.modified().ok().and_then(timestamp),
-    })
-}
-
-fn claude_label(text: &str) -> Option<String> {
-    let title = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    (!title.is_empty()).then(|| title.chars().take(160).collect())
-}
-
-pub(super) fn copilot_index(state_root: &Path) -> Result<Option<Connection>, String> {
-    let made = state_root
-        .join(COPILOT_INDEX)
-        .try_exists()
-        .map_err(|error| error.to_string())?;
-    made.then(|| copilot_database(state_root)).transpose()
-}
-
-pub(super) fn copilot_database(state_root: &Path) -> Result<Connection, String> {
-    let path = state_root.join(COPILOT_INDEX);
-    let metadata = std::fs::symlink_metadata(&path)
-        .map_err(|error| format!("Copilot index unavailable: {error}"))?;
-    if metadata.file_type().is_symlink() || !metadata.is_file() {
-        return Err("Copilot index must be a regular non-symlink file".to_owned());
-    }
-    let connection = Connection::open_with_flags(
-        path,
-        OpenFlags::SQLITE_OPEN_READ_ONLY
-            | OpenFlags::SQLITE_OPEN_NO_MUTEX
-            | OpenFlags::SQLITE_OPEN_PRIVATE_CACHE,
-    )
-    .map_err(|error| format!("Could not open Copilot index: {error}"))?;
-    connection
-        .busy_timeout(std::time::Duration::from_millis(250))
-        .map_err(|error| error.to_string())?;
-    connection
-        .execute_batch("PRAGMA query_only = ON; PRAGMA trusted_schema = OFF;")
-        .map_err(|error| error.to_string())?;
-    let columns = connection
-        .prepare("SELECT name FROM pragma_table_info('sessions')")
-        .and_then(|mut statement| {
-            statement
-                .query_map([], |row| row.get::<_, String>(0))?
-                .collect::<Result<Vec<_>, _>>()
-        })
-        .map_err(|error| format!("Could not inspect Copilot index: {error}"))?;
-    if !["id", "cwd", "summary", "created_at", "updated_at"]
-        .iter()
-        .all(|required| columns.iter().any(|column| column == required))
-    {
-        return Err("Copilot index is missing required conversation columns".to_owned());
-    }
-    Ok(connection)
-}
-
-fn copilot_directory(state_root: &Path, id: &str) -> Result<String, String> {
-    let connection = copilot_database(state_root)?;
-    let directory: Option<String> = connection.query_row(
-        "SELECT CASE WHEN length(CAST(cwd AS BLOB)) BETWEEN 1 AND 4096 THEN cwd ELSE NULL END FROM sessions WHERE id = ? LIMIT 1",
-        [id], |row| row.get(0),
-    ).optional().map_err(|error| format!("Could not read Copilot conversation index: {error}"))?.flatten();
-    directory.ok_or_else(|| {
-        "Copilot conversation is not indexed with a valid working directory".to_owned()
-    })
+pub(super) fn is_in(group: u32, pid: u32) -> bool {
+    pid == group || kodosi_pty::process_group(pid) == Some(group)
 }
 
 pub(super) fn bounded(label: &str, value: usize, maximum: usize) -> Result<usize, String> {
@@ -302,7 +133,7 @@ pub(super) fn bounded(label: &str, value: usize, maximum: usize) -> Result<usize
     Ok(value)
 }
 
-fn timestamp(value: SystemTime) -> Option<String> {
+pub(super) fn timestamp(value: SystemTime) -> Option<String> {
     time::UtcDateTime::from(value)
         .format(&time::format_description::well_known::Rfc3339)
         .ok()

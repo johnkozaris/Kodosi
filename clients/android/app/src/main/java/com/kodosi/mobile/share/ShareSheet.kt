@@ -33,12 +33,11 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
 import com.kodosi.mobile.account.AccountState
-import com.kodosi.mobile.chat.DraftRow
+import com.kodosi.mobile.chat.dock.DraftRow
 import com.kodosi.mobile.dosi.DosiComputer
 import com.kodosi.mobile.dosi.DosiState
 import com.kodosi.mobile.dosi.computer
 import com.kodosi.mobile.dosi.computers
-import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.sessions.SessionFace
 import com.kodosi.mobile.terminal.TerminalConnection
@@ -219,7 +218,7 @@ private fun LazyListScope.toSession(
         when {
             !account.online -> Note(R.string.offline)
             session == null -> Note(R.string.share_session_unavailable)
-            session.needsUser -> Note(R.string.share_answer_first)
+            session.answersFirst -> Note(R.string.share_answer_first)
             visible != session.id || !session.readyForShare() -> Note(R.string.share_not_ready)
             else -> SessionAction(model, share, session)
         }
@@ -248,10 +247,10 @@ private fun SessionAction(model: AppModel, share: IncomingShare, session: Runtim
     val view by chat.view.collectAsStateWithLifecycle()
     val busy = chat.draft.sending
     val destination = view.messageDestination
-    when {
-        view.question != null -> Note(R.string.share_answer_first)
-        destination == null || busy || session.face == null -> Note(R.string.share_not_ready)
-        else -> Submit(model, share, ShareAction.Session(session, destination))
+    if (destination == null || busy || session.face == null) {
+        Note(R.string.share_not_ready)
+    } else {
+        Submit(model, share, ShareAction.Session(session, destination))
     }
 }
 

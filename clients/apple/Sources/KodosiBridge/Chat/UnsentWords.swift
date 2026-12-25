@@ -5,6 +5,8 @@ import Observation
 /// Where a person writes words that are not sent yet.
 public enum DraftPlace: Equatable, Sendable {
     case chat(session: String, conversation: String)
+    /// The message box under the terminal of a session.
+    case terminal(session: String)
     case project(String)
     case dosi
     /// The first words of a new session.
@@ -13,6 +15,7 @@ public enum DraftPlace: Equatable, Sendable {
     var json: JSONValue {
         switch self {
         case let .chat(session, conversation): ["in": "chat", "sessionId": .string(session), "conversation": .string(conversation)]
+        case let .terminal(session): ["in": "terminal", "sessionId": .string(session)]
         case let .project(id): ["in": "project", "projectId": .string(id)]
         case .dosi: ["in": "dosi"]
         case .launcher: ["in": "launcher"]
@@ -130,7 +133,7 @@ public final class UnsentWords {
         if !kept.text.isEmpty { restored += 1 }
     }
 
-    /// The person is gone from this device.
+    /// The app forgets the words, but the engine keeps those that have a place.
     public func forget() {
         (place, opening, lent) = (nil, nil, nil)
         words = MessageWords()

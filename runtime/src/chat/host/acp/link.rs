@@ -7,7 +7,7 @@ use tokio::sync::mpsc;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::super::{agent::ask_name, antigravity::unanswered, claude, http};
+use super::super::{agent::ask_name, antigravity::unanswered, http};
 
 const MOST_BATCH: usize = 64;
 const MOST_POSTED: usize = 6 * 1024 * 1024;
@@ -28,7 +28,6 @@ impl Link {
     }
 
     async fn call(&self, path: &str, mut body: Value) -> io::Result<(u16, Value)> {
-        body["v"] = claude::VERSION.into();
         body["terminal"] = self.session.as_str().into();
         body["link"] = self.id.as_str().into();
         let mut stream = kodosi_os::ipc::connect_file(&self.socket).await?;

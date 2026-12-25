@@ -70,6 +70,6 @@ pub(super) fn after(cursor: Option<&str>, provider: Provider) -> Result<Option<&
         .strip_prefix(provider.executable())
         .and_then(|rest| rest.strip_prefix(':'))
         .ok_or_else(|| "Cursor belongs to a different provider".to_owned())?;
-    storage::validate_conversation_id(id)?;
+    storage::conversation_id(id)?;
     Ok(Some(id))
 }

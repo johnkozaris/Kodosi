@@ -6,6 +6,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
+import com.kodosi.mobile.chat.dock.DraftFile
+import com.kodosi.mobile.chat.dock.DraftPicture
+import com.kodosi.mobile.chat.draft.ChatDraft
+import com.kodosi.mobile.chat.draft.MessageWords
+import com.kodosi.mobile.chat.pictures.PictureKey
 import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.NotSent
 import com.kodosi.mobile.runtime.PipeLink
@@ -40,7 +45,7 @@ class SessionChat internal constructor(
     commands: CommandSink
 ) {
     internal val view: StateFlow<ChatView>
-        field = MutableStateFlow(ChatView())
+        field = MutableStateFlow(ChatView(messageBegun = ::messageBegun))
 
     private var revision = 0L
     private val writings = Writings()
@@ -50,8 +55,18 @@ class SessionChat internal constructor(
     internal val scope = CoroutineScope(parent.coroutineContext + SupervisorJob(parent.coroutineContext[Job]))
     internal val draft = ChatDraft(commands, session, scope, parent) { view.value.destination }
 
+    private fun messageBegun() = draft.writing || !draft.empty
+
     internal fun field(current: ChatView = view.value): TextFieldState =
-        current.reply?.takeUnless { it.ask.body == AskBody.Terminal }?.field ?: draft.words
+        current.answering?.takeUnless { it.ask.body == AskBody.Terminal }?.field ?: draft.words
+
+    /** The person wants to answer in words. A message that they began steps aside until the question is closed. */
+    internal fun turnToQuestion() {
+        val current = view.value
+        if (!current.canTurnToQuestion) return
+        val replies = current.replies.map { if (it === current.reply) it.copy(turnedTo = true) else it }
+        view.value = current.copy(replies = replies)
+    }
 
     internal val submitted: SharedFlow<String>
         field = MutableSharedFlow<String>(extraBufferCapacity = 1)
@@ -81,7 +96,7 @@ class SessionChat internal constructor(
     fun write(words: String) {
         if (words.isEmpty() || !scope.isActive) return
         draft.append(words)
-        focusDraft = view.value.question == null
+        focusDraft = view.value.answering == null
     }
 
     // The notes put their pictures here.
@@ -227,7 +242,10 @@ class SessionChat internal constructor(
                         attached.filterIsInstance<DraftFile>().map { it.file }
                     )
                 }
-                if (sent) submitted.tryEmit(destination)
+                if (sent) {
+                    submitted.tryEmit(destination)
+                    if (draft.holds(target) && draft.empty) turnToQuestion()
+                }
             } finally {
                 release()
             }
@@ -261,7 +279,7 @@ class SessionChat internal constructor(
 
     fun answer(ask: ChatAsk, answer: ChatAnswer): Boolean {
         val current = view.value
-        if (!current.canWrite || !current.canCompose || current.question != ask) return false
+        if (!current.canWrite || ask.body == AskBody.Terminal || current.question != ask) return false
         val sent = request(ChatRequest.Answer(ask.id, answer))
         val words = (answer as? ChatAnswer.Deny)?.text.orEmpty()
         val replies = current.replies.map { reply ->
@@ -352,7 +370,7 @@ class SessionChat internal constructor(
         frame.snapshot?.let { snapshot ->
             revision = snapshot.revision
             follow(snapshot)
-            updateQuestions(ChatView(chat = snapshot, linked = true), snapshot = true)
+            updateQuestions(ChatView(chat = snapshot, linked = true, messageBegun = ::messageBegun), snapshot = true)
             openings.update { it + 1 }
         }
         frame.update?.let { update ->

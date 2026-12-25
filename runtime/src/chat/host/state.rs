@@ -109,6 +109,12 @@ impl Chat {
         &self.items
     }
 
+    /// Whether nobody has said anything in it.
+    pub(super) fn is_silent(&self) -> bool {
+        let mut items = self.items.iter();
+        items.all(|item| matches!(item.body, ChatBody::Note { .. }))
+    }
+
     /// The items of the turn that runs, or that ran last, from its end.
     pub(super) fn this_turn(&self) -> impl Iterator<Item = &ChatItem> {
         let items = self.items.iter().rev();
@@ -131,6 +137,12 @@ impl Chat {
             ChatBody::Tool { tool } => Some(tool),
             _ => None,
         }
+    }
+
+    /// How long ago it came, when that is known.
+    pub(super) fn age(&self, id: &str, at: u64) -> Option<u64> {
+        let item = self.items.iter().rev().find(|item| item.id == id)?;
+        at.checked_sub(item.at).filter(|_| item.at != 0)
     }
 
     pub(super) fn push(&mut self, at: u64, body: impl Into<ChatBody>) -> String {

@@ -19,6 +19,7 @@ use crate::{
         terminal_connections::{
             Publication,
             channel::tests::{Pipe, pair, stand_in_snapshot},
+            pipe::outgoing,
             wire::{FileArrival, FileOffer, FileStep, FileUse},
         },
     },
@@ -1076,7 +1077,7 @@ async fn a_pipe_that_closes_or_opens_again_loses_no_accepted_edit_and_no_last_re
         name: "Ada".into(),
     };
     stream.received(open()).await.unwrap();
-    let edit = Bytes::from_static(b"last edit");
+    let edit = outgoing(b"last edit".to_vec(), false);
     stream.pipes.accept(pipe, false, edit).unwrap();
     stream.received(Frame::PipeClose { pipe }).await.unwrap();
     let (mut edits, frames) = answer_pipe(&mut commands).await;
@@ -1095,7 +1096,7 @@ async fn a_pipe_that_closes_or_opens_again_loses_no_accepted_edit_and_no_last_re
     drop(current);
     stream.pipes.read().await;
     assert!(
-        matches!(stream.pipes.take(), Some(Frame::PipeData { pipe: id, more: false, part }) if id == pipe && part == b"saved"[..])
+        matches!(stream.pipes.take(), Some(Frame::PipeData { pipe: id, more: false, part }) if id == pipe && part == outgoing(b"saved".to_vec(), false))
     );
     stream.pipes.read().await;
     assert!(matches!(stream.pipes.take(), Some(Frame::PipeClose { pipe: id }) if id == pipe));

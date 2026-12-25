@@ -166,6 +166,13 @@ impl ChatHandle {
             .await?
     }
 
+    /// Whether an agent is there to which nobody has said anything.
+    pub(crate) async fn is_silent(&self) -> bool {
+        self.ask(|room| room.linked_agent().is_some() && room.chat.is_silent())
+            .await
+            == Some(true)
+    }
+
     /// What `canvas_files` needs to reach the conversation that the chat shows now.
     pub(crate) async fn canvas_link(&self) -> Option<String> {
         self.ask(|room| {

@@ -131,7 +131,7 @@ class AccountStore(
     fun reset(userId: String?) = state.update { AccountState(userId, it.signIn, it.heard) }
 
     fun receiveAccount(event: RuntimeEvent) {
-        if (event.type != "account.state") return
+        if (event.type != "account.state") event.untaken()
         val signIn = RuntimeJson.decodeFromJsonElement(SignIn.serializer(), event.payload)
         state.update { it.copy(signIn = signIn, heard = true) }
     }
@@ -143,18 +143,19 @@ class AccountStore(
             }
 
             "devices.link.snapshot" -> state.update { it.copy(requests = event.value("requests")) }
+
+            else -> event.untaken()
         }
     }
 
     fun receivePower(event: RuntimeEvent) {
-        if (event.type == "power.state") {
-            val computers: List<ComputerPower> = event.value("computers")
-            state.update { it.copy(power = computers.associateBy(ComputerPower::deviceId)) }
-        }
+        if (event.type != "power.state") event.untaken()
+        val computers: List<ComputerPower> = event.value("computers")
+        state.update { it.copy(power = computers.associateBy(ComputerPower::deviceId)) }
     }
 
     fun receiveConnection(event: RuntimeEvent) {
-        if (event.type != "connection.state") return
+        if (event.type != "connection.state") event.untaken()
         val online = event.bool("online") ?: return
         state.update { it.copy(online = online) }
     }

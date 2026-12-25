@@ -1,4 +1,3 @@
-export const VERSION = 1
 const QUICK_MS = 200
 const FAILURES = 3
 export const MOST_PICTURE = 4 * 1024 * 1024

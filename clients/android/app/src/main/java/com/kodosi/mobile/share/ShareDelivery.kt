@@ -3,16 +3,15 @@ package com.kodosi.mobile.share
 import android.content.Context
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
-import com.kodosi.mobile.chat.DraftAttachment
-import com.kodosi.mobile.chat.DraftFile
-import com.kodosi.mobile.chat.DraftPicture
+import com.kodosi.mobile.chat.dock.DraftAttachment
+import com.kodosi.mobile.chat.dock.DraftFile
+import com.kodosi.mobile.chat.dock.DraftPicture
 import com.kodosi.mobile.dosi.DosiComputer
 import com.kodosi.mobile.dosi.DosiTalk
 import com.kodosi.mobile.dosi.computer
 import com.kodosi.mobile.runtime.NotSent
 import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.fields
-import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.sessions.SessionFace
 
@@ -31,8 +30,11 @@ internal fun AppModel.canChooseDosi(computer: DosiComputer): Boolean {
             )
 }
 
+/** A paste would answer what the terminal asks. A message for the chat waits behind the question. */
+internal val RuntimeSession.answersFirst: Boolean get() = needsUser && shownFace == SessionFace.TERMINAL
+
 internal fun RuntimeSession.readyForShare() =
-    shareable && canControl && !waitsForConnection && !unreachable && !needsUser
+    shareable && canControl && !waitsForConnection && !unreachable && !answersFirst
 
 internal suspend fun deliverShare(model: AppModel, context: Context, share: IncomingShare, action: ShareAction) {
     val staged = share.attachments.items
@@ -46,7 +48,7 @@ internal suspend fun deliverShare(model: AppModel, context: Context, share: Inco
         if (!account.isReady || account.userId != share.account) {
             throw RuntimeFailure(model.words.accountChanged)
         }
-        if (!model.inFront || model.lock.locked.value) throw offline(context)
+        if (!model.presence.inFront || model.lock.locked.value) throw offline(context)
         val leaves = { share.unconfirmed = true }
         when (action) {
             is ShareAction.Dosi -> model.sendToDosi(context, action, text, staged, leaves)

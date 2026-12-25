@@ -180,14 +180,15 @@ final class AppModel: AppCore {
     }
 
     override func dispatch(_ event: RuntimeEvent) throws {
+        if event.type.hasPrefix("talk.") { return try dosiTalk.receive(event) }
+        // On a phone a push tells the person.
+        if event.type == "term.attention" { return }
         try super.dispatch(event)
         switch event.type {
         case "devices.list", "power.state":
             checkDosiTalkAccess()
         case "dosi.status" where !dosi.status.takesMessages:
             dosiTalk.end()
-        case let type where type.hasPrefix("talk."):
-            try dosiTalk.receive(event)
         default:
             break
         }

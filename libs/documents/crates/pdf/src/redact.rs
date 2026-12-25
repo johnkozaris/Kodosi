@@ -16,7 +16,8 @@ use lopdf::{
     content::{Content, Operation},
 };
 use place::{
-    Graphics, IDENTITY, State, box_of, hits, is_path_paint, landing, multiply, path_points_of,
+    Graphics, IDENTITY, Matrix, State, box_of, hits, is_path_paint, landing, multiply,
+    path_points_of,
 };
 
 use crate::read::{inherited, numbers};
@@ -97,6 +98,63 @@ struct OperationsResult {
     unclosed_q: usize,
 }
 
+/// A path from its first point until something paints it.
+#[derive(Default)]
+struct Path {
+    operations: Vec<Operation>,
+    points: Vec<(f64, f64)>,
+    clips: bool,
+}
+
+impl Path {
+    /// Gives an operation back that does not belong to a path.
+    fn takes(&mut self, operation: Operation, graphics: Matrix) -> Option<Operation> {
+        let clips = matches!(operation.operator.as_str(), "W" | "W*");
+        if !clips && !path_points_of(&operation, graphics, &mut self.points) {
+            return Some(operation);
+        }
+        self.clips |= clips;
+        self.operations.push(operation);
+        None
+    }
+
+    fn hits(&self, rects: &[[f64; 4]]) -> bool {
+        !self.points.is_empty() && hits(box_of(&self.points), rects)
+    }
+
+    fn goes_to(&mut self, kept: &mut Vec<Operation>) {
+        kept.append(&mut self.operations);
+        self.points.clear();
+        self.clips = false;
+    }
+}
+
+/// The marks of a drawing, by their place among what stays. A mark can repeat the words of what it is
+/// around.
+#[derive(Default)]
+struct Marks {
+    open: Vec<usize>,
+    points: Vec<usize>,
+    /// The ones that lose their words.
+    empty: HashSet<usize>,
+}
+
+impl Marks {
+    fn meets(&mut self, operation: &Operation, place: usize) {
+        match operation.operator.as_str() {
+            "BMC" | "BDC" => self.open.push(place),
+            "DP" => self.points.push(place),
+            "EMC" => _ = self.open.pop(),
+            _ => {}
+        }
+    }
+
+    /// Something is gone that the open marks were around.
+    fn lose(&mut self) {
+        self.empty.extend(&self.open);
+    }
+}
+
 struct Redaction<'r> {
     document: &'r mut Document,
     rects: &'r [[f64; 4]],
@@ -113,100 +171,61 @@ impl Redaction<'_> {
         depth: usize,
     ) -> Result<OperationsResult, String> {
         let mut kept = Vec::with_capacity(operations.len());
+        let mut forms = Vec::new();
+        let mut names = xobject_names(self.document, resources);
+        let mut next_name = 0;
+        let mut path = Path::default();
+        let mut marks = Marks::default();
         let mut modified = false;
-        let mut forms: Vec<(Vec<u8>, ObjectId)> = Vec::new();
-        let mut used_xobjects = xobject_names(self.document, resources);
-        let mut next_xobject = 0usize;
-        let mut path_ops: Vec<Operation> = Vec::new();
-        let mut path_points: Vec<(f64, f64)> = Vec::new();
-        let mut path_has_clip = false;
-        let mut open_marks: Vec<usize> = Vec::new();
-        let mut point_marks: Vec<usize> = Vec::new();
-        let mut marks_to_empty: HashSet<usize> = HashSet::new();
-        let mut removed = false;
-
         for operation in operations {
-            if std::mem::take(&mut removed) {
-                modified = true;
-                marks_to_empty.extend(&open_marks);
-            }
-            if path_points_of(&operation, state.now.matrix, &mut path_points) {
-                path_ops.push(operation);
+            let Some(operation) = path.takes(operation, state.now.matrix) else {
                 continue;
-            }
-            if matches!(operation.operator.as_str(), "W" | "W*") {
-                path_has_clip = true;
-                path_ops.push(operation);
-                continue;
-            }
-            if operation.operator == "n" {
-                kept.append(&mut path_ops);
-                kept.push(operation);
-                path_points.clear();
-                path_has_clip = false;
-                continue;
-            }
-            if is_path_paint(&operation.operator) {
-                let hit = !path_points.is_empty() && hits(box_of(&path_points), self.rects);
-                if hit {
-                    removed = true;
-                    if path_has_clip {
-                        kept.append(&mut path_ops);
-                        kept.push(Operation::new("n", Vec::new()));
-                    } else {
-                        path_ops.clear();
-                    }
+            };
+            let paints = is_path_paint(&operation.operator);
+            let removed = if paints && path.hits(self.rects) {
+                if path.clips {
+                    path.goes_to(&mut kept);
+                    kept.push(Operation::new("n", Vec::new()));
                 } else {
-                    kept.append(&mut path_ops);
-                    kept.push(operation);
+                    path = Path::default();
                 }
-                path_points.clear();
-                path_has_clip = false;
-                continue;
-            }
-            if !path_ops.is_empty() {
-                kept.append(&mut path_ops);
-                path_points.clear();
-                path_has_clip = false;
-            }
-            match operation.operator.as_str() {
-                "BMC" | "BDC" => open_marks.push(kept.len()),
-                "DP" => point_marks.push(kept.len()),
-                "EMC" => {
-                    open_marks.pop();
-                }
-                _ => {}
-            }
-
-            if operation.operator == "Do" {
-                match self.object(&operation, resources, &state, depth)? {
-                    ObjectOutcome::Keep => kept.push(operation),
-                    ObjectOutcome::Remove => removed = true,
-                    ObjectOutcome::ReplaceForm { new_id } => {
-                        removed = true;
-                        let fresh = fresh_xobject_name(&mut used_xobjects, &mut next_xobject);
-                        kept.push(Operation::new("Do", vec![Object::Name(fresh.clone())]));
-                        forms.push((fresh, new_id));
-                    }
-                }
-            } else if state.step(&operation, self.rects) {
-                removed = true;
+                true
             } else {
-                kept.push(operation);
+                path.goes_to(&mut kept);
+                marks.meets(&operation, kept.len());
+                if operation.operator == "Do" {
+                    match self.object(&operation, resources, &state, depth)? {
+                        ObjectOutcome::Keep => {
+                            kept.push(operation);
+                            false
+                        }
+                        ObjectOutcome::Remove => true,
+                        ObjectOutcome::ReplaceForm { new_id } => {
+                            let fresh = fresh_xobject_name(&mut names, &mut next_name);
+                            kept.push(Operation::new("Do", vec![Object::Name(fresh.clone())]));
+                            forms.push((fresh, new_id));
+                            true
+                        }
+                    }
+                } else if !paints && operation.operator != "n" && state.step(&operation, self.rects)
+                {
+                    true
+                } else {
+                    kept.push(operation);
+                    false
+                }
+            };
+            if removed {
+                modified = true;
+                marks.lose();
             }
         }
-        if !path_ops.is_empty() {
-            kept.append(&mut path_ops);
-        }
-        if removed {
-            modified = true;
-            marks_to_empty.extend(&open_marks);
-        }
+        path.goes_to(&mut kept);
         if modified {
             // A point does not say what it describes.
-            marks_to_empty.extend(&point_marks);
+            marks.empty.extend(&marks.points);
         }
-        for mark in marks_to_empty {
+        for mark in marks.empty {
             forget_words(self.document, resources, &mut kept[mark])?;
         }
         Ok(OperationsResult {

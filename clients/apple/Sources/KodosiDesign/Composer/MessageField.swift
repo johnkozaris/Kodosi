@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+    import GameController
+#endif
 
 /// The keyboard of a message box. On the Mac the box is an AppKit editor, which has to be asked.
 public struct MessageFocus {
@@ -18,6 +21,15 @@ public struct MessageFocus {
 
     public var isFocused: Bool {
         focused.wrappedValue
+    }
+
+    /// A keyboard is on the screen for the box. With one of its own, a phone or tablet leaves the caret in an empty box as a Mac does.
+    var isRaised: Bool {
+        #if os(macOS)
+            false
+        #else
+            isFocused && GCKeyboard.coalesced == nil
+        #endif
     }
 
     public func take() {

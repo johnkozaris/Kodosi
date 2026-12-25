@@ -27,8 +27,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.R
 import com.kodosi.mobile.sessions.lastName
 import com.kodosi.mobile.ui.AppIcon
@@ -39,18 +41,51 @@ import com.kodosi.mobile.ui.ErrorNote
 import com.kodosi.mobile.ui.KodosiButton
 import com.kodosi.mobile.ui.KodosiField
 import com.kodosi.mobile.ui.KodosiSpinner
+import com.kodosi.mobile.ui.KodosiTextButton
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.ListButton
 import com.kodosi.mobile.ui.ListLine
+import com.kodosi.mobile.ui.Loading
 import com.kodosi.mobile.ui.OneLine
+import com.kodosi.mobile.ui.ProgressCaption
 import com.kodosi.mobile.ui.RowArrow
 import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.compactIme
 import com.kodosi.mobile.ui.rememberWork
 
+/** The page of the sheet with the folders of the computer, once it has said them. */
 @Composable
-internal fun FolderChoices(
+internal fun FolderStep(
+    draft: NewSession,
+    launcher: Launcher,
+    recent: Boolean,
+    loading: Loading<Unit>,
+    browse: () -> Unit,
+    chosen: () -> Unit
+) {
+    val state by launcher.state.collectAsStateWithLifecycle()
+    val places = state.folders
+    val failure = loading.failure
+    when {
+        places != null -> {
+            val selected = draft.folder(launcher.computer, places)
+            FolderChoices(places, recent, selected, browse, launcher::folders) {
+                draft.choose(it, launcher.computer)
+                chosen()
+            }
+        }
+
+        failure != null -> ErrorNote(failure, Modifier.padding(20.dp)) {
+            KodosiTextButton(stringResource(R.string.try_again), onClick = loading::again)
+        }
+
+        else -> ProgressCaption(stringResource(R.string.loading), Modifier.padding(20.dp))
+    }
+}
+
+@Composable
+private fun FolderChoices(
     places: FolderList,
     recent: Boolean,
     selected: String?,
@@ -210,7 +245,7 @@ private fun FolderKey(
 }
 
 @Composable
-private fun FolderList.name(folder: String): String =
+fun FolderList.name(folder: String): String =
     if (folder == home) stringResource(R.string.home_folder) else lastName(folder)
 
 @Composable

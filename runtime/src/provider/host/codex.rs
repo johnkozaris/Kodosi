@@ -53,6 +53,11 @@ fn live_conversation(root: &Path, folder: &Path) -> Option<String> {
     ids.next().is_none().then_some(id)
 }
 
+/// Whether Codex wrote this conversation down.
+pub(crate) fn keeps(root: &Path, id: &str) -> bool {
+    !rollouts(&root.join(SESSIONS), HashSet::from([id.to_owned()])).is_empty()
+}
+
 fn rollouts(sessions: &Path, mut ids: HashSet<String>) -> Vec<PathBuf> {
     let days = folders(sessions)
         .into_iter()

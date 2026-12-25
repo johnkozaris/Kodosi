@@ -98,7 +98,7 @@ extension AppDependencies {
                 "ticket": .string(asked.ticket), "report": controlMeeting(asked.action, target: asked.target),
             ])
         default:
-            break
+            throw UntakenEvent()
         }
     }
 

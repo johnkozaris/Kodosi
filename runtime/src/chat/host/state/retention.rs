@@ -2,12 +2,19 @@
 
 use std::ops::Range;
 
-use super::super::{MOST_DIALOGUE, MOST_STEPS};
 use super::{Chat, ChatBody, ChatItem, ChatNote, News, ToolDetail, ToolKind, ToolState};
 
-// Step previews are optional detail. Never spend the conversation budget on them.
+/// The room of a chat, for words and steps together. Words can take all of it but the last steps.
+const MOST_ITEMS: usize = 8192;
+/// Steps are rarely read again, and they are most of what a phone loads when it opens a chat.
+const MOST_STEPS: usize = 1024;
 const RECENT_STEPS: usize = 40;
+/// Words and the previews of steps have so much each. Never spend the conversation budget on previews.
 const MOST_BYTES: usize = 8 * 1024 * 1024;
+/// So many leave together, because every row behind one that leaves moves and goes to each viewer
+/// again.
+const AT_ONCE: usize = 128;
+const FEWEST_STEPS: usize = RECENT_STEPS + AT_ONCE;
 
 /// What leaves first among the steps.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -157,6 +164,15 @@ impl Usage {
         self.count > most || self.bytes > MOST_BYTES
     }
 
+    /// How many stay when there is room for so many.
+    const fn stay(&self, most: usize) -> usize {
+        if self.count > most {
+            most - AT_ONCE
+        } else {
+            most
+        }
+    }
+
     fn drop(&mut self, group: Group, gone: &mut Vec<usize>) {
         self.count -= 1;
         self.bytes -= group.bytes;
@@ -165,6 +181,7 @@ impl Usage {
 }
 
 impl Chat {
+    /// Steps leave first, the oldest ones first. A word leaves only when words alone fill the chat.
     pub(in crate::chat::host) fn trim(&mut self) {
         let groups = groups(&self.items);
         let mut steps = Usage::of(&groups, true);
@@ -172,7 +189,8 @@ impl Chat {
         let mut gone = Vec::new();
         // Words leave with everything before them, also with the steps.
         let mut groups = groups.into_iter();
-        while dialogue.over(MOST_DIALOGUE)
+        let most = dialogue.stay(MOST_ITEMS - FEWEST_STEPS);
+        while dialogue.over(most)
             && let Some(group) = groups.next()
         {
             self.dialogue_full = true;
@@ -182,7 +200,8 @@ impl Chat {
             };
             usage.drop(group, &mut gone);
         }
-        if steps.over(MOST_STEPS) {
+        let most = steps.stay((MOST_ITEMS - dialogue.count).clamp(FEWEST_STEPS, MOST_STEPS));
+        if steps.over(most) {
             let mut rest = groups
                 .filter(|group| group.step.is_some())
                 .collect::<Vec<_>>();
@@ -191,11 +210,11 @@ impl Chat {
             rest[recent..].sort_by_key(|group| group.step);
             // A count limit needs whole rows. A byte limit should first discard
             // optional payloads, and never a read which would free no bytes.
-            for group in rest.drain(..steps.count.saturating_sub(MOST_STEPS)) {
+            for group in rest.drain(..steps.count.saturating_sub(most)) {
                 steps.drop(group, &mut gone);
             }
             for group in &mut rest {
-                if !steps.over(MOST_STEPS) {
+                if !steps.over(most) {
                     break;
                 }
                 let item = &mut self.items[group.places.start];
@@ -208,7 +227,7 @@ impl Chat {
                 }
             }
             for group in rest {
-                if steps.over(MOST_STEPS) && group.bytes > 0 {
+                if steps.over(most) && group.bytes > 0 {
                     steps.drop(group, &mut gone);
                 }
             }

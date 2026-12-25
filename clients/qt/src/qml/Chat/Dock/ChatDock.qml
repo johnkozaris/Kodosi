@@ -1,0 +1,390 @@
+pragma ComponentBehavior: Bound
+
+import Kodosi 1.0
+import QtQuick
+import QtQuick.Controls.Basic
+import QtQuick.Layouts
+import Kodosi.Models 1.0 as Models
+
+Item {
+    id: root
+
+    required property Models.SessionChat chat
+    required property var session
+    required property string sessionId
+    required property Look look
+    required property string agent
+    property real room: 600
+    readonly property real dockLimit: Math.max(0, room - 72)
+    readonly property real aboveComposer: Math.max(0, dockLimit - 12 - composerArea.implicitHeight - dock.spacing)
+    readonly property real askRoom: aboveComposer - (activity.visible ? activity.implicitHeight + dock.spacing : 0)
+    readonly property bool typed: /\S/.test(chat.draft)
+    readonly property bool inTerminal: chat.answering && chat.ask.kind === "terminal"
+    readonly property bool sendable: !inTerminal && (typed || (!chat.attachments.empty && !chat.answering))
+    readonly property bool waits: chat.sending || (!chat.answering && chat.attachments.preparing > 0)
+    readonly property bool stops: chat.working && !sendable
+    readonly property bool away: chat.loaded && chat.state === "away"
+    /// The box can have the keyboard before. Until then the chat does not know whether it asks something.
+    readonly property bool connected: chat.canWrite
+    readonly property real column: Math.min(760, width - 20)
+    readonly property bool offersCommands: commandList.found.length > 0 && !away && chat.canWrite
+    readonly property bool offersNames: names.list.length > 0 && !away && chat.canWrite
+
+    signal sent()
+    signal terminalRequested()
+    signal linkActivated(string link)
+    signal pictureOpened(string name)
+
+    onConnectedChanged: giveTypedKeys()
+
+    NamePicker {
+        id: names
+
+        editor: field
+        targets: Mentions.peerTargets(root.chat.peers)
+        offers: (field.activeFocus || (peerMenu.item as ChatPeerMenu)?.visible === true) && commandList.found.length === 0
+    }
+
+    function focusComposer(): void {
+        field.forceActiveFocus()
+        giveTypedKeys()
+    }
+    /// What the person typed before the box had the keyboard. It is no answer to a question that they had not seen.
+    function giveTypedKeys(): void {
+        if (!field.activeFocus || !connected)
+            return
+        const chat = root.chat
+        const draft = chat.attachments.version
+        Models.SessionOpener.giveTypedKeys(root.sessionId, field, () =>
+            field.Window.active && field.enabled && field.visible && chat === root.chat
+            && chat.sessionId === root.sessionId && chat.canWrite && !chat.answering && chat.attachments.version === draft)
+    }
+    function send(): void {
+        if (!root.sendable || root.waits || !root.chat.canWrite)
+            return
+        const control = root.chat.control(root.chat.draft)
+        if (control.length > 0 && root.open(control)) {
+            root.chat.draft = ""
+        } else if (root.chat.submit()) {
+            root.sent()
+        }
+    }
+    function mention(target: var): void {
+        names.pick(target)
+    }
+    function handOff(target: var): void {
+        const query = Mentions.queryAt(field)
+        if (!query || !root.chat.handOff(target.id))
+            return
+        const at = field.cursorPosition - query.length
+        root.chat.draft = field.text.slice(0, at) + field.text.slice(field.cursorPosition)
+        field.cursorPosition = at
+        root.sent()
+    }
+    function open(control: string): bool {
+        if (chat.answering || !chat.attachments.empty)
+            return false
+        if (control === "model")
+            return factsRow.model.show()
+        if (control === "usage")
+            return factsRow.usage.show()
+        if (control === "settings")
+            return factsRow.settings.show()
+        return false
+    }
+    function move(step: int): bool {
+        return commandList.move(step) || names.move(step)
+    }
+    function complete(): bool {
+        const command = commandList.current
+        if (!command)
+            return names.complete()
+        if (root.chat.draft === "/" + command.name)
+            return false
+        root.choose(command)
+        return true
+    }
+    function choose(command: var): void {
+        if (!root.offersCommands)
+            return
+        if ((command.opens || "").length > 0 && root.open(command.opens)) {
+            root.chat.draft = ""
+        } else {
+            root.chat.draft = "/" + command.name + " "
+            field.forceActiveFocus()
+        }
+    }
+
+    implicitHeight: Math.min(room, Math.max(dockLimit, dock.Layout.minimumHeight + 12), dock.implicitHeight + 12)
+
+    ColumnLayout {
+        id: dock
+
+        x: (root.width - root.column) / 2
+        y: 4
+        width: root.column
+        height: Math.min(implicitHeight, Math.max(0, root.height - 12))
+        spacing: 8
+
+        Flickable {
+            id: panels
+
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.minimumHeight: Math.min(implicitHeight, 56)
+            visible: activity.hasContent || questions.count > 0 || root.chat.waitingForAgent || notices.count > 0 || root.away
+                || root.offersCommands || root.offersNames
+            implicitHeight: stack.implicitHeight
+            contentHeight: stack.height
+            contentWidth: width
+            interactive: contentHeight > height
+            clip: interactive
+            boundsBehavior: Flickable.StopAtBounds
+            ScrollBar.vertical: KScrollBar {}
+
+            function showBottom(): void {
+                contentY = Math.max(0, contentHeight - height)
+            }
+
+            onHeightChanged: Qt.callLater(showBottom)
+            onContentHeightChanged: Qt.callLater(showBottom)
+
+            ColumnLayout {
+                id: stack
+
+                width: panels.width
+                height: Math.max(panels.height, Layout.minimumHeight)
+                spacing: dock.spacing
+
+                ChatActivity {
+                    id: activity
+
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.minimumHeight: Math.min(implicitHeight, 28)
+                    chat: root.chat
+                    session: root.session
+                    look: root.look
+                    agent: root.agent
+                    room: Math.max(48, Math.min(KodosiTheme.scaled(220), root.aboveComposer * (root.chat.asking ? 0.22 : 0.4)))
+                    onTerminalRequested: root.terminalRequested()
+                    onLinkActivated: link => root.linkActivated(link)
+                    onPictureOpened: name => root.pictureOpened(name)
+                }
+                Repeater {
+                    id: questions
+                    model: root.chat.ask.id ? [root.chat.ask] : []
+                    ChatAskCard {
+                        required property var modelData
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        Layout.minimumHeight: Math.min(76, implicitHeight)
+                        enabled: root.chat.canWrite
+                        ask: modelData
+                        chat: root.chat
+                        session: root.session
+                        look: root.look
+                        room: root.askRoom
+                        onTerminalRequested: root.terminalRequested()
+                        onLinkActivated: link => root.linkActivated(link)
+                    }
+                }
+                Footnote {
+                    visible: root.chat.waitingForAgent
+                    Layout.fillWidth: true
+                    text: qsTr("Waiting for %1").arg(root.agent)
+                    color: root.look.inkMuted
+                }
+                Repeater {
+                    id: notices
+                    readonly property string warning: !root.chat.unconfirmed ? ""
+                        : root.chat.canWrite ? qsTr("Your answer was not confirmed. Check before sending again.")
+                        : qsTranslate("ReconnectingNotice", "Reconnecting")
+                    model: [root.chat.failure || warning, root.chat.answering ? "" : root.chat.refusal].filter(words => words.length > 0)
+
+                    RowLayout {
+                        id: failure
+
+                        required property string modelData
+
+                        Layout.fillWidth: true
+                        Layout.leftMargin: 6
+                        spacing: 7
+
+                        Rectangle {
+                            implicitWidth: 6
+                            implicitHeight: 6
+                            radius: 3
+                            color: root.look.caution
+                        }
+                        Footnote {
+                            text: failure.modelData
+                            color: root.look.inkMuted
+                            wraps: true
+                            maximumLineCount: 3
+                        }
+                    }
+                }
+                Footnote {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 10
+                    Layout.bottomMargin: 10
+                    visible: root.away
+                    text: qsTr("No agent runs in this session")
+                    color: root.look.inkFaint
+                    horizontalAlignment: Text.AlignHCenter
+                }
+                ChatCommandList {
+                    id: commandList
+                    visible: root.offersCommands
+                    commands: root.chat.commands
+                    draft: root.chat.answering || root.chat.literalDraft ? "" : root.chat.draft
+                    look: root.look
+                    onChosen: command => root.choose(command)
+                }
+                MentionList {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    Layout.minimumHeight: 42
+                    visible: root.offersNames
+                    suggestions: names.list
+                    highlighted: names.highlighted
+                    look: root.look
+                    onPicked: target => root.mention(target)
+                    onMenuRequested: (target, row, position) => {
+                        const menu = peerMenu.made() as ChatPeerMenu
+                        menu.target = target
+                        menu.popupFor(row, position)
+                    }
+                }
+            }
+        }
+        Item {
+            id: composerArea
+
+            readonly property real filesHeight: tray.visible ? tray.height + 4 : 0
+            readonly property real keysHeight: 30
+            readonly property real minimumText: Math.min(field.implicitHeight, 40)
+
+            Layout.fillWidth: true
+            Layout.fillHeight: true
+            Layout.minimumHeight: minimumText + keysHeight + 10 + (tray.visible ? 36 : 0)
+            visible: !root.away
+            implicitHeight: Math.min(176, field.implicitHeight) + keysHeight + 10 + (tray.visible ? tray.implicitHeight + 4 : 0)
+
+            Behavior on implicitHeight { NumberAnimation { id: composerResize; duration: KodosiTheme.motionSnappy; easing.type: Easing.OutCubic } }
+
+            ComposerBox {
+                anchors.fill: parent
+                look: root.look
+                focused: field.activeFocus
+            }
+            TapHandler {
+                onTapped: field.forceActiveFocus()
+            }
+            DraftTray {
+                id: tray
+
+                x: 11
+                y: 7
+                width: parent.width - 22
+                height: Math.max(0, Math.min(implicitHeight, parent.height - composerArea.keysHeight - composerArea.minimumText - 14))
+                visible: !root.chat.answering && !root.chat.attachments.empty
+                attachments: root.chat.attachments
+                look: root.look
+            }
+            KScrollView {
+                anchors.fill: parent
+                anchors.margins: 5
+                anchors.topMargin: 5 + composerArea.filesHeight
+                anchors.bottomMargin: 5 + composerArea.keysHeight
+                contentWidth: availableWidth
+                ScrollBar.vertical.policy: composerResize.running ? ScrollBar.AlwaysOff : ScrollBar.AsNeeded
+
+                ComposerInput {
+                    id: field
+
+                    draft: root.chat.draft
+                    attachments: root.chat.answering ? null : root.chat.attachments
+                    placeholderText: root.inTerminal ? "" : root.chat.answering ? qsTr("Or say what to do instead") : qsTr("Message %1").arg(root.agent)
+                    look: root.look
+                    topPadding: 7
+                    bottomPadding: 4
+                    leftPadding: 10
+                    enabled: root.chat.canCompose && !root.inTerminal
+                    onActiveFocusChanged: root.giveTypedKeys()
+                    onEdited: words => root.chat.draft = words
+                    onSubmitted: {
+                        if (!root.complete())
+                            root.send()
+                    }
+                    Keys.onUpPressed: event => {
+                        event.accepted = root.move(-1)
+                    }
+                    Keys.onDownPressed: event => {
+                        event.accepted = root.move(1)
+                    }
+                    Keys.onEscapePressed: event => event.accepted = names.dismiss()
+                    Keys.onTabPressed: {
+                        if (!root.complete())
+                            nextItemInFocusChain(true).forceActiveFocus(Qt.TabFocusReason)
+                    }
+                    Keys.onBacktabPressed: nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason)
+                }
+            }
+            KIconButton {
+                id: answerKey
+
+                anchors.left: parent.left
+                anchors.bottom: parent.bottom
+                anchors.margins: 5
+                size: composerArea.keysHeight
+                visible: root.chat.canTurnToQuestion
+                active: true
+                glyph: "ask"
+                terminalLook: root.look
+                Accessible.name: qsTranslate("DosiKeys", "Answer")
+                onClicked: {
+                    root.chat.turnToQuestion()
+                    root.focusComposer()
+                }
+            }
+            ChatFacts {
+                id: factsRow
+
+                anchors.left: answerKey.visible ? answerKey.right : parent.left
+                anchors.right: sendSlot.left
+                anchors.bottom: parent.bottom
+                anchors.leftMargin: 5
+                anchors.rightMargin: 6
+                anchors.bottomMargin: 5
+                height: composerArea.keysHeight
+                facts: root.chat.facts
+                chat: root.chat
+                session: root.session
+                sessionId: root.sessionId
+                look: root.look
+            }
+            ComposerActions {
+                id: sendSlot
+
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                anchors.margins: 5
+                look: root.look
+                enabled: root.chat.canWrite
+                stops: root.stops
+                ready: root.sendable && !root.waits && root.chat.canWrite
+                onStop: root.chat.stop()
+                onSend: root.send()
+            }
+        }
+    }
+    Later {
+        id: peerMenu
+        sourceComponent: ChatPeerMenu {
+            onMentionChosen: target => root.mention(target)
+            onHandOffChosen: target => root.handOff(target)
+        }
+    }
+}

@@ -150,7 +150,7 @@ async fn an_agent_reaches_the_chat_of_its_session_at_the_addresses_that_the_sess
 
     async fn greets(mut stream: impl AsyncRead + AsyncWrite + Unpin, session: uuid::Uuid) -> u16 {
         let body = json!({
-            "v": super::super::claude::VERSION, "terminal": session.to_string(), "link": "greeting",
+            "terminal": session.to_string(), "link": "greeting",
             "batch": 1, "events": hello("claude", "first"),
         });
         let answer = super::super::http::ask(&mut stream, "/v1/events", &body).await;

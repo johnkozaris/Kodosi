@@ -99,14 +99,14 @@ extension AppModel {
             if session.hostOffline || session.unreachable { return .unavailable(session.statusLabel) }
             guard session.canControl, !session.waitsForConnection, session.startingChat != true,
                   visits.watchingSessionId == session.id else { return connecting }
-            if session.needsUser { return waiting }
             if session.shownFace == .chat {
                 let chat = sessions.chats.chat(session.id)
                 if let failure = chat.failure { return .unavailable(failure) }
-                if chat.question != nil { return waiting }
                 guard session.face != nil, let destination = chat.messageDestination else { return connecting }
                 return .message(destination: destination)
             }
+            // A paste would answer what the terminal asks.
+            if session.needsUser { return waiting }
             guard sessions.live[session.id]?.state == .rendered else { return connecting }
             return .paste(program: session.program)
         }

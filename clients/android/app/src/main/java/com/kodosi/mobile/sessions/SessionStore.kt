@@ -115,7 +115,7 @@ class SessionStore(private val commands: CommandSink, private val screen: Screen
         commands.request(operation, target(session) + extra)
 
     fun receive(event: RuntimeEvent) {
-        if (event.type != "sessions.snapshot") return
+        if (event.type != "sessions.snapshot") event.untaken()
         val received = event.value<List<RuntimeSession>>("sessions")
         val known = state.value.sessions.associateBy(RuntimeSession::id)
         val kept = received.map { session -> known[session.id]?.takeIf { it == session } ?: session }

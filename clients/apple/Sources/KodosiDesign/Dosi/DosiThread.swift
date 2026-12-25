@@ -169,3 +169,11 @@ public struct DosiThread: View {
         }
     }
 }
+
+private struct DosiThinking: View {
+    var body: some View {
+        WorkingLabel(text: Text("thinking", bundle: .module))
+            .padding(.leading, 14).controlHeight(18)
+            .accessibilityIdentifier("dosi.thinking")
+    }
+}

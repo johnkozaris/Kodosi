@@ -3,7 +3,6 @@ package com.kodosi.mobile.dosi
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,55 +13,40 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
-import com.kodosi.mobile.chat.CanvasResult
-import com.kodosi.mobile.chat.ChatProse
 import com.kodosi.mobile.chat.ChatWords
-import com.kodosi.mobile.chat.DraftActions
-import com.kodosi.mobile.chat.FileTiles
-import com.kodosi.mobile.chat.LocalDraftActions
-import com.kodosi.mobile.chat.LocalFindPassage
-import com.kodosi.mobile.chat.MessageActions
-import com.kodosi.mobile.chat.MessageKeys
-import com.kodosi.mobile.chat.MineShape
-import com.kodosi.mobile.chat.PersonWords
-import com.kodosi.mobile.chat.Reasoning
-import com.kodosi.mobile.chat.ThreadFind
 import com.kodosi.mobile.chat.WorkingLabel
-import com.kodosi.mobile.chat.matchMark
-import com.kodosi.mobile.runtime.string
+import com.kodosi.mobile.chat.dock.FileTiles
+import com.kodosi.mobile.chat.dock.PersonWords
+import com.kodosi.mobile.chat.prose.ChatProse
+import com.kodosi.mobile.chat.steps.CanvasResult
+import com.kodosi.mobile.chat.steps.Reasoning
+import com.kodosi.mobile.chat.thread.ChatFindHit
+import com.kodosi.mobile.chat.thread.LocalFindPassage
+import com.kodosi.mobile.chat.thread.MessageActions
+import com.kodosi.mobile.chat.thread.MessageKeys
+import com.kodosi.mobile.chat.thread.MineShape
+import com.kodosi.mobile.chat.thread.ThreadFind
+import com.kodosi.mobile.chat.thread.matchMark
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
-import com.kodosi.mobile.ui.ButtonKind
-import com.kodosi.mobile.ui.ButtonSize
 import com.kodosi.mobile.ui.DosiFace
 import com.kodosi.mobile.ui.DosiMood
 import com.kodosi.mobile.ui.Elevation
 import com.kodosi.mobile.ui.EndFollowing
-import com.kodosi.mobile.ui.KodosiButton
-import com.kodosi.mobile.ui.KodosiField
 import com.kodosi.mobile.ui.KodosiTextButton
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
@@ -72,7 +56,6 @@ import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.moving
 import com.kodosi.mobile.ui.raised
-import com.kodosi.mobile.ui.rememberWork
 
 /** What was said and done. [welcome] shows before the first words. */
 @Composable
@@ -83,7 +66,6 @@ internal fun DosiThread(
     find: ThreadFind,
     scroll: LazyListState,
     following: EndFollowing,
-    drafts: DraftActions?,
     canvas: (RuntimeSession, String?) -> Unit,
     target: (DosiTarget) -> Unit,
     welcome: @Composable () -> Unit
@@ -112,53 +94,20 @@ internal fun DosiThread(
             }
         }
         itemsIndexed(rows, key = { _, row -> row.key }) { index, row ->
-            val said = (row as? DosiRow.One)?.item?.body as? DosiBody.Person
-            val first = row.items.firstOrNull()
             val hit = find.hit(index)
-            val hold = { following.on = false }
-            LinksOf(first?.computer) {
+            LinksOf(row.items.firstOrNull()?.computer) {
                 Column(Modifier.moving(this).matchMark(hit != null)) {
-                    if (row.startsTurn && said == null && first != null) {
-                        TurnHead(if (first.turn == state.status.turn) state.mood() else DosiMood.RESTING, first.at)
-                    }
-                    // A web page whose browser is gone opens as a link.
-                    val open: (DosiItem) -> Unit = { item ->
-                        val shown = state.canvasShowing(item)
-                        if (shown != null) {
-                            openConfirmed(item, shown)
-                        } else {
-                            (item.body as? DosiBody.Tool)?.target?.let(target)
-                        }
-                    }
-                    Box(if (said != null) Modifier else Modifier.padding(start = 30.dp)) {
-                        when (row) {
-                            is DosiRow.File -> ShownFile(row, hold, reveal = hit != null) {
-                                openConfirmed(row.items.first(), row.shown)
-                            }
-
-                            is DosiRow.Work -> DosiWork(
-                                model,
-                                row,
-                                findTarget = hit?.targetId,
-                                hold = hold,
-                                open = open,
-                                onCanvas = { state.canvasShowing(it) != null },
-                                openTarget = target
-                            )
-
-                            is DosiRow.Foot -> if (row.key == keysAt) {
-                                (row.item.body as? DosiBody.Text)?.let { MessageKeys(it.text) }
-                            }
-
-                            is DosiRow.One -> CompositionLocalProvider(
-                                LocalDraftActions provides drafts,
-                                LocalFindPassage provides find.passage(hit != null)
-                            ) { DosiItemView(model, row.item, row.key == keysAt, reveal = hit != null, hold) }
-                        }
-                    }
-                    row.items.forEach { item ->
-                        val ask = state.snapshot?.asks?.firstOrNull { it.item == item.id }
-                        if (ask != null) WaitingMessage(ask.cancellation) { model.dosi.takeBack(item.id) }
+                    CompositionLocalProvider(LocalFindPassage provides find.passage(hit != null)) {
+                        DosiRowView(
+                            model,
+                            state,
+                            row,
+                            hit,
+                            keys = row.key == keysAt,
+                            hold = { following.on = false },
+                            onCanvas = ::openConfirmed,
+                            target
+                        )
                     }
                 }
             }
@@ -177,6 +126,52 @@ internal fun DosiThread(
             }
         }
         item(key = "tail") { Spacer(Modifier.height(1.dp)) }
+    }
+}
+
+/** One row of the thread, under the head of its turn and over the message that waits for a computer. */
+@Composable
+private fun DosiRowView(
+    model: AppModel,
+    state: DosiState,
+    row: DosiRow,
+    hit: ChatFindHit?,
+    keys: Boolean,
+    hold: () -> Unit,
+    onCanvas: (DosiItem, DosiLine.Place) -> Unit,
+    target: (DosiTarget) -> Unit
+) {
+    val said = (row as? DosiRow.One)?.item?.body as? DosiBody.Person
+    val first = row.items.firstOrNull()
+    if (row.startsTurn && said == null && first != null) {
+        TurnHead(if (first.turn == state.status.turn) state.mood() else DosiMood.RESTING, first.at)
+    }
+    Box(if (said != null) Modifier else Modifier.padding(start = 30.dp)) {
+        when (row) {
+            is DosiRow.File -> ShownFile(row, hold, reveal = hit != null) { onCanvas(row.items.first(), row.shown) }
+
+            is DosiRow.Work -> DosiWork(
+                model,
+                row,
+                findTarget = hit?.targetId,
+                hold = hold,
+                // A web page whose browser is gone opens as a link.
+                open = { item ->
+                    val shown = state.canvasShowing(item)
+                    if (shown != null) onCanvas(item, shown) else (item.body as? DosiBody.Tool)?.target?.let(target)
+                },
+                onCanvas = { state.canvasShowing(it) != null },
+                openTarget = target
+            )
+
+            is DosiRow.Foot -> if (keys) (row.item.body as? DosiBody.Text)?.let { MessageKeys(it.text) }
+
+            is DosiRow.One -> DosiItemView(model, row.item, keys, reveal = hit != null, hold)
+        }
+    }
+    row.items.forEach { item ->
+        val ask = state.snapshot?.asks?.firstOrNull { it.item == item.id }
+        if (ask != null) WaitingMessage(ask.cancellation) { model.dosi.takeBack(item.id) }
     }
 }
 
@@ -204,35 +199,6 @@ private fun WaitingMessage(cancellation: String?, takeBack: () -> Unit) = Row(
         modifier = Modifier.weight(1f, fill = false)
     )
     if (cancellation == null) KodosiTextButton(stringResource(R.string.take_back)) { takeBack() }
-}
-
-@Composable
-internal fun DosiWelcome(mood: DosiMood, enabled: Boolean, ask: (String) -> Unit) {
-    Column(
-        Modifier.padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(14.dp)
-    ) {
-        DosiFace(mood, 58.dp)
-        Text(
-            stringResource(R.string.dosi_welcome),
-            style = KodosiType.subhead,
-            color = KodosiTheme.colors.inkMuted,
-            textAlign = TextAlign.Center
-        )
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            for (words in listOf(R.string.dosi_ask_needs_me, R.string.dosi_ask_projects, R.string.dosi_ask_finished)) {
-                val asked = stringResource(words)
-                KodosiButton(
-                    asked,
-                    { ask(asked) },
-                    kind = ButtonKind.SECONDARY,
-                    size = ButtonSize.SMALL,
-                    enabled = enabled
-                )
-            }
-        }
-    }
 }
 
 @Composable
@@ -288,52 +254,5 @@ private fun DosiItemView(model: AppModel, item: DosiItem, showKeys: Boolean, rev
         ) { DosiQuestion(model, item, body) }
 
         is DosiBody.Tool -> Unit
-    }
-}
-
-@Composable
-private fun DosiQuestion(model: AppModel, item: DosiItem, asked: DosiBody.Question) {
-    var choices by rememberSaveable(item.id) { mutableStateOf<Set<String>>(emptySet()) }
-    val own = rememberSaveable(item.id, saver = TextFieldState.Saver) { TextFieldState() }
-    val work = rememberWork()
-    fun answer(values: List<String>) = work.start { model.runAction { model.dosi.answer(item, values) } }
-    Text(asked.question, style = KodosiType.subhead, color = KodosiTheme.colors.ink)
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        asked.options.forEach { option ->
-            KodosiButton(
-                option,
-                onClick = {
-                    if (asked.multiple) {
-                        choices = if (option in choices) choices - option else choices + option
-                    } else {
-                        answer(listOf(option))
-                    }
-                },
-                kind = if (option in choices) ButtonKind.TINTED else ButtonKind.SECONDARY,
-                size = ButtonSize.SMALL,
-                enabled = !work.busy
-            )
-        }
-    }
-    SpacedRow(6.dp) {
-        KodosiField(
-            own,
-            modifier = Modifier.weight(1f),
-            placeholder = stringResource(R.string.your_answer),
-            lineLimits = TextFieldLineLimits.SingleLine,
-            enabled = !work.busy,
-            compact = true,
-            textStyle = KodosiType.footnote
-        )
-        if (asked.multiple || own.text.isNotBlank()) {
-            val values = asked.options.filter(choices::contains) +
-                listOfNotNull(own.text.toString().trim().takeIf(String::isNotEmpty))
-            KodosiButton(
-                stringResource(R.string.send),
-                { answer(values) },
-                size = ButtonSize.SMALL,
-                enabled = !work.busy && values.isNotEmpty()
-            )
-        }
     }
 }

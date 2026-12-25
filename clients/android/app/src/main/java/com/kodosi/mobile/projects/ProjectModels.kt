@@ -54,7 +54,6 @@ data class ProjectMessage(
 @Serializable
 data class ProjectTask(
     val id: String,
-    val version: Long,
     val title: String,
     val description: String,
     val closed: Boolean = false,

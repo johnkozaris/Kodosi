@@ -38,8 +38,8 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
-import com.kodosi.mobile.chat.MentionTarget
-import com.kodosi.mobile.chat.PersonWords
+import com.kodosi.mobile.chat.dock.MentionTarget
+import com.kodosi.mobile.chat.dock.PersonWords
 import com.kodosi.mobile.people.Person
 import com.kodosi.mobile.people.PersonSafety
 import com.kodosi.mobile.sessions.AgentKind

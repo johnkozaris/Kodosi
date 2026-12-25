@@ -6,13 +6,13 @@ import androidx.compose.runtime.setValue
 import com.kodosi.mobile.account.AccountState
 import com.kodosi.mobile.account.Device
 import com.kodosi.mobile.chat.ChatWriting
-import com.kodosi.mobile.chat.DraftAttachment
-import com.kodosi.mobile.chat.DraftFile
-import com.kodosi.mobile.chat.DraftPicture
-import com.kodosi.mobile.chat.DraftPlace
-import com.kodosi.mobile.chat.MessageDraft
-import com.kodosi.mobile.chat.UnsentWords
 import com.kodosi.mobile.chat.Writings
+import com.kodosi.mobile.chat.dock.DraftAttachment
+import com.kodosi.mobile.chat.dock.DraftFile
+import com.kodosi.mobile.chat.dock.DraftPicture
+import com.kodosi.mobile.chat.draft.DraftPlace
+import com.kodosi.mobile.chat.draft.MessageDraft
+import com.kodosi.mobile.chat.draft.UnsentWords
 import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.RuntimeEvent
 import com.kodosi.mobile.runtime.fields
@@ -174,6 +174,8 @@ class DosiStore(private val commands: CommandSink, private val scope: CoroutineS
                 if (index < 0) items += item else items[index] = item
                 show(state.value.copy(items = items))
             }
+
+            else -> event.untaken()
         }
     }
 

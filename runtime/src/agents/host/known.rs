@@ -26,7 +26,7 @@ use crate::{
 mod antigravity;
 mod claude;
 mod codex;
-mod copilot;
+pub(super) mod copilot;
 mod cursor;
 mod opencode;
 
@@ -84,6 +84,9 @@ pub(crate) struct Known {
     /// the folder that it works in.
     pub(super) shown: fn(&Path, u32, Option<&Path>) -> Option<String>,
     pub(super) background: Option<Background>,
+    /// Whether it wrote this conversation down, by the folder of its account. Some do so only with the
+    /// first message, and cannot come back to it before.
+    pub(super) keeps: fn(&Path, &str) -> bool,
     /// Whether it knows the permissions of a conversation by itself.
     pub(super) keeps_permissions: fn(&Notes) -> bool,
 
@@ -146,6 +149,7 @@ const PLAIN: Known = Known {
     starts_at: [&[], &[]],
     shown: |_, _, _| None,
     background: None,
+    keeps: |_, _| true,
     keeps_permissions: |_| false,
     chat: Chat::None,
     chat_note: |_| None,

@@ -1,0 +1,122 @@
+import KodosiBridge
+import SwiftUI
+
+enum ChatCommandMatch {
+    static func commands(_ commands: [ChatCommand], for draft: String) -> [ChatCommand] {
+        guard draft.first == "/", draft.utf8.count <= 64, !draft.contains(where: \.isWhitespace) else { return [] }
+        let typed = draft.dropFirst().lowercased()
+        guard !typed.isEmpty else { return commands }
+        var exact: [ChatCommand] = []
+        var starting: [ChatCommand] = []
+        var named: [ChatCommand] = []
+        var described: [ChatCommand] = []
+        for command in commands {
+            let name = command.name.lowercased()
+            if name == typed {
+                exact.append(command)
+            } else if name.hasPrefix(typed) {
+                starting.append(command)
+            } else if name.contains(typed) {
+                named.append(command)
+            } else if command.description.localizedCaseInsensitiveContains(typed) {
+                described.append(command)
+            }
+        }
+        return exact + starting + named + described
+    }
+
+    /// The one that Return takes while the person went to none. A word in a description names no command.
+    static func meant(by draft: String, in found: [ChatCommand]) -> ChatCommand? {
+        let typed = draft.dropFirst().lowercased()
+        return found.first.flatMap { typed.isEmpty || $0.name.lowercased().contains(typed) ? $0 : nil }
+    }
+}
+
+struct ChatCommandList: View {
+    @Environment(\.theme) private var theme
+    @Namespace private var pill
+    let commands: [ChatCommand]
+    let selected: String?
+    @Binding var picked: String?
+    let choose: (ChatCommand) -> Void
+    @State private var fromHover = false
+
+    private static let rowHeight: CGFloat = 30
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ComposerChoices {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(commands) { command in
+                        row(command, picked: command.id == selected)
+                    }
+                }
+                .animation(fromHover ? theme.motion.snappy : nil, value: selected)
+                .padding(4)
+            }
+            .onChange(of: selected) { _, selected in
+                if fromHover {
+                    fromHover = false
+                } else if let selected {
+                    proxy.scrollTo(selected)
+                }
+            }
+        }
+        .raised(Radius.lg, fill: theme.colors.raised)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Text("Commands", bundle: .module))
+        .accessibilityIdentifier("chat.commands")
+    }
+
+    private func row(_ command: ChatCommand, picked: Bool) -> some View {
+        let twoLine = !command.hint.isEmpty || !command.origin.isEmpty
+        return Button { choose(command) } label: {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(verbatim: "/\(command.name)").appTextStyle(.mono).foregroundStyle(theme.colors.ink)
+                        .lineLimit(1).fixedSize()
+                    if !command.hint.isEmpty {
+                        Text(verbatim: command.hint).appTextStyle(.monoCaption).foregroundStyle(theme.colors.inkFaint).lineLimit(1)
+                    }
+                    if !twoLine {
+                        commandDetail(command)
+                    }
+                    Spacer(minLength: 0)
+                    if !command.origin.isEmpty {
+                        Text(verbatim: command.origin).appTextStyle(.caption).foregroundStyle(theme.colors.inkFaint).lineLimit(1)
+                    }
+                }
+                if twoLine {
+                    commandDetail(command)
+                }
+            }
+            .padding(.horizontal, 10).padding(.vertical, twoLine ? 5 : 0)
+            .frame(minHeight: twoLine ? 42 : Self.rowHeight)
+            .background {
+                if picked {
+                    SelectionPill(namespace: pill, radius: Radius.md)
+                }
+            }
+            .touchTarget(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { inside in
+            if inside, !picked {
+                fromHover = true
+                self.picked = command.id
+            }
+        }
+        .accessibilityIdentifier("chat.command.\(command.name)")
+    }
+
+    @ContentBuilder
+    private func commandDetail(_ command: ChatCommand) -> some View {
+        if command.terminal {
+            Tag(text: String(localized: "Command needs terminal view", bundle: .module), symbol: .terminal, tone: .accent)
+                .accessibilityHint(Text(verbatim: command.description))
+        } else if !command.description.isEmpty {
+            Text(verbatim: command.description).appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
+                .lineLimit(1).truncationMode(.tail)
+        }
+    }
+}

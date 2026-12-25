@@ -155,8 +155,13 @@ impl ChatTool {
         } else {
             target
         };
+        let looks_for = self.kind == ToolKind::Web && !what.is_empty() && !what.contains("://");
         step(
-            self.kind.action(),
+            if looks_for {
+                Deed::Search
+            } else {
+                self.kind.action()
+            },
             self.state.is_open(),
             (!what.is_empty()).then(|| what.into()),
         )

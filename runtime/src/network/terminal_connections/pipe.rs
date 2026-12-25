@@ -44,8 +44,8 @@ async fn carry_pipe(
     if commands.send(opens).await.is_err() {
         return;
     }
-    while let Some(frame) = from_view.recv().await {
-        for (more, part) in parts(frame) {
+    while let Some(message) = from_view.recv().await {
+        for (more, part) in parts(outgoing(message, false)) {
             let data = RemoteRequest::PipeData { pipe, more, part };
             if commands.send(data).await.is_err() {
                 return;
@@ -55,8 +55,25 @@ async fn carry_pipe(
     drop(commands.send(RemoteRequest::PipeClose { pipe }).await);
 }
 
-pub(super) fn parts(frame: Vec<u8>) -> impl Iterator<Item = (bool, Bytes)> {
-    let mut frame = Bytes::from(frame);
+/// A message as it goes out. Its last byte says whether it is packed, which would not help a video.
+pub(super) fn outgoing(message: Vec<u8>, video: bool) -> Bytes {
+    let packed = if video { None } else { wire::smaller(&message) };
+    let how = u8::from(packed.is_some());
+    let mut message = packed.unwrap_or(message);
+    message.push(how);
+    message.into()
+}
+
+/// The message that went out so.
+pub(crate) fn arrived(mut message: Vec<u8>) -> Result<Vec<u8>> {
+    match message.pop() {
+        Some(0) => Ok(message),
+        Some(1) => wire::unpack(&message, MOST_PIPE_FRAME),
+        _ => Err(invalid("A pipe frame does not say how it was sent.")),
+    }
+}
+
+pub(super) fn parts(mut frame: Bytes) -> impl Iterator<Item = (bool, Bytes)> {
     std::iter::from_fn(move || take_part(&mut frame))
 }
 
@@ -82,10 +99,10 @@ impl Incoming {
     }
 
     pub(super) fn accept(&mut self, part: Bytes, more: bool) -> Result<bool> {
-        if part.len() > MOST_PIPE_FRAME - self.filling.len() {
+        if part.len() > MOST_PIPE_FRAME + 1 - self.filling.len() {
             return Err(invalid("A pipe frame exceeds its bound."));
         }
-        if more && self.frames.is_closed() {
+        if self.frames.is_closed() {
             return Ok(false);
         }
         if self.filling.is_empty() {
@@ -93,11 +110,11 @@ impl Incoming {
         } else {
             self.filling.extend_from_slice(&part);
         }
-        Ok(more
-            || self
-                .frames
-                .try_send(std::mem::take(&mut self.filling))
-                .is_ok())
+        if more {
+            return Ok(true);
+        }
+        let message = arrived(std::mem::take(&mut self.filling))?;
+        Ok(self.frames.try_send(message).is_ok())
     }
 }
 
@@ -110,22 +127,31 @@ mod tests {
         let (send, mut read) = mpsc::channel(1);
         let mut incoming = Incoming::new(send);
         let size = wire::PIPE_PART;
-        for len in [1, size, size + 1, size * 2 + 11] {
+        for (len, video) in [
+            (1, false),
+            (size, true),
+            (size + 1, true),
+            (size * 40, false),
+        ] {
             let frame: Vec<_> = (0..len).map(|n| (n % 251) as u8).collect();
-            for (more, part) in parts(frame.clone()) {
+            for (more, part) in parts(outgoing(frame.clone(), video)) {
                 assert!(read.try_recv().is_err());
                 assert!(incoming.accept(part, more).unwrap());
             }
             assert_eq!(read.try_recv().unwrap(), frame);
         }
-        let part = Bytes::from_static(b"one");
+        let part = outgoing(b"one".to_vec(), false);
         assert!(incoming.accept(part.clone(), false).unwrap());
         assert!(!incoming.accept(part, false).unwrap(), "the reader is full");
         assert_eq!(read.try_recv().unwrap(), b"one");
 
         assert!(incoming.accept(Bytes::from_static(b"a"), true).unwrap());
-        let too_much = Bytes::from(vec![0; MOST_PIPE_FRAME]);
+        let too_much = Bytes::from(vec![0; MOST_PIPE_FRAME + 1]);
         assert!(incoming.accept(too_much, false).is_err());
+        let too_much = outgoing(vec![0; MOST_PIPE_FRAME + 1], false);
+        assert!(too_much.len() < MOST_PIPE_FRAME / 100, "it is packed");
+        let (send, mut read) = mpsc::channel(1);
+        assert!(Incoming::new(send).accept(too_much, false).is_err());
         assert!(read.try_recv().is_err());
     }
 }

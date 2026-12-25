@@ -7,13 +7,13 @@ endfunction()
 set_source_files_properties(
     qml/Theme/KodosiTheme.qml
     qml/Theme/Identity.qml
-    qml/Theme/Mentions.qml
     qml/Dosi/Fold.qml
     qml/Shell/Ask.qml
     qml/Controls/Place.qml
     qml/Controls/Tip.qml
-    qml/Controls/Prose.qml
-    qml/Controls/KIconPaths.qml
+    qml/Composer/Mentions.qml
+    qml/Prose/Prose.qml
+    qml/Signs/KIconPaths.qml
     qml/Launcher/AgentOptions.qml
     qml/Canvas/DocumentViews.qml
     qml/Canvas/FileKinds.qml
@@ -186,7 +186,7 @@ qt_add_executable(kodosi-qt
 )
 
 kodosi_files(controls controls/*.[ch]pp)
-kodosi_files(views qml/*.qml qml/*/*.qml)
+kodosi_files(views qml/*.qml qml/*/*.qml qml/*/*/*.qml)
 qt_add_library(kodosi-ui STATIC)
 if(NOT CMAKE_BUILD_TYPE STREQUAL "Release")
     set_target_properties(kodosi-ui PROPERTIES QT_QMLCACHEGEN_ARGUMENTS "--only-bytecode")

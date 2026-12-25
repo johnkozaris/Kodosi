@@ -4,7 +4,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import com.kodosi.mobile.chat.UnsentWords
+import com.kodosi.mobile.chat.draft.UnsentWords
 
 /** The message that a person writes in one project, and the one that is being posted. */
 internal class ProjectDraft(val unsent: UnsentWords) {

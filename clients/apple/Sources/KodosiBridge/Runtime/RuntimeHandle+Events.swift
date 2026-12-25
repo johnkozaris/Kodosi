@@ -9,27 +9,38 @@ extension RuntimeHandle {
         let life = currentLife
         var lastFault: String?
         for await _ in arrivals {
-            while let next = await next(in: life) {
-                guard !Task.isCancelled else { return }
-                var type: String?
-                do {
-                    let news = try next.get()
-                    if case let .event(event) = news { type = event.type }
-                    try receive(news)
-                } catch {
-                    let fault = "The app could not read \(type.map { "the event \($0)" } ?? "an event"): \(Self.reason(error))"
-                    if fault != lastFault {
-                        lastFault = fault
-                        Self.log(fault)
+            while case let batch = await batch(in: life), !batch.isEmpty {
+                for next in batch {
+                    guard !Task.isCancelled else { return }
+                    var type: String?
+                    do {
+                        let news = try next.get()
+                        if case let .event(event) = news { type = event.type }
+                        try receive(news)
+                    } catch {
+                        let fault = "The app could not read \(type.map { "the event \($0)" } ?? "an event"): \(Self.reason(error))"
+                        if fault != lastFault {
+                            lastFault = fault
+                            Self.log(fault)
+                        }
                     }
                 }
             }
         }
     }
 
-    /// Nil when nothing waits. A long event takes a while to decode, and the app goes on meanwhile.
+    /// What waits, up to so much. The app draws again after each piece of work that it gets, so with one event at a time
+    /// a window that draws slowly falls behind. A long event takes a while to decode, and the app goes on meanwhile.
     @concurrent
-    private func next(in life: UInt64?) async -> Result<RuntimeNews, any Error>? {
+    private func batch(in life: UInt64?) async -> [Result<RuntimeNews, any Error>] {
+        var batch: [Result<RuntimeNews, any Error>] = []
+        while batch.count < 64, let next = next(in: life) {
+            batch.append(next)
+        }
+        return batch
+    }
+
+    private func next(in life: UInt64?) -> Result<RuntimeNews, any Error>? {
         var pipe = [CChar](repeating: 0, count: Int(KODOSI_PIPE_NAME_BYTES))
         let answer = call(in: life) { runtime in runtimeAnswer { kodosi_next_event(runtime, &pipe, $0, $1) } }
         guard let bytes = answer ?? nil, !bytes.isEmpty else { return nil }

@@ -3,8 +3,8 @@ package com.kodosi.mobile
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
-import com.kodosi.mobile.canvas.BrowserPage
 import com.kodosi.mobile.canvas.CanvasItem
+import com.kodosi.mobile.canvas.VisitedPage
 import com.kodosi.mobile.runtime.RuntimeJson
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -67,10 +67,10 @@ class AppPreferences(context: Context) {
                 saved.getString("barLayout", null) ?: BarLayout().saved
             )
         )
-    val browserHistory: StateFlow<List<BrowserPage>>
+    val browserHistory: StateFlow<List<VisitedPage>>
         field = MutableStateFlow(
             runCatching {
-                RuntimeJson.decodeFromString<List<BrowserPage>>(saved.getString("browser/history", "[]").orEmpty())
+                RuntimeJson.decodeFromString<List<VisitedPage>>(saved.getString("browser/history", "[]").orEmpty())
             }
                 .getOrDefault(emptyList())
         )
@@ -111,7 +111,7 @@ class AppPreferences(context: Context) {
 
     fun browsed(profile: String, title: String, address: String) {
         if (address.isBlank() || address == "about:blank" || address.length > 8192) return
-        val page = BrowserPage(profile, title.take(256).ifBlank { address }, address)
+        val page = VisitedPage(profile, title.take(256).ifBlank { address }, address)
         if (browserHistory.value.firstOrNull() == page) return
         val others = browserHistory.value.filter { it.profile != profile || it.address != address }
         val next = (listOf(page) + others).take(300)

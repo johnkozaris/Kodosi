@@ -11,7 +11,6 @@ import kotlinx.serialization.json.JsonClassDiscriminator
 
 @Serializable
 data class DosiSnapshot(
-    val shared: Boolean,
     val syncProblem: String? = null,
     val items: List<DosiItem> = emptyList(),
     val earlier: Boolean = false,

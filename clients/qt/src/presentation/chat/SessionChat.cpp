@@ -21,6 +21,7 @@ SessionChat::SessionChat(CommandSink& runtime, Pipes& pipes, QString sessionId, 
     , m_unsent(runtime)
 {
     connect(&m_unsent, &UnsentWords::changed, this, &SessionChat::draftChanged);
+    connect(&m_attachments, &DraftAttachments::changed, this, &SessionChat::draftChanged);
     connect(this, &SessionChat::asksChanged, this, &SessionChat::picksChanged);
     connect(&m_attachments, &DraftAttachments::refused, this, &SessionChat::refuse);
 }

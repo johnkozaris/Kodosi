@@ -1,11 +1,11 @@
 //! What Copilot asks a person, and what it hears.
 
-use std::collections::HashMap;
-
 use serde_json::{Value, json};
+use url::Url;
 
-use super::{Copilot, Helper, MOST_REQUESTS, tools::change};
+use super::{Copilot, MOST_REQUESTS, helpers::helper_call, tools::change};
 use crate::chat::{
+    facts::ChatMode,
     host::{
         MOST_TEXT,
         agent::{list, text},
@@ -15,22 +15,9 @@ use crate::chat::{
         state::Chat,
     },
     items::ChatBody,
-    questions::{AskAlways, AskBody, ChatAnswer, PlanChoice},
+    questions::{AskAlways, AskBody, ChatAnswer, ChatQuestion, PlanChoice},
     steps::{ChatTool, ToolDetail, ToolState},
 };
-
-pub(super) fn helper_call<'a>(
-    helpers: &'a HashMap<String, Helper>,
-    call: &str,
-) -> Option<(&'a Helper, &'a ChatTool)> {
-    helpers.values().find_map(|helper| {
-        helper
-            .calls
-            .iter()
-            .find(|(key, _)| key == call)
-            .map(|(_, tool)| (helper, tool))
-    })
-}
 
 fn plan_choice(action: &str) -> Option<PlanChoice> {
     match action {
@@ -38,6 +25,78 @@ fn plan_choice(action: &str) -> Option<PlanChoice> {
         "autopilot" => Some(PlanChoice::Alone),
         "autopilot_fleet" => Some(PlanChoice::Helpers),
         "exit_only" => Some(PlanChoice::Leave),
+        _ => None,
+    }
+}
+
+pub(super) const NOT_APPROVED: &str = "Plan not approved. User feedback:";
+const NOT_APPROVED_END: &str = "Please update the plan based on this feedback and try again.";
+
+/// The words with which the person refused a step or sent a plan back. While they were new, their answer
+/// showed them.
+pub(super) fn refusal(earlier: &Value) -> Option<&str> {
+    let result = &earlier["data"]["result"];
+    let words = match text(earlier, "type") {
+        "permission.completed" => text(result, "feedback"),
+        "tool.execution_complete" => {
+            text(result, "content").strip_circumfix(NOT_APPROVED, NOT_APPROVED_END)?
+        }
+        _ => return None,
+    };
+    Some(words.trim()).filter(|words| !words.is_empty())
+}
+
+/// The answers to a form, as Copilot tells them to its model: a line for each field, after its title.
+pub(super) fn answered(questions: &[ChatQuestion], told: &str) -> Option<Vec<String>> {
+    let fields = told.strip_prefix("User responded:")?;
+    let answer = |question: &ChatQuestion| {
+        let titles = [question.question.as_str(), question.header.as_str()];
+        let mut lines = fields.lines();
+        let answer = lines.find_map(|line| {
+            let mut titles = titles.iter();
+            titles.find_map(|title| line.strip_prefix(title)?.strip_prefix(": "))
+        });
+        answer.unwrap_or_default().to_owned()
+    };
+    Some(questions.iter().map(answer).collect())
+}
+
+/// What the person can allow for the whole session: what they see of it, and what Copilot hears.
+fn for_session(request: &Value, step: &ChatTool) -> Option<(AskAlways, Value)> {
+    let approve = |approval| json!({"kind": "approve-for-session", "approval": approval});
+    match text(request, "kind") {
+        "shell" if request["canOfferSessionApproval"] == true => {
+            let commands = list(request, "commands")
+                .map(|command| text(command, "identifier"))
+                .filter(|id| !id.is_empty())
+                .collect::<Vec<_>>();
+            let rule = AskAlways::rule(commands.join(", "), true)?;
+            let commands = json!({"kind": "commands", "commandIdentifiers": commands});
+            Some((rule, approve(commands)))
+        }
+        "write" if request["canOfferSessionApproval"] == true => {
+            let edits = AskAlways::Mode {
+                mode: ChatMode::Edits,
+                session: true,
+            };
+            Some((edits, approve(json!({"kind": "write"}))))
+        }
+        "url" if request["requestSandboxBypass"] != true => {
+            let origin = Url::parse(text(request, "url")).ok()?.origin();
+            let domain = origin.is_tuple().then(|| origin.ascii_serialization())?;
+            let hears = json!({"kind": "approve-for-session", "domain": domain});
+            Some((AskAlways::rule(domain, true)?, hears))
+        }
+        "mcp" => {
+            let Some(ToolDetail::Mcp { server, tool, .. }) = &step.detail else {
+                return None;
+            };
+            let rule = AskAlways::rule(format!("{server} · {tool}"), true)?;
+            // The request names the tool as its model does. A rule goes by the name that its server gave it.
+            let server = request["serverName"].as_str()?;
+            let tool = json!({"kind": "mcp", "serverName": server, "toolName": tool});
+            Some((rule, approve(tool)))
+        }
         _ => None,
     }
 }
@@ -95,24 +154,13 @@ impl Copilot {
         if given.is_some() {
             tool.detail.clone_from(&given);
         }
-        let shell = text(request, "kind") == "shell";
-        let offered = shell && request["canOfferSessionApproval"] == true;
-        let commands = list(request, "commands")
-            .map(|command| text(command, "identifier"))
-            .filter(|id| offered && !id.is_empty())
-            .collect::<Vec<_>>();
-        let always = AskAlways::rule(commands.join(", "), true);
+        let (always, lasting) = for_session(request, &tool).unzip();
         let mut yes = vec![(
             ChatAnswer::Allow,
             Reply::Hears(json!({"kind": "approve-once"})),
         )];
-        if always.is_some() {
-            let hears = json!({
-                "kind": "approve-for-session",
-                "approval": {"kind": "commands", "commandIdentifiers": commands},
-            });
-            yes.push((ChatAnswer::Always, Reply::Hears(hears)));
-        }
+        yes.extend(lasting.map(|hears| (ChatAnswer::Always, Reply::Hears(hears))));
+        let shell = text(request, "kind") == "shell";
         let command = request["fullCommandText"].as_str().filter(|_| shell);
         let Some(body) = AskBody::permission(tool, command, &request["args"], always, helper)
         else {

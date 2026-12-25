@@ -18,6 +18,8 @@ pub(crate) struct Front {
     pub(crate) folder: Option<PathBuf>,
     /// The conversation that its chat shows.
     pub(crate) conversation: Option<String>,
+    /// Nobody has said anything there.
+    pub(crate) silent: bool,
     /// The conversation that the app itself told, without a chat.
     pub(crate) app_conversation: Option<String>,
     /// What changed since its start.
@@ -29,7 +31,7 @@ pub(crate) struct Front {
 #[derive(Debug, Clone)]
 pub(crate) struct AgentLine {
     pub(crate) line: String,
-    /// It names a conversation. Another one lets the person choose.
+    /// It brings back the conversation of the agent. Another one lets the person choose.
     pub(crate) named: bool,
     /// What stays quiet while it runs.
     pub(crate) quiet_settings: Option<PathBuf>,
@@ -89,8 +91,17 @@ impl Launcher {
         {
             return Some(attached(own.word, &session));
         }
-        let words = agent.chosen(&front.arguments, &front.changed, &notes);
+        // It has nothing to come back to, so it starts once more.
+        let unwritten = front.silent
+            && conversation
+                .as_deref()
+                .is_some_and(|id| !(known.keeps)(&account, id));
+        let permissions = unwritten || !(known.keeps_permissions)(&notes);
+        let words = agent.chosen(&front.arguments, &front.changed, permissions);
         let command = [vec![command], words].concat().join(" ");
+        if unwritten {
+            return Some((agent.with_context(&command, &notes), true));
+        }
         let line = agent.line_to(conversation.as_deref(), &command, &notes)?;
         Some((line, conversation.is_some()))
     }

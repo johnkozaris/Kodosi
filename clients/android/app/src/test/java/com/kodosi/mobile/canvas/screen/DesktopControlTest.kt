@@ -24,7 +24,6 @@ class DesktopControlTest {
     private val session = RuntimeSession(
         id = "session",
         incarnationId = "process",
-        kind = RuntimeSession.Kind.REMOTE,
         name = "Session",
         isOwner = true,
         status = RuntimeSession.Status.RUNNING,
@@ -38,7 +37,7 @@ class DesktopControlTest {
     private val idle = RuntimeJson.decodeFromString<DesktopState>(
         """{"phase":"idle","generation":0,"revision":null,"run":null,"window":null,
             "activity":null,"marker":null,"mine":false,"inputGeneration":null,"canResume":false,
-            "watching":[],"driver":null,"watchable":true,"canWatch":false,"result":null}"""
+            "watchable":true,"canWatch":false,"result":null}"""
     )
     private val human = idle.copy(
         phase = DesktopState.Phase.HUMAN,
@@ -90,7 +89,7 @@ class DesktopControlTest {
         }
         assertEquals(fields("do" to "liveRead", "run" to "run", "generation" to 2), lastIntent())
         store.observe(listOf(session.copy(sharedWith = listOf("friend"), hasPrivateDesktop = false)))
-        reply(voice.copy(controls = listOf(DesktopState.Control("ref", "Play", "button"))))
+        reply(voice.copy(controls = listOf(DesktopState.Control("ref", "Play"))))
         assertTrue(reading.await().exceptionOrNull() is CancellationException)
         assertNull(control.takeover.value)
         assertNull(control.state.value)
@@ -127,8 +126,8 @@ class DesktopControlTest {
 
     @Test
     fun decisionsOnlyResolveUnmatchedPhrasesWithinTheCurrentOffer() = runTest {
-        val play = DesktopState.Control("one", "Play", "button")
-        val next = DesktopState.Control("two", "Next", "button")
+        val play = DesktopState.Control("one", "Play")
+        val next = DesktopState.Control("two", "Next")
         val offer = voice.copy(controls = listOf(play, next))
         val local: suspend (String) -> String? = { error("No model call for exact or absent choices") }
         assertEquals(play, offer.copy(choice = "one").liveChoice(local))

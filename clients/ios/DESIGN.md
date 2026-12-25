@@ -4,9 +4,10 @@ The iOS app shares the [macOS visual system](../macos/DESIGN.md) adapted to nati
 navigation:
 
 - Text scales with Dynamic Type, and all touch targets are at least 44 pt.
-- Navigation uses the tab bar of the system on iPhone, with icons alone, which shrinks to the icon
-  of the place in view while a page scrolls, and switches to a sidebar on iPad; navigation stacks
-  use large titles, sheets use detents, and lists support swipe actions and context menus.
+- Navigation uses the tab bar of the system on iPhone, with icons alone, and switches to a sidebar on
+  iPad; navigation stacks use large titles, sheets use detents, and lists support swipe actions and
+  context menus. The bar keeps its size while a page scrolls, because a list that is scrolled to its
+  end can hang the app with bars that collapse.
 - Terminals sit inside a rounded tile matching their host computer's light or dark theme, rendered
   in JetBrains Mono at a user-selected font size in Settings (independent of Dynamic Type). The
   accessory key row above the keyboard adopts the terminal's theme, while the chat view follows
@@ -20,9 +21,10 @@ navigation:
   itself, which keeps a dot.
 - In chat, tasks, helpers and queued messages take only the space they need above the composer.
   Long lists scroll in place, with a shorter limit while a question needs an answer. Long
-  questions scroll too and leave room for the draft. In landscape, typing an alternative
-  replaces the question with a key to show it again. An answered question gives way to a
-  waiting line until the agent confirms the answer. The chat follows new replies unless the
+  questions scroll too and leave room for the draft. The keyboard stays when a question comes, so
+  nothing slides under typing fingers. In landscape it leaves an empty box, because the question
+  needs its room, and stays for a message that has words, with a key that shows the question. An
+  answered question gives way to a waiting line until the agent confirms the answer. The chat follows new replies unless the
   reader scrolls back or searches; Latest returns to the end.
 - In landscape on iPhone, actions and suggestions sit beside the draft so the keyboard leaves
   room for two lines. Longer drafts scroll inside the field. A first prompt keeps its line

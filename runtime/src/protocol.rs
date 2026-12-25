@@ -51,6 +51,10 @@ pub enum DraftPlace {
         #[check(conversation_key)]
         conversation: String,
     },
+    /// The message box under the terminal of a session.
+    Terminal {
+        session_id: String,
+    },
     Project {
         #[check(id)]
         project_id: String,

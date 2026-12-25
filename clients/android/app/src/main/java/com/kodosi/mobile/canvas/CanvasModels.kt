@@ -190,4 +190,4 @@ data class BrowserTab(val id: String, val title: String, val url: String, val ac
 
 /** A page that the person visited in the browser of [profile]. */
 @Serializable
-data class BrowserPage(val profile: String, val title: String, val address: String)
+data class VisitedPage(val profile: String, val title: String, val address: String)

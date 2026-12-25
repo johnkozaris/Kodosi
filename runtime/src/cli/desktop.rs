@@ -199,20 +199,7 @@ fn tool(action: Action) -> Result<DesktopTool> {
             control,
             stdin: _,
             expect,
-        } => {
-            let mut bytes = Vec::new();
-            io::stdin()
-                .lock()
-                .take(MAX_TEXT as u64 + 1)
-                .read_to_end(&mut bytes)?;
-            let text = if bytes.len() > MAX_TEXT {
-                "x".repeat(MAX_TEXT + 1)
-            } else {
-                String::from_utf8(bytes)
-                    .map_err(|_| Error::Invalid("Text must be valid UTF-8.".into()))?
-            };
-            act(control, Change::Type { text }, expect)
-        }
+        } => act(control, Change::Type { text: typed()? }, expect),
         Action::Press {
             control,
             key,
@@ -245,6 +232,17 @@ fn tool(action: Action) -> Result<DesktopTool> {
         Action::Release => return Ok(DesktopTool::Release {}),
     };
     Ok(DesktopTool::Use { action })
+}
+
+/// The text on the standard input. One that is too long stays too long, so that the host refuses it.
+fn typed() -> Result<String> {
+    let mut bytes = Vec::new();
+    let mut input = io::stdin().lock().take(MAX_TEXT as u64 + 1);
+    input.read_to_end(&mut bytes)?;
+    if bytes.len() > MAX_TEXT {
+        return Ok("x".repeat(MAX_TEXT + 1));
+    }
+    String::from_utf8(bytes).map_err(|_| Error::Invalid("Text must be valid UTF-8.".into()))
 }
 
 pub(super) fn outside(json: bool) -> Result<u8> {

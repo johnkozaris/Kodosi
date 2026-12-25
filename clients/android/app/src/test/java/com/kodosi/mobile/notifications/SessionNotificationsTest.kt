@@ -93,7 +93,6 @@ class SessionNotificationsTest {
         id = id,
         incarnationId = "019363fc-6fca-7000-8000-000000000002",
         name = name,
-        kind = RuntimeSession.Kind.REMOTE,
         status = RuntimeSession.Status.RUNNING,
         connectionState = RuntimeSession.Connection.CONNECTED,
         isWorking = false,

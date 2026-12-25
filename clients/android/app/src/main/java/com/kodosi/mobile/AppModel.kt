@@ -13,8 +13,8 @@ import com.kodosi.mobile.canvas.files.DocumentPages
 import com.kodosi.mobile.canvas.video.StreamingWifi
 import com.kodosi.mobile.canvas.video.VideoPipes
 import com.kodosi.mobile.chat.ChatStore
-import com.kodosi.mobile.chat.DraftPlace
-import com.kodosi.mobile.chat.UnsentWords
+import com.kodosi.mobile.chat.draft.DraftPlace
+import com.kodosi.mobile.chat.draft.UnsentWords
 import com.kodosi.mobile.dosi.DosiStore
 import com.kodosi.mobile.dosi.DosiTalk
 import com.kodosi.mobile.dosi.DosiTalkService
@@ -32,7 +32,6 @@ import com.kodosi.mobile.people.PeopleStore
 import com.kodosi.mobile.projects.ProjectStore
 import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.NativeRuntime
-import com.kodosi.mobile.runtime.NetworkWatch
 import com.kodosi.mobile.runtime.PipeLinks
 import com.kodosi.mobile.runtime.RuntimeEnvironment
 import com.kodosi.mobile.runtime.RuntimeEvent
@@ -119,7 +118,9 @@ class AppModel(
         unregister = MessagingService::unregister
     )
     internal val speech = SpeechAccount(commands, scope, ::notify)
-    internal val dosiTalk = DosiTalk(application, commands, scope, ::notify).also { it.changed = ::reportLifecycle }
+    internal val dosiTalk = DosiTalk(application, commands, scope, ::notify)
+    internal val presence = AppPresence(application, commands, scope) { dosiTalk.phase != DosiTalk.Phase.OFF }
+        .also { dosiTalk.changed = it::report }
     internal val documents = DocumentPages(application, links, scope, ::notify)
     internal val notes = NotesPages(application, commands, scope)
     internal val shares = IncomingShares(this, application, scope)
@@ -135,16 +136,11 @@ class AppModel(
 
     var updateRequired by mutableStateOf(false)
         private set
-    internal var inFront = false
-        private set
     private var runtime: RuntimeHandle? = null
     private var consuming: Job? = null
     private var stopping: Job? = null
     private var accountKnown = false
     private var language = AppLanguage.tag(application)
-    private val presence = ActivityReport("app.presence", commands, scope)
-    private val lifecycle = ActivityReport("app.lifecycle", commands, scope)
-    private val network = NetworkWatch(application) { networkChanged() }
 
     init {
         scope.launch(Dispatchers.IO) { SentFiles.keep(application) }
@@ -213,13 +209,11 @@ class AppModel(
         dosiTalk.forgetWish()
         push.stop()
         resetStores(null)
-        network.watch(false)
+        presence.end()
         accountKnown = false
         updateRequired = false
         commands.setAccount(null, 0)
         notes.reset()
-        presence.reset()
-        lifecycle.reset()
         commands.cancelPending()
         commands.transport = null
         commands.frames = null
@@ -257,29 +251,7 @@ class AppModel(
 
     fun present(inFront: Boolean) {
         notifications.foreground = inFront
-        if (this.inFront == inFront) return
-        this.inFront = inFront
-        reportPresence()
-        reportLifecycle()
-    }
-
-    private fun reportPresence() {
-        if (phase.value != Phase.Ready) return
-        presence.report(if (inFront) "kodosi" else "away")
-    }
-
-    private fun reportLifecycle() {
-        if (phase.value != Phase.Ready) return
-        val awake = inFront || dosiTalk.phase != DosiTalk.Phase.OFF
-        network.watch(awake)
-        lifecycle.report(if (awake) "foreground" else "background")
-    }
-
-    private fun networkChanged() {
-        if (phase.value != Phase.Ready) return
-        reportPresence()
-        reportLifecycle()
-        commands.perform("app.network")
+        presence.enter(inFront)
     }
 
     fun languageChanged() {
@@ -360,6 +332,8 @@ class AppModel(
     }
 
     private fun dispatch(event: RuntimeEvent) {
+        // On a phone a push tells the person.
+        if (event.type == "term.attention") return
         when (event.type.substringBefore('.')) {
             "system" -> receiveSystem(event)
 
@@ -375,14 +349,13 @@ class AppModel(
 
             "power" -> account.receivePower(event)
 
-            "sessions", "session" -> {
-                if (event.type == "session.file" && event.string("state") == "failed") {
-                    notify(event.string("message") ?: words.didNotWork)
-                }
+            "sessions" -> {
                 sessions.receive(event)
                 visits.settle()
                 observeCanvases()
             }
+
+            "session" -> receiveFile(event)
 
             "friends" -> people.receive(event)
 
@@ -407,18 +380,26 @@ class AppModel(
                 links.receive(event)
                 video.receive(event)
             }
+
+            else -> event.untaken()
         }
     }
 
+    /** A file that the person sent into a session. Only a failure needs words. */
+    private fun receiveFile(event: RuntimeEvent) {
+        if (event.type != "session.file") event.untaken()
+        if (event.string("state") == "failed") notify(event.string("message") ?: words.didNotWork)
+    }
+
     private fun receiveSystem(event: RuntimeEvent) {
-        if (event.type == "system.updateRequired") updateRequired = true
-        if (event.type != "system.ready") return
+        if (event.type == "system.updateRequired") {
+            updateRequired = true
+            return
+        }
+        if (event.type != "system.ready") event.untaken()
         speech.interruptStreams()
         phase.value = Phase.Ready
-        presence.reset()
-        lifecycle.reset()
-        reportPresence()
-        reportLifecycle()
+        presence.begin()
         screen.tell()
     }
 
@@ -470,7 +451,8 @@ class AppModel(
     }
 
     internal fun startDosiTalk(device: String) {
-        val may = inFront && !lock.locked.value && shares.current == null && dosiTalk.available && dosiTalk.permitted
+        val may =
+            presence.inFront && !lock.locked.value && shares.current == null && dosiTalk.available && dosiTalk.permitted
         val computer = dosi.state.value.talkComputer(account.state.value)
         if (!may || computer?.device != device) return
         val names = listOf("Dosi", "Kodosi") +

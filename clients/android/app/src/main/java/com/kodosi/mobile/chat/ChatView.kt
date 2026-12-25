@@ -2,6 +2,8 @@ package com.kodosi.mobile.chat
 
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 
 internal data class ChatTarget(val destination: String, val question: ChatAsk? = null, val draftKey: String? = null)
@@ -11,9 +13,14 @@ internal data class ChatReply(
     val field: TextFieldState = TextFieldState(),
     val form: QuestionDraft? = (ask.body as? AskBody.Question)?.let { QuestionDraft(it.questions) },
     val submitted: String = "",
-    val state: State = State.EDITING
+    val state: State = State.EDITING,
+    /** The person turned to the question from a message that they had begun. */
+    val turnedTo: Boolean = false
 ) {
     enum class State { EDITING, SENT, UNCONFIRMED }
+
+    /** The person answers in words, or is about to. */
+    val begun: Boolean get() = turnedTo || this.field.text.isNotBlank()
 
     val unsent: String? get() = this.field.text.toString().takeIf { it.isNotBlank() && it != submitted }
 }
@@ -25,7 +32,8 @@ internal data class ChatView(
     val canReopen: Boolean = false,
     val replies: List<ChatReply> = emptyList(),
     /** The conversation of the replies. It outlives the history, which an idle chat lets go. */
-    val destination: String? = chat?.destination
+    val destination: String? = chat?.destination,
+    private val messageBegun: () -> Boolean = { false }
 ) {
     val state: ChatState get() = chat?.state ?: ChatState.AWAY
     val items: List<ChatItem> get() = chat?.items.orEmpty()
@@ -41,21 +49,34 @@ internal data class ChatView(
 
     val reply: ChatReply? = replies.firstOrNull { it.state != ChatReply.State.SENT }
     val question: ChatAsk? get() = reply?.ask
-    val target: ChatTarget? get() = chat?.let { ChatTarget(it.destination, question, it.facts.draftKey) }
+
+    /**
+     * The answer that the box takes. A message that is begun keeps the box when a question comes, because its words would
+     * answer it. The box turns to the question when the message is sent or given up, or when the person wants to answer in
+     * words.
+     */
+    val answering: ChatReply? by derivedStateOf { reply?.takeIf { it.begun || !messageBegun() } }
+
+    /** A message has the box while the agent asks something that takes words. */
+    val canTurnToQuestion: Boolean
+        get() = answering == null && question != null && question?.body != AskBody.Terminal
+    val target: ChatTarget? get() = chat?.let { ChatTarget(it.destination, answering?.ask, it.facts.draftKey) }
     val working: Boolean get() = state == ChatState.WORKING || state == ChatState.ASKING
 
     /** The chat takes what a person does now: it is connected, and an agent runs in the session. */
     val canWrite: Boolean get() = linked && state != ChatState.AWAY
 
     /** The message box is open. Its words stay on this device until sent, so it does not need the connection. */
-    val canCompose: Boolean get() = state != ChatState.AWAY && question?.body != AskBody.Terminal
-    val canWriteMessage: Boolean get() = canWrite && question == null
-    internal val messageDestination: String? get() = chat?.destination?.takeIf { canWriteMessage }
+    val canCompose: Boolean get() = state != ChatState.AWAY && answering?.ask?.body != AskBody.Terminal
+
+    /** The box takes a message. While the agent asks something, a message waits for it behind the question. */
+    val canWriteMessage: Boolean get() = canWrite && answering == null
+    internal val messageDestination: String? get() = chat?.destination?.takeIf { canWrite }
 
     fun item(id: String): ChatItem? = chat?.items?.lastOrNull { it.id == id }
 
     fun control(draft: String): ChatControl? {
-        if (question != null) return null
+        if (answering != null) return null
         val text = draft.trim()
         if (!text.startsWith("/")) return null
         val name = text.drop(1)
