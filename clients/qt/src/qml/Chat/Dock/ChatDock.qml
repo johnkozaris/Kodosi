@@ -197,9 +197,8 @@ Item {
                 }
                 Repeater {
                     id: notices
-                    readonly property string warning: !root.chat.unconfirmed ? ""
-                        : root.chat.canWrite ? qsTr("Your answer was not confirmed. Check before sending again.")
-                        : qsTranslate("ReconnectingNotice", "Reconnecting")
+                    readonly property string warning: root.chat.unconfirmed && root.chat.canWrite
+                        ? qsTr("Your answer was not confirmed. Check before sending again.") : ""
                     model: [root.chat.failure || warning, root.chat.answering ? "" : root.chat.refusal].filter(words => words.length > 0)
 
                     RowLayout {

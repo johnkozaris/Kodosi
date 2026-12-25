@@ -169,10 +169,8 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
                 }
             }
             .transition(fade)
-        } else if chat.unconfirmedAnswer != nil {
-            ChatDockFailure(text: chat.linked
-                ? Text("Your answer was not confirmed. Check before sending again.", bundle: .module)
-                : Text("Reconnecting", bundle: .module))
+        } else if chat.linked, chat.unconfirmedAnswer != nil {
+            ChatDockFailure(text: Text("Your answer was not confirmed. Check before sending again.", bundle: .module))
         }
         if chat.answering == nil {
             DraftAttachmentError(chat.attachments).accessibilityIdentifier("chat.refusal")

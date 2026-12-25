@@ -322,11 +322,8 @@ private fun DockProblems(chat: SessionChat, view: ChatView, attachments: DockAtt
             NoticeKey(stringResource(R.string.remove), 48.dp, chat.draft::removeMissingFiles)
         }
     }
-    val unconfirmed = if (view.reply?.state == ChatReply.State.UNCONFIRMED) {
-        stringResource(if (view.linked) R.string.chat_answer_unconfirmed else R.string.reconnecting)
-    } else {
-        null
-    }
+    val unconfirmed = stringResource(R.string.chat_answer_unconfirmed)
+        .takeIf { view.linked && view.reply?.state == ChatReply.State.UNCONFIRMED }
     val problem = if (message) attachments.refusal ?: chat.draft.failure else null
     Unfolding(view.failure ?: unconfirmed ?: problem) { failure ->
         Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {

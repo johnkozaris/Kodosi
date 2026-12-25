@@ -304,7 +304,7 @@ Item {
                 anchors.top: parent.top
                 anchors.topMargin: 10
                 look: root.look
-                shown: root.waitsForConnection && terminal.terminalReady
+                shown: root.waitsForConnection && (root.chatting || terminal.terminalReady)
             }
             Loader {
                 anchors.right: parent.right
