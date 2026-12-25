@@ -12,7 +12,6 @@ import com.kodosi.mobile.dosi.computer
 import com.kodosi.mobile.runtime.NotSent
 import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.fields
-import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.sessions.SessionFace
 
@@ -46,7 +45,7 @@ internal suspend fun deliverShare(model: AppModel, context: Context, share: Inco
         if (!account.isReady || account.userId != share.account) {
             throw RuntimeFailure(model.words.accountChanged)
         }
-        if (!model.inFront || model.lock.locked.value) throw offline(context)
+        if (!model.presence.inFront || model.lock.locked.value) throw offline(context)
         val leaves = { share.unconfirmed = true }
         when (action) {
             is ShareAction.Dosi -> model.sendToDosi(context, action, text, staged, leaves)

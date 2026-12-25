@@ -38,7 +38,6 @@ import com.kodosi.mobile.dosi.DosiComputer
 import com.kodosi.mobile.dosi.DosiState
 import com.kodosi.mobile.dosi.computer
 import com.kodosi.mobile.dosi.computers
-import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.sessions.SessionFace
 import com.kodosi.mobile.terminal.TerminalConnection

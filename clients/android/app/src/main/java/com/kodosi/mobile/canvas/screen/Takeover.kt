@@ -76,9 +76,10 @@ internal class Takeover(
     private val cancelWord = context.getString(R.string.cancel)
     private var last: DesktopState.Control? = null
 
-    private fun available() = !ended && model.inFront && !model.lock.locked.value && control.canDirect(grant) &&
-        feed.live.value && feed.picture.value && feed.away.value == null &&
-        feed.access.value?.screen != false && feed.access.value?.input != false
+    private fun available() =
+        !ended && model.presence.inFront && !model.lock.locked.value && control.canDirect(grant) &&
+            feed.live.value && feed.picture.value && feed.away.value == null &&
+            feed.access.value?.screen != false && feed.access.value?.input != false
 
     private fun canListen() = available() && model.dosiTalk.phase == DosiTalk.Phase.OFF &&
         context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED

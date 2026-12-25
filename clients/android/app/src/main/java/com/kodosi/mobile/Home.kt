@@ -46,7 +46,6 @@ import com.kodosi.mobile.notifications.FirebaseConfiguration
 import com.kodosi.mobile.people.FriendScreen
 import com.kodosi.mobile.people.PeopleScreen
 import com.kodosi.mobile.people.rememberViewers
-import com.kodosi.mobile.projects.Project
 import com.kodosi.mobile.projects.ProjectScreen
 import com.kodosi.mobile.projects.ProjectsScreen
 import com.kodosi.mobile.sessions.SessionScreen
