@@ -16,6 +16,7 @@ import kotlinx.serialization.json.floatOrNull
 
 internal enum class InkTool { PEN, FINELINER, MARKER, LINE, ERASER, WEB }
 
+/** What the page says about its pen: where a person can write, with which tool, and how that looks. */
 internal class InkState(
     val areas: List<RectF>,
     private val holes: List<RectF>,
