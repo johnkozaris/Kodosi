@@ -129,11 +129,11 @@ enum AppShortcut: String, CaseIterable, Identifiable {
         }
     }
 
-    /// The keyboard goes to another session with it, so the very next key is for that one.
-    var picksSession: Bool {
+    /// The keyboard goes to another view with it, so the very next key is for that one.
+    var movesKeys: Bool {
         switch self {
         case .previousTerminal, .nextTerminal, .numberedTerminal, .leftTerminal, .rightTerminal, .upTerminal, .downTerminal,
-             .sameAgent, .quickTerminal: true
+             .sameAgent, .quickTerminal, .face: true
         default: false
         }
     }

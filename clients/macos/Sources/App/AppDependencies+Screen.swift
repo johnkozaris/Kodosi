@@ -12,6 +12,12 @@ extension AppDependencies {
         account.online && (account.state.step == .restoring || stage.awaits && !sessions.listed)
     }
 
+    /// Shows the terminal or the chat of a session. What the person types from now on waits for that view.
+    func pick(_ face: SessionFace, of session: RuntimeSession) {
+        if face != session.shownFace { keys.hold(for: session.id, .moved) }
+        sessions.pick(face, of: session.id)
+    }
+
     /// The session that the person works in.
     var frontSessionId: String? {
         guard windows.mainShown else { return nil }

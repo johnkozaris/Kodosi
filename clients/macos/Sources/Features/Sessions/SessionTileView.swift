@@ -144,7 +144,7 @@ struct SessionTileView: View, Equatable {
                                keys: chatKeys, canChangeModel: session.changesAgent,
                                openSession: openSession, selectChat: selectChat, finding: $finding)
         {
-            deps.sessions.pick(.terminal, of: session.id)
+            deps.pick(.terminal, of: session)
         } modelKey: { facts, open in
             ChatModelKey(session: session, facts: facts, open: open)
         } barKey: { named in

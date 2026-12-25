@@ -29,7 +29,7 @@ extension AppDependencies {
         guard canPerform(action) else {
             return action.actsOnStage && (inNotes || workbench.keyboard.stageTakesKeys && (workbench.section != .sessions || showsDosiCanvas))
         }
-        if action.picksSession {
+        if action.movesKeys {
             perform(action, number: number)
         } else {
             DispatchQueue.main.async { self.perform(action, number: number) }
@@ -164,7 +164,7 @@ extension AppDependencies {
 
     private func switchFace() {
         guard let session = sessionInFront, session.canSwitchFace else { return }
-        sessions.pick(session.shownFace == .chat ? .terminal : .chat, of: session.id)
+        pick(session.shownFace == .chat ? .terminal : .chat, of: session)
     }
 
     /// Opens the canvas of the session in front at a kind, or opens and hides it when no kind is named.

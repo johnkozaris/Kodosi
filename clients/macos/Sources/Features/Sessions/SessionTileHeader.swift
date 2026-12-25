@@ -150,7 +150,7 @@ struct SessionTileHeader: View {
             session.shownFace
         } set: { face in
             select()
-            deps.sessions.pick(face, of: session.id)
+            deps.pick(face, of: session)
         }
     }
 
