@@ -231,8 +231,9 @@ stops go back the same way. Kodosi never reads the terminal screen for the chat 
 conversation: when a chat links again, the agent's interface reads the agent's own record back. Pictures and
 files travel with messages and stay on the session's computer, and pictures lose their metadata before they
 leave a device. Kodosi types for the chat in two cases only. Claude names whoever submits a prompt as its
-author, so the plugin puts the words of a person into Claude's own prompt box and the terminal gives the
-Enter. And a new model for Codex is a line in its terminal.
+author, so the plugin puts what a person sends, words and commands alike, into Claude's own prompt box and
+the terminal gives the Enter. Claude's own events then say what it has taken up. And a new model for Codex
+is a line in its terminal.
 
 One task owns the chat of a session. The agent's link, the people who look at it, and the runtime
 hand it steps, which run in the order they arrive. An adapter for each agent only translates. A

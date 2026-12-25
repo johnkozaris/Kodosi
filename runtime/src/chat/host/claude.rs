@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use tokio::time::{Duration, Instant};
 
 use super::{
-    MOST_CALLS, MOST_OUTPUT, MOST_QUEUED, MOST_TARGET,
+    MOST_CALLS, MOST_OUTPUT, MOST_TARGET,
     agent::{Agent, Route, is_command, list, number, text, words},
     cut::{ends_of, start_of},
     items::Items,
@@ -56,12 +56,10 @@ pub(super) struct Claude {
     now: Option<ChatNow>,
     compacting: bool,
     handed: VecDeque<Handed>,
-    picker: Option<u64>,
-    ran: Option<String>,
-    changes: VecDeque<String>,
     sent: u64,
     changing: Option<HashMap<String, String>>,
-    awaiting_session: Option<&'static str>,
+    /// The old conversation is gone, and the next one is not here yet.
+    switches: bool,
     conversation: String,
     model: Option<String>,
     ways: Ways,
@@ -94,10 +92,21 @@ struct Handed {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Receipt {
+    /// A command runs, and nothing else goes out.
     Command,
+    /// A command shows something in the terminal until somebody closes it. The next command waits.
+    View,
+    /// A command offers a choice in the terminal. Whatever comes next ends it.
+    Choice,
     Prompt,
     Accepted(Instant),
     Unconfirmed,
+}
+
+impl Receipt {
+    const fn is_command(self) -> bool {
+        matches!(self, Self::Command | Self::View | Self::Choice)
+    }
 }
 
 #[derive(Default)]
@@ -149,15 +158,11 @@ impl Claude {
     fn hello(&mut self, chat: &mut Chat, event: &Value) {
         let conversation = text(event, "session");
         let other = !self.conversation.is_empty() && self.conversation != conversation;
-        let switching = self.awaiting_session.take();
+        self.switches = false;
         if other || event["rewound"] == true {
+            // The command that led here is done. What else waits was for the old conversation.
             let mut sent = chat.queue.active().iter();
-            let done = sent.find(|message| {
-                message.out
-                    && message.is_command()
-                    && !conversation.is_empty()
-                    && message.said.split_whitespace().next() == switching
-            });
+            let done = sent.find(|message| message.out && message.is_command());
             if let Some(done) = done.map(|message| message.shown.id.clone()) {
                 chat.queue.remove(&done);
             }
@@ -234,21 +239,18 @@ impl Claude {
     }
 
     fn end(&mut self, chat: &mut Chat, reason: &str) {
-        let switches = match reason {
-            "clear" => "/clear",
-            "resume" => "/resume",
-            _ => {
-                // A clean exit gives back prompts still waiting in Claude, not ones it accepted.
-                for handed in &self.handed {
-                    if handed.receipt == Receipt::Prompt {
-                        chat.queue.take_back(&handed.queued);
-                    }
-                }
-                return self.lost(chat);
+        if matches!(reason, "clear" | "resume") {
+            self.renew(chat);
+            self.switches = true;
+            return;
+        }
+        // A clean exit gives back prompts still waiting in Claude, not ones it accepted.
+        for handed in &self.handed {
+            if handed.receipt == Receipt::Prompt {
+                chat.queue.take_back(&handed.queued);
             }
-        };
-        self.renew(chat);
-        self.awaiting_session = Some(switches);
+        }
+        self.lost(chat);
     }
 }
 
@@ -317,7 +319,7 @@ impl Agent for Claude {
             "compact" => {
                 self.compacting = text(event, "phase") == "start";
                 let compact = self.handed.iter().position(|handed| {
-                    handed.receipt == Receipt::Command
+                    handed.receipt.is_command()
                         && handed.text.split_whitespace().next() == Some("/compact")
                 });
                 if self.compacting
@@ -353,15 +355,13 @@ impl Agent for Claude {
     fn lost(&mut self, chat: &mut Chat) {
         // A late word can still say what became of a message, but not of a command.
         self.handed.retain_mut(|handed| {
-            let message = handed.receipt != Receipt::Command;
+            let message = !handed.receipt.is_command();
             handed.receipt = Receipt::Unconfirmed;
             message
         });
         self.turn = None;
         self.now = None;
         self.compacting = false;
-        self.picker = None;
-        self.changes.clear();
         for helper in self.helpers.values_mut() {
             helper.working = false;
         }
@@ -394,7 +394,7 @@ impl Agent for Claude {
     }
 
     fn does(&self) -> Doing {
-        if self.awaiting_session.is_some() {
+        if self.switches {
             Doing::Away
         } else if self.compacting {
             Doing::Works(Some(ChatNow::Compacting))
@@ -418,13 +418,16 @@ impl Agent for Claude {
 
     fn commands(&mut self, chat: &mut Chat) -> Vec<Value> {
         let mut commands = Vec::new();
-        if self.awaiting_session.is_some() || self.compacting || !chat.asks.is_empty() {
+        let any = |receipt: fn(Receipt) -> bool| {
+            let mut handed = self.handed.iter();
+            handed.any(|handed| receipt(handed.receipt))
+        };
+        let runs = any(|receipt| receipt == Receipt::Command);
+        if self.switches || self.compacting || runs || !chat.asks.is_empty() {
             return commands;
         }
-        let waits = |handed: &Handed| {
-            handed.receipt != Receipt::Unconfirmed && Some(handed.n) != self.picker
-        };
-        let starts = self.turn.is_none() && !self.handed.iter().any(waits);
+        let waits = any(|receipt| !matches!(receipt, Receipt::Choice | Receipt::Unconfirmed));
+        let starts = self.turn.is_none() && !waits;
         while let Some(next) = chat.queue.next() {
             let command = next.is_command();
             if command && (!starts || !commands.is_empty()) {
@@ -467,11 +470,7 @@ impl Agent for Claude {
 
     fn change(&mut self, line: &str) -> Vec<Value> {
         self.sent += 1;
-        self.changes.push_back(line.to_owned());
-        if self.changes.len() > MOST_QUEUED {
-            self.changes.pop_front();
-        }
-        vec![json!({"do": "change", "n": self.sent, "text": line})]
+        vec![json!({"do": "command", "n": self.sent, "text": line})]
     }
 
     fn settings(&mut self, chat: &mut Chat) -> Option<Value> {

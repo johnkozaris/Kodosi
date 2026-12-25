@@ -8,10 +8,13 @@ const HISTORY = 1000
 const HISTORY_PART = 20
 const ASKED = 64
 const COMMAND_WORDS = 160
+const COMMAND = /^\s*\/(\S+)\s*([\s\S]*)$/
 const SHOWN_MS = 1500
 const ENTER_MS = 3000
+const UNKNOWN_MS = 1000
 const MOST_WRITTEN = 64
-const PICKERS = new Set(['rewind'])
+const CHOICES = new Set(['rewind'])
+const CHANGE_COMMANDS = new Set(['reload-plugins', 'plugin', 'skills', 'mcp'])
 const moved = []
 const asked = new Map()
 const loaded = Date.now().toString(36)
@@ -24,11 +27,12 @@ let catalog = 0
 let asks = 0
 let mode = ''
 let bypass = false
-let picking = 0
+let choosing = 0
 let chosen = ''
-// What a person wrote, in the chat or in Claude's own prompt box, until the conversation has it.
+// What the chat put into Claude's own prompt box, until Claude takes it up.
+const boxed = []
+// What a person wrote, in the chat or in that box, until the conversation has it.
 const written = []
-let entering
 let saying = Promise.resolve()
 
 function post($, path, body) {
@@ -192,13 +196,13 @@ function earlier(rows) {
   return out
 }
 
-async function hello($, rewoundSession) {
+async function hello($, rewound) {
   catalog += 1
   written.length = 0
   const early = []
   greeting = early
   const [session, model, cwd, usage, disabled, commands, settings, rows] = await Promise.all([
-    rewoundSession ?? optional(() => $.session.id()),
+    optional(() => $.session.id()),
     optional(() => $.session.model()),
     optional(() => $.session.cwd()),
     optional(() => $.session.usage()),
@@ -209,10 +213,9 @@ async function hello($, rewoundSession) {
   ])
   if (greeting !== early) return
   greeting = undefined
-  if (picking) tell($, 'did', { n: picking })
-  picking = 0
+  choosing = 0
   const facts = { agent: 'claude', session, model, cwd, usage, ...disabled, commands, settings, mode: mode || undefined, bypass }
-  if (rewoundSession) facts.rewound = true
+  if (rewound) facts.rewound = true
   tell($, 'hello', facts)
   const arriving = new Set(early.filter(event => event.k === 'row' && event.uuid).map(event => event.uuid))
   const history = (rows || []).filter(row => !arriving.has(row.uuid))
@@ -295,88 +298,120 @@ async function set($, command) {
   settings($)
 }
 
-// Claude names whoever submits a prompt as its author. So the words of a person go into Claude's own
-// prompt box, and Kodosi's terminal gives the Enter. Then the box has their draft again.
-async function enter($, n, text) {
+// Whether something came true in time.
+function within($, ms, what) {
+  return Promise.race([what, pause($, ms).then(() => false)])
+}
+
+async function outcome(act) {
+  try {
+    return { result: await act() }
+  } catch (error) {
+    return { error }
+  }
+}
+
+function leave(list, one) {
+  const at = list.indexOf(one)
+  if (at >= 0) list.splice(at, 1)
+}
+
+function kindOf(text) {
+  return text.trimStart().startsWith('/') ? 'path' : 'words'
+}
+
+// Claude names whoever submits a prompt as its author. So what a person sends goes into Claude's own
+// prompt box, commands too, and Kodosi's terminal gives the Enter. Then the box has their draft again.
+async function enter($, sent) {
   const draft = await optional(() => $.prompt.read())
-  const filled = draft && await optional(() => $.prompt.fill({ text, cursor: 0 }))
+  // A command can open a view, and then the box would not take the draft back.
+  if (!draft || (sent.kind === 'command' && draft.text)) return false
+  const filled = await optional(() => $.prompt.fill({ text: sent.text, cursor: 0 }))
   if (!filled?.isFilled) return false
-  const entered = new Promise(resolve => { entering = { n, resolve } })
+  const taken = new Promise(resolve => { sent.taken = resolve })
+  boxed.push(sent)
   const pressed = await optional(() => post($, '/v1/enter', {}))
-  if (pressed?.ok) await Promise.race([entered, pause($, ENTER_MS)])
+  const went = Boolean(pressed?.ok) && await within($, ENTER_MS, taken)
   // A late Enter finds nothing, so the words cannot go in twice.
-  if (entering || draft.text) await optional(() => $.prompt.fill(draft))
-  const missed = Boolean(entering)
-  entering = undefined
-  return !missed
+  if (!sent.left || draft.text) await optional(() => $.prompt.fill(draft))
+  if (!went) leave(boxed, sent)
+  return went
+}
+
+// What Claude takes up now, when it comes from the chat. While Claude works, it keeps commands and words
+// that begin with / for later, and other words overtake them. Those of one kind stay in their order.
+function takesUp(kind) {
+  const sent = boxed.find(one => one.kind === kind)
+  leave(boxed, sent)
+  sent?.taken(true)
+  return sent
+}
+
+function did($, n, { result, error }) {
+  if (n) tell($, 'did', { n, drop: result?.drop && String(result.drop), error: error && reason(error) })
 }
 
 // Gives Claude the words, and says what became of the message of the chat that they are.
 async function submit($, words, send) {
   if (written.push(words) > MOST_WRITTEN) written.shift()
   words.enters = true
-  let result
-  let error
-  try {
-    result = await send()
-    words.text = result?.text ?? words.text
-    return result
-  } catch (failure) {
-    error = failure
-    throw failure
-  } finally {
-    words.enters = false
-    const drop = result?.drop && String(result.drop)
-    if ((drop || error) && written.includes(words)) written.splice(written.indexOf(words), 1)
-    if (words.n) tell($, 'did', { n: words.n, drop, error: error && reason(error) })
-  }
+  const became = await outcome(send)
+  words.enters = false
+  words.text = became.result?.text ?? words.text
+  if (became.result?.drop || became.error) leave(written, words)
+  did($, words.n, became)
+  if (became.error) throw became.error
+  return became.result
+}
+
+// Runs a command of the chat, and says what became of it.
+async function runs($, { n, text, over }, run) {
+  const [, name, args] = COMMAND.exec(text)
+  const model = name === 'model' ? args.trim().toLowerCase() : ''
+  if (model) chosen = model
+  const became = await outcome(run)
+  if (chosen === model) chosen = ''
+  if (CHOICES.has(name) && !became.result?.drop && !became.error) {
+    choosing = n
+    tell($, 'waits', { n, choice: true })
+  } else did($, n, became)
+  over(true)
+  if (became.error) throw became.error
+  return became.result
 }
 
 async function say($, { n, text }) {
-  if (await enter($, n, text)) return
+  if (await enter($, { n, text, kind: kindOf(text) })) return
   await optional(() => submit($, { n, text }, () => $.prompt.submit({ text, asUser: true, wait: false })))
+}
+
+// What comes next waits until the command is done, or until it shows something in the terminal.
+async function runCommand($, { n, text }) {
+  const sent = { n, text, kind: 'command' }
+  const over = new Promise(resolve => { sent.over = resolve })
+  if (!await enter($, sent)) {
+    const [, command, args] = COMMAND.exec(text)
+    optional(() => runs($, sent, () => $.command.run({ command, args })))
+  }
+  if (!await within($, SHOWN_MS, over)) tell($, turn ? 'did' : 'waits', { n })
 }
 
 // What a person wrote, for the row that has it. Claude wraps what it reads while it works into a sentence of its own.
 function wordsOf(content) {
   const text = typeof content === 'string' ? content : content?.find(block => block?.type === 'text')?.text ?? ''
-  const at = written.findIndex(words => words.enters || text.trim() === words.text.trim() || text.includes('\n' + words.text.trim() + '\n'))
-  return at < 0 ? undefined : written.splice(at, 1)[0]
-}
-
-function runCommand($, { n, text }) {
-  const [, name, args] = /^\s*\/(\S+)\s*([\s\S]*)$/.exec(text)
-  const model = name === 'model' ? args.trim().toLowerCase() : ''
-  if (model) chosen = model
-  let ended = false
-  $.command.run({ command: name, args }).then(
-    result => {
-      const drop = result && result.drop ? String(result.drop) : undefined
-      if (!drop && ['reload-plugins', 'plugin', 'skills', 'mcp'].includes(name)) refreshCommands($)
-      if (PICKERS.has(name) && !drop) {
-        picking = n
-        tell($, 'waits', { n, picker: true })
-      } else tell($, 'did', { n, drop })
-    },
-    error => tell($, 'did', { n, error: reason(error) }),
-  ).finally(() => {
-    ended = true
-    if (model && chosen === model) chosen = ''
-  })
-  pause($, SHOWN_MS).then(elapsed => {
-    if (elapsed && !ended && !turn) tell($, 'waits', { n })
-  })
+  const words = written.find(({ enters, text: own }) => enters || text.trim() === own.trim() || text.includes('\n' + own.trim() + '\n'))
+  leave(written, words)
+  return words
 }
 
 function run($, command) {
   if (command.do === 'stop') stop($)
   if (command.do === 'settings') settings($)
   if (command.do === 'set') set($, command)
-  if (!['prompt', 'command', 'change'].includes(command.do)) return
-  if (picking) tell($, 'did', { n: picking })
-  picking = 0
-  if (command.do === 'prompt') saying = saying.then(() => say($, command))
-  else runCommand($, command)
+  if (command.do !== 'prompt' && command.do !== 'command') return
+  if (choosing) tell($, 'did', { n: choosing })
+  choosing = 0
+  saying = saying.then(() => command.do === 'prompt' ? say($, command) : runCommand($, command))
 }
 
 function listen($) {
@@ -416,23 +451,19 @@ export function register(on) {
     return started
   })
 
+  // Another conversation, or this one from an earlier point. Claude has it only when the load is over,
+  // after the end of the old one.
   on('session.load', async ($, e, next) => {
     const result = await next(e)
-    if (socket && result.id && result.id === e.id && Array.isArray(e.messages)) {
-      asked.clear()
-      await hello($, result.id)
-    }
+    if (socket && result.id) await hello($, result.id === e.id && Array.isArray(e.messages))
     return result
   })
 
-  on('session.end', async ($, e, next) => {
-    catalog += 1
+  on('session.end', ($, e, next) => {
     asked.clear()
     greeting = undefined
     tell($, 'end', { reason: e.reason })
-    const ended = await next(e)
-    if (socket && (e.reason === 'clear' || e.reason === 'resume')) hello($)
-    return ended
+    return next(e)
   })
 
   on('session.stop', async ($, e, next) => {
@@ -445,13 +476,30 @@ export function register(on) {
     return next(e)
   })
 
-  // The box was empty and nobody types, so what the Enter sends that this module waits for is its message.
+  // The Enter took what was in the box. Claude keeps what it cannot take up now, and it says nothing of a command
+  // that it does not know.
+  on('prompt.change', { origin: { kind: 'clear' } }, ($, e, next) => {
+    const sent = boxed.at(-1)
+    if (sent) {
+      sent.left = true
+      if (turn) sent.taken(true)
+      else if (sent.kind === 'command') pause($, UNKNOWN_MS).then(() => sent.taken(false))
+    }
+    return next(e)
+  })
+
   on('prompt.submit', ($, e, next) => {
     if (!socket || e.origin.kind !== 'composer' || e.command) return next(e)
-    const n = entering?.n
-    entering?.resolve()
-    entering = undefined
-    return submit($, { n, text: e.text }, () => next(e))
+    return submit($, { n: takesUp(kindOf(e.text))?.n, text: e.text }, () => next(e))
+  })
+
+  on('command.run', async ($, e, next) => {
+    if (!socket || e.origin.kind !== 'composer') return next(e)
+    const sent = takesUp('command')
+    if (!sent) tell($, 'row', { door: 'prompt', said: `/${e.command} ${e.args}`.trim() })
+    const result = await (sent ? runs($, sent, () => next(e)) : next(e))
+    if (CHANGE_COMMANDS.has(e.command)) refreshCommands($)
+    return result
   })
 
   on('session.append', async ($, e, next) => {
@@ -466,7 +514,6 @@ export function register(on) {
         door,
         n: words?.n,
         said: words?.text,
-        origin: e.origin,
         uuid: appended.uuid,
         agent: e.agentId,
         content: blocks(message.content, door === 'response' && !e.agentId),
