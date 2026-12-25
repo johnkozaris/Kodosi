@@ -58,7 +58,7 @@ impl Error {
             }
             Self::Stopped => text!("Kodosi has stopped."),
             Self::NotFound => text!("This session is no longer available."),
-            Self::Stale => text!("The session or the account changed. Try again."),
+            Self::Stale => network::stale(),
             Self::Invalid(words) | Self::Other(words) => Text::plain(words.clone()),
             Self::Refused(text)
             | Self::NotAllowed(text)

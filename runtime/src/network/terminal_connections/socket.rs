@@ -94,7 +94,7 @@ async fn open(http: &Http, token: Zeroizing<String>) -> Result<Socket> {
         tokio_tungstenite::connect_async_tls_with_config(request, Some(settings), true, Some(tls));
     let opened = tokio::time::timeout(Duration::from_secs(10), opening)
         .await
-        .map_err(|_| Error::Text(text!("The connection to the session timed out.")))?;
+        .map_err(|_| out_of_reach())?;
     let (socket, _) = opened.map_err(|error| {
         if let tokio_tungstenite::tungstenite::Error::Http(response) = &error
             && let Some(refusal) = refusal(response.status().as_u16())
@@ -107,9 +107,13 @@ async fn open(http: &Http, token: Zeroizing<String>) -> Result<Socket> {
         {
             tracing::warn!(%error, "terminal connection failed");
         }
-        Error::Text(text!("Kodosi could not reach the connection service."))
+        out_of_reach()
     })?;
     Ok(socket)
+}
+
+fn out_of_reach() -> Error {
+    Error::Text(text!("Kodosi could not reach the connection service."))
 }
 
 fn relay(ready: &Value) -> Option<String> {
@@ -138,7 +142,7 @@ async fn send_json(socket: &mut Socket, value: Value) -> Result<()> {
         .map_err(|_| Error::Closed)?
         .map_err(|error| {
             tracing::warn!(%error, "terminal connection send failed");
-            Error::Text(text!("The connection to the server dropped."))
+            Error::Closed
         })
 }
 async fn read_json(socket: &mut Socket) -> Result<Value> {
@@ -148,7 +152,7 @@ async fn read_json(socket: &mut Socket) -> Result<Value> {
         .ok_or(Error::Closed)?
         .map_err(|error| {
             tracing::warn!(%error, "terminal connection read failed");
-            Error::Text(text!("The connection to the server dropped."))
+            Error::Closed
         })?;
     match message {
         Message::Text(text) => serde_json::from_str(&text).map_err(Into::into),

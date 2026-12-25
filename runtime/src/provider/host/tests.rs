@@ -95,7 +95,8 @@ async fn a_conversation_opens_only_for_its_own_folder_and_never_through_a_link()
     let (first, second) = (home.folder.join("a-b"), home.folder.join("a/b"));
     fs::create_dir_all(&first).unwrap();
     fs::create_dir_all(&second).unwrap();
-    assert_eq!(claude::folder_of(&first), claude::folder_of(&second));
+    let name = |folder| claude::folder_of(folder).unwrap();
+    assert_eq!(name(&first), name(&second));
     let path = home.claude(&first, 1, "");
     let state = home.state(Provider::Claude);
     let listed = async |folder: &Path| {

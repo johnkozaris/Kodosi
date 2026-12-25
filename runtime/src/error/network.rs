@@ -56,9 +56,9 @@ impl Error {
             Self::EnrollmentRequired => {
                 text!("This device is not approved for your account. Approve it first.")
             }
-            Self::Stale => Text::plain("This request belongs to an earlier account connection."),
+            Self::Stale => stale(),
             Self::Busy => text!("The connection is busy. Try again."),
-            Self::Closed => Text::plain("The connection has closed."),
+            Self::Closed => connection_lost(),
             Self::Io(error) => Text::plain(error.to_string()),
             Self::Http(error) => Text::plain(error.to_string()),
             Self::Json(error) => Text::plain(error.to_string()),
@@ -222,6 +222,14 @@ pub(crate) fn invalid(reason: impl Into<String>) -> Error {
     Error::Invalid {
         reason: reason.into(),
     }
+}
+
+pub(crate) fn stale() -> Text {
+    text!("The session or the account changed. Try again.")
+}
+
+pub(crate) fn connection_lost() -> Text {
+    text!("The connection was lost.")
 }
 
 /// Nobody knows whether the session's computer did what it was asked.

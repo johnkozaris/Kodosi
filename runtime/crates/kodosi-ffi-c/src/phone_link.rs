@@ -242,7 +242,7 @@ async fn stream_terminal(state: &State, view: &View, mut subscription: terminal:
                     }
                 }
                 Ok(Some(Frame::Control(ControlFrame::Closed { reason, .. }))) => break reason,
-                Ok(None) => break text!("The connection to the session ended."),
+                Ok(None) => break text!("The connection was lost."),
                 Err(error) => break error.text(),
             }
         }

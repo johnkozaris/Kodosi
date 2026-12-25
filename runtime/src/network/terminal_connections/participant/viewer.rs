@@ -22,7 +22,7 @@ use super::{
     upload::{Upload, file_not_confirmed},
 };
 use crate::network::{
-    BackendClient, Error, RemoteUpdate, Result,
+    BackendClient, Error, RemoteUpdate, Result, connection_lost,
     http::Credentials,
     invalid,
     terminal_connections::{
@@ -111,10 +111,10 @@ impl<T: Transport> Viewer<T> {
             self.answers.closed();
         }
         if !cancel.is_cancelled() {
-            let reason = result.as_ref().err().map_or_else(
-                || text!("The connection to the session ended."),
-                Error::text,
-            );
+            let reason = result
+                .as_ref()
+                .err()
+                .map_or_else(connection_lost, Error::text);
             drop(self.closing.send(RemoteUpdate::Closed(reason)));
         }
         cancel.cancel();

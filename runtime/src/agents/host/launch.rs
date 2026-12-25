@@ -171,9 +171,9 @@ impl Launcher {
         let (home, name) = (self.home.clone(), name.to_owned());
         let adding =
             tokio::task::spawn_blocking(move || accounts::add(&home, agent, &name, &taken));
-        let added = adding.await.map_err(|error| {
-            Text::plain(format!("Kodosi could not make the account: {error}"))
-        })??;
+        let added = adding
+            .await
+            .map_err(|error| Text::plain(error.to_string()))??;
         self.catalog().await;
         self.change(|saved| {
             let pick = AgentPick {

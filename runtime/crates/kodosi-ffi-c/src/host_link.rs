@@ -364,7 +364,7 @@ async fn stream_terminal(root: &Path, state: &State, session: Uuid, view: &View)
     } = client;
     let reason = tokio::select! {
         closed = read_frames(&mut reader, state, view, &typing) => closed,
-        () = write_frames(&mut writer, session, view, &mut asked, &typing) => text!("The connection to the session ended."),
+        () = write_frames(&mut writer, session, view, &mut asked, &typing) => text!("The connection was lost."),
     };
     state.closed(view, &reason);
 }
