@@ -15,7 +15,7 @@ public struct MentionSearch {
 
     public init() {}
 
-    private func index(in text: String) -> String.Index? {
+    func index(in text: String) -> String.Index? {
         #if os(macOS)
             caret.flatMap { Mentions.index(utf16Offset: $0, in: text) } ?? text.endIndex
         #else

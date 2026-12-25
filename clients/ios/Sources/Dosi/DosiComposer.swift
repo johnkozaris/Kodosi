@@ -119,7 +119,7 @@ struct DosiComposer: View {
         guard canSend else { return }
         model.sendToDosi { sent += 1 }
         if width == .compact {
-            focus.leave()
+            focus.lower()
         }
     }
 }

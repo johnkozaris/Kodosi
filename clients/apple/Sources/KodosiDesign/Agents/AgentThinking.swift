@@ -24,7 +24,7 @@ struct ThinkingDisclosure: View {
     let reveal: Bool
     var hold: (() -> Void)?
     var onToggle: ((Bool) -> Void)?
-    @State private var userOpen: Bool?
+    @RowState("open") private var userOpen: Bool? = nil
 
     private var shown: Bool {
         userOpen ?? live

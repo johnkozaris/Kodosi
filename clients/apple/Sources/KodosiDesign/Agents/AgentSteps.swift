@@ -125,7 +125,7 @@ struct StepRow<Badge: View, Status: View, Detail: View>: View {
     @ContentBuilder let badge: Badge
     @ContentBuilder let status: Status
     @ContentBuilder let detail: () -> Detail
-    @State private var open = false
+    @RowState("open") private var open = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {

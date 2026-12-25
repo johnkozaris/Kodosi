@@ -40,6 +40,11 @@ public struct MessageFocus {
         ask(false)
     }
 
+    /// The words went out. A keyboard on the screen makes room for the answer, one of its own stays with the box.
+    public func lower() {
+        if isRaised { leave() }
+    }
+
     private func ask(_ take: Bool) {
         #if os(macOS)
             request.wrappedValue.request(take)
@@ -95,6 +100,8 @@ public struct MessageField: View {
     private let submit: () -> Void
     private let cancel: () -> Bool
     var choices: Choices?
+    /// Something that Return opened stands over the box now.
+    var covered = false
 
     /// `targets` is asked for each key, because a key can come before the view was drawn again.
     public init(
@@ -150,6 +157,14 @@ public struct MessageField: View {
                 .onKeyPress(.upArrow) { move(by: -1) ? .handled : .ignored }
                 .onKeyPress(.downArrow) { move(by: 1) ? .handled : .ignored }
                 .onKeyPress(.escape) { escape() ? .handled : .ignored }
+                // SwiftUI ends the typing when Return of a real keyboard is released, whatever it did.
+                .onSubmit {
+                    guard focus.isFocused, !covered, let caret = mentions.index(in: text) else { return }
+                    Task {
+                        mentions.moveCaret(to: caret, in: text)
+                        focus.take()
+                    }
+                }
                 .accessibilityIdentifier(identifier)
                 .onChange(of: focus.isFocused) { _, active in
                     mentions.focusChanged(asked: active && focus.asked.wrappedValue, in: text)
@@ -183,9 +198,10 @@ public struct MessageField: View {
 }
 
 extension MessageField {
-    func offering(_ choices: Choices) -> Self {
+    func offering(_ choices: Choices, covered: Bool) -> Self {
         var field = self
         field.choices = choices
+        field.covered = covered
         return field
     }
 }
