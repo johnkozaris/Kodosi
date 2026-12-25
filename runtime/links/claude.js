@@ -18,7 +18,7 @@ const loaded = Date.now().toString(36)
 let socket = ''
 let sessionId = ''
 let turn = ''
-let stopping = false
+let stopping = ''
 let greeting
 let catalog = 0
 let asks = 0
@@ -42,15 +42,11 @@ function post($, path, body) {
 
 const delivery = eventQueue(() => { socket = '' })
 
-function send($, event) {
-  delivery.push(event, body => post($, '/v1/events', body))
-}
-
 function tell($, kind, fields) {
   if (!socket) return
   const event = { k: kind, t: Date.now(), ...fields }
   if (greeting) greeting.push(event)
-  else send($, event)
+  else delivery.push(event)
 }
 
 function newMode($, to, from, fields) {
@@ -223,7 +219,7 @@ async function hello($, rewoundSession) {
   if (history.length) {
     for (const { items } of batches(history, HISTORY_PART)) tell($, 'history', { rows: items })
   }
-  for (const event of early) send($, event)
+  for (const event of early) delivery.push(event)
 }
 
 async function pause($, ms) {
@@ -236,12 +232,13 @@ async function pause($, ms) {
 }
 
 async function stop($) {
-  if (!turn || stopping) return
-  stopping = true
+  const stopped = turn
+  if (!stopped || stopping === stopped) return
+  stopping = stopped
   try {
-    await $.turn.abort({ turnId: turn })
+    await $.turn.abort({ turnId: stopped })
   } catch (error) {
-    stopping = false
+    if (stopping === stopped) stopping = ''
     return
   }
   for (let waited = 0; waited < 20; waited += 1) {
@@ -258,7 +255,8 @@ async function stop($) {
     }
     if (!(await pause($, 50))) break
   }
-  stopping = false
+  if (stopping !== stopped) return
+  stopping = ''
   moved.length = 0
 }
 
@@ -411,6 +409,7 @@ export function register(on) {
     if (!id) return started
     sessionId = id
     socket = link
+    delivery.write(body => post($, '/v1/events', body))
     await hello($)
     await delivery.settled()
     listen($)

@@ -85,10 +85,9 @@ function post(path, body) {
 }
 
 const delivery = eventQueue(() => { socket = '' })
-const send = body => post('/v1/events', body)
 
 function tell(kind, fields) {
-  if (socket) delivery.push({ k: kind, t: Date.now(), ...fields }, send)
+  if (socket) delivery.push({ k: kind, t: Date.now(), ...fields })
 }
 
 function shaped(event, assets) {
@@ -509,6 +508,7 @@ async function plan(request) {
 }
 
 if (socket && sessionId) {
+  delivery.write(body => post('/v1/events', body))
   session = await joinSession({
     events: { streaming: true },
     permissions: { onRequest: decide },
