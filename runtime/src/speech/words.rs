@@ -2,9 +2,14 @@
 
 use serde::Deserialize;
 
-use super::{Frame, ListenWord, Result, language, listen::Response, unavailable};
+use super::{Frame, ListenWord, MAX_LISTEN_TIME, Result, language, listen::Response, unavailable};
 
 const MAX_WORDS: usize = 64 * 1024;
+const MOST_WORD_BYTES: usize = 400;
+const MOST_WORDS_AT_ONCE: usize = 400;
+/// Milliseconds, as all times here.
+const PAUSE_WITHIN_A_WORD: u32 = 150;
+const SILENCE_TOLD_EVERY: u32 = 500;
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
@@ -15,6 +20,13 @@ pub(super) struct Token {
     pub is_final: bool,
     pub speaker: Option<String>,
     pub language: Option<String>,
+}
+
+impl Token {
+    /// The service marks where a sentence ends, and where it is done with what it had.
+    fn is_mark(&self) -> bool {
+        matches!(self.text.as_str(), "<end>" | "<fin>")
+    }
 }
 
 #[derive(Default)]
@@ -70,7 +82,7 @@ impl Words {
         let mut preview_first = None;
         let mut preview_end = 0;
         for token in tokens {
-            if matches!(token.text.as_str(), "<end>" | "<fin>") {
+            if token.is_mark() {
                 if token.is_final {
                     output(self.phrase(true, None, 0))?;
                     preview_first = None;
@@ -117,84 +129,99 @@ impl Words {
         response: Response,
         output: &mut impl FnMut(Frame) -> Result<()>,
     ) -> Result<()> {
-        if response.final_audio_proc_ms > crate::speech::MAX_LISTEN_TIME {
+        let heard = response.final_audio_proc_ms;
+        if heard > MAX_LISTEN_TIME {
             return Err(unavailable());
         }
         let mut words = Vec::<ListenWord>::new();
-        for token in response.tokens.into_iter().filter(|t| t.is_final) {
-            if matches!(token.text.as_str(), "<end>" | "<fin>") {
+        for token in response.tokens.into_iter().filter(|token| token.is_final) {
+            let Some(word) = self.word(token)? else {
                 continue;
-            }
-            if token.text.trim().is_empty() {
-                self.space = true;
-                continue;
-            }
-            let speaker = if let Some(name) = token.speaker {
-                if name.len() > 64 {
-                    return Err(unavailable());
-                }
-                match self.speakers.iter().position(|s| s == &name) {
-                    Some(n) => Some(n as u8),
-                    None if self.speakers.len() < usize::from(u8::MAX) => {
-                        self.speakers.push(name);
-                        Some((self.speakers.len() - 1) as u8)
-                    }
-                    None => None,
-                }
-            } else {
-                None
             };
-            let start = token.start_ms.unwrap_or(self.last);
-            let end = token.end_ms.unwrap_or(start).max(start);
-            if start > crate::speech::MAX_LISTEN_TIME || end > crate::speech::MAX_LISTEN_TIME {
-                return Err(unavailable());
-            }
-            self.last = self.last.max(end);
-            let mut text = token.text;
-            if std::mem::take(&mut self.space) && !text.starts_with(char::is_whitespace) {
-                text.insert(0, ' ');
-            }
-            if text.len() > 400 {
-                return Err(unavailable());
-            }
-            if let Some(last) = words.last_mut()
-                && last.speaker == speaker
-                && !text.starts_with(char::is_whitespace)
-                && last.text.len() + text.len() <= 400
-                && start.saturating_sub(last.end) < 150
-            {
-                last.text.push_str(&text);
-                last.end = end;
-            } else {
-                words.push(ListenWord {
-                    text,
-                    start,
-                    end,
-                    speaker,
-                });
+            match words.last_mut().filter(|last| goes_on(last, &word)) {
+                Some(last) => {
+                    last.text.push_str(&word.text);
+                    last.end = word.end;
+                }
+                None => words.push(word),
             }
         }
-        if !words.is_empty()
-            || response.finished
-            || response.final_audio_proc_ms >= self.until.saturating_add(500)
-        {
-            for chunk in words.chunks(400) {
-                self.until = self.until.max(chunk.last().map_or(0, |w| w.end));
-                output(Frame::Heard {
-                    words: chunk.to_vec(),
-                    until: self.until,
-                })?;
-            }
-            if response.final_audio_proc_ms > self.until {
-                self.until = response.final_audio_proc_ms;
-                output(Frame::Heard {
-                    words: vec![],
-                    until: self.until,
-                })?;
-            }
+        let quiet = heard < self.until.saturating_add(SILENCE_TOLD_EVERY);
+        if words.is_empty() && !response.finished && quiet {
+            return Ok(());
+        }
+        for chunk in words.chunks(MOST_WORDS_AT_ONCE) {
+            self.until = self.until.max(chunk.last().map_or(0, |word| word.end));
+            output(Frame::Heard {
+                words: chunk.to_vec(),
+                until: self.until,
+            })?;
+        }
+        if heard > self.until {
+            self.until = heard;
+            output(Frame::Heard {
+                words: vec![],
+                until: self.until,
+            })?;
         }
         Ok(())
     }
+
+    /// The word of a token, with its place in the recording. None for a mark or a space, which goes
+    /// before the next word.
+    fn word(&mut self, token: Token) -> Result<Option<ListenWord>> {
+        if token.is_mark() {
+            return Ok(None);
+        }
+        if token.text.trim().is_empty() {
+            self.space = true;
+            return Ok(None);
+        }
+        let speaker = token.speaker.map(|name| self.speaker(name)).transpose()?;
+        let start = token.start_ms.unwrap_or(self.last);
+        let end = token.end_ms.unwrap_or(start).max(start);
+        if end > MAX_LISTEN_TIME {
+            return Err(unavailable());
+        }
+        self.last = self.last.max(end);
+        let mut text = token.text;
+        if std::mem::take(&mut self.space) && !text.starts_with(char::is_whitespace) {
+            text.insert(0, ' ');
+        }
+        if text.len() > MOST_WORD_BYTES {
+            return Err(unavailable());
+        }
+        Ok(Some(ListenWord {
+            text,
+            start,
+            end,
+            speaker: speaker.flatten(),
+        }))
+    }
+
+    /// The number of a speaker, in the order in which they spoke first. None beyond what a file can hold.
+    fn speaker(&mut self, name: String) -> Result<Option<u8>> {
+        if name.len() > 64 {
+            return Err(unavailable());
+        }
+        let known = self.speakers.iter().position(|speaker| *speaker == name);
+        let number = known.unwrap_or(self.speakers.len());
+        if number == usize::from(u8::MAX) {
+            return Ok(None);
+        }
+        if known.is_none() {
+            self.speakers.push(name);
+        }
+        Ok(Some(number as u8))
+    }
+}
+
+/// Whether a token is the rest of the word before it.
+fn goes_on(last: &ListenWord, next: &ListenWord) -> bool {
+    last.speaker == next.speaker
+        && !next.text.starts_with(char::is_whitespace)
+        && last.text.len() + next.text.len() <= MOST_WORD_BYTES
+        && next.start.saturating_sub(last.end) < PAUSE_WITHIN_A_WORD
 }
 
 #[cfg(test)]
