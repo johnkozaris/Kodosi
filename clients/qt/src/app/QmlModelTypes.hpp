@@ -20,7 +20,7 @@
 #include "presentation/KeyedListModel.hpp"
 #include "presentation/launcher/AgentLauncherModel.hpp"
 #include "presentation/Link.hpp"
-#include "presentation/Notes.hpp"
+#include "presentation/notes/Notes.hpp"
 #include "presentation/people/PeopleModel.hpp"
 #include "presentation/people/SharingModel.hpp"
 #include "presentation/projects/ProjectsModel.hpp"

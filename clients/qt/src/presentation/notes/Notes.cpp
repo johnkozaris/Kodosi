@@ -1,4 +1,4 @@
-#include "presentation/Notes.hpp"
+#include "presentation/notes/Notes.hpp"
 
 #include <QCoreApplication>
 #include <QDate>

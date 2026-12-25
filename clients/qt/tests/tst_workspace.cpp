@@ -3,12 +3,12 @@
 #include "platform/SessionNotifications.hpp"
 #include "presentation/AppWindows.hpp"
 #include "presentation/Link.hpp"
-#include "presentation/Notes.hpp"
 #include "presentation/Pipes.hpp"
 #include "presentation/WorkbenchModel.hpp"
 #include "presentation/Workspace.hpp"
 #include "presentation/agents/AgentPictures.hpp"
 #include "presentation/canvas/CanvasModel.hpp"
+#include "presentation/notes/Notes.hpp"
 #include "presentation/sessions/StageModel.hpp"
 #include "presentation/settings/DesktopSettings.hpp"
 
