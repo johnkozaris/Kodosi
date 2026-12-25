@@ -93,7 +93,7 @@ void RuntimeBridge::startAsync(std::function<void(Started)> completion)
                     if (handle) {
                         emit current->runningChanged(true);
                         completion({});
-                        current->readEvent();
+                        current->readEvents();
                     } else {
                         if (refusal.message.isEmpty())
                             refusal.message = tr("Kodosi could not start.");
@@ -225,20 +225,22 @@ CommandSink::Sent RuntimeBridge::sendTerminalInput(std::uint64_t view, QByteArra
         static_cast<std::uintptr_t>(bytes.size())));
 }
 
-/// Each event and each frame has a turn of its own, so that the window goes on while many come.
-void RuntimeBridge::readEvent()
+/// Takes what waits, up to so much, so that the views draw once for all of it, and the window goes on while many come.
+void RuntimeBridge::readEvents()
 {
-    std::array<char, KODOSI_PIPE_NAME_BYTES> pipe {};
-    const auto next = runtimeAnswer([&](std::uint8_t* out, std::uintptr_t capacity) {
-        return kodosi_next_event(m_handle, pipe.data(), out, capacity);
-    });
-    if (!next || next->isEmpty())
-        return;
-    QMetaObject::invokeMethod(this, &RuntimeBridge::readEvent, Qt::QueuedConnection);
-    if (const auto from = QString::fromLatin1(pipe.data()); from.isEmpty())
-        deliverEvent(*next);
-    else
-        emit frameCame(from, *next);
+    for (int taken = 0; taken < 64; ++taken) {
+        std::array<char, KODOSI_PIPE_NAME_BYTES> pipe {};
+        const auto next = runtimeAnswer([&](std::uint8_t* out, std::uintptr_t capacity) {
+            return kodosi_next_event(m_handle, pipe.data(), out, capacity);
+        });
+        if (!next || next->isEmpty())
+            return;
+        if (const auto from = QString::fromLatin1(pipe.data()); from.isEmpty())
+            deliverEvent(*next);
+        else
+            emit frameCame(from, *next);
+    }
+    QMetaObject::invokeMethod(this, &RuntimeBridge::readEvents, Qt::QueuedConnection);
 }
 void RuntimeBridge::deliverEvent(const QByteArray& payload)
 {
@@ -260,7 +262,7 @@ void RuntimeBridge::runtimeEvents(void* userdata) noexcept
     auto& callbacks = *static_cast<CallbackContext*>(userdata);
     std::lock_guard lock(callbacks.mutex);
     if (callbacks.bridge)
-        QMetaObject::invokeMethod(callbacks.bridge, &RuntimeBridge::readEvent, Qt::QueuedConnection);
+        QMetaObject::invokeMethod(callbacks.bridge, &RuntimeBridge::readEvents, Qt::QueuedConnection);
 }
 std::shared_ptr<TerminalSink> RuntimeBridge::terminalSink(std::uint64_t view, void* userdata) noexcept
 {

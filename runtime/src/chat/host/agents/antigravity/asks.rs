@@ -81,7 +81,7 @@ impl Antigravity {
             .into_iter()
             .filter_map(|(answer, hears)| Some((answer, Reply::Hears(hears?))));
         let (command, arguments) = (command_line(call), &call["rawInput"]);
-        let Some(body) = AskBody::permission(tool, command, arguments, always, String::new())
+        let Some(body) = AskBody::permission(tool, command, arguments, always, String::new(), "")
         else {
             // ACP cancels a request when the link has no decision for it.
             chat.change_tool(&item, |tool| tool.state = ToolState::Denied);

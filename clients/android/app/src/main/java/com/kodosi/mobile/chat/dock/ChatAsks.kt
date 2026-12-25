@@ -106,7 +106,7 @@ internal fun ChatAskCard(
                             Text(tool.target.ifEmpty { tool.name }, style = ChatType.mono, color = colors.ink)
                         }
                     },
-                    body = { PermissionBody(tool.detail) },
+                    body = { PermissionBody(body.reason, tool.detail) },
                     keys = { PermissionKeys(chat, view, ask, body.always) }
                 )
             }
@@ -167,8 +167,11 @@ private fun AskHeader(
 }
 
 @Composable
-private fun PermissionBody(detail: ChatToolDetail?) {
-    Column(Modifier.verticalScroll(rememberScrollState())) {
+private fun PermissionBody(reason: String, detail: ChatToolDetail?) {
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        if (reason.isNotEmpty()) {
+            SelectionContainer { Text(reason, style = KodosiType.footnote, color = KodosiTheme.colors.inkMuted) }
+        }
         when (detail) {
             is ChatToolDetail.Command -> CodeWell(Modifier.fillMaxWidth()) {
                 SelectionContainer { Text(detail.command, style = ChatType.mono, color = KodosiTheme.colors.ink) }

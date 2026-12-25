@@ -20,12 +20,12 @@ public struct ChatAsk: Decodable, Equatable, Identifiable, Sendable {
 
 public enum AskBody: Decodable, Equatable, Sendable {
     case terminal
-    case permission(ChatTool, always: AskAlways?, helper: String)
+    case permission(ChatTool, always: AskAlways?, helper: String, reason: String)
     case question([ChatQuestion])
     case plan(String, choices: [PlanChoice])
 
     private enum Key: String, CodingKey {
-        case kind, tool, always, helper, questions, text, choices
+        case kind, tool, always, helper, reason, questions, text, choices
     }
 
     public init(from decoder: any Decoder) throws {
@@ -34,7 +34,7 @@ public enum AskBody: Decodable, Equatable, Sendable {
         case "terminal": self = .terminal
         case "permission":
             self = try .permission(fields(.tool), always: fields.ifPresent(.always),
-                                   helper: fields.orEmpty(.helper))
+                                   helper: fields.orEmpty(.helper), reason: fields.orEmpty(.reason))
         case "question": self = try .question(fields(.questions))
         case "plan": self = try .plan(fields(.text),
                                       choices: fields(.choices))
