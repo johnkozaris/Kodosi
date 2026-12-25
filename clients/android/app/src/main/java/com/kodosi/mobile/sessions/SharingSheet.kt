@@ -3,6 +3,7 @@ package com.kodosi.mobile.sessions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -70,8 +71,7 @@ fun SharingSheet(model: AppModel, session: RuntimeSession, dismiss: () -> Unit, 
     val work = rememberWork()
     KodosiSheet(dismiss, work.busy) { close ->
         Column(
-            Modifier.fillMaxWidth().verticalScroll(rememberScrollState())
-                .padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -115,8 +115,15 @@ fun SharingSheet(model: AppModel, session: RuntimeSession, dismiss: () -> Unit, 
     }
 }
 
+/** The projects and friends to choose from. The key under them stays in view, whatever their number. */
 @Composable
-private fun OwnerChoices(model: AppModel, live: RuntimeSession, work: Work, close: () -> Unit, addFriend: () -> Unit) {
+private fun ColumnScope.OwnerChoices(
+    model: AppModel,
+    live: RuntimeSession,
+    work: Work,
+    close: () -> Unit,
+    addFriend: () -> Unit
+) {
     val colors = KodosiTheme.colors
     val projects by model.projects.state.collectAsStateWithLifecycle()
     val people by model.people.state.collectAsStateWithLifecycle()
@@ -136,36 +143,47 @@ private fun OwnerChoices(model: AppModel, live: RuntimeSession, work: Work, clos
     val changed = projectChanged || chosen != had
     // The project that the person picked is still there.
     val eligible = projectId == null || projects.projects.any { it.id == projectId }
-    Unfolding(projects.projects.isNotEmpty()) {
-        ProjectPills(projects.projects, projectId, enabled = !saving) { picked ->
-            projectId = picked
-            chosen = had
-            work.forgetFailure()
+    Column(
+        Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(18.dp)
+    ) {
+        Unfolding(projects.projects.isNotEmpty()) {
+            ProjectPills(projects.projects, projectId, enabled = !saving) { picked ->
+                projectId = picked
+                chosen = had
+                work.forgetFailure()
+            }
         }
-    }
-    Unfolding(projectId == null && session.projectId == null) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SectionLabel(stringResource(R.string.friends))
-            when {
-                !people.loaded -> ProgressCaption(stringResource(R.string.loading))
+        Unfolding(projectId == null && session.projectId == null) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SectionLabel(stringResource(R.string.friends))
+                when {
+                    !people.loaded -> ProgressCaption(stringResource(R.string.loading))
 
-                people.friends.isEmpty() -> ListGroup {
-                    ListButton(onClick = addFriend, enabled = !saving) {
-                        ListLine(
-                            stringResource(R.string.add_friend),
-                            leading = { IconTile(AppSymbol.PERSON_ADD, TileTint.blue) }
-                        )
+                    people.friends.isEmpty() -> ListGroup {
+                        ListButton(onClick = addFriend, enabled = !saving) {
+                            ListLine(
+                                stringResource(R.string.add_friend),
+                                leading = { IconTile(AppSymbol.PERSON_ADD, TileTint.blue) }
+                            )
+                        }
                     }
-                }
 
-                else -> Column {
-                    people.friends.forEach { friend ->
-                        FriendRow(friend, friend.userId in chosen, enabled = !saving) { on ->
-                            chosen = if (on) chosen + friend.userId else chosen - friend.userId
-                            work.forgetFailure()
+                    else -> Column {
+                        people.friends.forEach { friend ->
+                            FriendRow(friend, friend.userId in chosen, enabled = !saving) { on ->
+                                chosen = if (on) chosen + friend.userId else chosen - friend.userId
+                                work.forgetFailure()
+                            }
                         }
                     }
                 }
+            }
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(stringResource(R.string.share_caption), style = KodosiType.caption, color = colors.inkFaint)
+            Unfolding(projectId != null) {
+                Text(stringResource(R.string.share_project_caption), style = KodosiType.caption, color = colors.inkFaint)
             }
         }
     }
@@ -201,12 +219,6 @@ private fun OwnerChoices(model: AppModel, live: RuntimeSession, work: Work, clos
         size = ButtonSize.LARGE,
         modifier = Modifier.fillMaxWidth()
     )
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(stringResource(R.string.share_caption), style = KodosiType.caption, color = colors.inkFaint)
-        Unfolding(projectId != null) {
-            Text(stringResource(R.string.share_project_caption), style = KodosiType.caption, color = colors.inkFaint)
-        }
-    }
 }
 
 /** The projects to share with. A press on the chosen one takes it back. */
