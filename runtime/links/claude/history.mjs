@@ -1,6 +1,6 @@
 // The conversation up to now, from the record that Claude keeps of it. An earlier row says the same events as when it was new.
 import { MOST_EVENT_PICTURES, MOST_HISTORY_PICTURES, brief } from '../chat.mjs'
-import { blocks, resultOf, wordsIn } from './rows.mjs'
+import { blocks, isPersons, resultOf, wordsIn } from './rows.mjs'
 
 const LISTED = 20
 const PART = 4 * 1024 * 1024
@@ -43,16 +43,16 @@ const isResult = row => row.type === 'user' && row.message?.content?.[0]?.type =
 
 // What a row of the record is to the chat. Nothing, when Claude wrote it for itself.
 function doorOf(row, words) {
-  const origin = (row.attachment ?? row).origin?.kind
+  const { origin } = row.attachment ?? row
   if (row.isMeta || row.isCompactSummary) return undefined
   if (row.type === 'assistant') return 'answer'
   if (isResult(row)) return 'result'
-  if (origin === 'task-notification') return 'report'
+  if (origin?.kind === 'task-notification') return 'report'
   if (/^\s*<command-/.test(words)) return 'command'
   if (words.startsWith('<local-command-')) return 'output'
   if (row.type === 'system') return row.subtype
   if (row.attachment && row.attachment.commandMode !== 'prompt') return undefined
-  if (origin) return origin === 'human' ? 'prompt' : undefined
+  if (origin) return isPersons(origin) ? 'prompt' : undefined
   if (words.startsWith('[Request interrupted by user')) return 'interruption'
   return words.startsWith('<bash-') ? undefined : 'prompt'
 }

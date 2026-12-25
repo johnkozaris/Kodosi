@@ -93,6 +93,8 @@ test('Copilot reopens only a matching picture from the current conversation', as
 
 test('an earlier conversation of Claude keeps every word of a person, and what came before it was made smaller', async () => {
   const person = words => ({ type: 'user', origin: { kind: 'human' }, message: { content: words } })
+  // Kodosi gives the words for the person while a view covers Claude's own box.
+  const given = words => ({ ...person(words), origin: { kind: 'plugin', name: 'kodosi', asUser: true } })
   const says = (id, ...content) => ({ type: 'assistant', message: { id, content } })
   const words = text => ({ type: 'text', text })
   const call = id => ({ type: 'tool_use', id, name: 'Bash', input: { command: id } })
@@ -116,7 +118,7 @@ test('an earlier conversation of Claude keeps every word of a person, and what c
     ['left-2', 'left', says('three', words('Left too.'))],
     ['smaller', null, { type: 'system', subtype: 'compact_boundary', logicalParentUuid: 'time' }],
     ['summary', 'smaller', { type: 'user', isCompactSummary: true, message: { content: 'This session is being continued' } }],
-    ['next', 'summary', person('Go on')],
+    ['next', 'summary', given('Go on')],
     ['asks', 'next', says('four', call('third'))],
     ['no', 'asks', gave('third', 'Not this one', { toolDenialKind: 'user-rejected' })],
     ['cut', 'no', { ...says('five', words('Then I')), isAbortedMidStream: true }],

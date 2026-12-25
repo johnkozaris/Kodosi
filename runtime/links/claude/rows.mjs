@@ -75,6 +75,12 @@ export function wordsIn(content) {
   return (Array.isArray(content) ? content : []).filter(block => block?.type === 'text').map(block => block.text).join('\n')
 }
 
+// Whether a person wrote it, in Claude's own box or through Kodosi, which gives the words for them while a view covers
+// that box. Claude calls the box `composer` in an event and `human` on its record.
+export function isPersons(origin) {
+  return origin?.kind === 'composer' || origin?.kind === 'human' || origin?.asUser === true
+}
+
 export function hearRows(on) {
   on('session.append', async ($, e, next) => {
     const appended = await next(e)
@@ -87,8 +93,7 @@ function added({ door: came, origin, agentId: agent }, { uuid, message }) {
   const { type, name, content } = message
   const door = name === 'queued_command' ? 'prompt' : came
   if (door === 'prompt') {
-    const isPersons = origin?.kind === 'composer' || (origin?.kind === 'plugin' && origin.asUser)
-    if (!isPersons) return
+    if (!isPersons(origin)) return
     const words = wordsOf(content)
     tell('row', { door, n: words?.n, said: words?.text, uuid, agent, content: blocks(content) })
   } else if (door === 'command' || door === 'response' || door === 'tool-result') {
