@@ -1,5 +1,6 @@
 #pragma once
 
+#include "presentation/chat/ChatProse.hpp"
 #include "presentation/providers/ProviderQueries.hpp"
 
 #include <QVariantList>
@@ -31,6 +32,8 @@ public:
     Q_INVOKABLE void loadNewer();
     Q_INVOKABLE void loadLatest();
     Q_INVOKABLE void reset();
+    /// The words of the agent in this entry, as its chat draws them.
+    Q_INVOKABLE [[nodiscard]] kodosi::KeyedListModel* prose(int entry) const { return m_prose.prose(QString::number(entry)); }
 
 signals:
     void selectionChanged();
@@ -44,6 +47,7 @@ private:
     QVariantList m_conversations;
     QVariantMap m_selected;
     QVariantList m_entries;
+    ChatTranscript m_prose;
     /// Where each page after the newest one ends in the file of the conversation.
     QList<qint64> m_boundaries;
     qsizetype m_page = 0;

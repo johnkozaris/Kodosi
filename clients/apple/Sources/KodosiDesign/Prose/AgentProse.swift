@@ -1,7 +1,7 @@
 import KodosiBridge
 import SwiftUI
 
-struct AgentProse: View {
+public struct AgentProse: View {
     @Environment(\.theme) private var theme
     @Environment(\.onScreen) private var onScreen
     @Environment(\.proseFolder) private var folder
@@ -12,7 +12,7 @@ struct AgentProse: View {
     var writing: ChatWriting?
     @State private var reading = ProseReading()
 
-    var body: some View {
+    public var body: some View {
         let words = ProseReading.Words(text: text, folder: folder, shown: shown)
         let written = live ? writing : nil
         let blocks = if let written {
@@ -63,6 +63,13 @@ struct AgentProse: View {
             }
         }
         .onDisappear { reading.stop() }
+    }
+}
+
+public extension AgentProse {
+    /// Words that are complete.
+    init(text: String) {
+        self.init(text: text, live: false)
     }
 }
 
