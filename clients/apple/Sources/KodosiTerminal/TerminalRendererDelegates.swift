@@ -6,13 +6,7 @@ import GhosttyTerminal
 import KodosiLinks
 
 @MainActor
-final class TerminalRendererDelegateProxy:
-    TerminalSurfaceGridResizeDelegate,
-    TerminalSurfaceLifecycleDelegate,
-    TerminalSurfaceOpenURLDelegate,
-    TerminalSurfaceClipboardReadDelegate,
-    TerminalSurfacePasteDelegate
-{
+final class TerminalRendererDelegateProxy: TerminalSurfaceViewDelegate {
     weak var session: TerminalRendererSession?
     var clipboardReadRequested: ((@escaping @MainActor (Bool) -> Void) -> Void)?
     var filesPasted: ((TerminalFiles) -> Void)?

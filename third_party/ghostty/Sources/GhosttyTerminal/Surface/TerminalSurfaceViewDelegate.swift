@@ -1,13 +1,11 @@
 import Foundation
 import GhosttyKit
 
-@MainActor
-public protocol TerminalSurfaceViewDelegate: AnyObject {}
-
-@MainActor
-public protocol TerminalSurfaceGridResizeDelegate: TerminalSurfaceViewDelegate {
-    func terminalDidResize(_ size: TerminalGridMetrics)
-}
+#if os(macOS)
+public typealias TerminalFiles = [URL]
+#elseif os(iOS)
+public typealias TerminalFiles = [NSItemProvider]
+#endif
 
 public enum TerminalOpenURLKind: Sendable {
     case unknown
@@ -23,29 +21,13 @@ public enum TerminalOpenURLKind: Sendable {
     }
 }
 
+/// What a terminal's view tells its owner.
 @MainActor
-public protocol TerminalSurfaceOpenURLDelegate: TerminalSurfaceViewDelegate {
+public protocol TerminalSurfaceViewDelegate: AnyObject {
+    func terminalDidAttachSurface()
+    func terminalDidResize(_ size: TerminalGridMetrics)
     func terminalDidRequestOpenURL(_ url: String, kind: TerminalOpenURLKind)
-}
-
-@MainActor
-public protocol TerminalSurfaceClipboardReadDelegate: TerminalSurfaceViewDelegate {
     func terminalDidRequestClipboardRead(_ answer: @escaping @MainActor (Bool) -> Void)
-}
-
-#if os(macOS)
-public typealias TerminalFiles = [URL]
-#elseif os(iOS)
-public typealias TerminalFiles = [NSItemProvider]
-#endif
-
-@MainActor
-public protocol TerminalSurfacePasteDelegate: TerminalSurfaceViewDelegate {
     func terminalDidPasteFiles(_ files: TerminalFiles)
     func terminalDidPastePicture(_ picture: Data)
-}
-
-@MainActor
-public protocol TerminalSurfaceLifecycleDelegate: TerminalSurfaceViewDelegate {
-    func terminalDidAttachSurface()
 }

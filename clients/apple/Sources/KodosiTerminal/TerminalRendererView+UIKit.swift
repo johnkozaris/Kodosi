@@ -72,7 +72,7 @@
     @MainActor
     public struct TerminalRendererView: UIViewRepresentable {
         private let session: TerminalRendererSession
-        private let configuration: TerminalSurfaceOptions
+        private let options: TerminalSurfaceOptions
         private let viewportHeight: CGFloat
         private let sessionName: String
         private let accessibilityIdentifier: String
@@ -91,7 +91,7 @@
             isSurfaceVisible: Bool, onFocusChange: @escaping (Bool) -> Void, onTap: @escaping () -> Void,
         ) {
             self.session = session
-            configuration = session.configuration
+            options = session.options
             self.viewportHeight = viewportHeight
             self.sessionName = sessionName
             self.accessibilityIdentifier = accessibilityIdentifier
@@ -175,7 +175,7 @@
             if view.controller !== TerminalController.shared {
                 view.controller = TerminalController.shared
             }
-            view.configuration = configuration
+            view.options = options
             view.onFocusChange = onFocusChange
             view.onTap = onTap
             view.onCursorRowChange = { [weak cursor = session.cursor] row in

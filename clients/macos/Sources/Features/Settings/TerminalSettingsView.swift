@@ -1,5 +1,7 @@
 import CoreText
+import KodosiApp
 import KodosiDesign
+import KodosiTerminal
 import KodosiTerminalSessions
 import SwiftUI
 
@@ -26,7 +28,7 @@ struct TerminalSettingsView: View {
         @Bindable var settings = deps.settings
         VStack(alignment: .leading, spacing: 22) {
             TerminalPreview(family: draft.fontFamily, size: CGFloat(draft.fontSize), lineHeight: draft.lineHeight,
-                            cursor: draft.cursorStyle.preview, blinks: draft.cursorBlink)
+                            cursor: draft.cursorStyle, blinks: draft.cursorBlink)
                 .terminalScope(deps.look.terminals)
             ListGroup(title: "Text") {
                 ListRow(String(localized: "Font")) {
@@ -42,7 +44,7 @@ struct TerminalSettingsView: View {
                 }
             }
             ListGroup(title: "Cursor and scrollback") {
-                ChoiceSetting(String(localized: "Cursor"), selection: $draft.cursorStyle, options: DesktopSettings.CursorStyle.allCases.map {
+                ChoiceSetting(String(localized: "Cursor"), selection: $draft.cursorStyle, options: TerminalCursorStyle.allCases.map {
                     SegmentOption(value: $0, title: $0.label)
                 }, identifier: "settings.terminal.cursor")
                 SwitchRow(String(localized: "Blink the cursor"), isOn: $draft.cursorBlink)
@@ -110,12 +112,12 @@ struct TerminalSettingsView: View {
     }
 }
 
-private extension DesktopSettings.CursorStyle {
-    var preview: TerminalPreview.Cursor {
+private extension TerminalCursorStyle {
+    var label: String {
         switch self {
-        case .block: .block
-        case .bar: .bar
-        case .underline: .underline
+        case .block: String(localized: "Block (cursor)", defaultValue: "Block")
+        case .bar: String(localized: "Bar")
+        case .underline: String(localized: "Underline")
         }
     }
 }

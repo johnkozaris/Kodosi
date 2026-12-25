@@ -1,184 +1,22 @@
 import Foundation
-import GhosttyKit
 import Synchronization
 
-public struct TerminalDebugCategory: OptionSet, Sendable {
-    public let rawValue: UInt16
-
-    public init(rawValue: UInt16) {
-        self.rawValue = rawValue
-    }
-
-    public static let lifecycle = Self(rawValue: 1 << 0)
-    public static let metrics = Self(rawValue: 1 << 1)
-    public static let input = Self(rawValue: 1 << 2)
-    public static let output = Self(rawValue: 1 << 3)
-    public static let ime = Self(rawValue: 1 << 4)
-    public static let actions = Self(rawValue: 1 << 5)
-
-    public static let standard: Self = [
-        .lifecycle,
-        .metrics,
-        .input,
-        .output,
-        .ime,
-        .actions,
-    ]
-}
-
+/// What a terminal's surface does and how large it is, as lines for whoever asks.
 public enum TerminalDebugLog {
-    public typealias Sink = @Sendable (String) -> Void
-
-    private struct Settings {
-        var isEnabled = false
-        var categories: TerminalDebugCategory = .standard
-        var sink: Sink = { message in
-            Swift.print(message)
-        }
+    enum Kind: String {
+        case lifecycle, metrics
     }
 
-    private static let settings = Mutex(Settings())
+    private static let sink = Mutex<(@Sendable (String) -> Void)?>(nil)
 
-    public static var sink: Sink {
-        get {
-            withSnapshot { $0.sink }
-        }
-        set {
-            updateSettings { $0.sink = newValue }
-        }
+    public static func enable(_ sink: @escaping @Sendable (String) -> Void) {
+        self.sink.withLock { $0 = sink }
     }
 
-    public static func enable(_ categories: TerminalDebugCategory = .standard) {
-        updateSettings {
-            $0.isEnabled = true
-            $0.categories = categories
-        }
-    }
-
-    static func log(
-        _ category: TerminalDebugCategory,
-        _ message: @autoclosure () -> String
-    ) {
-        let snapshot = snapshot()
-        guard snapshot.isEnabled else { return }
-        guard snapshot.categories.contains(category) else { return }
-        snapshot.sink(
-            "[GhosttyTerminal][\(timestamp())][\(label(for: category))] \(message())"
-        )
-    }
-
-    static func describe(_ string: String?, limit: Int = 96) -> String {
-        guard let string else { return "nil" }
-        return "\"\(escaped(string, limit: limit))\""
-    }
-
-    static func describe(_ data: Data, limit: Int = 48) -> String {
-        let preview = data.prefix(limit)
-        let text = String(decoding: preview, as: UTF8.self)
-        let hex = preview.map { String(format: "%02X", $0) }.joined(separator: " ")
-        let suffix = data.count > limit ? "..." : ""
-        return "bytes=\(data.count) utf8=\"\(escaped(text, limit: limit))\(suffix)\" hex=\(hex)\(suffix)"
-    }
-
-    static func describe(_ action: ghostty_input_action_e) -> String {
-        switch action {
-        case GHOSTTY_ACTION_PRESS:
-            "press"
-        case GHOSTTY_ACTION_RELEASE:
-            "release"
-        case GHOSTTY_ACTION_REPEAT:
-            "repeat"
-        default:
-            "unknown(\(action.rawValue))"
-        }
-    }
-
-    static func describe(_ state: ghostty_input_mouse_state_e) -> String {
-        switch state {
-        case GHOSTTY_MOUSE_PRESS:
-            "press"
-        case GHOSTTY_MOUSE_RELEASE:
-            "release"
-        default:
-            "unknown(\(state.rawValue))"
-        }
-    }
-
-    private static func withSnapshot<T>(
-        _ body: (Settings) -> T
-    ) -> T {
-        body(snapshot())
-    }
-
-    private static func snapshot() -> Settings {
-        settings.withLock { $0 }
-    }
-
-    private static func updateSettings(
-        _ body: (inout Settings) -> Void
-    ) {
-        settings.withLock { body(&$0) }
-    }
-
-    private static func label(
-        for category: TerminalDebugCategory
-    ) -> String {
-        switch category {
-        case .lifecycle:
-            "lifecycle"
-        case .metrics:
-            "metrics"
-        case .input:
-            "input"
-        case .output:
-            "output"
-        case .ime:
-            "ime"
-        case .actions:
-            "actions"
-        default:
-            "debug"
-        }
-    }
-
-    private static func timestamp() -> String {
-        String(format: "%.3f", Date().timeIntervalSince1970)
-    }
-
-    private static func escaped(
-        _ string: String,
-        limit: Int
-    ) -> String {
-        var result = ""
-        var emitted = 0
-        for scalar in string.unicodeScalars {
-            guard emitted < limit else {
-                result.append("...")
-                break
-            }
-
-            switch scalar.value {
-            case 0x09:
-                result.append("\\t")
-            case 0x0A:
-                result.append("\\n")
-            case 0x0D:
-                result.append("\\r")
-            case 0x1B:
-                result.append("\\e")
-            case 0x20 ..< 0x7F:
-                result.append(Character(scalar))
-            default:
-                if scalar.value < 0x20 || scalar.value == 0x7F {
-                    result.append(String(format: "\\u{%02X}", Int(scalar.value)))
-                } else {
-                    result.append(Character(scalar))
-                }
-            }
-
-            emitted += 1
-        }
-        return result
+    static func log(_ kind: Kind, _ message: @autoclosure () -> String) {
+        guard let sink = sink.withLock({ $0 }) else { return }
+        let time = String(format: "%.3f", Date().timeIntervalSince1970)
+        sink("[GhosttyTerminal][\(time)][\(kind.rawValue)] \(message())")
     }
 }
 
@@ -191,12 +29,5 @@ extension TerminalGridMetrics {
 extension TerminalViewportMetrics {
     var debugSummary: String {
         "\(surfaceSize.debugSummary) scale=\(String(format: "%.2f", scale))"
-    }
-}
-
-extension TerminalSurfaceOptions {
-    var debugSummary: String {
-        let fontSizeDescription = fontSize.map { String($0) } ?? "nil"
-        return "backend=host-managed fontSize=\(fontSizeDescription)"
     }
 }

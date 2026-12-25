@@ -277,7 +277,7 @@
     @MainActor
     public struct TerminalRendererView: NSViewRepresentable {
         private let session: TerminalRendererSession
-        private let configuration: TerminalSurfaceOptions
+        private let options: TerminalSurfaceOptions
         private let sessionName: String
         private let accessibilityIdentifier: String
         private let shouldFocus: Bool
@@ -301,7 +301,7 @@
             onFocus: @escaping () -> Void, onFocusChange: @escaping (Bool) -> Void,
         ) {
             self.session = session
-            configuration = session.configuration
+            options = session.options
             self.sessionName = sessionName
             self.accessibilityIdentifier = accessibilityIdentifier
             self.shouldFocus = shouldFocus
@@ -382,7 +382,7 @@
             if view.delegate !== view.delegateProxy {
                 view.delegate = view.delegateProxy
             }
-            view.configuration = configuration
+            view.options = options
             if view.controller !== TerminalController.shared {
                 view.controller = TerminalController.shared
             }
