@@ -1,6 +1,7 @@
 //! The chat of Codex.
 
 mod asks;
+mod commands;
 mod facts;
 mod helpers;
 mod history;
@@ -32,9 +33,10 @@ use crate::{
     },
 };
 
-use facts::{limits, offer_commands, permissions, settings, used};
+use commands::{Input, offer_commands};
+use facts::{limits, permissions, settings, used};
 use helpers::Child;
-use messages::{Handed, Input};
+use messages::Handed;
 use threads::{Follows, Startup};
 use turn::{Pause, Turn};
 

@@ -1,6 +1,7 @@
 //! The chat of Claude Code.
 
 mod asks;
+mod commands;
 mod facts;
 mod helpers;
 mod messages;

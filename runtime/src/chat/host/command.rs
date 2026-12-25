@@ -31,6 +31,12 @@ pub(super) fn native_command((name, description): (&str, &str)) -> ChatCommand {
     }
 }
 
+/// The same for a list: a line for each, with its name and what it does.
+pub(super) fn native_commands(lines: &str) -> impl Iterator<Item = ChatCommand> {
+    let commands = lines.lines().filter_map(|line| line.split_once(": "));
+    commands.map(native_command)
+}
+
 /// A command that the agent offers.
 pub(super) fn offered(command: &Value) -> Option<ChatCommand> {
     let name = words(command, "name")?;

@@ -1,17 +1,16 @@
-//! The messages and commands of people to Codex.
+//! The messages of people to Codex.
 
 use serde_json::{Value, json};
 
-use super::{Codex, IMPLEMENT, threads::Follows};
+use super::{Codex, IMPLEMENT, commands::Input, threads::Follows};
 use crate::chat::{
     facts::ChatMode,
     host::{
-        MOST_TARGET, MOST_TEXT,
-        agents::bodies::answer,
-        command::slash,
+        MOST_TEXT,
         json::{list, said_in, text, words},
         mention::pictured,
         pictures,
+        queue::Waiting,
         state::Chat,
     },
     items::{ChatBody, ChatGiven},
@@ -26,58 +25,8 @@ pub(super) struct Handed {
     pub(super) asks: bool,
 }
 
-pub(super) enum Input<'a> {
-    Message,
-    Plan(&'a str),
-    Call(&'static str, Value),
-    Terminal,
-}
-
-impl<'a> Input<'a> {
-    pub(super) fn parse(line: &'a str, literal: bool) -> Result<Self, crate::text::Text> {
-        let Some((name, args)) = slash(line).filter(|_| !literal) else {
-            return Ok(Self::Message);
-        };
-        Ok(match (name, args) {
-            ("plan", words) => Self::Plan(words),
-            ("compact", "") => Self::Call("thread/compact/start", json!({})),
-            ("compact", _) => return Err(text!("Codex /compact takes no arguments.")),
-            ("rename", title) if !title.is_empty() && !title.contains(char::is_control) => {
-                Self::Call("thread/name/set", json!({"name": title}))
-            }
-            ("review", words) => {
-                let mut args = words.split_whitespace();
-                let target = match (args.next(), args.next(), args.next()) {
-                    (None | Some("--uncommitted"), None, _) => json!({"type":"uncommittedChanges"}),
-                    (Some("--base"), Some(branch), None) => {
-                        json!({"type":"baseBranch","branch":branch})
-                    }
-                    (Some("--commit"), Some(sha), None) => json!({"type":"commit","sha":sha}),
-                    _ if words.starts_with('-') => return Ok(Self::Terminal),
-                    _ => json!({"type":"custom","instructions":words}),
-                };
-                Self::Call(
-                    "review/start",
-                    json!({"delivery":"inline", "target":target}),
-                )
-            }
-            ("goal", "") => Self::Call("thread/goal/get", json!({})),
-            ("skills", "") => Self::Call("skills/list", json!({})),
-            _ if name.bytes().all(|letter| {
-                letter.is_ascii_lowercase()
-                    || letter.is_ascii_digit()
-                    || matches!(letter, b'-' | b'_')
-            }) =>
-            {
-                Self::Terminal
-            }
-            _ => Self::Message,
-        })
-    }
-}
-
 /// Why Codex did not take a message.
-fn refusal(error: &Value) -> String {
+pub(super) fn refusal(error: &Value) -> String {
     words(error, "message")
         .unwrap_or_else(|| text!("The message did not go out. Send it again.").to_string())
 }
@@ -131,61 +80,6 @@ fn input(text: &str, pictures: &[String]) -> Value {
 }
 
 impl Codex {
-    /// Codex ran a command that it has a call for.
-    fn ran(
-        &mut self,
-        chat: &mut Chat,
-        queued: &str,
-        method: &str,
-        at: u64,
-        reply: Result<&Value, &Value>,
-    ) {
-        if !chat.queue.is_out(queued) {
-            return;
-        }
-        let result = match reply {
-            Ok(result) => result,
-            Err(error) => return chat.queue.give_back(queued, refusal(error)),
-        };
-        if method == "review/start" {
-            chat.queue.remove(queued);
-            if text(&result["turn"], "status") == "inProgress" {
-                self.enter_review(text(&result["turn"], "id"));
-            }
-            return;
-        }
-        chat.ran(queued, at);
-        self.command_tail = Some(queued.to_owned());
-        let reply = match method {
-            "thread/goal/get" => {
-                let goal = &result["goal"];
-                if goal.is_null() {
-                    text!("No goal is set.").to_string()
-                } else {
-                    format!("{}: {}", text(goal, "status"), text(goal, "objective"))
-                }
-            }
-            "skills/list" => {
-                let skills = list(result, "data")
-                    .filter(|row| Some(text(row, "cwd")) == chat.facts().folder.as_deref())
-                    .flat_map(|row| list(row, "skills"))
-                    .filter(|skill| skill["enabled"] == true)
-                    .filter_map(|skill| words(skill, "name"))
-                    .filter(|name| !name.contains('`') && !name.contains(char::is_control))
-                    .take(crate::chat::host::MOST_COMMANDS)
-                    .map(|name| format!("`${name}`"))
-                    .collect::<Vec<_>>();
-                if skills.is_empty() {
-                    text!("No skills available.").to_string()
-                } else {
-                    skills.join("\n")
-                }
-            }
-            _ => return,
-        };
-        self.command_tail = Some(chat.push(at, answer(&reply, false)));
-    }
-
     fn refused(&mut self, chat: &mut Chat, queued: &str, error: &Value) {
         if self
             .handed
@@ -257,111 +151,90 @@ impl Codex {
 
     /// Starts a turn with the next message, or runs the command that it is.
     pub(super) fn start(&mut self, chat: &mut Chat, thread: &str) {
-        while let Some(next) = chat.queue.next() {
-            let queued = next.shown.id.clone();
-            let (said, literal, pictured) =
-                (next.said.clone(), next.literal, next.pictured.clone());
-            let plan = match Input::parse(&said, literal) {
-                Ok(Input::Message) => None,
-                Ok(Input::Plan(words)) => Some(words),
-                Ok(Input::Call(method, params))
-                    if self.run(chat, thread, &queued, method, &params) =>
-                {
-                    return;
-                }
-                Ok(Input::Call(..) | Input::Terminal) => {
-                    chat.queue.in_terminal(&queued);
-                    continue;
-                }
-                Err(error) => {
-                    chat.queue.give_back(&queued, error.to_string());
-                    continue;
-                }
-            };
-            let mode = if plan.is_some() {
-                let mode = self.plan_settings(chat);
-                if mode.is_none() {
-                    if self.loading_modes
-                        || matches!(self.follows, Follows::Asked | Follows::RetryAfterReply)
-                    {
-                        return;
-                    }
-                    let reason = text!("Codex needs a model to start a plan.");
-                    chat.queue.give_back(&queued, reason.to_string());
-                    continue;
-                }
-                mode
-            } else {
-                let implements = literal && said == IMPLEMENT;
-                implements.then(|| self.default_settings(chat)).flatten()
-            };
-            chat.queue.goes_out(&queued);
-            let text = plan.unwrap_or(&said);
-            self.handed = Some(Handed {
-                queued: queued.clone(),
-                text: text.to_owned(),
-                asks: false,
-            });
-            if plan == Some("") && pictured.is_empty() {
-                let params = json!({"threadId": thread, "collaborationMode": mode});
-                self.calls.ask(
-                    "thread/settings/update",
-                    params,
-                    move |codex, chat, at, reply| match reply {
-                        Ok(_) => {
-                            codex.handed.take_if(|handed| handed.queued == queued);
-                            chat.ran(&queued, at);
-                            codex.command_tail = Some(queued);
-                            // Codex itself tells of it only with the first turn.
-                            chat.change_facts(|facts| facts.mode = Some(ChatMode::Plan));
-                        }
-                        Err(error) => codex.refused(chat, &queued, error),
-                    },
-                );
+        while let Some(next) = chat.queue.next().cloned() {
+            if self.takes(chat, thread, &next) {
                 return;
             }
-            let mut params = json!({"threadId": thread, "input": input(text, &pictured)});
-            if let Some(mode) = mode {
-                params["collaborationMode"] = mode;
-            }
-            chat.give(&queued, ChatGiven::Turn);
-            self.calls
-                .ask("turn/start", params, move |codex, chat, _, reply| {
-                    if let Err(error) = reply {
-                        codex.refused(chat, &queued, error);
-                    }
-                });
-            return;
         }
     }
 
-    /// `false` when only the terminal can run this command now.
-    fn run(
-        &mut self,
-        chat: &mut Chat,
-        thread: &str,
-        queued: &str,
-        method: &'static str,
-        params: &Value,
-    ) -> bool {
-        let mut params = params.clone();
-        if method == "skills/list" {
-            let folder = chat.facts().folder.as_deref();
-            let Some(folder) = folder.filter(|folder| folder.len() < MOST_TARGET) else {
+    /// `false` when Codex gets nothing of this message, so the next one has its turn.
+    fn takes(&mut self, chat: &mut Chat, thread: &str, next: &Waiting) -> bool {
+        let queued = &next.shown.id;
+        let plan = match Input::parse(&next.said, next.literal) {
+            Ok(Input::Message) => None,
+            Ok(Input::Plan(words)) => Some(words),
+            Ok(Input::Call(method, params)) if self.run(chat, thread, queued, method, &params) => {
+                return true;
+            }
+            Ok(Input::Call(..) | Input::Terminal) => {
+                chat.queue.in_terminal(queued);
                 return false;
-            };
-            params["cwds"] = json!([folder]);
+            }
+            Err(error) => {
+                chat.queue.give_back(queued, error.to_string());
+                return false;
+            }
+        };
+        let implements = next.literal && next.said == IMPLEMENT;
+        let mode = if plan.is_some() {
+            self.plan_settings(chat)
         } else {
-            params["threadId"] = json!(thread);
+            implements.then(|| self.default_settings(chat)).flatten()
+        };
+        if plan.is_some() && mode.is_none() {
+            // The message waits while Codex still tells of its modes.
+            let waits = self.loading_modes
+                || matches!(self.follows, Follows::Asked | Follows::RetryAfterReply);
+            if !waits {
+                let reason = text!("Codex needs a model to start a plan.");
+                chat.queue.give_back(queued, reason.to_string());
+            }
+            return waits;
         }
+        let text = plan.unwrap_or(&next.said);
         chat.queue.goes_out(queued);
+        self.handed = Some(Handed {
+            queued: queued.clone(),
+            text: text.to_owned(),
+            asks: false,
+        });
+        if plan == Some("") && next.pictured.is_empty() {
+            let params = json!({"threadId": thread, "collaborationMode": mode});
+            self.only_plan(queued.clone(), params);
+            return true;
+        }
+        let mut params = json!({"threadId": thread, "input": input(text, &next.pictured)});
+        if let Some(mode) = mode {
+            params["collaborationMode"] = mode;
+        }
         chat.give(queued, ChatGiven::Turn);
-        let queued = queued.to_owned();
+        let queued = queued.clone();
         self.calls
-            .ask(method, params, move |codex, chat, at, reply| {
-                codex.ran(chat, &queued, method, at, reply);
+            .ask("turn/start", params, move |codex, chat, _, reply| {
+                if let Err(error) = reply {
+                    codex.refused(chat, &queued, error);
+                }
             });
         true
+    }
+
+    /// `/plan` without words changes the mode, and no turn starts.
+    fn only_plan(&mut self, queued: String, params: Value) {
+        self.calls.ask(
+            "thread/settings/update",
+            params,
+            move |codex, chat, at, reply| match reply {
+                Ok(_) => {
+                    codex.handed.take_if(|handed| handed.queued == queued);
+                    chat.ran(&queued, at);
+                    codex.command_tail = Some(queued);
+                    // Codex itself tells of it only with the first turn.
+                    chat.change_facts(|facts| facts.mode = Some(ChatMode::Plan));
+                }
+                Err(error) => codex.refused(chat, &queued, error),
+            },
+        );
     }
 
     pub(super) fn said_by_person(

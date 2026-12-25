@@ -69,55 +69,58 @@ pub(super) fn between<'a>(row: &'a str, start: &str, end: &str) -> Option<&'a st
 impl Claude {
     /// What waits for Claude goes to it, as far as it takes something now. A command goes alone.
     pub(super) fn hand_over(&mut self, chat: &mut Chat) -> Vec<Value> {
-        let mut commands = Vec::new();
-        let any = |receipt: fn(Receipt) -> bool| {
-            let mut handed = self.handed.iter();
-            handed.any(|handed| receipt(handed.receipt))
-        };
-        let runs = any(|receipt| matches!(receipt, Receipt::Command | Receipt::Works));
+        let runs = self.holds(|receipt| matches!(receipt, Receipt::Command | Receipt::Works));
         if self.switches || self.compacting || runs || !chat.asks.is_empty() {
-            return commands;
+            return Vec::new();
         }
-        let waits = any(|receipt| !matches!(receipt, Receipt::Choice | Receipt::Unconfirmed));
+        let waits =
+            self.holds(|receipt| !matches!(receipt, Receipt::Choice | Receipt::Unconfirmed));
         let starts = self.turn.is_none() && !waits;
-        while let Some(next) = chat.queue.next() {
-            let command = next.is_command();
-            if command && (!starts || !commands.is_empty()) {
-                break;
-            }
+        if starts && let Some(next) = chat.queue.next().filter(|next| next.is_command()) {
+            let (queued, text) = (next.shown.id.clone(), next.said.clone());
+            return vec![self.hand(chat, queued, text, Receipt::Command)];
+        }
+        let mut commands = Vec::new();
+        while let Some(next) = chat.queue.next().filter(|next| !next.is_command()) {
             let queued = next.shown.id.clone();
-            let text = if command {
-                next.said.clone()
+            let text = with_attached_pictures(&next.said, &next.pictured);
+            let given = if starts && commands.is_empty() {
+                ChatGiven::Turn
             } else {
-                with_attached_pictures(&next.said, &next.pictured)
+                ChatGiven::Step
             };
-            self.sent += 1;
-            let what = if command { "command" } else { "prompt" };
-            let prompt = json!({"do": what, "n": self.sent, "text": text});
-            chat.queue.goes_out(&queued);
-            let receipt = if command {
-                Receipt::Command
-            } else {
-                let given = if starts && commands.is_empty() {
-                    ChatGiven::Turn
-                } else {
-                    ChatGiven::Step
-                };
-                chat.give(&queued, given);
-                Receipt::Prompt
-            };
-            commands.push(prompt);
-            self.handed.push_back(Handed {
-                n: self.sent,
-                queued,
-                text,
-                receipt,
-            });
-            if command {
-                break;
-            }
+            commands.push(self.hand(chat, queued.clone(), text, Receipt::Prompt));
+            chat.give(&queued, given);
         }
         commands
+    }
+
+    fn hand(&mut self, chat: &mut Chat, queued: String, text: String, receipt: Receipt) -> Value {
+        self.sent += 1;
+        chat.queue.goes_out(&queued);
+        let what = if receipt == Receipt::Command {
+            "command"
+        } else {
+            "prompt"
+        };
+        let command = json!({"do": what, "n": self.sent, "text": text});
+        self.handed.push_back(Handed {
+            n: self.sent,
+            queued,
+            text,
+            receipt,
+        });
+        command
+    }
+
+    fn holds(&self, is: impl Fn(Receipt) -> bool) -> bool {
+        self.handed.iter().any(|handed| is(handed.receipt))
+    }
+
+    /// The message that the link speaks of.
+    fn handed_in(&mut self, event: &Value) -> Option<&mut Handed> {
+        let n = event["n"].as_u64()?;
+        self.handed.iter_mut().find(|handed| handed.n == n)
     }
 
     /// The link is heard again. What Claude accepted long ago and never wrote down did not reach it.
@@ -237,23 +240,18 @@ impl Claude {
 
     /// Whether a command takes its time.
     pub(super) fn runs_command(&self) -> bool {
-        let mut handed = self.handed.iter();
-        handed.any(|handed| handed.receipt == Receipt::Works)
+        self.holds(|receipt| receipt == Receipt::Works)
     }
 
     pub(super) fn works_on(&mut self, chat: &mut Chat, event: &Value) {
-        let n = event["n"].as_u64();
-        let mut handed = self.handed.iter_mut();
-        if let Some(handed) = handed.find(|handed| Some(handed.n) == n) {
-            chat.give(&handed.queued, ChatGiven::Turn);
+        if let Some(handed) = self.handed_in(event) {
             handed.receipt = Receipt::Works;
+            chat.give(&handed.queued, ChatGiven::Turn);
         }
     }
 
     pub(super) fn waits(&mut self, chat: &mut Chat, event: &Value) {
-        let n = event["n"].as_u64();
-        let mut handed = self.handed.iter_mut();
-        if let Some(handed) = handed.find(|handed| Some(handed.n) == n) {
+        if let Some(handed) = self.handed_in(event) {
             handed.receipt = if event["choice"] == true {
                 Receipt::Choice
             } else {
