@@ -38,6 +38,8 @@ const MOST_BYTES: usize = super::MAX_SESSIONS * 64 * 1024;
 #[serde(rename_all = "camelCase")]
 pub(super) struct Saved {
     pub id: Uuid,
+    #[serde(default)]
+    pub run: Uuid,
     pub name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub folder: Option<String>,
@@ -211,6 +213,13 @@ impl Restore {
     /// Whether sessions of the last host are still to come. Only an app asks for them.
     pub(super) fn is_under_way(&self, app: bool) -> bool {
         app && self.unasked || !self.waiting.is_empty() || !self.starting.is_empty()
+    }
+
+    /// Whether this session of the last host is still to come.
+    pub(super) fn expects(&self, id: Uuid, app: bool) -> bool {
+        let unasked = self.pending.iter().filter(|_| app && self.unasked);
+        let coming = unasked.chain(&self.waiting).chain(self.starting.values());
+        coming.map(|saved| saved.id).any(|coming| coming == id)
     }
 
     /// Lets the sessions of the last host wait for their start.
@@ -445,6 +454,7 @@ impl Runtime {
                 let canvas = local.terminal.canvas.saved();
                 Saved {
                     id,
+                    run: local.terminal.incarnation_id,
                     name: local.name.clone(),
                     folder: local.record.directory.clone(),
                     sharing: local.sharing(self.scope.user.as_deref()),

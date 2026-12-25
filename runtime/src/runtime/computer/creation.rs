@@ -15,7 +15,7 @@ use super::{
 };
 use crate::{
     Command, Error, EventBody, Result, agents::RunningAgent, canvas::SavedCanvas, ids::parse_id,
-    protocol::Reply,
+    network::Earlier, protocol::Reply,
 };
 
 mod start;
@@ -213,7 +213,10 @@ fn bring_back(saved: Saved, local: &mut Local, folder: &Path) {
         screen: saved.screen,
     };
     local.terminal.canvas.restore(canvas, saved.id);
-    local.restored_from = Some(saved.id);
+    local.restored_from = Some(Earlier {
+        id: saved.id,
+        run: saved.run,
+    });
     local.wanted = saved.sharing;
     let tree = saved.worktree.filter(|tree| folder.starts_with(&tree.path));
     local.branch = tree.map(|tree| Branch::new(tree, &local.files.1));

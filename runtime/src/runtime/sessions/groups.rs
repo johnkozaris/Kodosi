@@ -117,7 +117,7 @@ fn folder(
     let newest = with_agent.max_by(|left, right| left.id.cmp(&right.id));
     let like = newest.map(|entry| entry.id.clone());
     let repository = sessions.iter().any(|entry| entry.repository_dir.is_some());
-    sessions.sort_by_key(|entry| (ranks.session(&entry.id, &id), entry.id.as_str()));
+    sessions.sort_by_key(|entry| ranks.session(&entry.id, &id));
     SessionFolder {
         name: directory.map(|path| crate::paths::name(path).to_owned()),
         directory: directory.map(str::to_owned),
