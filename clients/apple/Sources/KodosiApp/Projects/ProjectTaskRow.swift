@@ -105,14 +105,14 @@ struct ProjectTaskRow: View {
             PersonAvatar(name: person, key: task.assignedTo, size: 24, isSelf: mine)
                 .help(person)
                 .accessibilityLabel(Text("Picked up by \(person)"))
-        } else if !task.closed, task.changesHere {
+        } else if !task.closed, task.changesHere, !expanded {
             Button { change(.claim) } label: {
                 Text(pending == .claim ? "Picking up…" : "Pick up").shimmer(pending == .claim)
             }
             .buttonStyle(.kodosi(.tinted, size: .small))
             .disabled(pending != nil)
             #if os(macOS)
-                .opacity(hovered || expanded || pending == .claim ? 1 : 0)
+                .opacity(hovered || pending == .claim ? 1 : 0)
             #endif
                 .accessibilityLabel(Text("Pick up \(task.title)"))
                 .accessibilityIdentifier("\(identifier).claim")
