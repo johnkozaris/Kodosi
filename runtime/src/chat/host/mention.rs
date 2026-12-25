@@ -2,7 +2,11 @@
 
 use std::sync::Arc;
 
-use super::{command::is_command, cut::ends_of, relay};
+use super::{
+    command::is_command,
+    cut::{ends_of, joined},
+    relay,
+};
 use crate::{
     agents::Agent,
     chat::{
@@ -173,6 +177,24 @@ pub(super) fn pictured(said: &str, by: Option<ChatPerson>, pictures: Vec<ChatPic
             .collect(),
         files: heard.files.into_iter().take(MOST_MESSAGE_FILES).collect(),
     }
+}
+
+/// A message where there is only room for text: who sent it when that was not the person, the words,
+/// and the names of what came with them.
+pub(crate) fn in_words(said: &str) -> String {
+    let all = |parts: &[&str], between| joined(parts.iter().copied(), between, usize::MAX);
+    let heard = Message::heard(said, true);
+    let relay = heard.relay.unwrap_or_default();
+    let mut senders = [&*relay.session, &*relay.agent_label, &*relay.person].into_iter();
+    let sender = senders.find(|name| !name.is_empty()).unwrap_or_default();
+    let from = all(&[sender, &relay.project], " · ");
+    let first = all(&[&from, &heard.words], ": ");
+    let handoff = heard.handoff.map(|peer| format!("@{}", peer.name));
+    let mut lines = vec![&*first];
+    lines.extend(handoff.as_deref());
+    lines.extend(heard.pictures.iter().map(|picture| &*picture.name));
+    lines.extend(heard.files.iter().map(|file| &*file.name));
+    all(&lines, "\n")
 }
 
 pub(super) fn with_pictures(said: &str, pictures: &[String]) -> String {

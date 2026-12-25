@@ -24,7 +24,7 @@ mod tool;
 pub(crate) use agents::{AcpChoices, run_acp};
 pub(crate) use agents::{AgentRuns, ChatAgent, copilot_tool_succeeded};
 pub(crate) use link::{Links, SessionChat, report_shown};
-pub(crate) use mention::Peer;
+pub(crate) use mention::{Peer, in_words};
 pub(crate) use room::{ChatHandle, Key, Press};
 
 pub(crate) const LINK_VARIABLE: &str = "KODOSI_AGENT_LINK";

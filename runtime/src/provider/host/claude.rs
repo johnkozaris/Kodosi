@@ -18,6 +18,7 @@ use super::{
 };
 use crate::{
     Result,
+    chat::in_words,
     check::invalid,
     provider::{ConversationListPage, ConversationRef, Provider},
 };
@@ -249,7 +250,7 @@ fn label(text: &str) -> Option<String> {
     (!title.is_empty()).then(|| title.chars().take(160).collect())
 }
 
-/// What the person wrote, when the record is a message of theirs.
+/// What a person or an agent wrote to Claude, when the record is such a message.
 pub(super) fn said(record: &Value) -> Option<String> {
     if record["isMeta"] == true || record["isCompactSummary"] == true {
         return None;
@@ -271,7 +272,7 @@ pub(super) fn said(record: &Value) -> Option<String> {
         _ => return None,
     };
     let text = super::decode::text_content(content);
-    is_prompt(&text).then_some(text)
+    is_prompt(&text).then(|| in_words(&text))
 }
 
 /// Whether a person can have written this. Claude Code gives its own words the same place.

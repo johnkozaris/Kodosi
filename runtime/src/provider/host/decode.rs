@@ -7,6 +7,7 @@ use serde_json::Value;
 use super::{claude, storage::unknown};
 use crate::{
     Result,
+    chat::in_words,
     check::invalid,
     provider::{ConversationEntry, Provider},
 };
@@ -67,7 +68,9 @@ impl Preview {
     fn copilot(&mut self, record: &Value) -> Result<()> {
         let data = &record["data"];
         match record["type"].as_str() {
-            Some("user.message") => self.push("user", text_content(&data["content"]), None)?,
+            Some("user.message") => {
+                self.push("user", in_words(&text_content(&data["content"])), None)?;
+            }
             Some("assistant.message") => {
                 self.push("assistant", text_content(&data["content"]), None)?;
                 for request in each(&data["toolRequests"]) {
