@@ -273,7 +273,8 @@ struct ChangeLines: View {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(verbatim: line.sign == .added ? "+" : line.sign == .removed ? "−" : " ")
                         .foregroundStyle(line.sign == .added ? theme.colors.ready : line.sign == .removed ? theme.colors.danger : theme.colors.inkFaint)
-                    Text(verbatim: line.text).foregroundStyle(theme.colors.ink)
+                    // A line without a letter has no height of its own, and then the row gets a wrong one.
+                    Text(verbatim: line.text.isEmpty ? " " : line.text).foregroundStyle(theme.colors.ink)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 5)
                 .background(line.sign == .added ? theme.colors.readySoft : line.sign == .removed ? theme.colors.dangerSoft : Color.clear)
