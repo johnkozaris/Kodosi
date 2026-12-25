@@ -173,7 +173,6 @@ fn shown(entry: &SessionEntry, online: bool) -> SessionShown {
         is_troubled: troubled,
         has_private_desktop: entry.is_owner
             && can_control
-            && !entry.stalled
             && entry.shared_with.is_empty()
             && entry.project_id.is_none(),
         host_label: Some(host_label),
