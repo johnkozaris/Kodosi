@@ -5,34 +5,32 @@ use std::{
     path::Path,
 };
 
-use crate::dosi::{DosiFile, PerFile, conversation::clip};
+use crate::{
+    dosi::{DosiFile, PerFile, conversation::clip},
+    skills,
+};
 
-const READY_SKILLS: &[(&str, &str)] = &[
-    ("kodosi", crate::agents::SKILL),
-    ("kodosi-canvas", crate::agents::CANVAS_SKILL),
-    ("kodosi-desktop", crate::agents::DESKTOP_SKILL),
-    ("kodosi-documents", crate::agents::DOCUMENTS_SKILL),
-    ("kodosi-drawing", crate::agents::DRAWING_SKILL),
-    ("kodosi-dosi", SKILL),
-    ("kodosi-call-notes", crate::agents::MEETING_SKILL),
+/// The manuals that only Dosi gets.
+const OWN_SKILLS: [(&str, &str); 6] = [
+    ("kodosi-dosi/SKILL.md", SKILL),
     (
-        "kodosi-end-of-day",
+        "kodosi-end-of-day/SKILL.md",
         include_str!("../../../skills/kodosi-dosi/skills/kodosi-end-of-day/SKILL.md"),
     ),
     (
-        "kodosi-hand-off",
+        "kodosi-hand-off/SKILL.md",
         include_str!("../../../skills/kodosi-dosi/skills/kodosi-hand-off/SKILL.md"),
     ),
     (
-        "kodosi-morning-brief",
+        "kodosi-morning-brief/SKILL.md",
         include_str!("../../../skills/kodosi-dosi/skills/kodosi-morning-brief/SKILL.md"),
     ),
     (
-        "kodosi-review-session",
+        "kodosi-review-session/SKILL.md",
         include_str!("../../../skills/kodosi-dosi/skills/kodosi-review-session/SKILL.md"),
     ),
     (
-        "kodosi-tidy-up",
+        "kodosi-tidy-up/SKILL.md",
         include_str!("../../../skills/kodosi-dosi/skills/kodosi-tidy-up/SKILL.md"),
     ),
 ];
@@ -124,7 +122,7 @@ fn description(path: &Path) -> Option<String> {
     (!words.is_empty()).then_some(words)
 }
 
-pub(in crate::dosi) fn skills(folder: &Path) -> String {
+pub(in crate::dosi) fn listed_skills(folder: &Path) -> String {
     let mut paths = std::fs::read_dir(folder.join("skills"))
         .into_iter()
         .flatten()
@@ -192,19 +190,8 @@ pub(in crate::dosi) fn prepare(
     for place in ["notes", "skills", "tools"] {
         kodosi_os::fs::create_private_dir(&folder.join(place))?;
     }
-    for &(name, skill) in READY_SKILLS {
-        let place = folder.join("skills").join(name);
-        kodosi_os::fs::create_private_dir(&place)?;
-        write_if_changed(&place.join("SKILL.md"), skill)?;
-    }
-    for (skill, name, body) in [
-        ("kodosi-canvas", "page.html", crate::agents::PAGE),
-        ("kodosi-drawing", "pencil.ts", crate::agents::PENCIL),
-    ] {
-        let assets = folder.join("skills").join(skill).join("assets");
-        kodosi_os::fs::create_private_dir(&assets)?;
-        write_if_changed(&assets.join(name), body)?;
-    }
+    let manuals = skills::FILES.into_iter().chain(OWN_SKILLS);
+    skills::put(&folder.join("skills"), manuals)?;
 
     for (name, initial) in [
         ("watching.md", ""),
@@ -221,15 +208,8 @@ pub(in crate::dosi) fn prepare(
     }
     for file in DosiFile::ALL {
         if let Some(text) = &texts[file] {
-            write_if_changed(&folder.join(file.name()), text)?;
+            skills::put(folder, [(file.name(), text.as_str())])?;
         }
     }
     Ok(())
-}
-
-fn write_if_changed(path: &Path, text: &str) -> std::io::Result<()> {
-    if std::fs::read_to_string(path).is_ok_and(|current| current == text) {
-        return Ok(());
-    }
-    kodosi_os::fs::write_private(path, text.as_bytes())
 }

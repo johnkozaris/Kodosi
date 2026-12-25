@@ -23,8 +23,8 @@ use super::{
     wire::{ControlResult, End, Frame},
 };
 use crate::{
-    canvas::PIPE_QUEUE,
     network::{CheckpointCut, Error, Result, invalid, wire},
+    pipe::PIPE_QUEUE,
     terminal::{SessionView, TerminalMetadata},
     text::Text,
 };

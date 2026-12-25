@@ -21,12 +21,13 @@ use super::{
     viewer::Viewer,
 };
 use crate::{
-    canvas::{CanvasAnswer, PipeEnds},
+    canvas::CanvasAnswer,
     desktop::{
         DesktopCode as Code, DesktopComputer, DesktopIntent as Intent, DesktopPhase as Phase,
         DesktopReply as Reply, DesktopState as State, DesktopTool as Tool,
     },
     network::BackendClient,
+    pipe::PipeEnds,
     protocol::check::Checked as _,
     text::Text,
 };

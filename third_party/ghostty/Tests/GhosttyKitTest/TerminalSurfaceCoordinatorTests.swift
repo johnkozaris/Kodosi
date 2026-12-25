@@ -10,8 +10,8 @@ private let viewGrids = LockedValues<TerminalGridMetrics>()
 @Suite(.serialized)
 struct TerminalSurfaceCoordinatorTests {
     private static let padding = TerminalConfiguration {
-        $0.withWindowPaddingX(4)
-        $0.withWindowPaddingY(4)
+        $0.set("window-padding-x", 4)
+        $0.set("window-padding-y", 4)
     }
 
     @MainActor
@@ -24,7 +24,7 @@ struct TerminalSurfaceCoordinatorTests {
         var size = (width: 640.0, height: 480.0)
         private let earlierViewGrids = viewGrids.values.count
 
-        init(configuration: TerminalConfiguration?) {
+        init(configuration: TerminalConfiguration = TerminalConfiguration()) {
             view.wantsLayer = true
             let collector = collector
             session = InMemoryTerminalSession(write: { _ in }, resize: { size, _ in collector.append(size) })
@@ -42,9 +42,9 @@ struct TerminalSurfaceCoordinatorTests {
                     viewGrids.append(TerminalGridMetrics(columns: columns, rows: rows))
                 }
             }
-            coordinator.configuration = TerminalSurfaceOptions(
+            coordinator.options = TerminalSurfaceOptions(
                 session: session,
-                terminalConfiguration: configuration
+                configuration: configuration
             )
             coordinator.controller = controller
         }
@@ -75,7 +75,7 @@ struct TerminalSurfaceCoordinatorTests {
 
     @Test
     func `a view retired while it reports its first metrics cannot reattach itself`() {
-        let rig = Rig(configuration: nil)
+        let rig = Rig()
         let coordinator = rig.coordinator
         coordinator.onMetricsUpdate = { [weak coordinator] in
             coordinator?.freeSurface()
@@ -132,7 +132,7 @@ struct TerminalSurfaceCoordinatorTests {
 
     @Test
     func `a surface without its own padding uses the padding of Ghostty`() async throws {
-        let rig = Rig(configuration: nil)
+        let rig = Rig()
         defer { rig.stop() }
         try await rig.expectGhosttyGrid()
         rig.size = (width: 401, height: 303)

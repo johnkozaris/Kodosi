@@ -489,7 +489,7 @@ impl<T: Transport> Viewer<T> {
 
     async fn offer(
         &mut self,
-        file: crate::terminal::SentFile,
+        file: crate::files::SentFile,
         to: FileUse,
         reply: oneshot::Sender<Result<Option<String>>>,
     ) -> Result<()> {

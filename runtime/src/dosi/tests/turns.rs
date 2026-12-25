@@ -5,7 +5,7 @@ use super::rig::*;
 use crate::{
     agents::{AgentChoiceChange, AgentPick},
     dosi::{DosiAttachment, attachments, engine::TurnTime, store::Store},
-    terminal::SentFile,
+    files::SentFile,
 };
 
 #[tokio::test]

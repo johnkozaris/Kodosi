@@ -26,7 +26,7 @@ const STALE: u8 = 2;
 const TAKEN: u8 = 3;
 const FAILED: u8 = 4;
 const RESTART: u8 = 5;
-pub(super) const VIDEO_FRAME_MAX: usize = crate::canvas::MOST_PIPE_FRAME + 1;
+pub(super) const VIDEO_FRAME_MAX: usize = crate::pipe::MOST_PIPE_FRAME + 1;
 
 /// What came of one input. When the session shows what went wrong, nobody else has to.
 #[derive(Debug, Serialize, Deserialize)]

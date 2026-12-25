@@ -13,7 +13,7 @@ extension UITerminalView: UIDropInteractionDelegate {
 
     public func dropInteraction(_: UIDropInteraction, performDrop session: any UIDropSession) {
         guard takesDroppedFiles else { return }
-        (delegate as? any TerminalSurfacePasteDelegate)?.terminalDidPasteFiles(session.items.map(\.itemProvider))
+        delegate?.terminalDidPasteFiles(session.items.map(\.itemProvider))
     }
 }
 #endif

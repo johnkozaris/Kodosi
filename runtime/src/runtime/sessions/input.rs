@@ -10,7 +10,8 @@ use super::target::type_line;
 use crate::runtime::Runtime;
 use crate::{
     Command, CommandEnvelope, Error, Result,
-    terminal::{Answer, MOST_PASTED_FILES, Picture},
+    files::{MOST_PASTED_FILES, Picture},
+    terminal::Answer,
 };
 
 const MAX_TYPING: usize = 32;

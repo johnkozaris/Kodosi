@@ -263,6 +263,16 @@ typedef struct kodosi_callbacks_t {
 typedef void (*kodosi_talk_sound_cb_t)(uint64_t, int32_t, uint64_t, const float*, uintptr_t, void*);
 #endif
 
+typedef struct kodosi_terminal_colors_t {
+  uint32_t foreground;
+  uint32_t background;
+  uint32_t cursor;
+  uint32_t selection_background;
+  uint32_t selection_foreground;
+  uint32_t ansi[16];
+  double minimum_contrast;
+} kodosi_terminal_colors_t;
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -475,6 +485,10 @@ int32_t kodosi_terminal_disconnect(void *handle,
                                    const char *subscription_id,
                                    uint64_t generation)
 ;
+
+ struct kodosi_terminal_colors_t kodosi_terminal_colors(bool light) ;
+
+ uintptr_t kodosi_terminal_scrollback_bytes(uintptr_t lines) ;
 
  int32_t kodosi_video_watch(void *handle, const char *pipe) ;
 

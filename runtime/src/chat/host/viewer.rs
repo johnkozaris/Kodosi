@@ -11,13 +11,13 @@ use tokio::{
 
 use super::{pictures::Cache, room::WeakChat};
 use crate::{
-    canvas::{BASE64, PART_BYTES, PIPE_QUEUE, PipeEnds},
     chat::{
         SMALL_PICTURE_SIDE,
         frames::{ChatFrame, ChatRequest, PicturePart},
         items::ChatPerson,
     },
-    terminal::{Attached, picture_part},
+    files::{Attached, picture_part},
+    pipe::{BASE64, PART_BYTES, PIPE_QUEUE, PipeEnds},
     text::Text,
 };
 

@@ -152,7 +152,7 @@ pub async fn lock_data_root(root: &Path) -> Result<HostLock> {
         match lock_root(&root) {
             Ok(file) => return Ok(HostLock { _file: file, root }),
             Err(Error::HostBusy(message)) => {
-                let live = matches!(kodosi_os::ipc::connect(&socket).await, Ok(_));
+                let live = kodosi_os::ipc::connect(&socket).await.is_ok();
                 if live || tokio::time::Instant::now() >= deadline {
                     return Err(Error::HostBusy(message));
                 }

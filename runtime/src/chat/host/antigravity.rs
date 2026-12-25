@@ -25,7 +25,8 @@ use crate::{
         facts::{ChatCommand, ChatContext, ChatFacts, ChatNow},
         items::{ChatBody, ChatGiven, ChatNote, ChatPicture, TurnEnd},
     },
-    terminal::{Picture, TerminalFace},
+    files::Picture,
+    terminal::TerminalFace,
     text::Text,
 };
 
@@ -521,6 +522,6 @@ fn image(file: &str) -> Option<Value> {
     Some(json!({
         "type": "image",
         "mimeType": picture.format.media_type(),
-        "data": crate::canvas::BASE64.encode(&picture.bytes),
+        "data": crate::pipe::BASE64.encode(&picture.bytes),
     }))
 }

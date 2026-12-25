@@ -21,7 +21,8 @@ use crate::{
         questions::{ChatAnswer, ChatOption, ChatQuestion},
         steps::{ChatTask, TaskState, ToolDetail},
     },
-    terminal::{MOST_MESSAGE_FILES, TerminalFace},
+    files::MOST_MESSAGE_FILES,
+    terminal::TerminalFace,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq)]

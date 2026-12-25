@@ -1,40 +1,36 @@
-import CoreGraphics
+import CoreText
+import Foundation
 import GhosttyTerminal
+import KodosiKit
+
+public enum TerminalCursorStyle: String, CaseIterable, Codable, Sendable {
+    case block, bar, underline
+}
 
 public struct TerminalStyle: Sendable {
-    public let fontFamily: String
-    public let fontSize: Float
-    public let lineHeightAdjustment: Int
-    public let cursorStyle: TerminalCursorStyle
-    public let cursorBlink: Bool
-    public let scrollback: TerminalScrollbackBudget
-    public let paddingX: Int
-    public let paddingY: Int
-    public let minimumContrast: Double
-    public let palette: TerminalPalette
+    /// The empty edge around the text, in points.
+    private static let padding = 4
 
+    private let fontFamily: String
+    private let fontSize: Float
+    private let lineHeight: Double
+    private let cursorStyle: TerminalCursorStyle
+    private let cursorBlink: Bool
+    private let colors: kodosi_terminal_colors_t
+    private let scrollbackBytes: UInt
+
+    /// The engine gives the colors and the memory for the lines above the screen.
     public init(
-        fontFamily: String,
-        fontSize: Float,
-        lineHeightAdjustment: Int,
-        cursorStyle: TerminalCursorStyle,
-        cursorBlink: Bool,
-        scrollback: TerminalScrollbackBudget,
-        paddingX: Int,
-        paddingY: Int,
-        minimumContrast: Double,
-        palette: TerminalPalette,
+        fontFamily: String, fontSize: Float, lineHeight: Double, cursorStyle: TerminalCursorStyle, cursorBlink: Bool,
+        colors: kodosi_terminal_colors_t, scrollbackBytes: UInt,
     ) {
         self.fontFamily = fontFamily
         self.fontSize = fontSize
-        self.lineHeightAdjustment = lineHeightAdjustment
+        self.lineHeight = lineHeight
         self.cursorStyle = cursorStyle
         self.cursorBlink = cursorBlink
-        self.scrollback = scrollback
-        self.paddingX = paddingX
-        self.paddingY = paddingY
-        self.minimumContrast = minimumContrast
-        self.palette = palette
+        self.colors = colors
+        self.scrollbackBytes = scrollbackBytes
     }
 
     public func grid(
@@ -43,33 +39,55 @@ public struct TerminalStyle: Sendable {
         cellWidthPixels: UInt32,
         cellHeightPixels: UInt32,
     ) -> TerminalViewport {
-        let padding = TerminalConfiguration {
-            $0.withWindowPaddingX(paddingX)
-            $0.withWindowPaddingY(paddingY)
-        }
-        let grid = padding.grid(
-            widthPixels: UInt32((max(0, size.width) * scale).rounded(.down)),
-            heightPixels: UInt32((max(0, size.height) * scale).rounded(.down)),
+        TerminalViewport(TerminalGridMetrics(
+            fittingWidth: UInt32((max(0, size.width) * scale).rounded(.down)),
+            height: UInt32((max(0, size.height) * scale).rounded(.down)),
             scale: scale,
+            padding: (Self.padding, Self.padding),
             cellWidthPixels: cellWidthPixels,
             cellHeightPixels: cellHeightPixels,
-        )
-        return TerminalViewport(
-            columns: grid.columns,
-            rows: grid.rows,
-            cellWidthPixels: cellWidthPixels,
-            cellHeightPixels: cellHeightPixels,
-        )
+        ))
     }
 
-    var ghosttyFontSize: Float {
-        #if os(macOS)
-            fontSize
-        #else
-            fontSize * Self.pointsPerInch / Self.ghosttyDotsPerInch
-        #endif
+    /// Ghostty's settings for this look, and what every terminal of Kodosi has.
+    var configuration: TerminalConfiguration {
+        TerminalConfiguration {
+            if let family = Self.installedFamily(fontFamily) { $0.set("font-family", family) }
+            $0.set("font-size", String(format: "%.2f", Double(fontSize) * 72 / TerminalConfiguration.dotsPerInch))
+            $0.set("adjust-cell-height", "\(Int(((lineHeight - 1) * 100).rounded()))%")
+            $0.set("cursor-style", cursorStyle.rawValue)
+            $0.set("cursor-style-blink", cursorBlink)
+            $0.set("window-padding-x", Self.padding)
+            $0.set("window-padding-y", Self.padding)
+            $0.set("background", Self.digits(colors.background))
+            $0.set("foreground", Self.digits(colors.foreground))
+            $0.set("cursor-color", Self.digits(colors.cursor))
+            $0.set("selection-background", Self.digits(colors.selection_background))
+            $0.set("selection-foreground", Self.digits(colors.selection_foreground))
+            for (index, color) in withUnsafeBytes(of: colors.ansi, { Array($0.bindMemory(to: UInt32.self)) }).enumerated() {
+                $0.set("palette", "\(index)=\(Self.digits(color))")
+            }
+            $0.set("minimum-contrast", colors.minimum_contrast)
+            $0.set("scrollback-limit-bytes", scrollbackBytes)
+            $0.set("image-storage-limit", KODOSI_TERMINAL_IMAGE_STORAGE_MAX_BYTES)
+            $0.set("clipboard-read", "allow")
+            $0.set("clipboard-write", "allow")
+            #if os(macOS)
+                $0.set("mouse-hide-while-typing", true)
+            #endif
+        }
     }
 
-    private static let pointsPerInch: Float = 72
-    private static let ghosttyDotsPerInch: Float = 96
+    private static func digits(_ color: UInt32) -> String {
+        String(format: "%06x", color)
+    }
+
+    /// The name under which this device has a font. The app carries JetBrains Mono under a name of its own.
+    public static func installedFamily(_ family: String) -> String? {
+        (family == "JetBrains Mono" ? [family, "Kodosi NF Mono"] : [family]).first { name in
+            let descriptor = CTFontDescriptorCreateWithAttributes([kCTFontFamilyNameAttribute: name] as CFDictionary)
+            let family = NSSet(object: kCTFontFamilyNameAttribute)
+            return CTFontDescriptorCreateMatchingFontDescriptor(descriptor, family) != nil
+        }
+    }
 }

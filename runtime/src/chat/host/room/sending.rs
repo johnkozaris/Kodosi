@@ -14,7 +14,7 @@ use crate::{
         },
         items::ChatPerson,
     },
-    terminal::Attached,
+    files::Attached,
     text::Text,
 };
 

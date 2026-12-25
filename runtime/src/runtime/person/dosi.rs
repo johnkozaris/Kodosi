@@ -18,7 +18,7 @@ static SENDING_FILES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new
 
 /// Brings a file to the computer where Dosi runs.
 pub(in crate::runtime) type Keep = Box<
-    dyn Fn(crate::terminal::SentFile) -> BoxFuture<'static, Result<crate::dosi::DosiAttachment>>
+    dyn Fn(crate::files::SentFile) -> BoxFuture<'static, Result<crate::dosi::DosiAttachment>>
         + Send
         + Sync,
 >;
@@ -157,7 +157,7 @@ impl Runtime {
         let keeping = async move {
             let _permit = permit;
             let attached = tokio::task::spawn_blocking(move || {
-                crate::terminal::Attached::read(&pictures, &files)
+                crate::files::Attached::read(&pictures, &files)
             })
             .await
             .map_err(|error| Error::Other(format!("The message was not read: {error}")))??;
@@ -165,7 +165,7 @@ impl Runtime {
             for file in attached
                 .pictures
                 .into_iter()
-                .map(crate::terminal::Picture::into_file)
+                .map(crate::files::Picture::into_file)
                 .chain(attached.files)
             {
                 refs.push(keep(file).await?);

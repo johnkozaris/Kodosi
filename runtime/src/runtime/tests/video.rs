@@ -1,8 +1,8 @@
 use super::*;
 
-async fn watched(runtime: &mut Runtime, document: &OpenDocument) -> crate::video::VideoWatch {
+async fn watched(runtime: &mut Runtime, open: &OpenPipe) -> crate::video::VideoWatch {
     let (reply, watch) = oneshot::channel();
-    runtime.watch_video(document.pipe, reply);
+    runtime.watch_video(open.pipe, reply);
     watch.await.unwrap().unwrap()
 }
 

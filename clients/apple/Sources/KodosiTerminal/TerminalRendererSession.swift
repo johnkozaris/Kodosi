@@ -1,5 +1,3 @@
-import Combine
-import CoreText
 import Foundation
 import GhosttyTerminal
 import KodosiKit
@@ -8,15 +6,6 @@ import Synchronization
 #if os(iOS)
     import UIKit
 #endif
-
-private extension TerminalViewport {
-    init(_ grid: TerminalGridMetrics) {
-        self.init(
-            columns: grid.columns, rows: grid.rows,
-            cellWidthPixels: grid.cellWidthPixels, cellHeightPixels: grid.cellHeightPixels,
-        )
-    }
-}
 
 #if os(iOS)
     @MainActor
@@ -28,21 +17,24 @@ private extension TerminalViewport {
 #endif
 
 @MainActor
-public final class TerminalRendererSession: ObservableObject {
+@Observable
+public final class TerminalRendererSession {
     public nonisolated var nativeSurfaceGeneration: UInt64 {
         backend.surfaceGeneration
     }
 
     #if os(iOS)
-        @Published public private(set) var rowMetrics: TerminalRowMetrics?
+        public private(set) var rowMetrics: TerminalRowMetrics?
         public let cursor = TerminalCursor()
     #endif
 
-    public var pasteFiles: ((TerminalFiles) -> Void)?
-    public var pastePicture: ((Data) -> Void)?
+    /// How the terminal looks and what it shows, for its view.
+    private(set) var options: TerminalSurfaceOptions
+    @ObservationIgnored public var pasteFiles: ((TerminalFiles) -> Void)?
+    @ObservationIgnored public var pastePicture: ((Data) -> Void)?
+    let surfaceAttached: @MainActor @Sendable () -> Void
     private let backend: InMemoryTerminalSession
     private let allowsInput: @Sendable () -> Bool
-    let viewState: TerminalViewState
 
     public init(
         allowsInput: @escaping @Sendable () -> Bool,
@@ -52,6 +44,7 @@ public final class TerminalRendererSession: ObservableObject {
     ) {
         Self.configureDebugLoggingIfRequested()
         self.allowsInput = allowsInput
+        surfaceAttached = onSurfaceAttached
         let backend = InMemoryTerminalSession(
             write: { data in
                 guard allowsInput() else { return }
@@ -62,22 +55,15 @@ public final class TerminalRendererSession: ObservableObject {
             },
         )
         self.backend = backend
-        let configuration = TerminalSurfaceOptions(session: backend)
-        viewState = TerminalViewState(
-            controller: TerminalController.shared,
-            configuration: configuration,
-        )
-        viewState.onSurfaceAttached = onSurfaceAttached
+        options = TerminalSurfaceOptions(session: backend)
+    }
+
+    func resized(_ size: TerminalGridMetrics) {
         #if os(iOS)
-            viewState.$surfaceSize
-                .map { size in
-                    size.map {
-                        TerminalRowMetrics(rows: $0.rows, heightPixels: $0.heightPixels, cellHeightPixels: $0.cellHeightPixels)
-                    }
-                }
-                .removeDuplicates()
-                .assign(to: &$rowMetrics)
+            let metrics = TerminalRowMetrics(rows: size.rows, heightPixels: size.heightPixels, cellHeightPixels: size.cellHeightPixels)
+            if rowMetrics != metrics { rowMetrics = metrics }
         #endif
+        wordsChanged()
     }
 
     public var currentViewport: TerminalViewport? {
@@ -96,12 +82,12 @@ public final class TerminalRendererSession: ObservableObject {
             return source
         }()
 
-        private var expiry: Task<Void, Never>?
+        @ObservationIgnored private var expiry: Task<Void, Never>?
 
-        public var onLeftViewEvicted: (@MainActor () -> Void)?
+        @ObservationIgnored public var onLeftViewEvicted: (@MainActor () -> Void)?
         let mountedViews = NSHashTable<TerminalRendererHostedView>.weakObjects()
         private nonisolated let wordsAreNew = Atomic<Bool>(false)
-        private var reads = false
+        @ObservationIgnored private var reads = false
 
         public var hasLiveView: Bool {
             mountedViews.anyObject != nil || leftView != nil
@@ -133,7 +119,7 @@ public final class TerminalRendererSession: ObservableObject {
         }
     #endif
 
-    private var leftView: TerminalRendererHostedView?
+    @ObservationIgnored private var leftView: TerminalRendererHostedView?
 
     func takeLeftView() -> TerminalRendererHostedView? {
         #if os(macOS)
@@ -159,7 +145,7 @@ public final class TerminalRendererSession: ObservableObject {
     }
 
     #if os(iOS)
-        weak var inputView: TerminalRendererHostedView?
+        @ObservationIgnored weak var inputView: TerminalRendererHostedView?
 
         @discardableResult
         public func sendKeyPress(_ usage: UIKeyboardHIDUsage, modifiers: UIKeyModifierFlags = []) -> Bool {
@@ -212,13 +198,7 @@ public final class TerminalRendererSession: ObservableObject {
     #endif
 
     public func setStyle(_ style: TerminalStyle) {
-        objectWillChange.send()
-        viewState.configuration = TerminalSurfaceOptions(
-            session: backend,
-            fontSize: style.ghosttyFontSize,
-            terminalConfiguration: Self.makeConfiguration(style: style),
-            scrollbackLimitBytes: style.scrollback.bytes,
-        )
+        options = TerminalSurfaceOptions(session: backend, configuration: style.configuration)
     }
 
     @discardableResult
@@ -250,74 +230,9 @@ public final class TerminalRendererSession: ObservableObject {
     }
 
     private static func configureDebugLoggingIfRequested() {
-        guard ProcessInfo.processInfo.environment["KODOSI_TERMINAL_DEBUG"] == "1" else {
-            return
-        }
-        TerminalDebugLog.sink = { message in
-            let line = Data("\(message)\n".utf8)
-            try? FileHandle.standardError.write(contentsOf: line)
-        }
-        TerminalDebugLog.enable([.lifecycle, .metrics])
-    }
-
-    private nonisolated static let hostManagedPolicyOverrides: [(key: String, value: String)] = [
-        ("clipboard-read", "allow"),
-        ("clipboard-write", "allow"),
-        ("image-storage-limit", String(KODOSI_TERMINAL_IMAGE_STORAGE_MAX_BYTES)),
-    ]
-
-    private static func hasFontFamily(_ family: String) -> Bool {
-        let descriptor = CTFontDescriptorCreateWithAttributes([kCTFontFamilyNameAttribute: family] as CFDictionary)
-        let matches = CTFontDescriptorCreateMatchingFontDescriptors(descriptor, nil) as? [CTFontDescriptor] ?? []
-        return !matches.isEmpty
-    }
-
-    private static func resolvedFontFamily(_ requested: String) -> String? {
-        if hasFontFamily(requested) {
-            return requested
-        }
-        if requested == "JetBrains Mono" {
-            return hasFontFamily("Kodosi NF Mono") ? "Kodosi NF Mono" : nil
-        }
-        return requested
-    }
-
-    private static func makeConfiguration(style: TerminalStyle) -> TerminalConfiguration {
-        let palette = style.palette
-        return TerminalConfiguration {
-            if let family = resolvedFontFamily(style.fontFamily) {
-                $0.withFontFamily(family)
-            }
-            switch style.cursorStyle {
-            case .block:
-                $0.withCursorStyle(.block)
-            case .bar:
-                $0.withCursorStyle(.bar)
-            case .underline:
-                $0.withCursorStyle(.underline)
-            }
-            $0.withCursorStyleBlink(style.cursorBlink)
-            $0.withWindowPaddingX(style.paddingX)
-            $0.withWindowPaddingY(style.paddingY)
-            for override in hostManagedPolicyOverrides {
-                $0.withCustom(override.key, override.value)
-            }
-            #if os(macOS)
-                $0.withCustom("mouse-hide-while-typing", "true")
-            #endif
-            $0.withCustom(
-                "adjust-cell-height",
-                "\(style.lineHeightAdjustment)%",
-            )
-            $0.withBackground(palette.background)
-            $0.withForeground(palette.foreground)
-            $0.withCursorColor(palette.cursor)
-            $0.withSelectionBackground(palette.selectionBackground)
-            $0.withSelectionForeground(palette.selectionForeground)
-            for (index, color) in palette.ansiColors.enumerated() {
-                $0.withPalette(index, color: color)
-            }
-            $0.withMinimumContrast(style.minimumContrast)
+        guard ProcessInfo.processInfo.environment["KODOSI_TERMINAL_DEBUG"] == "1" else { return }
+        TerminalDebugLog.enable { line in
+            try? FileHandle.standardError.write(contentsOf: Data("\(line)\n".utf8))
         }
     }
 }

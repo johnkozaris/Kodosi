@@ -9,7 +9,7 @@ use serde_json::{Map, Value, json};
 use super::{MOST_TARGET, cut::start_of};
 use crate::{
     chat::items::ChatPicture,
-    terminal::{Picture, read_picture, save_picture},
+    files::{Picture, read_picture, save_picture},
 };
 
 pub(super) const KEY: &str = "picture";
@@ -103,7 +103,7 @@ pub(super) fn carries(value: &Value) -> bool {
 
 pub(super) fn keep_bytes(data: &str, folder: &Path) -> ChatPicture {
     let data = data.split_once(";base64,").map_or(data, |(_, data)| data);
-    crate::canvas::BASE64
+    crate::pipe::BASE64
         .decode(data.trim())
         .ok()
         .map_or_else(ChatPicture::default, |bytes| {
@@ -148,7 +148,7 @@ pub(super) fn shown(picture: &ChatPicture) -> Value {
 
 pub(super) fn named(file: &str) -> ChatPicture {
     let picture = super::mention::picture(file);
-    if crate::terminal::is_picture_name(&picture.name) {
+    if crate::files::is_picture_name(&picture.name) {
         picture
     } else {
         ChatPicture::default()
@@ -160,7 +160,7 @@ pub(super) fn of(value: &Value) -> Option<ChatPicture> {
     let name = kept
         .get("name")
         .and_then(Value::as_str)
-        .filter(|name| crate::terminal::is_picture_name(name))
+        .filter(|name| crate::files::is_picture_name(name))
         .unwrap_or_default();
     let side = |key: &str| {
         kept.get(key)

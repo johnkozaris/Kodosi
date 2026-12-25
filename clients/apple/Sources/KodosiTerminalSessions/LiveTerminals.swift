@@ -17,7 +17,8 @@ public final class LiveTerminals {
     @ObservationIgnored private var catalog: [String: Entry] = [:]
     @ObservationIgnored private let runtime: RuntimeHandle
     @ObservationIgnored private let commands: CommandSink
-    @ObservationIgnored private let style: @MainActor (TerminalLook) -> TerminalStyle
+    /// Asks the engine for the colors, which a test does not have.
+    @ObservationIgnored var style: @MainActor (TerminalLook) -> TerminalStyle
     @ObservationIgnored private let beep: @MainActor () -> Void
 
     public init(

@@ -181,7 +181,7 @@ async fn an_app_that_fell_behind_gets_the_whole_state_again_also_after_an_accoun
     assert!(heard.iter().any(|(kind, ..)| *kind == "sessions.snapshot"));
 }
 
-pub(in crate::runtime) struct OpenDocument {
+pub(in crate::runtime) struct OpenPipe {
     pipe: Uuid,
     client: Client,
     events: mpsc::Receiver<Event>,
@@ -196,11 +196,7 @@ pub(in crate::runtime) fn as_client(runtime: &Runtime, command: Command) -> Comm
     }
 }
 
-pub(in crate::runtime) fn open_pipe(
-    runtime: &mut Runtime,
-    session: Uuid,
-    key: &str,
-) -> OpenDocument {
+pub(in crate::runtime) fn open_pipe(runtime: &mut Runtime, session: Uuid, key: &str) -> OpenPipe {
     open_pipe_as(runtime, session, key, Origin::App)
 }
 
@@ -209,7 +205,7 @@ pub(in crate::runtime) fn open_pipe_as(
     session: Uuid,
     key: &str,
     origin: Origin,
-) -> OpenDocument {
+) -> OpenPipe {
     let client = joined(runtime, origin);
     let events = runtime.clients.listen_directly(client.id);
     let pipe = Uuid::now_v7();
@@ -220,7 +216,7 @@ pub(in crate::runtime) fn open_pipe_as(
         key: key.to_owned(),
     };
     runtime.command(&as_client(runtime, open), client.clone());
-    OpenDocument {
+    OpenPipe {
         pipe,
         client,
         events,
@@ -270,8 +266,8 @@ pub(in crate::runtime) async fn pipe_ended(
     }
 }
 
-pub(in crate::runtime) async fn heard(document: &mut OpenDocument) -> Event {
-    document.events.recv().await.unwrap()
+pub(in crate::runtime) async fn heard(pipe: &mut OpenPipe) -> Event {
+    pipe.events.recv().await.unwrap()
 }
 
 pub(in crate::runtime) fn first_snapshot() -> crate::network::RemoteUpdate {

@@ -1,4 +1,5 @@
 #if os(iOS)
+import GhosttyKit
 import UIKit
 
 extension UITerminalView {
@@ -170,12 +171,8 @@ extension UITerminalView {
     }
 
     func updateColorScheme() {
-        let scheme: TerminalColorScheme = traitCollection.userInterfaceStyle == .dark
-            ? .dark
-            : .light
-        surface?.setColorScheme(scheme.ghosttyValue)
-        guard configuration?.hasSurfaceConfiguration != true else { return }
-        controller?.setColorScheme(scheme)
+        let isDark = traitCollection.userInterfaceStyle == .dark
+        surface?.setColorScheme(isDark ? GHOSTTY_COLOR_SCHEME_DARK : GHOSTTY_COLOR_SCHEME_LIGHT)
     }
 }
 #endif

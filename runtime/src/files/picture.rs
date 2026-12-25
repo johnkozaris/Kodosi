@@ -3,7 +3,7 @@
 use aws_lc_rs::digest::{SHA256, digest};
 use bytes::Bytes;
 
-use super::files::{MOST_FILE_BYTES, SentFile, read_most, too_large};
+use super::{MOST_FILE_BYTES, SentFile, read_most, too_large};
 use crate::{Error, Result, hex::hex, text::Text};
 
 #[cfg(feature = "host")]
@@ -18,8 +18,7 @@ pub const MOST_KEPT_PICTURE_BYTES: u64 = 3 * 1024 * 1024;
 pub const PICTURE_QUALITY: u8 = 80;
 pub const PICTURE_HEAD_BYTES: usize = 64 * 1024;
 const _: () = assert!(
-    super::files::MOST_MESSAGE_FILES as u64 * MOST_KEPT_PICTURE_BYTES
-        < super::files::MOST_MESSAGE_BYTES as u64
+    super::MOST_MESSAGE_FILES as u64 * MOST_KEPT_PICTURE_BYTES < super::MOST_MESSAGE_BYTES as u64
 );
 
 pub fn picture_side(head: &[u8], width: u32, height: u32, bytes: u64) -> Option<u32> {
@@ -158,7 +157,7 @@ impl SentFile {
             return Ok(self);
         }
         let picture = Picture::bare(self.bytes, unreadable_picture)
-            .map_err(|_| Error::Text(super::files::unreadable(&self.name)))?;
+            .map_err(|_| Error::Text(super::unreadable(&self.name)))?;
         Self::new(picture.bytes, self.name)
     }
 }
@@ -218,7 +217,10 @@ pub(crate) fn pictures_root(data_root: &std::path::Path) -> std::path::PathBuf {
 }
 
 #[cfg(feature = "host")]
-pub(crate) fn save(folder: &std::path::Path, picture: &Picture) -> Result<std::path::PathBuf> {
+pub(crate) fn save_picture(
+    folder: &std::path::Path,
+    picture: &Picture,
+) -> Result<std::path::PathBuf> {
     kodosi_os::fs::create_private_dir(folder)?;
     let path = folder.join(picture.name());
     if !path.is_file() {

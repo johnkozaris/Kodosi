@@ -40,9 +40,9 @@ open class UITerminalView: UIView {
         set { core.controller = newValue }
     }
 
-    open var configuration: TerminalSurfaceOptions? {
-        get { core.configuration }
-        set { core.configuration = newValue }
+    open var options: TerminalSurfaceOptions? {
+        get { core.options }
+        set { core.options = newValue }
     }
 
     open func setSurfaceVisible(_ visible: Bool) {
@@ -54,7 +54,7 @@ open class UITerminalView: UIView {
     }
 
     public var showsSession: Bool {
-        configuration?.session.shows(surface?.rawValue) ?? false
+        options?.session.shows(surface?.rawValue) ?? false
     }
 
     var surface: TerminalSurface? {
@@ -166,26 +166,13 @@ open class UITerminalView: UIView {
 
     @discardableResult
     open func pasteText(_ text: String) -> Bool {
-        TerminalDebugLog.log(
-            .input,
-            "paste text bytes=\(text.utf8.count) lines=\(TerminalInputText.lineCount(in: text))"
-        )
-        return surface?.sendText(text) ?? false
+        surface?.sendText(text) ?? false
     }
 
     @discardableResult
     open func copySelectedTextToPasteboard() -> Bool {
-        guard surface?.hasSelection() == true else {
-            return false
-        }
-        guard surface?.performBindingAction("copy_to_clipboard") == true else {
-            return false
-        }
-        TerminalDebugLog.log(
-            .input,
-            "selection copied to clipboard"
-        )
-        return true
+        guard let surface, surface.hasSelection() else { return false }
+        return surface.performBindingAction("copy_to_clipboard")
     }
 
     override open func copy(_: Any?) {
@@ -193,7 +180,6 @@ open class UITerminalView: UIView {
     }
 
     override open func paste(_: Any?) {
-        TerminalDebugLog.log(.input, "paste binding")
         _ = surface?.performBindingAction("paste_from_clipboard")
     }
 
@@ -218,7 +204,7 @@ open class UITerminalView: UIView {
     }
 
     override open var accessibilityValue: String? {
-        get { configuration?.session.readViewportText() }
+        get { options?.session.readViewportText() }
         set {}
     }
 

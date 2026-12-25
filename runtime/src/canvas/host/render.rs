@@ -12,10 +12,10 @@ use serde::Deserialize;
 use serde_json::json;
 use shared_browser::HostPage;
 
-use super::engine::BrowserHost;
+use super::{documents::DocumentHost, engine::BrowserHost};
 use crate::{
-    canvas::{CanvasAnswer, DocumentView, PipeEnds, view_of},
-    documents::DocumentHost,
+    canvas::{CanvasAnswer, DocumentView, view_of},
+    pipe::PipeEnds,
     text::Text,
 };
 
@@ -212,7 +212,7 @@ impl Bridge<'_> {
                     let (head, rest) = message.split_once(' ').unwrap_or((&message, ""));
                     match head {
                         "frame" => {
-                            let frame = crate::canvas::BASE64
+                            let frame = crate::pipe::BASE64
                                 .decode(rest)
                                 .map_err(|_| Text::plain("The view sent a broken frame."))?;
                             self.pipe
@@ -228,7 +228,7 @@ impl Bridge<'_> {
                 }
                 frame = self.pipe.receiver.recv() => {
                     let frame = frame.ok_or_else(|| Text::plain("The document closed."))?;
-                    let data = crate::canvas::BASE64.encode(frame);
+                    let data = crate::pipe::BASE64.encode(frame);
                     self.ask(&format!("kodosiRender.deliver({})", json!(data)))
                         .await?;
                 }

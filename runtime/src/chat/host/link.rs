@@ -77,7 +77,7 @@ impl Links {
     pub(crate) async fn serve(root: &Path) -> Self {
         let rooms = Rooms::default();
         let stop = CancellationToken::new();
-        let pictures: Arc<Path> = crate::terminal::pictures_root(root).into();
+        let pictures: Arc<Path> = crate::files::pictures_root(root).into();
         let (addresses, codex) = match listen(root, Arc::clone(&rooms), stop.clone()).await {
             Ok((addresses, namespace)) => (addresses, CodexAddresses::new(namespace, root).await),
             Err(error) => {

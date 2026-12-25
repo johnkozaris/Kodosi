@@ -8,9 +8,10 @@ use tokio::time::Instant;
 use super::reconnecting;
 use crate::{
     Error,
+    files::SentFile,
     network::{FileUse, RECONNECT_WAIT},
     protocol::FileState,
-    terminal::{SentFile, Told, mailbox::Reply},
+    terminal::{Told, mailbox::Reply},
     text::Text,
 };
 

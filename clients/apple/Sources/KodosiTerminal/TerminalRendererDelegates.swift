@@ -6,15 +6,8 @@ import GhosttyTerminal
 import KodosiLinks
 
 @MainActor
-final class TerminalRendererDelegateProxy:
-    TerminalSurfaceGridResizeDelegate,
-    TerminalSurfaceLifecycleDelegate,
-    TerminalSurfaceOpenURLDelegate,
-    TerminalSurfaceClipboardReadDelegate,
-    TerminalSurfacePasteDelegate
-{
-    weak var target: TerminalViewState?
-    var viewportDidResize: (() -> Void)?
+final class TerminalRendererDelegateProxy: TerminalSurfaceViewDelegate {
+    weak var session: TerminalRendererSession?
     var clipboardReadRequested: ((@escaping @MainActor (Bool) -> Void) -> Void)?
     var filesPasted: ((TerminalFiles) -> Void)?
     var picturePasted: ((Data) -> Void)?
@@ -29,12 +22,13 @@ final class TerminalRendererDelegateProxy:
     }
 
     private var updateGeneration: UInt64 = 0
-    private var isDeferring = false
-    private var deferredCallbacks: [@MainActor () -> Void] = []
+    private var isUpdating = false
+    /// It changes what SwiftUI shows, so it waits until the update of the view is over.
+    private var waitingSize: TerminalGridMetrics?
 
     func beginViewUpdate() {
         updateGeneration &+= 1
-        isDeferring = true
+        isUpdating = true
     }
 
     func endViewUpdate() {
@@ -42,28 +36,24 @@ final class TerminalRendererDelegateProxy:
         Task { [weak self] in
             await Task.yield()
             guard let self, updateGeneration == generation else { return }
-            isDeferring = false
-            let callbacks = deferredCallbacks
-            deferredCallbacks.removeAll(keepingCapacity: true)
-            for callback in callbacks {
-                callback()
+            isUpdating = false
+            if let waitingSize {
+                self.waitingSize = nil
+                session?.resized(waitingSize)
             }
         }
     }
 
     func terminalDidResize(_ size: TerminalGridMetrics) {
-        forward {
-            $0.terminalDidResize(size)
-            self.viewportDidResize?()
+        if isUpdating {
+            waitingSize = size
+        } else {
+            session?.resized(size)
         }
     }
 
-    func terminalDidAttachSurface(_ surface: TerminalSurface) {
-        target?.terminalDidAttachSurface(surface)
-    }
-
-    func terminalDidDetachSurface() {
-        forward { $0.terminalDidDetachSurface() }
+    func terminalDidAttachSurface() {
+        session?.surfaceAttached()
     }
 
     func terminalDidRequestOpenURL(_ url: String, kind: TerminalOpenURLKind) {
@@ -90,17 +80,5 @@ final class TerminalRendererDelegateProxy:
     func terminalDidRequestClipboardRead(_ answer: @escaping @MainActor (Bool) -> Void) {
         guard let clipboardReadRequested else { return answer(false) }
         clipboardReadRequested(answer)
-    }
-
-    private func forward(_ callback: @escaping @MainActor (TerminalViewState) -> Void) {
-        let invoke: @MainActor () -> Void = { [weak target] in
-            guard let target else { return }
-            callback(target)
-        }
-        if isDeferring {
-            deferredCallbacks.append(invoke)
-        } else {
-            invoke()
-        }
     }
 }

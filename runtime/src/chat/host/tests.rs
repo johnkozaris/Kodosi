@@ -289,7 +289,7 @@ fn steps_give_way_to_the_conversation_and_a_snapshot_fits_the_pipe() {
         ["Asked first", "Said first", "Live", "Said next"]
     );
     assert!(matches!(play.view.items[2].body, ChatBody::Sources { .. }));
-    assert!(json_of(&play.view).len() < crate::canvas::MOST_PIPE_FRAME);
+    assert!(json_of(&play.view).len() < crate::pipe::MOST_PIPE_FRAME);
 }
 
 #[test]

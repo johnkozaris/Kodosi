@@ -141,12 +141,13 @@ impl Drop for StoredKeys {
 }
 
 impl DeviceKeys {
-    fn account(user_id: &str) -> Result<Uuid> {
-        Uuid::parse_str(user_id).map_err(|_| invalid("Invalid account identity."))
+    fn label(user_id: &str) -> Result<String> {
+        let account = Uuid::parse_str(user_id).map_err(|_| invalid("Invalid account identity."))?;
+        Ok(format!("{account}.device"))
     }
 
     pub(crate) fn load_or_create(store: &Secrets, user_id: &str) -> Result<Self> {
-        let label = format!("{}.device", Self::account(user_id)?);
+        let label = Self::label(user_id)?;
         if let Some(payload) = store.load(&label)? {
             return Self::decode(&payload);
         }
@@ -156,7 +157,19 @@ impl DeviceKeys {
     }
 
     pub(crate) fn forget(store: &Secrets, user_id: &str) -> Result<()> {
-        store.delete(&format!("{}.device", Self::account(user_id)?))
+        store.delete(&Self::label(user_id)?)
+    }
+
+    /// The stored keys, if they are still those of this device.
+    fn stored(store: &Secrets, label: &str, expected_device: &str) -> Result<Self> {
+        let payload = store
+            .load(label)?
+            .ok_or_else(|| invalid("The local device identity is missing."))?;
+        let keys = Self::decode(&payload)?;
+        if keys.device_id != expected_device {
+            return Err(invalid("The local device identity changed meanwhile."));
+        }
+        Ok(keys)
     }
 
     pub(crate) fn replace_revoked(
@@ -164,16 +177,8 @@ impl DeviceKeys {
         user_id: &str,
         expected_device: &str,
     ) -> Result<Self> {
-        let label = format!("{}.device", Self::account(user_id)?);
-        let payload = store
-            .load(&label)?
-            .ok_or_else(|| invalid("The removed local device identity is missing."))?;
-        let previous = Self::decode(&payload)?;
-        if previous.device_id != expected_device {
-            return Err(invalid(
-                "The local device identity changed during reapproval.",
-            ));
-        }
+        let label = Self::label(user_id)?;
+        Self::stored(store, &label, expected_device)?;
         let next = Self::generate()?;
         store.store(&label, &next.encode()?)?;
         Ok(next)
@@ -185,16 +190,8 @@ impl DeviceKeys {
         expected_device: &str,
         recovery: Option<(String, ProjectKeyPair)>,
     ) -> Result<Self> {
-        let label = format!("{}.device", Self::account(user_id)?);
-        let payload = store
-            .load(&label)?
-            .ok_or_else(|| invalid("The local device identity is missing."))?;
-        let mut keys = Self::decode(&payload)?;
-        if keys.device_id != expected_device {
-            return Err(invalid(
-                "The local device identity changed during recovery.",
-            ));
-        }
+        let label = Self::label(user_id)?;
+        let mut keys = Self::stored(store, &label, expected_device)?;
         keys.recovery = recovery;
         store.store(&label, &keys.encode()?)?;
         Ok(keys)

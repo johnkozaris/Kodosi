@@ -301,7 +301,7 @@ impl<'a> BrowserCommand<'a> {
             return Ok(None);
         }
         if self.name == "skills" {
-            return Ok(Some((crate::agents::CANVAS_SKILL.to_owned(), 0)));
+            return Ok(Some((crate::skills::CANVAS.to_owned(), 0)));
         }
         let binary = binary();
         if let Some(problem) = missing(&binary) {

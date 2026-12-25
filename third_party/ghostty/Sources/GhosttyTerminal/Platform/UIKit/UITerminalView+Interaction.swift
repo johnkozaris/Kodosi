@@ -42,7 +42,7 @@ extension UITerminalView: UIGestureRecognizerDelegate, @preconcurrency UIEditMen
         stopMomentumScrolling()
         let point = gesture.location(in: self)
         if let surface, !surface.isMouseCaptured, let link = link(at: point, on: surface) {
-            (delegate as? any TerminalSurfaceOpenURLDelegate)?.terminalDidRequestOpenURL(link, kind: .unknown)
+            delegate?.terminalDidRequestOpenURL(link, kind: .unknown)
             return
         }
         if let surface, surface.hasSelection(), !surface.isMouseCaptured {

@@ -63,7 +63,7 @@ test('Copilot reopens only a matching picture from the current conversation', as
   const restore = async (session, rows) =>
     restoredHistory(rows, [], await pictureJournal(session, 'new', rows, []))
   const session = { workspacePath: folder, sessionId: path.basename(folder) }
-  const bytes = await readFile(new URL('../src/terminal/fixtures/screenshot.png', import.meta.url))
+  const bytes = await readFile(new URL('../src/files/fixtures/screenshot.png', import.meta.url))
   const digest = createHash('sha256').update(bytes).digest('hex')
   const picture = 'picture-' + digest.slice(0, 16) + '.png'
   const asset = { type: 'session.binary_asset', data: { assetId: digest, data: bytes.toString('base64') } }

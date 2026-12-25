@@ -20,7 +20,6 @@ pub use questions::*;
 pub use steps::*;
 pub(crate) use transcript::transcript;
 
-pub const CHAT_PIPE: &str = "chat";
 pub const MOST_MESSAGE_ID: usize = 64;
 pub(crate) const MOST_MESSAGE: usize = 64 * 1024;
 

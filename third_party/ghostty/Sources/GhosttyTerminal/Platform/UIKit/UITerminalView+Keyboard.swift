@@ -147,10 +147,6 @@ extension UITerminalView {
             text: text,
             unshiftedCodepoint: unmodifiedCharacters?.unicodeScalars.first?.value ?? 0
         )
-        TerminalDebugLog.log(
-            .input,
-            "uikit key down usage=0x\(String(usage, radix: 16)) mods=0x\(String(modifiers.rawValue, radix: 16)) text=\(TerminalDebugLog.describe(text ?? ""))"
-        )
 
         if optionAsAlt
             || (modifiers.isDisjoint(with: [.ctrl, .super_]) && Self.textSystemKeys.contains(usage))

@@ -64,7 +64,7 @@ fn diff(text: &str) -> String {
 }
 
 fn style() -> &'static str {
-    let template = crate::agents::PAGE;
+    let template = crate::skills::PAGE;
     template
         .find("<style>")
         .zip(template.find("</style>"))

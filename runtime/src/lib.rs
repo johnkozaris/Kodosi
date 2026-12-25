@@ -40,9 +40,8 @@ mod config;
 mod deeds;
 pub mod desktop;
 pub mod diagnostics;
-#[cfg(feature = "host")]
-mod documents;
 pub mod dosi;
+pub mod files;
 #[cfg(feature = "host")]
 mod folders;
 #[cfg(feature = "host")]
@@ -56,12 +55,15 @@ mod names;
 pub(crate) mod network;
 mod notes;
 mod paths;
+pub mod pipe;
 pub(crate) mod projects;
 pub mod prose;
 pub mod protocol;
 pub mod provider;
 mod runtime;
 mod saver;
+#[cfg(feature = "host")]
+mod skills;
 pub mod speech;
 #[cfg(feature = "host")]
 pub mod stage;

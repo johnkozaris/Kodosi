@@ -1,13 +1,9 @@
 //! The canvas beside a session: what stands on it, and what people and agents ask of it.
 
-use std::sync::LazyLock;
-
-use base64::{
-    DecodeSliceError, Engine as _,
-    engine::{Simd, general_purpose::PAD},
-};
 use kodosi_protocol_derive::Checked;
 use serde::{Deserialize, Serialize};
+
+use crate::pipe::ENCODED_PART_BYTES;
 
 #[cfg(feature = "host")]
 mod host;
@@ -17,14 +13,8 @@ pub mod view;
 pub(crate) use host::*;
 
 pub const MOST_ITEMS: usize = 20;
-pub const MOST_FILE_BYTES: u64 = 32 * 1024 * 1024;
-pub const PART_BYTES: usize = 256 * 1024;
-pub(crate) const ENCODED_PART_BYTES: usize = PART_BYTES.div_ceil(3) * 4;
-pub(crate) static BASE64: LazyLock<Simd> = LazyLock::new(|| Simd::standard(PAD));
-pub(crate) const BROWSER_PIPE: &str = "browser";
-pub(crate) const SCREEN_PIPE: &str = "screen";
-pub(crate) const PIPE_QUEUE: usize = 64;
-pub(crate) const MOST_PIPE_FRAME: usize = 64 * 1024 * 1024;
+/// What a person can send can also be shown.
+pub const MOST_FILE_BYTES: u64 = crate::files::MOST_FILE_BYTES as u64;
 pub const MOST_PATHS: usize = MOST_ITEMS;
 pub const MOST_ARGUMENTS: usize = 512;
 const MOST_TABS: usize = 10;
@@ -36,24 +26,6 @@ const MOST_NAME: usize = 512;
 const MOST_PROBLEM: usize = 1024;
 const MOST_SIDE: u32 = 4096;
 const MOST_TEXT: usize = 1024 * 1024;
-
-pub(crate) fn append_part(
-    data: &str,
-    bytes: &mut Vec<u8>,
-    limit: usize,
-) -> Result<(), DecodeSliceError> {
-    let start = bytes.len();
-    if data.len() > ENCODED_PART_BYTES || start > limit {
-        return Err(DecodeSliceError::OutputSliceTooSmall);
-    }
-    let space = base64::decoded_len_estimate(data.len())
-        .min(PART_BYTES)
-        .min(limit - start);
-    bytes.resize(start + space, 0);
-    let decoded = BASE64.decode_slice(data, &mut bytes[start..]);
-    bytes.truncate(start + decoded.as_ref().copied().unwrap_or_default());
-    decoded.map(|_| ())
-}
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type, Checked)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -148,12 +120,6 @@ impl DocumentView {
             Self::Text => "text",
         }
     }
-}
-
-#[derive(Debug)]
-pub struct PipeEnds {
-    pub sender: tokio::sync::mpsc::Sender<Vec<u8>>,
-    pub receiver: tokio::sync::mpsc::Receiver<Vec<u8>>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type, Checked)]

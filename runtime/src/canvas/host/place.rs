@@ -143,7 +143,7 @@ impl Actor {
                 }
             }
             HostRequest::Disconnected { connection_id } => self.viewers.disconnect(connection_id),
-            HostRequest::Document {
+            HostRequest::Pipe {
                 connection_id,
                 key,
                 name,
