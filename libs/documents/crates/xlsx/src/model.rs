@@ -177,8 +177,18 @@ pub struct Model {
     pub(crate) looks: Vec<Look>,
     pub(crate) names: Vec<DefinedName>,
     pub(crate) tables: Vec<Table>,
+    pub(crate) moves: Vec<Move>,
     pub(crate) last_number: u32,
     pub(crate) dates_from_1904: bool,
+}
+
+/// Lines of a sheet that came or went, with the names and tables of the workbook before that.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Move {
+    pub(crate) sheet: String,
+    pub(crate) shift: Shift,
+    pub(crate) names: Vec<DefinedName>,
+    pub(crate) tables: Vec<Table>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -74,7 +74,8 @@ export type Change =
       rows?: Record<string, boolean>;
       columns?: Record<string, boolean>;
     }
-  | ({ kind: "freeze"; sheet: string } & Frozen);
+  | ({ kind: "freeze"; sheet: string } & Frozen)
+  | { kind: "workbook"; order?: number[]; tables?: Table[] };
 
 export type Bounds = [number, number, number, number];
 export type Merge = Bounds;
@@ -228,7 +229,7 @@ export class SheetFitting {
         this.held.delete(change.sheet);
         return change;
       default:
-        return this.held.has(change.sheet) ? change : this.gone(change);
+        return !("sheet" in change) || this.held.has(change.sheet) ? change : this.gone(change);
     }
   }
 

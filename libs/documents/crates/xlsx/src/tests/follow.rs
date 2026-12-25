@@ -419,6 +419,55 @@ fn every_formula_follows_the_new_name_of_a_column_and_a_deleted_one_is_gone() {
     assert_eq!(formula(&read(&back), "Data", "A6"), total);
 }
 
+/// What the page sends when someone takes a deletion back: the line, and what stood in it.
+fn taken_back(kind: &str, at: u32, before: &Model) -> Vec<Json> {
+    let cells = before.named("Data").unwrap().cells.iter();
+    let cells = cells
+        .filter(|((row, column), _)| *(if kind == "rows" { row } else { column }) == at)
+        .map(|((row, column), cell)| put("1", *row, *column, json!(cell.value)));
+    let mut edits = vec![change(kind, "1", json!({ "at": at, "count": 1 }))];
+    edits.extend(cells);
+    edits
+}
+
+#[test]
+fn a_deleted_line_that_comes_back_gives_tables_and_names_what_they_had() {
+    let names = r#"</sheets><definedNames><definedName name="Plain">Data!$C$3:$C$4</definedName><definedName name="Rate">Data!$C$4</definedName></definedNames>"#;
+    let file = rich_book();
+    let workbook = part(&file, WORKBOOK).replace("</sheets>", names);
+    // The last line of the table is one of its amounts, or their total.
+    let totals = COLUMNS.replace(r#"totalsRowShown="0""#, r#"totalsRowCount="1""#);
+    for table in [COLUMNS, &totals] {
+        let file = with(&file, &[(WORKBOOK, &workbook), (TABLE, table)]);
+        let before = read(&file);
+        for (kind, at) in [("rows", 1), ("rows", 3), ("columns", 1), ("columns", 3)] {
+            for is_saved in [false, true] {
+                let mut open = Open::<Xlsx>::new(&file);
+                open.edit(change(kind, "1", json!({ "at": at, "count": -1 })));
+                let disk = if is_saved {
+                    open.save(&file)
+                } else {
+                    file.clone()
+                };
+                for edit in taken_back(kind, at, &before) {
+                    open.edit(edit);
+                }
+                let back = open.save(&disk);
+                let parts = changed_parts(&disk, &back);
+                let now = read(&back);
+                let case = format!("{kind} {at}, saved: {is_saved}");
+                assert_eq!(now.names, before.names, "{case}");
+                assert_eq!(now.tables, before.tables, "{case}");
+                // The chart, the notes and the rules did not hear of it.
+                if !is_saved {
+                    assert!(parts.iter().all(|name| name == SHEET), "{case}: {parts:?}");
+                    changed(&file, &back, SHEET, &[]);
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn an_order_of_calculation_names_no_cell_without_a_formula() {
     let file = rich_book();

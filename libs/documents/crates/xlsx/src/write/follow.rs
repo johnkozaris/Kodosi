@@ -136,7 +136,11 @@ impl<'a> Moves<'a> {
         };
         self.edited.insert(tab.number);
         if let Some((_, shift)) = change.shift() {
-            self.lines.push((tab, shift));
+            let is_back =
+                |last: &mut (&Tab, Shift)| last.0.number == tab.number && last.1 == shift.back();
+            if self.lines.pop_if(is_back).is_none() {
+                self.lines.push((tab, shift));
+            }
         }
     }
 
