@@ -26,7 +26,7 @@ use super::{
 use crate::{
     agents::AgentSettings,
     chat::{
-        facts::{ChatContext, ChatControl, ChatFacts, ChatMode, ChatNow},
+        facts::{ChatCommand, ChatContext, ChatControl, ChatFacts, ChatMode, ChatNow},
         items::{ChatBody, ChatNote, ChatPerson, TurnEnd},
         questions::AskBody,
         steps::{ChatChild, ToolDetail, ToolKind, ToolState},
@@ -42,6 +42,58 @@ pub(super) use tools::{has_pictures, take_pictures};
 
 pub(super) const DELEGATION: &str = "collabAgentToolCall";
 const IMPLEMENT: &str = "Implement the plan.";
+/// The commands that only the terminal of Codex has, by its own list of 0.180.0. Its server does not
+/// tell of them.
+const IN_TERMINAL: [&str; 48] = [
+    "agents",
+    "app",
+    "approve",
+    "archive",
+    "cd",
+    "clear",
+    "config",
+    "copy",
+    "daemon",
+    "daybreak",
+    "delete",
+    "diff",
+    "exit",
+    "experimental",
+    "export",
+    "feedback",
+    "fork",
+    "hooks",
+    "ide",
+    "import",
+    "init",
+    "keymap",
+    "logout",
+    "mcp",
+    "memories",
+    "mention",
+    "new",
+    "persistent",
+    "pets",
+    "plugins",
+    "presets",
+    "ps",
+    "pwd",
+    "raw",
+    "rc",
+    "recap",
+    "resume",
+    "side",
+    "status",
+    "statusline",
+    "stop",
+    "subagents",
+    "theme",
+    "title",
+    "tui",
+    "vim",
+    "voice",
+    "warnings",
+];
 
 #[derive(Default)]
 pub(super) struct Codex {
@@ -182,19 +234,21 @@ impl Codex {
             ..ChatFacts::default()
         };
         chat.greeted(true, facts);
-        let mut model = native_command("model");
-        model.opens = Some(ChatControl::Model);
-        let mut review = native_command("review");
-        review.hint = "[--uncommitted | --base main | --commit <sha>]".to_owned();
-        chat.set_commands([
-            native_command("compact"),
-            native_command("plan"),
-            native_command("rename"),
-            review,
-            model,
-            native_command("goal"),
-            native_command("skills"),
-        ]);
+        let own = ["compact", "plan", "rename", "goal", "skills"].map(native_command);
+        let review = ChatCommand {
+            hint: "[--uncommitted | --base main | --commit <sha>]".to_owned(),
+            ..native_command("review")
+        };
+        let settings = ["model", "fast", "permissions"].map(|name| ChatCommand {
+            opens: Some(ChatControl::Model),
+            ..native_command(name)
+        });
+        let in_terminal = IN_TERMINAL.map(|name| ChatCommand {
+            terminal: true,
+            ..native_command(name)
+        });
+        let commands = own.into_iter().chain([review]).chain(settings);
+        chat.set_commands(commands.chain(in_terminal));
         self.calls
             .ask("collaborationMode/list", json!({}), |codex, _, _, modes| {
                 let mut modes = modes.into_iter().flat_map(|modes| list(modes, "data"));
