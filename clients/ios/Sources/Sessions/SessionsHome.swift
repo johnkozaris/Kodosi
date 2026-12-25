@@ -289,9 +289,20 @@ struct NothingMatches: View {
     }
 }
 
+/// In a list the system sets an icon and its words apart, as in its own rows. In a card and its keys they stand together.
+private struct CardLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 8) {
+            configuration.icon
+            configuration.title
+        }
+    }
+}
+
 extension View {
     func cardRow(top: CGFloat = 5, bottom: CGFloat = 5, indent: CGFloat = 0) -> some View {
-        listRowInsets(EdgeInsets(top: top, leading: 16 + indent, bottom: bottom, trailing: 16))
+        labelStyle(CardLabelStyle())
+            .listRowInsets(EdgeInsets(top: top, leading: 16 + indent, bottom: bottom, trailing: 16))
             .listRowSeparator(.hidden)
             .listRowBackground(Color.clear)
     }

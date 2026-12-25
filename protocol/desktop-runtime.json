@@ -1150,7 +1150,8 @@
         "chat": {"conversation":"string","sessionId":"string"},
         "dosi": {},
         "launcher": {},
-        "project": {"projectId":"string"}
+        "project": {"projectId":"string"},
+        "terminal": {"sessionId":"string"}
       }
     },
     "Effect": "'unchanged' | 'sent' | 'verified' | 'not_observed'",

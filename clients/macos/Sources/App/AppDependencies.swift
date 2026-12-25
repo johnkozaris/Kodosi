@@ -211,7 +211,7 @@ final class AppDependencies: AppCore {
     override var showsSignIn: Bool { signInPresented }
 
     override func dispatch(_ event: RuntimeEvent) throws {
-        guard !receiveAsked(event) else { return }
+        guard try !receiveOwn(event) else { return }
         let conversation = dosi.snapshot?.conversation?.id
         try super.dispatch(event)
         try follow(event, conversation: conversation)

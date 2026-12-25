@@ -29,51 +29,58 @@ pub(in crate::runtime) struct Key {
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 enum Place {
-    Chat(Chat),
+    Chat {
+        #[serde(flatten)]
+        session: Session,
+        conversation: String,
+    },
+    Terminal(Session),
     Project(String),
     Dosi,
     Launcher,
 }
 
+/// The session in which the words stand, and whose computer it runs on.
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
-struct Chat {
-    session: String,
+struct Session {
+    #[serde(rename = "session")]
+    id: String,
     kind: SessionKind,
     owner: Option<String>,
     host: Option<String>,
-    conversation: String,
 }
 
 impl Key {
-    fn chat(&self) -> Option<&Chat> {
+    const fn session(&self) -> Option<&Session> {
         match &self.place {
-            Place::Chat(chat) => Some(chat),
-            _ => None,
+            Place::Chat { session, .. } | Place::Terminal(session) => Some(session),
+            Place::Project(_) | Place::Dosi | Place::Launcher => None,
         }
     }
 
-    fn chat_mut(&mut self) -> Option<&mut Chat> {
+    const fn session_mut(&mut self) -> Option<&mut Session> {
         match &mut self.place {
-            Place::Chat(chat) => Some(chat),
-            _ => None,
+            Place::Chat { session, .. } | Place::Terminal(session) => Some(session),
+            Place::Project(_) | Place::Dosi | Place::Launcher => None,
         }
     }
 
-    /// The session of this chat after its computer started again.
+    /// The session of these words after its computer started again.
     fn continued<'a>(&self, user: Option<&str>, entry: &'a SessionEntry) -> Option<&'a str> {
-        let chat = self.chat()?;
-        let (owner, host) = (chat.owner.as_deref(), chat.host.as_deref());
+        let session = self.session()?;
+        let (owner, host) = (session.owner.as_deref(), session.host.as_deref());
         let same = self.account == user.unwrap_or_default()
-            && chat.kind == entry.kind
-            && continues(entry, &chat.session, owner, host);
+            && session.kind == entry.kind
+            && continues(entry, &session.id, owner, host);
         same.then_some(&entry.id)
     }
 
+    /// A conversation has a name of its own, also in another session. A terminal has none.
     fn has_conversation_of(&self, other: &Self) -> bool {
         let named = |key: &Self| {
             let mut key = key.clone();
-            key.chat_mut()?.session.clear();
-            Some(key)
+            key.session_mut()?.id.clear();
+            matches!(key.place, Place::Chat { .. }).then_some(key)
         };
         named(self).is_some_and(|key| Some(key) == named(other))
     }
@@ -87,7 +94,13 @@ impl Runtime {
                 DraftPlace::Chat {
                     session_id,
                     conversation,
-                } => Place::Chat(self.chat_place(session_id, conversation)?),
+                } => Place::Chat {
+                    session: self.drafted_in(session_id)?,
+                    conversation: conversation.clone(),
+                },
+                DraftPlace::Terminal { session_id } => {
+                    Place::Terminal(self.drafted_in(session_id)?)
+                }
                 DraftPlace::Project { project_id } => Place::Project(project_id.clone()),
                 DraftPlace::Dosi => Place::Dosi,
                 DraftPlace::Launcher => Place::Launcher,
@@ -95,7 +108,7 @@ impl Runtime {
         })
     }
 
-    fn chat_place(&self, session: &str, conversation: &str) -> Result<Chat> {
+    fn drafted_in(&self, session: &str) -> Result<Session> {
         let entry = self
             .session_entries()
             .find(|entry| {
@@ -108,12 +121,11 @@ impl Runtime {
         if remote && (entry.owner_user_id.is_none() || entry.host_device_id.is_none()) {
             return Err(Error::Stale);
         }
-        Ok(Chat {
-            session: entry.id,
+        Ok(Session {
+            id: entry.id,
             kind: entry.kind,
             owner: entry.owner_user_id.filter(|_| remote),
             host: entry.host_device_id.filter(|_| remote),
-            conversation: conversation.to_owned(),
         })
     }
 
@@ -266,9 +278,9 @@ impl Drafts {
         for entry in entries.iter().filter(|entry| entry.restored_from.is_some()) {
             for saved in &mut self.entries {
                 if let Some(next) = saved.key.continued(user, entry)
-                    && let Some(chat) = saved.key.chat_mut()
+                    && let Some(session) = saved.key.session_mut()
                 {
-                    next.clone_into(&mut chat.session);
+                    next.clone_into(&mut session.id);
                     changed = true;
                 }
             }
@@ -285,8 +297,8 @@ impl Drafts {
             return;
         }
         let left = self.entries.iter_mut().rev().find(|saved| {
-            let gone = |chat: &Chat| !listed.contains(&chat.session);
-            saved.key.has_conversation_of(key) && saved.key.chat().is_some_and(gone)
+            let gone = |session: &Session| !listed.contains(&session.id);
+            saved.key.has_conversation_of(key) && saved.key.session().is_some_and(gone)
         });
         if let Some(saved) = left {
             saved.key.clone_from(key);
@@ -296,9 +308,9 @@ impl Drafts {
 
     pub(in crate::runtime) fn forget(&mut self, session: &str) {
         let before = self.entries.len();
-        let of_it = |chat: &Chat| chat.session == session;
+        let of_it = |of: &Session| of.id == session;
         self.entries
-            .retain(|saved| !saved.key.chat().is_some_and(of_it));
+            .retain(|saved| !saved.key.session().is_some_and(of_it));
         if before != self.entries.len() {
             self.save();
         }
@@ -433,5 +445,33 @@ mod tests {
         assert_eq!(unsent(&mut runtime, "elsewhere", "one"), none);
         assert_eq!(unsent(&mut runtime, "studio", "two"), none);
         assert_eq!(unsent(&mut runtime, "studio", "one"), draft);
+    }
+
+    #[tokio::test]
+    async fn words_under_a_terminal_follow_its_session_and_go_to_no_other() {
+        let (mut runtime, root) = registry_fixture();
+        let [id, other, next] = [Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7()];
+        let place = |session: Uuid| DraftPlace::Terminal {
+            session_id: session.to_string(),
+        };
+        let draft = ChatDraft {
+            text: "a long answer".into(),
+            literal: false,
+            quote: None,
+        };
+        list(&mut runtime, id, None);
+        let key = runtime.draft_key(&place(id)).unwrap();
+        runtime.drafts.put(key, &draft);
+        runtime.drafts.saved().await;
+        runtime.drafts = Drafts::load(&root.path().join("core"));
+        list(&mut runtime, other, None);
+        runtime.remotes.forget(id);
+        let none = ChatDraft::default();
+        assert_eq!(runtime.unsent(&place(other)).unwrap(), none);
+        let restart = list(&mut runtime, next, Some(id));
+        runtime.drafts.follow(None, &[restart]);
+        assert_eq!(runtime.unsent(&place(next)).unwrap(), draft);
+        runtime.drafts.forget(&next.to_string());
+        assert_eq!(runtime.unsent(&place(next)).unwrap(), none);
     }
 }

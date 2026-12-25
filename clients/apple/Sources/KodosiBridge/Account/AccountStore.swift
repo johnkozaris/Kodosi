@@ -98,9 +98,8 @@ public final class AccountStore {
     }
 
     public func receiveConnection(_ event: RuntimeEvent) throws {
-        if event.type == "connection.state" {
-            online = try event.value("online", as: Bool.self)
-        }
+        guard event.type == "connection.state" else { throw UntakenEvent() }
+        online = try event.value("online", as: Bool.self)
     }
 
     public func retryConnection() {
@@ -142,10 +141,9 @@ public final class AccountStore {
     }
 
     public func receiveAccount(_ event: RuntimeEvent) throws {
-        if event.type == "account.state" {
-            state = try event.decoded()
-            heard = true
-        }
+        guard event.type == "account.state" else { throw UntakenEvent() }
+        state = try event.decoded()
+        heard = true
     }
 
     public func receiveDevices(_ event: RuntimeEvent) throws {
@@ -163,7 +161,7 @@ public final class AccountStore {
                 offer = event.string("message").map(Offer.failed) ?? .ended
             }
         default:
-            break
+            throw UntakenEvent()
         }
     }
 
