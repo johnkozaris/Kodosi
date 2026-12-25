@@ -91,6 +91,7 @@ public struct ProjectConversation: View {
             .frame(maxWidth: 760)
             .frame(maxWidth: .infinity)
         }
+        .showsMessageWords()
         .followsEnd($state.followsLatest, position: $position) { restoringEarlier = false }
         .scrollDismissesKeyboard(.interactively)
         .onChange(of: messages.last?.id) { _, _ in

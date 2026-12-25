@@ -97,7 +97,7 @@ final class SelectedWords {
         func updateNSView(_: NSScrollView, context _: Context) {}
     }
 #else
-    public struct SelectableTextSheet: View {
+    struct SelectableTextSheet: View {
         @Environment(\.dismiss) private var dismiss
         @Environment(\.chatCanvas) private var canvas
         @Environment(\.openURL) private var openURL
@@ -106,12 +106,7 @@ final class SelectedWords {
         let quote: ((String) -> Void)?
         @State private var selection = SelectedWords()
 
-        public init(text: String, quote: ((String) -> Void)? = nil) {
-            self.text = text
-            self.quote = quote
-        }
-
-        public var body: some View {
+        var body: some View {
             SelectableText(text: text, selection: selection, open: open)
                 .padding(.horizontal, 16)
                 .sheetPage(Text("Select text", bundle: .module), detents: [.medium, .large], leave: .close("text.select.done")) {
