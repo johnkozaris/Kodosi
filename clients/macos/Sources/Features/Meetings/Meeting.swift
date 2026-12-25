@@ -137,7 +137,7 @@ extension AppDependencies {
             }
             startMeeting(source, target: target, notes: notes)
             guard listener.busy else {
-                return failure(listener.downloadError?.message ?? String(localized: "This session is no longer available."))
+                return failure(listener.models.failure?.message ?? String(localized: "This session is no longer available."))
             }
             if !inFront { windows.askAttention() }
         case .stop:
