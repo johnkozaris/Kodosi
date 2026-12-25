@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 
 use super::{Copilot, Helper, MOST_REQUESTS, tools::change};
 use crate::chat::{
+    facts::ChatMode,
     host::{
         MOST_TEXT,
         agent::{list, text},
@@ -38,6 +39,32 @@ fn plan_choice(action: &str) -> Option<PlanChoice> {
         "autopilot" => Some(PlanChoice::Alone),
         "autopilot_fleet" => Some(PlanChoice::Helpers),
         "exit_only" => Some(PlanChoice::Leave),
+        _ => None,
+    }
+}
+
+/// What the person can allow for the whole session, if Copilot offers it: what they see of it, and what
+/// Copilot hears.
+fn for_session(request: &Value) -> Option<(AskAlways, Value)> {
+    if request["canOfferSessionApproval"] != true {
+        return None;
+    }
+    match text(request, "kind") {
+        "shell" => {
+            let commands = list(request, "commands")
+                .map(|command| text(command, "identifier"))
+                .filter(|id| !id.is_empty())
+                .collect::<Vec<_>>();
+            let rule = AskAlways::rule(commands.join(", "), true)?;
+            Some((rule, json!({"kind": "commands", "commandIdentifiers": commands})))
+        }
+        "write" => {
+            let edits = AskAlways::Mode {
+                mode: ChatMode::Edits,
+                session: true,
+            };
+            Some((edits, json!({"kind": "write"})))
+        }
         _ => None,
     }
 }
@@ -95,24 +122,16 @@ impl Copilot {
         if given.is_some() {
             tool.detail.clone_from(&given);
         }
-        let shell = text(request, "kind") == "shell";
-        let offered = shell && request["canOfferSessionApproval"] == true;
-        let commands = list(request, "commands")
-            .map(|command| text(command, "identifier"))
-            .filter(|id| offered && !id.is_empty())
-            .collect::<Vec<_>>();
-        let always = AskAlways::rule(commands.join(", "), true);
+        let (always, approval) = for_session(request).unzip();
         let mut yes = vec![(
             ChatAnswer::Allow,
             Reply::Hears(json!({"kind": "approve-once"})),
         )];
-        if always.is_some() {
-            let hears = json!({
-                "kind": "approve-for-session",
-                "approval": {"kind": "commands", "commandIdentifiers": commands},
-            });
-            yes.push((ChatAnswer::Always, Reply::Hears(hears)));
-        }
+        yes.extend(approval.map(|approval| {
+            let hears = json!({"kind": "approve-for-session", "approval": approval});
+            (ChatAnswer::Always, Reply::Hears(hears))
+        }));
+        let shell = text(request, "kind") == "shell";
         let command = request["fullCommandText"].as_str().filter(|_| shell);
         let Some(body) = AskBody::permission(tool, command, &request["args"], always, helper)
         else {

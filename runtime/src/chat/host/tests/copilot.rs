@@ -73,6 +73,17 @@ fn copilot_hears_only_what_a_person_allowed() {
         play.answer(&ChatAnswer::Allow),
         Some(json!({"kind":"approve-once"}))
     );
+    play.take(event(
+        "tool.execution_start",
+        json!({"toolCallId":"b","toolName":"edit","arguments":{"path":"notes.txt"}}),
+    ));
+    play.take(json!({"k":"ask","ask":"edits","request":{
+        "kind":"write","toolCallId":"b","fileName":"notes.txt","canOfferSessionApproval":true
+    }}));
+    assert_eq!(
+        play.answer(&ChatAnswer::Always),
+        Some(json!({"kind":"approve-for-session","approval":{"kind":"write"}}))
+    );
 
     for typed in ["/model gpt-6", "/permissions allow-all"] {
         assert!(
