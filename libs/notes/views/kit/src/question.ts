@@ -47,8 +47,8 @@ export class QuestionForm {
   private readonly send = button("word-key primary", say("Ask"));
   private readonly draft = button("word-key", say("Draft in chat"));
   private readonly hooks: QuestionHooks;
-  /** Whom the person asked last. */
-  private asked = "";
+  /** Whom the person asks. When that agent goes away, the words go to nobody else. */
+  private chosen = "";
   /** The words of the note, when there is ink and the field does not hold them. */
   private words = "";
   private ink: { readonly selected: boolean; on: boolean; png?: string } | undefined;
@@ -95,6 +95,7 @@ export class QuestionForm {
     this.sketch = false;
     this.busy = false;
     this.status.textContent = "";
+    if (!this.target) this.chosen = "";
     this.draw();
     if (reference) void this.load(reference);
   }
@@ -120,8 +121,7 @@ export class QuestionForm {
   }
 
   private get target(): Target | undefined {
-    const targets = this.hooks.targets();
-    return targets.find(({ id }) => id === this.asked) ?? targets[0];
+    return this.hooks.targets().find(({ id }) => id === this.chosen);
   }
 
   private get text(): string {
@@ -142,10 +142,12 @@ export class QuestionForm {
 
   /** Draws all that changes. The field stays as the person writes it. */
   draw(): void {
-    const { ink, target } = this;
-    const targets = this.hooks.targets().map((each) =>
-      pill(icon(each.session ? "terminal" : "dosi"), each.name, each === target, () => {
-        this.asked = each.id;
+    const { ink } = this;
+    const known = this.hooks.targets();
+    this.chosen ||= known[0]?.id ?? "";
+    const targets = known.map((each) =>
+      pill(icon(each.session ? "terminal" : "dosi"), each.name, each === this.target, () => {
+        this.chosen = each.id;
         this.draw();
       }),
     );

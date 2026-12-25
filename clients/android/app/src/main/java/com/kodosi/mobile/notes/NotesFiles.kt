@@ -23,9 +23,9 @@ internal class NotesFiles(private val context: Context) {
     /** Files for a page. One that is too large comes without its content, and the page says so. */
     suspend fun attachments(uris: List<Uri>): String = read(uris, ::attachment)
 
-    /** Files that each become a note. */
+    /** Files that each become a note. One that cannot be read comes without its text, and the page says so. */
     suspend fun notes(uris: List<Uri>): String = read(uris) { uri ->
-        content(uri, MOST_NOTE_BYTES)?.let { fields("name" to name(uri), "text" to it.decodeToString()) }
+        fields("name" to name(uri), "text" to content(uri, MOST_NOTE_BYTES)?.decodeToString())
     }
 
     /** The first picture on the clipboard, if there is one. */
@@ -56,8 +56,9 @@ internal class NotesFiles(private val context: Context) {
         )
     }
 
-    private fun content(uri: Uri, most: Int): ByteArray? =
+    private fun content(uri: Uri, most: Int): ByteArray? = runCatching {
         resolver.openInputStream(uri)?.use { it.readNBytes(most + 1) }?.takeIf { it.size <= most }
+    }.getOrNull()
 
     /** The page makes every picture this small, and a whole photo takes much memory on its way there. */
     private fun smaller(uri: Uri): ByteArray? = runCatching {

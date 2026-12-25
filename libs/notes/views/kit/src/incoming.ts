@@ -19,9 +19,10 @@ import { parseImportedMarkdown } from "./lines";
 import { blankPage } from "./list";
 import { isSketch, readSketch } from "./pencil";
 
+/** A note in Markdown. One without a text could not be read. */
 interface ImportedMarkdown {
   readonly name: string;
-  readonly text: string;
+  readonly text?: string | null | undefined;
 }
 
 /** What the app gives. A browser asks the person itself. */
@@ -266,23 +267,24 @@ export class Incoming {
 
   private async readNotes(files: readonly File[]): Promise<void> {
     const refusal = (name: string) => say("Could not import {name}", { name });
-    const docs: ImportedMarkdown[] = [];
-    for (const file of this.small(files, MOST_NOTES_BYTES, () => MOST_NOTE_BYTES, refusal)) {
-      try {
-        docs.push({ name: file.name, text: await file.text() });
-      } catch {
-        this.hooks.tell(refusal(file.name));
-      }
-    }
-    await this.import(docs);
+    const small = this.small(files, MOST_NOTES_BYTES, () => MOST_NOTE_BYTES, refusal);
+    const read = async (file: File) => ({
+      name: file.name,
+      text: await file.text().catch(() => undefined),
+    });
+    await this.import(await Promise.all(small.map(read)));
   }
 
   private async import(docs: readonly ImportedMarkdown[]): Promise<void> {
     const room = MOST_PAGES - this.book.pages.length;
     if (docs.length > room) this.hooks.tell(noRoom());
     const category = this.hooks.category();
-    const notes = docs.slice(0, room).map((doc) => {
-      const { title, body } = parseImportedMarkdown(doc.name, doc.text);
+    const notes = docs.slice(0, room).flatMap(({ name: file, text }) => {
+      if (typeof text !== "string") {
+        this.hooks.tell(say("Could not import {name}", { name: file }));
+        return [];
+      }
+      const { title, body } = parseImportedMarkdown(file, text);
       const name = [...title].slice(0, MOST_NAME_CHARS).join("");
       return { entry: blankPage({ name, category }), body };
     });

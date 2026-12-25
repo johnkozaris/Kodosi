@@ -12,9 +12,10 @@
             let localPath: String?
         }
 
+        /// The page says that it could not import one without a text.
         private struct Document: Encodable {
             let name: String
-            let text: String
+            let text: String?
         }
 
         private static let mostFiles = 20
@@ -54,13 +55,10 @@
         @concurrent
         private static func documents(_ urls: [URL]) async throws -> String {
             var budget = 2 * 1024 * 1024
-            var documents: [Document] = []
-            for url in urls {
-                let most = min(budget, 256 * 1024)
-                guard most > 0 else { break }
-                guard let data = read(url, most: most), let text = String(data: data, encoding: .utf8) else { continue }
-                budget -= data.count
-                documents.append(Document(name: url.lastPathComponent, text: text))
+            let documents = urls.map { url in
+                let data = read(url, most: min(budget, 256 * 1024))
+                budget -= data?.count ?? 0
+                return Document(name: url.lastPathComponent, text: data.flatMap { String(data: $0, encoding: .utf8) })
             }
             return try encoded(documents)
         }
