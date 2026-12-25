@@ -682,7 +682,7 @@ export function register(on) {
   })
 
   on('classic.StopFailure', async ($, e, next) => {
-    tell($, 'failure', { error: brief(e.error), details: brief(e.error_details) })
+    if (!e.agent_id) tell($, 'failure', { error: brief(e.error), details: brief(e.error_details) })
     return next(e)
   })
 
