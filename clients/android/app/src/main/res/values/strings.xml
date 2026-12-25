@@ -75,7 +75,7 @@
     <string name="storage_failed">Kodosi could not prepare its storage.</string>
     <string name="straight_connection">Straight connection</string>
     <string name="session_closed">The session closed.</string>
-    <string name="session_ended">This session has ended.</string>
+    <string name="session_unavailable">This session is no longer available.</string>
     <string name="terminal_input_too_large">That paste is too large, so Kodosi did not send it.</string>
     <string name="terminal_typing_interrupted">Typing paused</string>
     <string name="terminal_unsent_text">Unsent text</string>
@@ -753,7 +753,6 @@
     <string name="share_answer_first">Answer the request in the session first.</string>
     <string name="share_add_message">Add a message</string>
     <string name="choose_computer">Choose a computer</string>
-    <string name="share_session_unavailable">This session is no longer available.</string>
     <plurals name="share_items_count">
         <item quantity="one">%d file</item>
         <item quantity="other">%d files</item>

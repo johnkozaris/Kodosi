@@ -18,7 +18,7 @@ struct ProjectMessageRow: View {
     #if os(macOS)
         @State private var hovered = false
     #else
-        @State private var selecting = false
+        @Environment(\.messageWords) private var messageWords
     #endif
 
     private var date: Date? {
@@ -82,7 +82,6 @@ struct ProjectMessageRow: View {
             }
         }
         .sensoryFeedback(.success, trigger: madeTasks)
-        .sheet(isPresented: $selecting) { SelectableTextSheet(text: message.text) }
         #endif
         .accessibilityIdentifier("project.message.\(AccessibilityIdentifier.token(message.id))")
         .confirmationDialog("Delete this message?", isPresented: $confirmingDelete, titleVisibility: .visible) {
@@ -246,7 +245,7 @@ struct ProjectMessageRow: View {
         @ContentBuilder
         private var menu: some View {
             Button { Pasteboard.copy(message.text) } label: { Label("Copy", icon: .copy) }
-            Button { selecting = true } label: { Label("Select text", icon: .focus) }
+            Button { messageWords?.show(message.text, links: openURL) } label: { Label("Select text", icon: .focus) }
             Button(action: makeTask) { Label("Make a task", icon: .tasks) }
             if let terminal {
                 Button { open(terminal) } label: { Label("Open \(terminal.name)", icon: .terminal) }

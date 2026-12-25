@@ -67,7 +67,7 @@ struct SessionDetailsView: View {
                         .accessibilityIdentifier("panel.sessionDetails.leave")
                 }
             } else {
-                Text("This session has ended.").appTextStyle(.body).foregroundStyle(theme.colors.inkMuted)
+                Text("This session is no longer available.").appTextStyle(.body).foregroundStyle(theme.colors.inkMuted)
             }
             if let failure = attempt.failure {
                 ErrorNote(message: failure)

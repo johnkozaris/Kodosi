@@ -67,7 +67,7 @@
     <string name="storage_failed">Kodosi가 저장 공간을 준비하지 못했어요.</string>
     <string name="straight_connection">직접 연결</string>
     <string name="session_closed">세션이 닫혔어요.</string>
-    <string name="session_ended">이 세션은 끝났어요.</string>
+    <string name="session_unavailable">이 세션은 더 이상 사용할 수 없어요.</string>
     <string name="terminal_input_too_large">붙여넣은 내용이 너무 커서 Kodosi가 보내지 않았어요.</string>
     <string name="terminal_typing_interrupted">입력 일시 중지</string>
     <string name="terminal_unsent_text">보내지 않은 텍스트</string>
@@ -727,7 +727,6 @@
     <string name="share_answer_first">먼저 세션에서 요청에 답하세요.</string>
     <string name="share_add_message">메시지 추가</string>
     <string name="choose_computer">컴퓨터 선택</string>
-    <string name="share_session_unavailable">이 세션은 더 이상 사용할 수 없어요.</string>
     <plurals name="share_items_count">
         <item quantity="other">파일 %d개</item>
     </plurals>

@@ -8,6 +8,7 @@ extension EnvironmentValues {
     @Entry var measuresProseBlocks = false
     @Entry var messageMenu = false
     @Entry var messageBox: any MessageBox?
+    @Entry public var messageWords: MessageWords?
 }
 
 /// The message box beside a conversation, which also takes words from its messages.
@@ -66,21 +67,40 @@ extension DosiStore: MessageBox {
 }
 
 /// The words of a message that a person looks at to copy or quote some of them.
-private struct MessageSelection: Identifiable {
-    let id = UUID()
-    let draft: MessageDraft?
+@MainActor
+@Observable
+public final class MessageWords {
+    fileprivate struct Shown: Identifiable {
+        let id = UUID()
+        let text: String
+        /// How the message opens its links. It can be from another computer.
+        let links: OpenURLAction
+        let draft: MessageDraft?
+    }
+
+    fileprivate var shown: Shown?
+
+    public func show(_ text: String, links: OpenURLAction) {
+        show(text, links: links, for: nil)
+    }
+
+    fileprivate func show(_ text: String, links: OpenURLAction, for draft: MessageDraft?) {
+        shown = Shown(text: text, links: links, draft: draft)
+    }
 }
 
-private struct SelectsWords: ViewModifier {
+/// Their sheet belongs to the page: a row goes away when the conversation moves on, and would take the sheet with it.
+private struct ShowsMessageWords: ViewModifier {
     @Environment(\.messageBox) private var box
-    let text: String
-    @Binding var selection: MessageSelection?
+    @State private var words = MessageWords()
 
     func body(content: Content) -> some View {
-        content.sheet(item: $selection) { selection in
-            let draft = selection.draft?.id == box?.conversation ? selection.draft : nil
-            SelectableTextSheet(text: text, quote: draft?.quote)
-        }
+        content
+            .environment(\.messageWords, words)
+            .sheet(item: $words.shown) { shown in
+                let draft = shown.draft?.id == box?.conversation ? shown.draft : nil
+                SelectableTextSheet(text: shown.text, quote: draft?.quote).environment(\.openURL, shown.links)
+            }
     }
 }
 
@@ -91,6 +111,11 @@ extension View {
 }
 
 public extension View {
+    /// On a page with messages, inside of its message box.
+    func showsMessageWords() -> some View {
+        modifier(ShowsMessageWords())
+    }
+
     /// What a person can do with the text of a message. `find` looks for words in the whole conversation.
     func copiesMessage(
         _ text: String?, beside: Bool = false, find: (() -> Void)? = nil,
@@ -115,11 +140,12 @@ private struct MessageTextSelection: ViewModifier {
 private struct MessageCopy: ViewModifier {
     @Environment(\.theme) private var theme
     @Environment(\.messageBox) private var box
+    @Environment(\.messageWords) private var words
+    @Environment(\.openURL) private var openURL
     let text: String?
     let beside: Bool
     let find: (() -> Void)?
     let preview: AnyShape
-    @State private var selection: MessageSelection?
     #if os(macOS)
         @State private var hovered = false
         private static let room: CGFloat = 28
@@ -130,7 +156,6 @@ private struct MessageCopy: ViewModifier {
             .contextMenu {
                 if let text { menu(text) }
             }
-            .modifier(SelectsWords(text: text ?? "", selection: $selection))
             .accessibilityActions {
                 if let text { key("Copy", .copy) { Pasteboard.copy(text) } }
             }
@@ -165,10 +190,10 @@ private struct MessageCopy: ViewModifier {
         key("Copy", .copy) { Pasteboard.copy(text) }
         #if os(macOS)
             if draft != nil {
-                key("Quote selection", .quote) { selection = MessageSelection(draft: draft) }
+                key("Quote selection", .quote) { words?.show(text, links: openURL, for: draft) }
             }
         #else
-            key("Select text", .focus) { selection = MessageSelection(draft: draft) }
+            key("Select text", .focus) { words?.show(text, links: openURL, for: draft) }
         #endif
         if let draft {
             key("Add to draft", .textAppend) { draft.write(text) }
@@ -198,10 +223,11 @@ private struct MessageCopy: ViewModifier {
 
 struct MessageKeys: View {
     @Environment(\.messageBox) private var box
+    @Environment(\.messageWords) private var words
+    @Environment(\.openURL) private var openURL
     let text: String
     let row: String
     var scope = "chat"
-    @State private var selection: MessageSelection?
     #if os(iOS)
         private static let size: CGFloat = 30
     #else
@@ -213,7 +239,7 @@ struct MessageKeys: View {
             CopyKey(text: text, identifier: "\(scope).message.copy.\(row)", size: Self.size)
             if let draft = box?.messageDraft {
                 IconButton(title: "Quote selection", bundle: .module, symbol: .quote, identifier: "\(scope).message.quote.\(row)", size: Self.size) {
-                    selection = MessageSelection(draft: draft)
+                    words?.show(text, links: openURL, for: draft)
                 }
             }
             let reading = MessageReader.shared.reading == text
@@ -229,7 +255,6 @@ struct MessageKeys: View {
             }
         }
         .padding(.leading, -Self.size * 0.28)
-        .modifier(SelectsWords(text: text, selection: $selection))
     }
 }
 
@@ -325,7 +350,9 @@ private struct FollowsEnd: ViewModifier {
                 let visible = max(0, new.containerSize.height - new.contentInsets.top - new.contentInsets.bottom)
                 let end = max(0, new.contentSize.height - visible)
                 let offset = new.contentOffset.y + new.contentInsets.top
-                place.top = offset
+                #if os(macOS)
+                    place.top = offset
+                #endif
                 let fits = visible > 0 && new.contentSize.height <= visible
                 let nearEnd = fits || offset >= end - 40
                 if let atEnd { endUpdate.set(nearEnd, on: atEnd) }

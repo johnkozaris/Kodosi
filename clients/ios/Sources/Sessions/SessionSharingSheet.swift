@@ -10,53 +10,51 @@ struct SessionSharingSheet: View {
     @State private var addingFriend = false
 
     var body: some View {
+        let session = model.sessions.session(sessionId)
         Group {
-            if let session = model.sessions.session(sessionId) {
-                content(session)
+            if let session, session.isOwner {
+                SessionSharingEditor(session, current: model.sessions.session, projects: model.projects, people: model.people,
+                                     addFriend: { addingFriend = true }, dismiss: { dismiss() }) { about(session) }
+            } else if let session {
+                ScrollView {
+                    about(session).padding(20).frame(maxWidth: 640, alignment: .leading).frame(maxWidth: .infinity)
+                }
             } else {
-                SessionStateCard(symbol: .boltOff, title: String(localized: "This session has ended."))
+                SessionStateCard(symbol: .boltOff, title: String(localized: "This session is no longer available."))
             }
         }
-        .sheetPage(Text("Sharing"), detents: [.medium, .large], leave: .close("terminal.sharing.done"))
+        .sheetPage(Text("Sharing"), detents: session?.isOwner == true ? [.large] : [.medium, .large], leave: .close("terminal.sharing.done"))
         .sheet(isPresented: $addingFriend) { AddFriendSheet() }
     }
 
-    private func content(_ session: RuntimeSession) -> some View {
+    /// The session, where it runs and who can open it now.
+    private func about(_ session: RuntimeSession) -> some View {
         let here = model.viewers(of: session)
-        return ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                HStack(spacing: 11) {
-                    AgentMark(session: session, size: 34, activity: session.mark(rested: .awake))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(session.isOwner ? String(localized: "Share \(session.name)") : session.name)
-                            .appTextStyle(.headline).foregroundStyle(theme.colors.ink).lineLimit(1)
-                        Label("Encrypted end to end", icon: .lock.fill).appTextStyle(.caption).foregroundStyle(theme.colors.inkMuted)
-                    }
-                }
-                if !here.isEmpty {
-                    HStack(spacing: 8) {
-                        AvatarStack(people: here, size: 22)
-                        Text("Here now").appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
-                    }
-                }
-                ListGroup {
-                    ListRow(session.hostLabel, subtitle: session.hostLine, symbol: .computer(model.power.system(of: session.hostDeviceId)),
-                            tint: TileTint.graphite)
-                    if let path = session.workingDir {
-                        ListRow(HostPath.folderName(path), subtitle: path, monoSubtitle: true, symbol: .folder, tint: TileTint.amber)
-                    }
-                    ListRow(access(session), symbol: .shared, tint: TileTint.blue)
-                        .accessibilityElement(children: .combine)
-                        .accessibilityIdentifier("terminal.sharing.access")
-                }
-                if session.isOwner {
-                    SessionSharingEditor(session, current: model.sessions.session, projects: model.projects, people: model.people,
-                                         addFriend: { addingFriend = true }, dismiss: { dismiss() })
+        return VStack(alignment: .leading, spacing: 18) {
+            HStack(spacing: 11) {
+                AgentMark(session: session, size: 34, activity: session.mark(rested: .awake))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(session.isOwner ? String(localized: "Share \(session.name)") : session.name)
+                        .appTextStyle(.headline).foregroundStyle(theme.colors.ink).lineLimit(1)
+                    Label("Encrypted end to end", icon: .lock.fill).appTextStyle(.caption).foregroundStyle(theme.colors.inkMuted)
                 }
             }
-            .padding(20)
-            .frame(maxWidth: 640, alignment: .leading)
-            .frame(maxWidth: .infinity)
+            if !here.isEmpty {
+                HStack(spacing: 8) {
+                    AvatarStack(people: here, size: 22)
+                    Text("Here now").appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
+                }
+            }
+            ListGroup {
+                ListRow(session.hostLabel, subtitle: session.hostLine, symbol: .computer(model.power.system(of: session.hostDeviceId)),
+                        tint: TileTint.graphite)
+                if let path = session.workingDir {
+                    ListRow(HostPath.folderName(path), subtitle: path, monoSubtitle: true, symbol: .folder, tint: TileTint.amber)
+                }
+                ListRow(access(session), symbol: .shared, tint: TileTint.blue)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("terminal.sharing.access")
+            }
         }
     }
 

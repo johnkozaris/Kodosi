@@ -135,6 +135,7 @@ public struct SessionChatView<ModelKey: View, BarKey: View>: View {
                 }
             #endif
         }
+        .showsMessageWords()
         .background(theme.colors.chat)
         .environment(\.theme, onScreen ? theme : theme.reducingMotion(true))
         .takesFiles(chat.attachments, enabled: chat.canWriteMessage)

@@ -2,7 +2,6 @@ package com.kodosi.mobile.chat.dock
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -27,7 +26,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
@@ -64,8 +62,10 @@ import com.kodosi.mobile.sessions.SessionSign
 import com.kodosi.mobile.ui.AgentMark
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
+import com.kodosi.mobile.ui.BodyMost
 import com.kodosi.mobile.ui.ButtonKind
 import com.kodosi.mobile.ui.Elevation
+import com.kodosi.mobile.ui.FittingLayout
 import com.kodosi.mobile.ui.KodosiButton
 import com.kodosi.mobile.ui.KodosiField
 import com.kodosi.mobile.ui.KodosiTheme
@@ -100,7 +100,7 @@ internal fun ChatAskCard(
 
             is AskBody.Permission -> {
                 val tool = body.tool
-                ChatAskLayout(
+                FittingLayout(
                     header = {
                         AskHeader(agent, ChatWords.symbol(tool.kind), cue = ask.id, helper = body.helper) {
                             Text(tool.target.ifEmpty { tool.name }, style = ChatType.mono, color = colors.ink)
@@ -111,7 +111,7 @@ internal fun ChatAskCard(
                 )
             }
 
-            is AskBody.Plan -> ChatAskLayout(
+            is AskBody.Plan -> FittingLayout(
                 header = {
                     AskHeader(agent, ChatWords.symbol(ChatToolKind.PLAN), cue = ask.id) {
                         Text(stringResource(R.string.chat_mode_plan), style = KodosiType.subhead, color = colors.ink)
@@ -131,9 +131,6 @@ internal fun ChatAskCard(
         }
     }
 }
-
-private val BodyMin = 72.dp
-private val BodyMost = 320.dp
 
 @Composable
 private fun AskHeader(
@@ -457,40 +454,6 @@ private fun CheckCircle(on: Boolean) {
             AppIcon(AppSymbol.DONE, Modifier.size(20.dp), tint = colors.accent, solid = true)
         } else {
             AppIcon(AppSymbol.CIRCLE, Modifier.size(20.dp), tint = colors.inkFaint)
-        }
-    }
-}
-
-@Composable
-internal fun ChatAskLayout(header: @Composable () -> Unit, body: @Composable () -> Unit, keys: @Composable () -> Unit) {
-    BoxWithConstraints {
-        val viewport = constraints
-        Layout(
-            contents = listOf(header, body, keys),
-            modifier = Modifier.verticalScroll(rememberScrollState())
-        ) { (headers, bodies, keyRows), loose ->
-            val gap = 10.dp.roundToPx()
-            val top = headers.map { it.measure(loose) }
-            val bottom = keyRows.map { it.measure(loose) }
-            val room = if (viewport.hasBoundedHeight) {
-                val fixed = top.sumOf { it.height } + bottom.sumOf { it.height } + gap * 2
-                (viewport.maxHeight - fixed).coerceAtLeast(BodyMin.roundToPx())
-            } else {
-                BodyMost.roundToPx()
-            }
-            val middle = bodies.map { it.measure(loose.copy(maxHeight = room)) }
-            val parts = listOf(top, middle, bottom).filter { part -> part.any { it.height > 0 } }
-            val height = parts.sumOf { part -> part.sumOf { it.height } } + gap * (parts.size - 1).coerceAtLeast(0)
-            layout(loose.maxWidth, height) {
-                var y = 0
-                parts.forEach { part ->
-                    part.forEach {
-                        it.placeRelative(0, y)
-                        y += it.height
-                    }
-                    y += gap
-                }
-            }
         }
     }
 }

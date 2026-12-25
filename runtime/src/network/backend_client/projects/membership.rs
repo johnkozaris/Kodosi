@@ -97,8 +97,9 @@ impl BackendClient {
                     .await?;
                 let body = json!({"id":named(request_id)?,"userId":user_id,"keys":keys});
                 let path = format!("api/projects/{project}/invitations");
-                device.tell(Method::POST, &path, body).await?;
-                self.apply_own_state(&credentials, project, &keys).await
+                // The server also says yes when the person is invited or in the project already, and then
+                // it does not keep these keys. So this device reads the newest ones, as the others do.
+                device.tell(Method::POST, &path, body).await
             }
             Command::AcceptProject { invitation_id, .. } => {
                 let invitation = named(invitation_id)?;
