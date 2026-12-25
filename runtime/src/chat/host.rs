@@ -41,8 +41,6 @@ pub(crate) use room::{ChatHandle, Key, Press};
 pub(crate) const LINK_VARIABLE: &str = "KODOSI_AGENT_LINK";
 pub(crate) const PIPE_VARIABLE: &str = "KODOSI_AGENT_PIPE";
 
-const MOST_STEPS: usize = 1024;
-const MOST_DIALOGUE: usize = 1536;
 const MOST_QUEUED: usize = 16;
 const MOST_CALLS: usize = 4096;
 const MOST_QUESTIONS: usize = 8;

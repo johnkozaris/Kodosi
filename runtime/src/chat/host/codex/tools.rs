@@ -208,7 +208,10 @@ pub(super) fn pictures_of(kind: &str, item: &Value) -> (Vec<ChatPicture>, Vec<Ch
 pub(crate) fn take_pictures(event: &mut Value, folder: &Path) {
     match event {
         Value::Object(fields) => {
-            let kind = fields["type"].as_str().unwrap_or_default();
+            let kind = fields
+                .get("type")
+                .and_then(Value::as_str)
+                .unwrap_or_default();
             if kind == "reasoning" {
                 return;
             }
@@ -236,7 +239,7 @@ pub(crate) fn take_pictures(event: &mut Value, folder: &Path) {
                     .map(|path| pictures::keep_file(path, folder))
                     .filter(|kept| !kept.name.is_empty())
                     .or_else(|| {
-                        let data = fields["result"].as_str()?;
+                        let data = fields.get("result")?.as_str()?;
                         Some(pictures::keep_bytes(data, folder))
                     }),
                 "image" => fields

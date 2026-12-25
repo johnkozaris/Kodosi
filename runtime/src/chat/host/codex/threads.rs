@@ -179,9 +179,6 @@ impl Codex {
             })
             .collect::<HashMap<_, _>>();
         for (provider, shown) in self.items.iter() {
-            if self.reverted_by.len() >= super::super::MOST_DIALOGUE {
-                break;
-            }
             if let Some(&by) = senders.get(shown) {
                 self.reverted_by.insert(provider.clone(), by.clone());
             }
