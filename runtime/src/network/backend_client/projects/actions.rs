@@ -239,6 +239,10 @@ impl BackendClient {
         let loaded = credentials.projects().await?.sequence(project).is_some();
         let refreshed = !(loaded && matches!(action, Action::Post { .. }))
             && self.sync_project(&credentials, project, None).await?;
+        // What is new shows also when the action fails or answers with something else.
+        if refreshed && !matches!(action, Action::Read { before: None }) {
+            self.show_project(&credentials, project).await?;
+        }
         let seen = credentials.projects().await?.view(project)?;
         #[cfg(feature = "host")]
         if matches!(action, Action::Read { before: None }) {
@@ -256,9 +260,6 @@ impl BackendClient {
             Action::Read {
                 before: Some(before),
             } => {
-                if refreshed {
-                    self.show_project(&credentials, project).await?;
-                }
                 let older = self.older_messages(&credentials, project, before);
                 let (_told_first, content) = older.await?;
                 let request_id = request.to_owned();
