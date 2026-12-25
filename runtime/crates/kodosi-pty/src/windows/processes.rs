@@ -28,6 +28,15 @@ use windows_sys::{
 
 use crate::{ProcessStart, program_identity};
 
+/// Windows has no process groups.
+pub const fn process_group(_pid: u32) -> Option<u32> {
+    None
+}
+
+pub const fn open_files(_group: u32) -> Option<Vec<PathBuf>> {
+    None
+}
+
 pub(super) fn image_identity(pid: u32) -> Option<&'static str> {
     let process = open_process(pid, PROCESS_QUERY_LIMITED_INFORMATION)?;
     let path = image_path(&process)?;

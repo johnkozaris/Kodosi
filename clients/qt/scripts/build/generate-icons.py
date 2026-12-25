@@ -11,7 +11,7 @@ sys.path.insert(0, str(QT.parent / "assets/icons"))
 import icons
 
 SOURCES = QT / "src"
-OUTPUT = SOURCES / "qml" / "Controls" / "KIconPaths.qml"
+OUTPUT = SOURCES / "qml" / "Signs" / "KIconPaths.qml"
 
 
 def table(name: str, outlines: dict[str, str]) -> str:

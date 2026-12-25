@@ -61,6 +61,75 @@ fn names_drawn(content: &[u8]) -> Result<Vec<Vec<u8>>, String> {
         .collect())
 }
 
+/// The pictures and forms that a file draws.
+#[derive(Default)]
+struct Drawn {
+    ids: HashSet<ObjectId>,
+    /// A form without a list of its own draws from the list of its page.
+    names: HashSet<Vec<u8>>,
+}
+
+impl Drawn {
+    fn by(document: &Document) -> Result<Self, String> {
+        let mut drawn = Self::default();
+        for page in document.page_iter() {
+            let content = document
+                .get_page_content_with_limit(page, DEFAULT_MAX_DECOMPRESSED_SIZE)
+                .map_err(failed)?;
+            let resources = resources_of(document, page);
+            drawn.note(document, &content, Some(&resources))?;
+        }
+        for object in document.objects.values() {
+            let Ok(dictionary) = object
+                .as_dict()
+                .or_else(|_| object.as_stream().map(|stream| &stream.dict))
+            else {
+                continue;
+            };
+            let resources = dictionary
+                .get(b"Resources")
+                .ok()
+                .and_then(|resources| dictionary_of(document, resources));
+            let mut contents = Vec::new();
+            if let Ok(stream) = object.as_stream()
+                && (is_kind(dictionary, b"Form") || resources.is_some())
+            {
+                contents.push(stream);
+            }
+            // The letters of a font can be drawings too.
+            if let Ok(letters) = dictionary.get_deref(b"CharProcs", document) {
+                let letters = letters.as_dict().map_err(failed)?;
+                contents.extend(letters.iter().filter_map(|(_, letter)| {
+                    let (_, letter) = document.dereference(letter).ok()?;
+                    letter.as_stream().ok()
+                }));
+            }
+            for stream in contents {
+                let content = stream
+                    .decompressed_content_with_limit(DEFAULT_MAX_DECOMPRESSED_SIZE)
+                    .map_err(failed)?;
+                drawn.note(document, &content, resources.as_ref())?;
+            }
+        }
+        Ok(drawn)
+    }
+
+    fn note(
+        &mut self,
+        document: &Document,
+        content: &[u8],
+        resources: Option<&Dictionary>,
+    ) -> Result<(), String> {
+        for name in names_drawn(content)? {
+            match resources.and_then(|listed| xobject(document, listed, &name)) {
+                Some(id) => _ = self.ids.insert(id),
+                None => _ = self.names.insert(name),
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Takes the pictures and forms that the redaction replaced out of every list in the file, unless
 /// something else still draws them. Pages can share a list, and would keep what they never drew.
 pub(super) fn forget_undrawn(
@@ -70,68 +139,12 @@ pub(super) fn forget_undrawn(
     if replaced.is_empty() {
         return Ok(());
     }
-    let mut drawn = HashSet::new();
-    let mut names = HashSet::new();
-    let mut note = |content: &[u8], resources: Option<Dictionary>| -> Result<(), String> {
-        for name in names_drawn(content)? {
-            match resources
-                .as_ref()
-                .and_then(|listed| xobject(document, listed, &name))
-            {
-                Some(id) => _ = drawn.insert(id),
-                // A form without a list of its own draws from the list of its page.
-                None => _ = names.insert(name),
-            }
-        }
-        Ok(())
-    };
-    for page in document.page_iter() {
-        let content = document
-            .get_page_content_with_limit(page, DEFAULT_MAX_DECOMPRESSED_SIZE)
-            .map_err(failed)?;
-        note(&content, Some(resources_of(document, page)))?;
-    }
-    for object in document.objects.values() {
-        let Ok(dictionary) = object
-            .as_dict()
-            .or_else(|_| object.as_stream().map(|stream| &stream.dict))
-        else {
-            continue;
-        };
-        let resources = dictionary
-            .get(b"Resources")
-            .ok()
-            .and_then(|resources| dictionary_of(document, resources));
-        let is_form = dictionary
-            .get(b"Subtype")
-            .and_then(Object::as_name)
-            .is_ok_and(|kind| kind == b"Form");
-        let mut contents = Vec::new();
-        if let Ok(stream) = object.as_stream()
-            && (is_form || resources.is_some())
-        {
-            contents.push(stream);
-        }
-        // The letters of a font can be drawings too.
-        if let Ok(letters) = dictionary.get_deref(b"CharProcs", document) {
-            let letters = letters.as_dict().map_err(failed)?;
-            contents.extend(letters.iter().filter_map(|(_, letter)| {
-                let (_, letter) = document.dereference(letter).ok()?;
-                letter.as_stream().ok()
-            }));
-        }
-        for stream in contents {
-            let content = stream
-                .decompressed_content_with_limit(DEFAULT_MAX_DECOMPRESSED_SIZE)
-                .map_err(failed)?;
-            note(&content, resources.clone())?;
-        }
-    }
+    let drawn = Drawn::by(document)?;
     let stays = |name: &Vec<u8>, listed: &mut Object| {
         !listed
             .as_reference()
-            .is_ok_and(|id| replaced.contains(&id) && !drawn.contains(&id))
-            || names.contains(name)
+            .is_ok_and(|id| replaced.contains(&id) && !drawn.ids.contains(&id))
+            || drawn.names.contains(name)
     };
     let mut shared = Vec::new();
     for object in document.objects.values_mut() {
@@ -244,20 +257,33 @@ pub(super) fn forget_pages(document: &mut Document) {
     }
 }
 
+/// What an entry of a dictionary is or points at.
+fn entry<'d>(
+    document: &'d mut Document,
+    holder: impl Fn(&mut Document) -> Option<&mut Dictionary>,
+    name: &[u8],
+) -> Option<&'d mut Object> {
+    match holder(document)?.get(name).ok()?.as_reference() {
+        Ok(id) => document.get_object_mut(id).ok(),
+        Err(_) => holder(document)?.get_mut(name).ok(),
+    }
+}
+
 /// The dictionary that this entry of another one is or points at.
 pub(super) fn held_by<'d>(
     document: &'d mut Document,
     holder: impl Fn(&mut Document) -> Option<&mut Dictionary>,
     name: &[u8],
 ) -> Option<&'d mut Dictionary> {
-    match holder(document)?.get(name).ok()?.as_reference() {
-        Ok(id) => document.get_dictionary_mut(id).ok(),
-        Err(_) => holder(document)?.get_mut(name).ok()?.as_dict_mut().ok(),
-    }
+    entry(document, holder, name)?.as_dict_mut().ok()
 }
 
 pub(super) fn catalog(document: &mut Document) -> Option<&mut Dictionary> {
     document.catalog_mut().ok()
+}
+
+fn form(document: &mut Document) -> Option<&mut Dictionary> {
+    held_by(document, catalog, b"AcroForm")
 }
 
 /// Drops what the file says about its pages. The names of the programs and the dates stay.
@@ -268,7 +294,7 @@ pub(super) fn forget_description(document: &mut Document) {
         info.retain(|name, _| kept.contains(&name.as_slice()));
     }
     // A form can hold all its pages once more, as XML.
-    if let Some(form) = held_by(document, catalog, b"AcroForm") {
+    if let Some(form) = form(document) {
         form.remove(b"XFA");
     }
     if let Some(catalog) = catalog(document) {
@@ -288,96 +314,42 @@ pub(super) fn forget_description(document: &mut Document) {
 }
 
 /// Takes the values that these notes showed out of the form.
-pub(super) fn forget_values(document: &mut Document, removed_annots: &HashSet<ObjectId>) {
-    let Ok(catalog_id) = document.trailer.get(b"Root").and_then(Object::as_reference) else {
+pub(super) fn forget_values(document: &mut Document, removed: &HashSet<ObjectId>) {
+    let Some(Object::Array(fields)) = entry(document, form, b"Fields") else {
         return;
     };
-    let acro_entry = document
-        .get_dictionary(catalog_id)
-        .ok()
-        .and_then(|catalog| catalog.get(b"AcroForm").ok().cloned());
-    let acro_id = acro_entry
-        .as_ref()
-        .and_then(|form| form.as_reference().ok());
-    let fields_entry = acro_entry
-        .as_ref()
-        .and_then(|form| dictionary_of(document, form))
-        .and_then(|form| form.get(b"Fields").ok().cloned());
-    let fields_id = fields_entry
-        .as_ref()
-        .and_then(|fields| fields.as_reference().ok());
-    let mut field_ids = Vec::new();
-    if let Some(fields) = fields_entry.as_ref()
-        && let Ok((_, Object::Array(entries))) = document.dereference(fields)
-    {
-        for entry in entries {
-            if let Ok(id) = entry.as_reference() {
-                field_ids.push(id);
-            }
-        }
-    }
-    let mut stack = field_ids;
-    let mut visited = HashSet::new();
-    while let Some(id) = stack.pop() {
-        if !visited.insert(id) {
+    let mut open: Vec<ObjectId> = fields.iter().flat_map(Object::as_reference).collect();
+    fields.retain(|field| !field.as_reference().is_ok_and(|id| removed.contains(&id)));
+    let mut seen = HashSet::new();
+    while let Some(id) = open.pop() {
+        if !seen.insert(id) {
             continue;
         }
-        let kids: Vec<ObjectId> = document
-            .get_dictionary(id)
-            .ok()
-            .and_then(|dict| dict.get(b"Kids").ok())
-            .and_then(|kids| document.dereference(kids).ok())
-            .and_then(|(_, obj)| obj.as_array().ok())
-            .map(|items| {
-                items
-                    .iter()
-                    .filter_map(|item| item.as_reference().ok())
-                    .collect()
-            })
-            .unwrap_or_default();
-        let has_removed_kid = kids.iter().any(|kid| removed_annots.contains(kid));
-        if removed_annots.contains(&id) || has_removed_kid {
-            if let Ok(dict) = document.get_dictionary_mut(id) {
-                for name in [b"V".as_slice(), b"DV", b"RV", b"AP", b"I"] {
-                    dict.remove(name);
-                }
-                if has_removed_kid {
-                    let kept_kids: Vec<Object> = kids
-                        .iter()
-                        .filter(|kid| !removed_annots.contains(kid))
-                        .map(|kid| Object::Reference(*kid))
-                        .collect();
-                    dict.set("Kids", Object::Array(kept_kids));
-                }
+        let kids = kids_of(document, id);
+        let shown_there = kids.iter().any(|kid| removed.contains(kid));
+        if (shown_there || removed.contains(&id))
+            && let Ok(field) = document.get_dictionary_mut(id)
+        {
+            for name in [b"V".as_slice(), b"DV", b"RV", b"AP", b"I"] {
+                field.remove(name);
+            }
+            if shown_there {
+                let kept = kids.iter().filter(|kid| !removed.contains(kid));
+                let kept = kept.map(|kid| Object::Reference(*kid)).collect();
+                field.set("Kids", Object::Array(kept));
             }
         }
-        stack.extend(kids);
+        open.extend(kids);
     }
-    let filter_fields = |entries: Vec<Object>| -> Vec<Object> {
-        entries
-            .into_iter()
-            .filter(|entry| {
-                entry
-                    .as_reference()
-                    .ok()
-                    .is_none_or(|id| !removed_annots.contains(&id))
-            })
-            .collect()
-    };
-    if let Some(fields_id) = fields_id {
-        if let Ok(Object::Array(entries)) = document.get_object_mut(fields_id) {
-            *entries = filter_fields(std::mem::take(entries));
-        }
-    } else if let Some(acro_id) = acro_id {
-        if let Ok(form) = document.get_dictionary_mut(acro_id)
-            && let Ok(Object::Array(entries)) = form.get(b"Fields").cloned()
-        {
-            form.set("Fields", Object::Array(filter_fields(entries)));
-        }
-    } else if let Ok(catalog) = document.get_dictionary_mut(catalog_id)
-        && let Ok(Object::Dictionary(form)) = catalog.get_mut(b"AcroForm")
-        && let Ok(Object::Array(entries)) = form.get(b"Fields").cloned()
-    {
-        form.set("Fields", Object::Array(filter_fields(entries)));
-    }
+}
+
+fn kids_of(document: &Document, field: ObjectId) -> Vec<ObjectId> {
+    let kids = document
+        .get_dictionary(field)
+        .and_then(|field| field.get_deref(b"Kids", document))
+        .and_then(Object::as_array);
+    kids.into_iter()
+        .flatten()
+        .flat_map(Object::as_reference)
+        .collect()
 }

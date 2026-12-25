@@ -30,7 +30,18 @@ pub(super) fn resolve_program(program: &Path, working_dir: Option<&Path>) -> Res
     }
 }
 
-pub(super) fn is_system_bash(program: &Path) -> bool {
+/// Whether a program runs others where this Windows does not list them.
+pub(super) fn hides_its_programs(program: &Path) -> bool {
+    let stem = program.file_stem().and_then(OsStr::to_str);
+    let elsewhere = |stem: &str| {
+        ["ssh", "wsl"]
+            .iter()
+            .any(|name| name.eq_ignore_ascii_case(stem))
+    };
+    stem.is_some_and(elsewhere) || is_system_bash(program)
+}
+
+fn is_system_bash(program: &Path) -> bool {
     let Some(root) = std::env::var_os("SystemRoot") else {
         return false;
     };

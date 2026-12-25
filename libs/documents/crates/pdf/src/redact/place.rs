@@ -6,7 +6,7 @@ const NARROWEST_LETTER: f64 = 0.25;
 
 const WIDEST_LETTER: f64 = 1.1;
 
-type Matrix = [f64; 6];
+pub(super) type Matrix = [f64; 6];
 
 pub(super) fn multiply(left: Matrix, right: Matrix) -> Matrix {
     [
