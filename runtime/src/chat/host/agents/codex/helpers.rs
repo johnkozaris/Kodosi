@@ -1,8 +1,10 @@
+//! The helpers of Codex. Each works in a thread of its own.
+
 use std::collections::VecDeque;
 
 use serde_json::Value;
 
-use super::{Child, Codex, DELEGATION, threads::MOST_THREADS};
+use super::{Codex, DELEGATION, threads::MOST_THREADS};
 use crate::chat::{
     host::{
         MOST_TARGET,
@@ -15,6 +17,33 @@ use crate::chat::{
 };
 
 const MOST_CHILDREN: usize = 16;
+
+#[derive(Default)]
+pub(super) struct Child {
+    pub(super) name: String,
+    pub(super) model: String,
+    pub(super) state: Option<ToolState>,
+    pub(super) text: String,
+}
+
+impl Child {
+    pub(super) fn update(&mut self, state: ToolState) {
+        if state.is_open() && self.state != Some(state) {
+            self.text.clear();
+        }
+        self.state = Some(state);
+    }
+
+    pub(super) fn shown(&self, id: &str) -> Option<ChatChild> {
+        Some(ChatChild {
+            id: id.to_owned(),
+            name: self.name.clone(),
+            model: self.model.clone(),
+            state: self.state?,
+            text: self.text.clone(),
+        })
+    }
+}
 
 impl Codex {
     pub(super) fn background_completion(&self, chat: &Chat, item: &Value) -> bool {

@@ -1,3 +1,5 @@
+//! What a call of Codex is, in words of the chat.
+
 use std::path::Path;
 
 use serde_json::Value;

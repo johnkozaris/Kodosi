@@ -1,50 +1,49 @@
 //! The chat of Claude Code.
 
 mod asks;
+mod facts;
+mod helpers;
 mod messages;
 mod rows;
 mod settings;
 mod steps;
 mod tools;
+mod turn;
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 
 use serde_json::{Value, json};
-use tokio::time::{Duration, Instant};
 
 use super::{Agent, Route, items::Items};
 use crate::{
     agents::AgentSettings,
     chat::{
-        facts::{ChatContext, ChatFacts, ChatNow},
+        facts::{ChatFacts, ChatNow},
         host::{
-            MOST_CALLS, MOST_OUTPUT, MOST_TARGET,
+            MOST_OUTPUT, MOST_TARGET,
             command::is_command,
             cut::{ends_of, start_of},
             json::{list, number, text, words},
-            mention::with_attached_pictures,
             state::{Chat, Doing},
         },
-        items::{ChatBody, ChatGiven, ChatNote, TurnEnd},
+        items::ChatNote,
         steps::ToolState,
     },
     text::Text,
 };
 
 use asks::{Ways, mode};
+use facts::{measure, started_with};
+use helpers::Helper;
+use messages::{Handed, RENAME, Receipt};
+use rows::Rows;
 use settings::{setting, setting_value};
+use turn::{Turn, Writing};
 
 const REFUSED_WITH_WORDS: &str = "The user doesn't want to proceed with this tool use. The tool \
     use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). To \
     tell you how to proceed, the user said:\n";
-const MOST_ROWS: usize = 4096;
 const NO_CONTENT: &str = "(no content)";
-const RENAME: &str = "/rename ";
-const PROMPT_RECEIPT_LIMIT: Duration = Duration::from_mins(1);
-const STOPPED: [&str; 2] = [
-    "the prompt was removed from the queue before it ran",
-    "the session was stopped and nobody has sent input since",
-];
 
 #[derive(Default)]
 pub(super) struct Claude {
@@ -70,94 +69,11 @@ pub(super) struct Claude {
     ways: Ways,
 }
 
-#[derive(Default)]
-struct Helper {
-    call: Option<String>,
-    task: String,
-    working: bool,
-}
-
-struct Writing {
-    block: u64,
-    item: String,
-    thought: bool,
-}
-
-struct Turn {
-    stopped: bool,
-}
-
-/// A message that Claude has.
-struct Handed {
-    n: u64,
-    queued: String,
-    text: String,
-    receipt: Receipt,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Receipt {
-    /// A command runs, and nothing else goes out.
-    Command,
-    /// A command shows something in the terminal until somebody closes it. The next command waits.
-    View,
-    /// A command offers a choice in the terminal. Whatever comes next ends it.
-    Choice,
-    Prompt,
-    Accepted(Instant),
-    Unconfirmed,
-}
-
-impl Receipt {
-    const fn is_command(self) -> bool {
-        matches!(self, Self::Command | Self::View | Self::Choice)
-    }
-}
-
-#[derive(Default)]
-struct Rows {
-    seen: HashSet<String>,
-    order: VecDeque<String>,
-}
-
-impl Rows {
-    fn is_new(&mut self, uuid: &str) -> bool {
-        if uuid.is_empty() {
-            return true;
-        }
-        if !self.seen.insert(uuid.to_owned()) {
-            return false;
-        }
-        self.order.push_back(uuid.to_owned());
-        if self.order.len() > MOST_ROWS
-            && let Some(oldest) = self.order.pop_front()
-        {
-            self.seen.remove(&oldest);
-        }
-        true
-    }
-}
-
 impl Claude {
     pub(super) const NAME: &'static str = "claude";
 
     fn item_of(&self, call: &str) -> Option<&String> {
         self.calls.get(call).filter(|item| !item.is_empty())
-    }
-
-    fn helper(&mut self, id: &str) -> &mut Helper {
-        if self.helpers.len() >= MOST_CALLS {
-            let shown = |call: &String| self.calls.knows(call);
-            self.helpers
-                .retain(|_, helper| helper.working || helper.call.as_ref().is_some_and(shown));
-        }
-        self.helpers.entry(id.to_owned()).or_default()
-    }
-
-    fn saw_mode(&mut self, chat: &mut Chat, event: &Value) {
-        let name = text(event, "mode");
-        self.ways.saw(name, text(event, "from"));
-        chat.change_facts(|facts| facts.mode = mode(name).or(facts.mode));
     }
 
     fn hello(&mut self, chat: &mut Chat, event: &Value) {
@@ -198,13 +114,6 @@ impl Claude {
         self.publish_commands(chat, event);
     }
 
-    fn switched(&mut self, chat: &mut Chat, event: &Value) {
-        if let Some(model) = words(event, "model") {
-            self.model = Some(model.clone());
-            chat.change_facts(|facts| facts.model = Some(model));
-        }
-    }
-
     /// Another conversation starts in the same program.
     fn renew(&mut self, chat: &mut Chat) {
         *self = Self {
@@ -216,38 +125,6 @@ impl Claude {
             ..Self::default()
         };
         chat.reset();
-    }
-
-    fn end_turn(&mut self, chat: &mut Chat, event: &Value, at: u64) {
-        let stopped = self.turn.take().is_some_and(|turn| turn.stopped);
-        self.now = None;
-        let works = |item: &str| {
-            let call = self.calls.name_of(item);
-            call.is_some_and(|call| self.works(call))
-        };
-        let unwritten = chat.those(|item| match &item.body {
-            ChatBody::Tool { tool } => {
-                tool.state == ToolState::Preparing && tool.target.is_empty() && !works(&item.id)
-            }
-            _ => false,
-        });
-        for item in unwritten {
-            chat.remove(&item);
-        }
-        chat.finish_open(false, |item, _| !works(item));
-        let end = match text(event, "reason") {
-            "aborted" => TurnEnd::Stopped,
-            "error" => TurnEnd::Failed,
-            "refusal" => TurnEnd::Refused,
-            _ if stopped => TurnEnd::Stopped,
-            _ => TurnEnd::Done,
-        };
-        let ms = number(event, "ms");
-        chat.push(at, ChatBody::Turn { end, ms });
-        chat.close_asks(|ask| {
-            let helper = self.helpers.get(&ask.helper);
-            helper.is_none_or(|helper| !helper.working)
-        });
     }
 
     fn end(&mut self, chat: &mut Chat, reason: &str) {
@@ -320,38 +197,8 @@ impl Agent for Claude {
             "done" => self.done(chat, event),
             "halted" => self.halted(chat, event),
             "agent" => self.started_helper(chat, event),
-            "mode" => {
-                self.saw_mode(chat, event);
-                if let Some(background) = event["background"].as_u64() {
-                    chat.change_facts(|facts| {
-                        facts.background = u32::try_from(background).unwrap_or(u32::MAX);
-                    });
-                }
-            }
-            "measure" => measure(chat, event),
-            "model" => self.switched(chat, event),
-            "effort" => {
-                self.effort = words(event, "effort");
-                chat.change_facts(|facts| facts.effort.clone_from(&self.effort));
-            }
-            "cwd" => chat.change_facts(|facts| {
-                facts.folder = words(event, "cwd").or_else(|| facts.folder.take());
-            }),
-            "compact" => {
-                self.compacting = text(event, "phase") == "start";
-                let compact = self.handed.iter().position(|handed| {
-                    handed.receipt.is_command()
-                        && handed.text.split_whitespace().next() == Some("/compact")
-                });
-                if self.compacting
-                    && let Some(handed) = compact.and_then(|index| self.handed.remove(index))
-                {
-                    self.ran_command(chat, handed, at);
-                }
-                if !self.compacting {
-                    chat.push(at, ChatNote::Compacted);
-                }
-            }
+            "mode" | "measure" | "model" | "effort" | "cwd" => self.fact(chat, kind, event),
+            "compact" => self.compacts(chat, event, at),
             "failure" => {
                 let error = start_of(text(event, "error"), MOST_TARGET).to_owned();
                 let text = ends_of(text(event, "details"), MOST_OUTPUT);
@@ -390,23 +237,7 @@ impl Agent for Claude {
     }
 
     fn back(&mut self, chat: &mut Chat) {
-        // The next step can be minutes away. Only idle time after acceptance counts
-        // against a missing transcript row, never time spent waiting for a tool.
-        let busy = self.turn.is_some() || self.compacting || !chat.asks.is_empty();
-        self.handed.retain_mut(|item| {
-            match item.receipt {
-                Receipt::Accepted(_) if busy => {
-                    item.receipt = Receipt::Accepted(Instant::now() + PROMPT_RECEIPT_LIMIT);
-                }
-                Receipt::Accepted(until) if Instant::now() >= until => {
-                    chat.queue.unconfirm(&item.queued);
-                    item.receipt = Receipt::Unconfirmed;
-                }
-                Receipt::Unconfirmed => return chat.queue.has_returned(&item.queued),
-                _ => {}
-            }
-            true
-        });
+        self.wait_on(chat);
         chat.linked = true;
     }
 
@@ -438,69 +269,12 @@ impl Agent for Claude {
     }
 
     fn commands(&mut self, chat: &mut Chat) -> Vec<Value> {
-        let mut commands = Vec::new();
-        let any = |receipt: fn(Receipt) -> bool| {
-            let mut handed = self.handed.iter();
-            handed.any(|handed| receipt(handed.receipt))
-        };
-        let runs = any(|receipt| receipt == Receipt::Command);
-        if self.switches || self.compacting || runs || !chat.asks.is_empty() {
-            return commands;
-        }
-        let waits = any(|receipt| !matches!(receipt, Receipt::Choice | Receipt::Unconfirmed));
-        let starts = self.turn.is_none() && !waits;
-        while let Some(next) = chat.queue.next() {
-            let command = next.is_command();
-            if command && (!starts || !commands.is_empty()) {
-                break;
-            }
-            let queued = next.shown.id.clone();
-            let text = if command {
-                next.said.clone()
-            } else {
-                with_attached_pictures(&next.said, &next.pictured)
-            };
-            self.sent += 1;
-            let what = if command { "command" } else { "prompt" };
-            let prompt = json!({"do": what, "n": self.sent, "text": text});
-            chat.queue.goes_out(&queued);
-            let receipt = if command {
-                Receipt::Command
-            } else {
-                let given = if starts && commands.is_empty() {
-                    ChatGiven::Turn
-                } else {
-                    ChatGiven::Step
-                };
-                chat.give(&queued, given);
-                Receipt::Prompt
-            };
-            commands.push(prompt);
-            self.handed.push_back(Handed {
-                n: self.sent,
-                queued,
-                text,
-                receipt,
-            });
-            if command {
-                break;
-            }
-        }
-        commands
+        self.hand_over(chat)
     }
 
     /// Claude says when a view closes, but not when a choice does, so that command goes at once.
     fn closes(&mut self, chat: &mut Chat, queued: &str) -> bool {
-        let mut handed = self.handed.iter();
-        let Some(index) = handed.position(|handed| handed.queued == queued) else {
-            return false;
-        };
-        let receipt = self.handed[index].receipt;
-        if receipt == Receipt::Choice {
-            self.handed.remove(index);
-            chat.queue.remove(queued);
-        }
-        matches!(receipt, Receipt::View | Receipt::Choice)
+        self.close_view(chat, queued)
     }
 
     fn change(&mut self, line: &str) -> Vec<Value> {
@@ -532,44 +306,4 @@ impl Agent for Claude {
         let stops = !chat.refuse_asks() && self.turn.is_some();
         stops.then(|| json!({"do": "stop"}))
     }
-}
-
-/// What the line that started Claude gives for this option.
-fn started_with<'a>(hello: &'a Value, option: &str) -> Option<&'a str> {
-    let mut arguments = list(hello, "arguments").filter_map(Value::as_str);
-    while let Some(argument) = arguments.next() {
-        if argument == option {
-            return arguments.next();
-        }
-        let value = argument.strip_prefix(option);
-        if let Some(value) = value.and_then(|value| value.strip_prefix('=')) {
-            return Some(value);
-        }
-    }
-    None
-}
-
-fn measure(chat: &mut Chat, usage: &Value) {
-    chat.change_facts(|facts| {
-        if let Some(window) = usage.pointer("/context/window").and_then(Value::as_u64) {
-            facts.context = Some(ChatContext::of(
-                usage
-                    .pointer("/context/tokens")
-                    .and_then(Value::as_u64)
-                    .unwrap_or_default(),
-                window,
-            ));
-        }
-        let limits = usage.get("limits").or_else(|| usage.get("rateLimits"));
-        if let Some(limits) =
-            limits.filter(|limits| limits.as_array().is_some_and(|l| !l.is_empty()))
-        {
-            facts.limits = crate::agents::claude_limits(limits);
-        }
-        facts.cost = usage
-            .pointer("/cost/usd")
-            .and_then(Value::as_f64)
-            .filter(|cost| cost.is_finite() && *cost >= 0.0)
-            .or(facts.cost);
-    });
 }

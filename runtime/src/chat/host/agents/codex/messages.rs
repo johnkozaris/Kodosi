@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 
-use super::{Codex, Follows, Handed, IMPLEMENT};
+use super::{Codex, IMPLEMENT, threads::Follows};
 use crate::chat::{
     host::{
         MOST_TARGET, MOST_TEXT,
@@ -16,6 +16,14 @@ use crate::chat::{
     items::{ChatBody, ChatGiven},
     steps::ToolState,
 };
+
+/// The message that Codex has.
+pub(super) struct Handed {
+    pub(super) queued: String,
+    pub(super) text: String,
+    /// It was for the turn that runs, and nobody knows yet whether that took it.
+    pub(super) asks: bool,
+}
 
 pub(super) enum Input<'a> {
     Message,
@@ -65,27 +73,6 @@ impl<'a> Input<'a> {
             _ => Self::Message,
         })
     }
-}
-
-/// The settings of a line that changes how Codex works. Typed into its terminal, the line would go to
-/// whatever stands there: a message that somebody left half-written, or an open question.
-pub(super) fn changed_settings(line: &str) -> Option<Value> {
-    let (name, args) = slash(line)?;
-    let mut settings = json!({});
-    for word in args.split_whitespace() {
-        let (key, value) = match (name, word.split_once('=')) {
-            ("model", None) => ("model", word),
-            ("model", Some(("--reasoning", effort))) => ("effort", effort),
-            ("model", Some(("--speed", "fast"))) => ("serviceTier", "priority"),
-            ("model", Some(("--speed", _))) => ("serviceTier", "default"),
-            ("permissions", None) => ("permissions", word),
-            ("permissions", Some(("--approval-policy", policy))) => ("approvalPolicy", policy),
-            ("permissions", Some(("--reviewer", reviewer))) => ("approvalsReviewer", reviewer),
-            _ => return None,
-        };
-        settings[key] = json!(value);
-    }
-    Some(settings)
 }
 
 /// Why Codex did not take a message.

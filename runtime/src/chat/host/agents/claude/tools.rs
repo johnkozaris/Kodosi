@@ -1,3 +1,5 @@
+//! What a call of Claude is, in words of the chat.
+
 use serde_json::Value;
 
 use super::messages::between;

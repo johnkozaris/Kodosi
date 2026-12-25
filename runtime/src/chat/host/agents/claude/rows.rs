@@ -1,22 +1,47 @@
-//! What Claude says, and the rows of its transcript.
+//! The rows of Claude's transcript, the new ones and those of its record.
+
+use std::collections::{HashSet, VecDeque};
 
 use serde_json::Value;
 
-use super::{Claude, NO_CONTENT, Writing};
+use super::Claude;
 use crate::chat::{
-    facts::ChatNow,
     host::{
         MOST_OUTPUT,
-        agents::{
-            Agent,
-            bodies::{answer, reasoning, sources},
-        },
+        agents::Agent,
         cut::start_of,
-        json::{list, number, said_in, text},
+        json::{list, said_in, text},
         state::Chat,
     },
     items::ChatNote,
 };
+
+const MOST_ROWS: usize = 4096;
+
+/// The rows that the chat has.
+#[derive(Default)]
+pub(super) struct Rows {
+    seen: HashSet<String>,
+    order: VecDeque<String>,
+}
+
+impl Rows {
+    pub(super) fn is_new(&mut self, uuid: &str) -> bool {
+        if uuid.is_empty() {
+            return true;
+        }
+        if !self.seen.insert(uuid.to_owned()) {
+            return false;
+        }
+        self.order.push_back(uuid.to_owned());
+        if self.order.len() > MOST_ROWS
+            && let Some(oldest) = self.order.pop_front()
+        {
+            self.seen.remove(&oldest);
+        }
+        true
+    }
+}
 
 impl Claude {
     /// Each row that Claude has on record comes with the events that told it when it was new.
@@ -65,80 +90,6 @@ impl Claude {
         let text = start_of(words.trim(), MOST_OUTPUT).to_owned();
         if !text.is_empty() {
             chat.push(at, ChatNote::Recap { text });
-        }
-    }
-
-    pub(super) fn write(&mut self, chat: &mut Chat, event: &Value, at: u64, thought: bool) {
-        let block = number(event, "block");
-        let more = text(event, "text");
-        self.now = Some(if thought {
-            ChatNow::Thinking
-        } else {
-            ChatNow::Writing
-        });
-        if more.is_empty() {
-            return;
-        }
-        match self.writing.back() {
-            Some(writing) if writing.block == block && writing.thought == thought => {
-                chat.grow(&writing.item, more)
-            }
-            _ => {
-                self.end_writing(chat);
-                let item = chat.push(
-                    at,
-                    if thought {
-                        reasoning(more, true)
-                    } else {
-                        answer(more, true)
-                    },
-                );
-                self.writing.push_back(Writing {
-                    block,
-                    item,
-                    thought,
-                });
-            }
-        }
-    }
-
-    pub(super) fn written(&mut self, chat: &mut Chat, block: &Value, at: u64) {
-        let thought = text(block, "type") == "thinking";
-        let whole = text(block, "text");
-        if thought && whole.is_empty() {
-            return;
-        }
-        let known = self
-            .writing
-            .iter()
-            .position(|writing| writing.thought == thought)
-            .and_then(|index| self.writing.remove(index));
-        if whole.is_empty() || whole == NO_CONTENT {
-            if let Some(known) = known {
-                chat.finish_text(&known.item);
-            }
-            return;
-        }
-        let body = if thought {
-            reasoning(whole, false)
-        } else {
-            answer(whole, false)
-        };
-        let id = match known {
-            Some(writing) => {
-                chat.put(&writing.item, body);
-                writing.item
-            }
-            None => chat.push(at, body),
-        };
-        if !thought {
-            chat.set_sources(&id, at, sources(list(block, "sources")));
-        }
-    }
-
-    pub(super) fn end_writing(&self, chat: &mut Chat) {
-        if let Some(writing) = self.writing.back() {
-            chat.finish_text(&writing.item);
         }
     }
 }
