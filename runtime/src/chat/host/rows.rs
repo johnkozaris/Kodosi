@@ -135,14 +135,26 @@ fn turn(items: &[ChatItem], range: Range<usize>, ended: bool, rows: &mut Vec<Cha
         rows.push(row);
     }
     flush(items, &mut work, rows);
-    if !ended {
-        return;
+    if ended {
+        rows.extend(outputs);
+        if !sources.is_empty() {
+            rows.push(ChatLine::group(&sources));
+        }
+        close(items, range.end, first, reply, rows);
     }
-    rows.extend(outputs);
-    if !sources.is_empty() {
-        rows.push(ChatLine::group(&sources));
-    }
-    let (how, ms) = match items.get(range.end).map(|item| &item.body) {
+}
+
+/// Says how a turn ended and how long it took: at its answer when that is the last row, else in a row
+/// of its own, and only when there is something to say. The turn has the rows from `first` on, its
+/// answer is the row `reply`, and its end is the item `at`.
+fn close(
+    items: &[ChatItem],
+    at: usize,
+    first: usize,
+    reply: Option<usize>,
+    rows: &mut Vec<ChatLine>,
+) {
+    let (how, ms) = match items.get(at).map(|item| &item.body) {
         Some(ChatBody::Turn { end, ms }) => (*end, *ms),
         _ => (TurnEnd::Done, 0),
     };
@@ -180,7 +192,7 @@ fn turn(items: &[ChatItem], range: Range<usize>, ended: bool, rows: &mut Vec<Cha
         return;
     }
     rows.push(ChatLine {
-        item: reply.map_or(range.end as u32, |i| rows[i].item),
+        item: reply.map_or(at as u32, |i| rows[i].item),
         end: Some(end),
         ..ChatLine::default()
     });
