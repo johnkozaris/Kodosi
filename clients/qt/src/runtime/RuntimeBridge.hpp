@@ -124,6 +124,7 @@ public:
     virtual void stop() noexcept;
     virtual void quit(bool update) noexcept;
     virtual void stopHostAsync(StopPolicy policy, std::function<void(HostStop)> completion);
+    [[nodiscard]] Sent sendFrame(const QString& pipe, const QByteArray& frame) override;
     void watch(const QString& pipe, std::shared_ptr<VideoSink> sink) override;
     void unwatch(const QString& pipe) override;
     [[nodiscard]] Sent connectTerminal(const QString& sessionId, std::shared_ptr<TerminalSink> sink) override;

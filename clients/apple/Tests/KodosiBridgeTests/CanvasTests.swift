@@ -141,8 +141,8 @@ func canvasFile(_ name: String) throws -> CanvasItem {
         try links.receive(canvasEvent("pipe.closed", fields: ["pipe": .string(old)]))
     }
     #expect(open.send(Data([2])) && waiting.send(Data([3])))
-    #expect(log.take("pipe.send")?["pipe"] as? String == open.pipe)
-    #expect(log.take("pipe.send")?["pipe"] as? String == waiting.pipe)
+    #expect(log.take("frame")?["pipe"] as? String == open.pipe)
+    #expect(log.take("frame")?["pipe"] as? String == waiting.pipe)
 }
 
 @MainActor

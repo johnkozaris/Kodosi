@@ -21,6 +21,10 @@ final class SessionChatTests {
             log.append(data)
             return 0
         }
+        commands.frames = { [log] frame, pipe in
+            log.append(frame, to: pipe)
+            return 0
+        }
         links = PipeLinks(commands: commands)
         chats = ChatStore(commands: commands, links: links)
         chat = chats.chat(UUIDv7.generate())
@@ -36,8 +40,7 @@ final class SessionChatTests {
     }
 
     private func sent() throws -> [String: Any] {
-        let message = try #require(log.take("pipe.send")?["data"] as? String)
-        let data = try #require(Data(base64Encoded: message))
+        let data = try #require(log.take("frame")?["data"] as? Data)
         return try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
     }
 
@@ -209,7 +212,7 @@ final class SessionChatTests {
         ]}]}}
         """#.utf8))
         #expect(chat.draft.isEmpty && !chat.sendable && !chat.submit())
-        #expect(log.take("pipe.send") == nil)
+        #expect(log.take("frame") == nil)
         let first = try #require(chat.question)
         #expect(!chat.answer(ChatAsk(id: "second", body: .plan("Write", choices: [.go])), .plan(.go)))
         #expect(chat.answer(first, .deny(nil)))
@@ -272,14 +275,14 @@ final class SessionChatTests {
         func reply(_ text: String) {
             chat.draft = text
             #expect(chat.submit())
-            #expect(log.take("pipe.send") != nil)
+            #expect(log.take("frame") != nil)
         }
         show()
         reply("Wait")
         reply("Do not write")
         show()
         #expect(chat.draft == "Wait" && chat.unconfirmedAnswer?.id == "first")
-        #expect(log.take("pipe.send") == nil)
+        #expect(log.take("frame") == nil)
         reply("Wait")
         #expect(chat.draft == "Do not write" && chat.unconfirmedAnswer?.id == "second")
         reply("Do not write")
@@ -296,7 +299,7 @@ final class SessionChatTests {
         show(first: "Publish")
         #expect(chat.draft.isEmpty && chat.unconfirmedAnswer == nil)
         #expect(!chat.answer(oldPlan, .plan(.go)))
-        #expect(log.take("pipe.send") == nil)
+        #expect(log.take("frame") == nil)
         reply("For this conversation")
         show("two", first: "Publish")
         #expect(chat.draft.isEmpty && chat.unconfirmedAnswer == nil)
@@ -312,7 +315,7 @@ final class SessionChatTests {
             chat.receive(closed)
             #expect(chat.unconfirmedAnswer == nil)
             #expect(chat.draft == (edit == "For review" ? "" : edit))
-            #expect(log.take("pipe.send") == nil)
+            #expect(log.take("frame") == nil)
         }
         show()
         reply("Check")
@@ -322,7 +325,7 @@ final class SessionChatTests {
         chat.draft = "Edit"
         chat.receive(Data(#"{"answerRejected":"first"}"#.utf8))
         #expect(chat.draft == "Edit")
-        #expect(log.take("pipe.send") == nil)
+        #expect(log.take("frame") == nil)
         reply("Edit")
         #expect(chat.question == nil)
     }
@@ -349,10 +352,10 @@ final class SessionChatTests {
         chat.draft = ""
         show(asking: true)
         chat.draft = "Never sent"
-        let transport = commands.transport
-        commands.transport = { _ in Int32(KODOSI_FFI_BUSY) }
+        let frames = commands.frames
+        commands.frames = { _, _ in Int32(KODOSI_FFI_BUSY) }
         #expect(!chat.submit())
-        commands.transport = transport
+        commands.frames = frames
         show(asking: false)
         #expect(chat.draft == "Never sent")
     }
@@ -389,32 +392,32 @@ final class SessionChatTests {
         """.utf8)
         chat.receive(snapshot)
         chat.draft = "Wait for me"
-        let transport = commands.transport
-        commands.transport = { [log] data in
-            log.append(data)
+        let frames = commands.frames
+        commands.frames = { [log] frame, pipe in
+            log.append(frame, to: pipe)
             return Int32(KODOSI_FFI_BUSY)
         }
         #expect(!chat.submit())
         #expect(chat.draft == "Wait for me" && chat.question?.id == "question")
         #expect(chat.unconfirmedAnswer == chat.question)
         #expect(chat.pendingAnswers == 0 && !chat.canWrite)
-        #expect(log.take("pipe.send") != nil)
-        commands.transport = transport
+        #expect(log.take("frame") != nil)
+        commands.frames = frames
         let pipe = try await opened(log.next("pipe.open"), on: commands, in: links)
         #expect(!chat.submit())
         chat.receive(snapshot)
-        #expect(log.take("pipe.send") == nil)
+        #expect(log.take("frame") == nil)
         #expect(chat.submit())
         #expect(chat.question == nil && chat.draft.isEmpty && chat.unconfirmedAnswer == nil)
-        #expect(log.take("pipe.send") != nil)
-        #expect(log.take("pipe.send") == nil)
+        #expect(log.take("frame") != nil)
+        #expect(log.take("frame") == nil)
 
         try links.receive(pipeEvent("pipe.lost", ["pipe": pipe]))
         try links.receive(pipeEvent("pipe.opened", ["pipe": pipe]))
         chat.receive(snapshot)
         #expect(chat.unconfirmedAnswer == chat.question)
         #expect(chat.draft == "Wait for me" && chat.question?.id == "question")
-        #expect(log.take("pipe.send") == nil)
+        #expect(log.take("frame") == nil)
     }
 
     @Test func `chat controls carry the visible conversation and most recent revision`() async throws {
@@ -446,7 +449,7 @@ final class SessionChatTests {
         chat.set(setting, to: "auto")
         try check("set")
         chat.set(setting, to: "ask")
-        #expect(log.take("pipe.send") == nil)
+        #expect(log.take("frame") == nil)
         #expect(chat.settings.first?.value == "auto")
     }
 
@@ -457,15 +460,17 @@ final class SessionChatTests {
         "settings":[{"key":"mode","kind":"choice","label":"Mode","value":"ask","options":["ask","auto"]}]}}
         """.utf8))
         let setting = try #require(chat.settings.first)
-        let transport = commands.transport
+        let (transport, frames) = (commands.transport, commands.frames)
         commands.transport = nil
+        commands.frames = nil
         chat.set(setting, to: "auto")
         #expect(chat.settings.first?.value == "ask")
         commands.setAccount(userId: "another", epoch: 1)
         commands.transport = transport
+        commands.frames = frames
         try await waitForUpdate { self.chat.failure != nil }
         #expect(chat.canReopen && !chat.linked)
         #expect(log.take("pipe.open") == nil)
-        #expect(log.take("pipe.send") == nil)
+        #expect(log.take("frame") == nil)
     }
 }

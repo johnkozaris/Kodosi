@@ -2,9 +2,6 @@ package com.kodosi.mobile.runtime
 
 import com.kodosi.mobile.BuildConfig.KODOSI_FFI_BUSY
 import com.kodosi.mobile.BuildConfig.KODOSI_FFI_OK
-import com.kodosi.mobile.BuildConfig.KODOSI_PIPE_PART_BYTES
-import java.io.ByteArrayOutputStream
-import java.util.Base64
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -33,9 +30,9 @@ class PipeLink(
     var pipe: String? = null
         private set
 
+    /** Frames go both ways. */
+    private var isOpen = false
     private var recovering: Job? = null
-    private var next: Long? = null
-    private var filling: ByteArrayOutputStream? = null
     var onFrame: (ByteArray) -> Unit = {}
     var onNews: (News) -> Unit = {}
 
@@ -77,28 +74,14 @@ class PipeLink(
         }
     }
 
-    fun send(bytes: ByteArray, motion: Boolean = false): Boolean {
-        val pipe = pipe ?: return false
-        if (next == null || bytes.isEmpty()) return false
-        var offset = 0
-        while (offset < bytes.size) {
-            val end = minOf(offset + KODOSI_PIPE_PART_BYTES, bytes.size)
-            val result = commands.send(
-                "pipe.send",
-                fields(
-                    "pipe" to pipe,
-                    "more" to (end < bytes.size),
-                    "data" to Base64.getEncoder().encodeToString(bytes.copyOfRange(offset, end))
-                )
-            )
-            if (result != KODOSI_FFI_OK) {
-                if (result == KODOSI_FFI_BUSY && motion && offset == 0 && end == bytes.size) return false
-                renew()
-                return false
-            }
-            offset = end
-        }
-        return true
+    /** Sends a whole frame. A [motion] can stay behind when the runtime is busy, because the next one says more. */
+    fun send(frame: ByteArray, motion: Boolean = false): Boolean {
+        val pipe = pipe?.takeIf { isOpen } ?: return false
+        val result = commands.sendFrame(pipe, frame)
+        if (result == KODOSI_FFI_OK) return true
+        // Without this frame the two ends no longer agree.
+        if (!motion || result != KODOSI_FFI_BUSY) renew()
+        return false
     }
 
     fun receive(event: RuntimeEvent) {
@@ -106,50 +89,27 @@ class PipeLink(
         if (event.string("pipe") != pipe) return
         when (event.type) {
             "pipe.opened" -> {
-                filling = null
-                next = 0
+                isOpen = true
                 onNews(News.Open)
             }
 
             "pipe.lost" -> {
-                next = null
-                filling = null
+                isOpen = false
                 onNews(News.Lost(event.string("message")))
             }
 
             "pipe.closed" -> {
                 this.pipe = null
-                next = null
-                filling = null
+                isOpen = false
                 watch(pipe, false)
                 onNews(News.Closed(failed = false))
             }
-
-            "pipe.frame" -> frame(event)
         }
-    }
-
-    private fun frame(event: RuntimeEvent) {
-        val expected = next ?: return
-        val data = event.string("data")?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() }
-        val more = event.bool("more")
-        val parts = filling
-        if (event.payload.number("sequence") != expected || more == null || data == null) {
-            renew()
-            return
-        }
-        next = expected + 1
-        if (parts == null && !more) return onFrame(data)
-        val frame = parts ?: ByteArrayOutputStream(data.size)
-        frame.write(data)
-        filling = if (more) frame else null
-        if (!more) onFrame(frame.toByteArray())
     }
 
     private fun shut(current: String) {
         pipe = null
-        next = null
-        filling = null
+        isOpen = false
         watch(current, false)
         commands.send("pipe.close", fields("pipe" to current))
     }
@@ -179,6 +139,10 @@ class PipeLinks(private val commands: CommandSink, private val scope: CoroutineS
 
     fun receive(event: RuntimeEvent) {
         open.toList().forEach { it.receive(event) }
+    }
+
+    fun receive(pipe: String, frame: ByteArray) {
+        open.firstOrNull { it.pipe == pipe }?.run { onFrame(frame) }
     }
 
     fun closeAll() {

@@ -44,7 +44,10 @@ class CommandSink(private val words: Words) {
     }
 
     @Volatile
-    var transport: ((ByteArray) -> Int?)? = null
+    var transport: ((command: ByteArray) -> Int?)? = null
+
+    @Volatile
+    var frames: ((pipe: String, frame: ByteArray) -> Int?)? = null
     var onFailure: (String) -> Unit = {}
 
     @Volatile
@@ -77,6 +80,9 @@ class CommandSink(private val words: Words) {
         }
         return transport(command.toString().encodeToByteArray())
     }
+
+    /** Hands a whole frame for a pipe to the runtime. */
+    fun sendFrame(pipe: String, frame: ByteArray): Int? = frames?.invoke(pipe, frame)
 
     fun perform(type: String, fields: Map<String, JsonElement> = emptyMap(), accepted: () -> Unit = {}) {
         val result = send(type, fields)

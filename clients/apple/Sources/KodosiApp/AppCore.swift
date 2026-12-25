@@ -197,6 +197,7 @@ open class AppCore {
         SpeechAccount.shared.reset(commands)
         commands.endPending()
         commands.transport = nil
+        commands.frames = nil
         runtime.stop(completion: completion)
     }
 
@@ -291,6 +292,13 @@ open class AppCore {
     /// A message for Dosi can go out now.
     open func reachesDosi(on _: DosiComputer?, withFiles _: Bool) -> Bool {
         dosi.status.takesMessages
+    }
+
+    private func receive(_ news: RuntimeNews) throws {
+        switch news {
+        case let .event(event): try receive(event)
+        case let .frame(frame, pipe): sessions.links.receive(frame, of: pipe)
+        }
     }
 
     public final func receive(_ event: RuntimeEvent) throws {

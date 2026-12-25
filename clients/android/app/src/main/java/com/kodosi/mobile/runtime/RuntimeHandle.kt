@@ -6,6 +6,7 @@ import com.kodosi.mobile.BuildConfig.KODOSI_FFI_OK
 import com.kodosi.mobile.BuildConfig.KODOSI_FFI_RUNTIME_STOPPED
 import com.kodosi.mobile.BuildConfig.KODOSI_FFI_SESSION_NOT_FOUND
 import com.kodosi.mobile.BuildConfig.KODOSI_FFI_STALE
+import com.kodosi.mobile.BuildConfig.KODOSI_PIPE_NAME_BYTES
 import com.kodosi.mobile.BuildConfig.KODOSI_TALK_HUSH
 import com.kodosi.mobile.BuildConfig.KODOSI_TALK_SENTENCE_END
 import com.kodosi.mobile.BuildConfig.KODOSI_TALK_SOUND
@@ -21,6 +22,16 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
+
+/** What the runtime says to the app, in its order. */
+sealed interface RuntimeNews {
+    class Event(val event: RuntimeEvent) : RuntimeNews
+
+    class Unreadable(val reason: String) : RuntimeNews
+
+    /** A whole frame that came through a pipe. */
+    class Frame(val pipe: String, val bytes: ByteArray) : RuntimeNews
+}
 
 /** A view of a terminal, as the runtime talks with it. */
 abstract class TerminalLink {
@@ -61,13 +72,22 @@ class RuntimeHandle(private val video: VideoPipes) : TerminalRuntime {
         data class Failed(val message: String?) : Start
     }
 
-    private val eventsWait = Channel<Unit>(Channel.CONFLATED)
+    private val newsWait = Channel<Unit>(Channel.CONFLATED)
 
-    /** The runtime's events in their order, as JSON. */
-    val events: Flow<ByteArray> = flow {
-        for (some in eventsWait) {
-            while (true) emit(NativeRuntime.nextEvent(handle) ?: break)
+    val news: Flow<RuntimeNews> = flow {
+        val pipe = ByteArray(KODOSI_PIPE_NAME_BYTES - 1)
+        for (some in newsWait) {
+            while (true) {
+                val bytes = NativeRuntime.nextNews(handle, pipe) ?: break
+                emit(if (pipe[0] == 0.toByte()) event(bytes) else RuntimeNews.Frame(pipe.decodeToString(), bytes))
+            }
         }
+    }
+
+    private fun event(json: ByteArray): RuntimeNews = try {
+        RuntimeNews.Event(RuntimeEvent.parse(json))
+    } catch (failure: IllegalArgumentException) {
+        RuntimeNews.Unreadable(failure.message.orEmpty())
     }
 
     @Volatile
@@ -97,6 +117,9 @@ class RuntimeHandle(private val video: VideoPipes) : TerminalRuntime {
     }
 
     fun send(json: ByteArray): Int? = handle.takeIf { it != 0L }?.let { NativeRuntime.sendCommand(it, json) }
+
+    fun sendFrame(pipe: String, frame: ByteArray): Int? =
+        handle.takeIf { it != 0L }?.let { NativeRuntime.pipeSend(it, pipe, frame) }
 
     override fun connect(sessionId: String, link: TerminalLink): Int {
         links[link.view] = link
@@ -128,7 +151,7 @@ class RuntimeHandle(private val video: VideoPipes) : TerminalRuntime {
     }
 
     fun onEvents() {
-        eventsWait.trySend(Unit)
+        newsWait.trySend(Unit)
     }
 
     fun onTerminalData(view: Long, bytes: ByteBuffer) {

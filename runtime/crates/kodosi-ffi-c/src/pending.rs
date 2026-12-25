@@ -205,7 +205,7 @@ mod tests {
 
     fn heard(state: &State) -> Vec<Value> {
         let mut json = vec![0; 4096];
-        std::iter::from_fn(|| match state.events.read(&mut json) {
+        std::iter::from_fn(|| match state.events.read(&mut json).1 {
             0 => None,
             length => Some(serde_json::from_slice(&json[..length]).unwrap()),
         })

@@ -53,7 +53,7 @@ public final class RuntimeHandle: Sendable {
     }
 
     @MainActor
-    public func start(commandSink: CommandSink, receive: @escaping @MainActor (RuntimeEvent) throws -> Void,
+    public func start(commandSink: CommandSink, receive: @escaping @MainActor (RuntimeNews) throws -> Void,
                       completion: @escaping @MainActor (StartOutcome) -> Void)
     {
         guard kodosi_abi_version() == UInt32(KODOSI_FFI_ABI_VERSION),
@@ -114,6 +114,13 @@ public final class RuntimeHandle: Sendable {
                     self?.call { handle in
                         data.withUnsafeBytes { bytes in
                             kodosi_send_command(handle, bytes.bindMemory(to: UInt8.self).baseAddress, UInt(data.count))
+                        }
+                    }
+                }
+                commandSink.frames = { [weak self] frame, pipe in
+                    self?.call { handle in
+                        frame.withUnsafeBytes { bytes in
+                            kodosi_pipe_send(handle, pipe, bytes.bindMemory(to: UInt8.self).baseAddress, UInt(frame.count))
                         }
                     }
                 }

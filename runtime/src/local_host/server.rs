@@ -28,14 +28,14 @@ use super::{
     ClientRequest, FromHost, HELLO_TIMEOUT, Hello, HostDescription, LOCK_RETRY, LOCK_WAIT,
     MAX_CONNECTIONS, VERSION, Welcome, desktop,
     framing::{
-        CONTROL, Control, FrameReader, INPUT, REFRESH, RESIZE, control_frame, input_ack_frame,
-        read_frame, read_json, read_took, write_checkpoint, write_data, write_frame, write_json,
-        write_shown,
+        CONTROL, Control, FrameReader, INPUT, PIPE_FRAME_MAX, REFRESH, RESIZE, Said, control_frame,
+        input_ack_frame, read_frame, read_json, read_said, read_took, write_checkpoint, write_data,
+        write_frame, write_json, write_pipe, write_shown,
     },
     local_sessions,
 };
 use crate::{
-    Command, CommandEnvelope, Error, Event, EventBody, Result, RuntimeHandle, config,
+    Command, CommandEnvelope, Direct, Error, Event, EventBody, Result, RuntimeHandle, config,
     protocol::ClientKind,
     terminal::{ControlFrame, Frame, Subscription},
     text::Text,
@@ -344,7 +344,7 @@ async fn serve_commands(
     };
     write_json(&mut stream, &welcome).await?;
     let (reader, writer) = tokio::io::split(stream);
-    let mut reader = FrameReader::up_to(crate::protocol::MAX_COMMAND_BYTES, reader);
+    let mut reader = FrameReader::up_to(PIPE_FRAME_MAX, reader);
     let mut client = Hearer {
         writer,
         account: snapshot.last().map(account_of).unwrap_or_default(),
@@ -353,8 +353,9 @@ async fn serve_commands(
         tokio::select! {
             biased;
             () = cancel.cancelled() => return Ok(()),
-            request = read_json::<_, ClientRequest>(&mut reader) => match request? {
-                ClientRequest::Command { mut command } => {
+            said = read_said(&mut reader, crate::protocol::MAX_COMMAND_BYTES) => match said? {
+                Said::Frame(pipe, frame) => runtime.send_frame(pipe, frame).await,
+                Said::Json(ClientRequest::Command { mut command }) => {
                     let request = command.command.request_id().to_owned();
                     let operation = command.command.operation();
                     if let Command::CanvasDesktop { caller: peer, .. } = &mut command.command {
@@ -366,7 +367,7 @@ async fn serve_commands(
                         client.refuse(&request, operation, &error).await?;
                     }
                 }
-                ClientRequest::Stop { force, update } => {
+                Said::Json(ClientRequest::Stop { force, update }) => {
                     if stop(&mut client.writer, &runtime, force, update).await? {
                         return Ok(());
                     }
@@ -386,8 +387,11 @@ async fn serve_commands(
                 }
                 Err(broadcast::error::RecvError::Closed) => return Ok(()),
             },
-            event = direct.recv() => match event {
-                Some(event) => client.hear(&event).await?,
+            direct = direct.recv() => match direct {
+                Some(Direct::Event(event)) => client.hear(&event).await?,
+                Some(Direct::Frame(pipe, frame)) => {
+                    write_pipe(&mut client.writer, pipe, &frame).await?;
+                }
                 None => return Ok(()),
             },
         }

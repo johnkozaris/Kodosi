@@ -53,6 +53,8 @@ public:
 
     /// Sends a command that nobody waits for.
     [[nodiscard]] Sent send(QLatin1StringView type, QJsonObject fields = {});
+    /// Sends a whole frame through a pipe.
+    [[nodiscard]] virtual Sent sendFrame(const QString& pipe, const QByteArray& frame) = 0;
     /// Sends a command, and says in the window when it was not done. Answers whether the runtime took it.
     bool perform(QLatin1StringView type, QJsonObject fields = {});
     /// Sends a command and gives its one answer to the owner, never before this returns. An owner that is gone hears nothing.
@@ -75,6 +77,8 @@ public:
     void report(const QString& message) { emit failed(message); }
 
 signals:
+    /// A whole frame came through a pipe.
+    void frameCame(const QString& pipe, const QByteArray& frame);
     /// Something was not done, and a person should read it.
     void failed(const QString& message);
     /// Another account came, or none. Everything that the app holds of the one before goes. Its questions have ended.

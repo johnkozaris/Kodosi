@@ -44,7 +44,9 @@ pub use events::kodosi_next_event;
 pub use instance::kodosi_start;
 
 use callbacks::{CallbackScope, lock};
-use instance::{Done, Instance, caught, code_words, done, payload, with_instance};
+use instance::{
+    Done, Instance, caught, code_words, done, id, payload, payload_up_to, with_instance,
+};
 #[cfg(feature = "phone")]
 pub use talk::*;
 pub use terminal_bridge::*;
@@ -101,7 +103,8 @@ pub const KODOSI_DETAIL_CLEAR: u8 = 1;
 /// The whole picture shows the video again.
 pub const KODOSI_DETAIL_RESET: u8 = 2;
 pub const KODOSI_VIDEO_SOUND_RATE: usize = 48_000;
-pub const KODOSI_PIPE_PART_BYTES: usize = 262_144;
+/// The ID of a pipe as text, with the zero at its end.
+pub const KODOSI_PIPE_NAME_BYTES: usize = 37;
 pub const KODOSI_MICROPHONE_RATE: u32 = 16_000;
 pub const KODOSI_VOICE_RATE: u32 = 24_000;
 pub const KODOSI_PICTURE_QUALITY: u8 = 80;
@@ -120,7 +123,7 @@ const _: () = assert!(
         && KODOSI_VIDEO_HEVC == kodosi_runtime::video::Codec::Hevc.wire()
 );
 const _: () = assert!(KODOSI_VIDEO_SOUND_RATE == stream::sound::RATE);
-const _: () = assert!(KODOSI_PIPE_PART_BYTES == kodosi_runtime::pipe::PART_BYTES);
+const _: () = assert!(KODOSI_PIPE_NAME_BYTES == uuid::fmt::Hyphenated::LENGTH + 1);
 const _: () = assert!(
     KODOSI_MICROPHONE_RATE == speech::MICROPHONE_RATE && KODOSI_VOICE_RATE == speech::VOICE_RATE
 );
@@ -441,6 +444,23 @@ pub unsafe extern "C" fn kodosi_send_command(
             .ok_or(KODOSI_FFI_DESER_FAILED)?;
         instance.state.event(answer);
         Ok(())
+    })
+}
+
+/// Sends a whole frame through a pipe that the app opened with `pipe.open`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kodosi_pipe_send(
+    handle: *mut c_void,
+    pipe: *const c_char,
+    bytes: *const u8,
+    len: usize,
+) -> i32 {
+    with_instance(handle, |instance| {
+        let pipe = unsafe { id(pipe) }?;
+        let frame = unsafe { payload_up_to(kodosi_runtime::pipe::MOST_PIPE_FRAME, bytes, len) }?;
+        instance
+            .link
+            .frame(pipe, bytes::Bytes::copy_from_slice(frame))
     })
 }
 

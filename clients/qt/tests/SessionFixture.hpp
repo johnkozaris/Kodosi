@@ -39,12 +39,19 @@ inline QJsonObject session(int value, bool remote = false, const QJsonObject& mo
 class Commands : public kodosi::CommandSink, public kodosi::VideoWatcher {
 public:
     QList<QJsonObject> values;
-    /// What the runtime says when it gets a command.
+    /// What the app wrote into pipes.
+    QList<std::pair<QString, QByteArray>> frames;
+    /// What the runtime says when it gets a command or a frame.
     std::int32_t code = 0;
     QHash<QString, std::shared_ptr<kodosi::VideoSink>> watched;
 
     void watch(const QString& pipe, std::shared_ptr<kodosi::VideoSink> sink) override { watched.insert(pipe, std::move(sink)); }
     void unwatch(const QString& pipe) override { watched.remove(pipe); }
+    Sent sendFrame(const QString& pipe, const QByteArray& frame) override
+    {
+        frames.append({ pipe, frame });
+        return taken(code);
+    }
 
     /// An event of the account that the app has.
     void say(const QString& type, const QJsonObject& event = {})

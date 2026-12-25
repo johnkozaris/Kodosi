@@ -7,6 +7,7 @@ use std::{
     sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
 };
 
+use bytes::Bytes;
 use kodosi_runtime::{terminal, text};
 use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
@@ -153,12 +154,18 @@ impl State {
             );
             return;
         }
-        if self.events.add(bytes)
+        self.tell(None, bytes.into());
+    }
+
+    /// Something for the app to read: an event, or a frame of a pipe.
+    pub(super) fn tell(&self, pipe: Option<Uuid>, bytes: Bytes) {
+        if self.events.add(pipe, bytes)
             && let Some(callback) = self.callbacks.on_events
         {
             self.callback(None, || unsafe { callback(self.userdata.get()) });
         }
     }
+
     pub(super) fn control(&self, view: &View, mut payload: Value) {
         text::render(&mut payload, text::language());
         let (Some(callback), Ok(bytes)) = (

@@ -39,21 +39,12 @@ public:
         say(u"pipe.opened"_s, { { u"pipe"_s, connection } });
         return connection;
     }
-    void frame(const QString& connection, int sequence, bool more, const QByteArray& data)
-    {
-        say(u"pipe.frame"_s, { { u"pipe"_s, connection }, { u"sequence"_s, sequence }, { u"more"_s, more },
-                                     { u"data"_s, QString::fromLatin1(data.toBase64()) } });
-    }
     /// The last message of a type that the app wrote into a pipe.
     QJsonObject told(const QString& type) const
     {
         QJsonObject newest;
-        QString letters;
-        for (const auto& value : of(u"pipe.send"_s)) {
-            letters += value["data"_L1].toString();
-            if (value["more"_L1].toBool())
-                continue;
-            const auto message = QJsonDocument::fromJson(QByteArray::fromBase64(std::exchange(letters, {}).toLatin1()).mid(1)).object();
+        for (const auto& frame : frames) {
+            const auto message = QJsonDocument::fromJson(frame.second.mid(1)).object();
             if (message["type"_L1] == type)
                 newest = message;
         }
@@ -195,7 +186,7 @@ private slots:
         QVERIFY(f.commands.values.isEmpty());
     }
 
-    void aDocumentGetsWholeFramesOfItsNewestConnectionOnly()
+    void aDocumentHearsAndSpeaksThroughItsNewestConnectionOnly()
     {
         Fixture f;
         QSignalSpy received(&f.pipes, &kodosi::Pipes::received);
@@ -203,29 +194,22 @@ private slots:
         const auto pipe = f.pipes.open(test::id(1), u"/work/plan.docx"_s);
         const auto opening = f.commands.last(u"pipe.open"_s);
         const auto first = f.commands.answerOpen();
-        f.commands.frame(first, 0, true, "Hel");
-        QVERIFY(received.isEmpty());
-        f.commands.frame(first, 1, false, "lo");
+        emit f.commands.frameCame(first, "Hello");
         QCOMPARE(received.takeFirst().at(1).toString(), QString::fromLatin1("Hello"_ba.toBase64()));
 
-        f.commands.frame(first, 3, false, "after a gap");
-        QCOMPARE(f.commands.values.at(f.commands.values.size() - 2)["type"_L1].toString(), u"pipe.close"_s);
-        const auto second = f.commands.answerOpen();
-        f.commands.frame(first, 0, false, "late");
-        f.commands.say(u"pipe.closed"_s, { { u"pipe"_s, first } });
         f.pipes.renewPipes();
+        QCOMPARE(f.commands.values.at(f.commands.values.size() - 2)["type"_L1].toString(), u"pipe.close"_s);
+        f.pipes.send(pipe, QString::fromLatin1("too early"_ba.toBase64()));
+        QVERIFY(f.commands.frames.isEmpty());
+        const auto second = f.commands.answerOpen();
+        emit f.commands.frameCame(first, "late");
+        f.commands.say(u"pipe.closed"_s, { { u"pipe"_s, first } });
         f.commands.refuse(opening, u"Gone"_s);
-        const auto third = f.commands.answerOpen();
-        f.commands.frame(second, 0, false, "late");
         QVERIFY(received.isEmpty() && closed.isEmpty());
-        f.commands.frame(third, 0, false, "again");
+        emit f.commands.frameCame(second, "again");
         QCOMPARE(received.takeFirst().at(1).toString(), QString::fromLatin1("again"_ba.toBase64()));
-
-        f.pipes.send(pipe, QString(600 * 1024, u'A'));
-        const auto parts = f.commands.of(u"pipe.send"_s);
-        QCOMPARE(parts.size(), 2);
-        QVERIFY(parts[0]["more"_L1].toBool() && !parts[1]["more"_L1].toBool());
-        QCOMPARE(parts[0]["data"_L1].toString().size() % 4, 0);
+        f.pipes.send(pipe, QString::fromLatin1("typed"_ba.toBase64()));
+        QCOMPARE(f.commands.frames.takeLast(), std::pair(second, "typed"_ba));
     }
 
     void aDecoderIsWatchedOnTheConnectionThatTheRuntimeOpened()
@@ -240,10 +224,10 @@ private slots:
         const auto connection = f.commands.answerOpen();
         QVERIFY(f.commands.watched.value(connection) == decoder);
         f.commands.code = KODOSI_FFI_BUSY;
-        f.pipes.sendVideo(pipe, "move", true);
+        f.pipes.sendFrame(pipe, "move", true);
         f.commands.code = KODOSI_FFI_OK;
-        f.pipes.sendVideo(pipe, "release", false);
-        QCOMPARE(f.commands.last(u"pipe.send"_s)["pipe"_L1].toString(), connection);
+        f.pipes.sendFrame(pipe, "release");
+        QCOMPARE(f.commands.frames.takeLast().first, connection);
         f.pipes.close(pipe);
         QVERIFY(f.commands.watched.isEmpty());
     }

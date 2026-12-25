@@ -327,7 +327,7 @@ pub fn message_wait(bytes: usize) -> std::time::Duration {
 pub fn answers(operation: &str) -> bool {
     !matches!(
         operation,
-        "pipe.send" | "pipe.close" | "notes.send" | "speech.feed" | "draft.save" | "draft.append"
+        "pipe.close" | "notes.send" | "speech.feed" | "draft.save" | "draft.append"
     )
 }
 

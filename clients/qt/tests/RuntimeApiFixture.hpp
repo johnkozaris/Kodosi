@@ -4,6 +4,7 @@
 #include <QStringList>
 #include <kodosi_runtime.h>
 #include <optional>
+#include <utility>
 
 namespace runtime_fixture {
 inline kodosi_callbacks_t callbacks {};
@@ -13,10 +14,11 @@ inline bool allowStart = false;
 inline std::optional<kodosi_start_failure_t> startFailure;
 inline int hostStops = 0;
 inline QStringList videoCalls;
-inline QByteArrayList events;
-inline void sendEvent(const QByteArray& event)
+/// What the runtime says, with the pipe that a frame comes through.
+inline QList<std::pair<QByteArray, QByteArray>> events;
+inline void sendEvent(const QByteArray& event, const QByteArray& pipe = {})
 {
-    events.append(event);
+    events.append({ pipe, event });
     if (callbacks.on_events)
         callbacks.on_events(userdata);
 }

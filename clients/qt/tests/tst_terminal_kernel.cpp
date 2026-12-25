@@ -35,6 +35,7 @@ public:
     std::shared_ptr<kodosi::TerminalSink> terminal;
     std::int32_t answer = KODOSI_FFI_OK;
 
+    Sent sendFrame(const QString&, const QByteArray&) override { return {}; }
     Sent connectTerminal(const QString&, std::shared_ptr<kodosi::TerminalSink> sink) override
     {
         terminal = std::move(sink);

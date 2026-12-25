@@ -7,6 +7,7 @@
 #include <QMetaObject>
 #include <QThread>
 #include <algorithm>
+#include <array>
 #include <iterator>
 #include <utility>
 #include <thread>
@@ -154,6 +155,13 @@ std::int32_t RuntimeBridge::post(const QByteArray& command)
     return kodosi_send_command(m_handle, runtimeBytes(command), runtimeSize(command));
 }
 
+CommandSink::Sent RuntimeBridge::sendFrame(const QString& pipe, const QByteArray& frame)
+{
+    if (!isRunning())
+        return taken(KODOSI_FFI_RUNTIME_STOPPED);
+    return taken(kodosi_pipe_send(m_handle, pipe.toLatin1().constData(), runtimeBytes(frame), runtimeSize(frame)));
+}
+
 void RuntimeBridge::watch(const QString& pipe, std::shared_ptr<VideoSink> sink)
 {
     const auto id = pipe.toUtf8();
@@ -217,15 +225,20 @@ CommandSink::Sent RuntimeBridge::sendTerminalInput(std::uint64_t view, QByteArra
         static_cast<std::uintptr_t>(bytes.size())));
 }
 
-/// Each event has a turn of its own, so that the window goes on while many come.
+/// Each event and each frame has a turn of its own, so that the window goes on while many come.
 void RuntimeBridge::readEvent()
 {
-    const auto event = runtimeAnswer(
-        [this](std::uint8_t* out, std::uintptr_t capacity) { return kodosi_next_event(m_handle, out, capacity); });
-    if (!event || event->isEmpty())
+    std::array<char, KODOSI_PIPE_NAME_BYTES> pipe {};
+    const auto next = runtimeAnswer([&](std::uint8_t* out, std::uintptr_t capacity) {
+        return kodosi_next_event(m_handle, pipe.data(), out, capacity);
+    });
+    if (!next || next->isEmpty())
         return;
     QMetaObject::invokeMethod(this, &RuntimeBridge::readEvent, Qt::QueuedConnection);
-    deliverEvent(*event);
+    if (const auto from = QString::fromLatin1(pipe.data()); from.isEmpty())
+        deliverEvent(*next);
+    else
+        emit frameCame(from, *next);
 }
 void RuntimeBridge::deliverEvent(const QByteArray& payload)
 {

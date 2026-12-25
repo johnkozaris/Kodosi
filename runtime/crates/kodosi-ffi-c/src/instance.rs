@@ -173,7 +173,15 @@ pub(super) unsafe fn id(value: *const c_char) -> Result<Uuid, i32> {
 }
 
 pub(super) unsafe fn payload<'a>(bytes: *const u8, len: usize) -> Result<&'a [u8], i32> {
-    if len > MOST_BYTES {
+    unsafe { payload_up_to(MOST_BYTES, bytes, len) }
+}
+
+pub(super) unsafe fn payload_up_to<'a>(
+    most: usize,
+    bytes: *const u8,
+    len: usize,
+) -> Result<&'a [u8], i32> {
+    if len > most {
         return Err(KODOSI_FFI_PAYLOAD_TOO_LARGE);
     }
     match (bytes.is_null(), len) {

@@ -4,7 +4,10 @@ import Synchronization
 
 @MainActor
 public final class CommandSink {
-    public typealias Transport = @Sendable (Data) -> Int32?
+    /// Hands a command to the runtime.
+    public typealias Transport = @Sendable (_ command: Data) -> Int32?
+    /// Hands a whole frame for a pipe to the runtime.
+    public typealias FrameTransport = @Sendable (_ frame: Data, _ pipe: String) -> Int32?
 
     private struct Pending {
         let operation: String
@@ -15,6 +18,7 @@ public final class CommandSink {
 
     private struct Line {
         var transport: Transport?
+        var frames: FrameTransport?
         var account: Account = (nil, 0)
     }
 
@@ -30,6 +34,11 @@ public final class CommandSink {
     public var transport: Transport? {
         get { line.withLock { $0.transport } }
         set { line.withLock { $0.transport = newValue } }
+    }
+
+    public var frames: FrameTransport? {
+        get { line.withLock { $0.frames } }
+        set { line.withLock { $0.frames = newValue } }
     }
 
     nonisolated var account: Account {
@@ -82,6 +91,12 @@ public final class CommandSink {
         command["accountUserId"] = line.account.userId.map(JSONValue.string) ?? .null
         command["accountEpoch"] = .uint(line.account.epoch)
         return command.encoded().map(transport) ?? Int32(KODOSI_FFI_DESER_FAILED)
+    }
+
+    /// Sends a frame through a pipe, or nothing when the account is no longer the one that the pipe is for.
+    nonisolated func post(frame: Data, to pipe: String, for account: Account) -> Int32? {
+        let line = line.withLock { $0 }
+        return account == line.account ? line.frames?(frame, pipe) : nil
     }
 
     /// Sends something that has no answer, and throws when the engine does not take it.

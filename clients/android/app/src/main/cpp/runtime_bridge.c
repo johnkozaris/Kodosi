@@ -373,16 +373,19 @@ NATIVE(jstring, failureWords, jint code) {
     return (*env)->NewStringUTF(env, words);
 }
 
-// Null when none waits. Only one thread reads them, so the event stays the same between the two calls.
-NATIVE(jbyteArray, nextEvent, jlong handle) {
-    const int64_t length = kodosi_next_event(RUNTIME(handle), NULL, 0);
-    uint8_t *json = length > 0 ? malloc((size_t)length) : NULL;
-    jbyteArray event = NULL;
-    if (json != NULL && kodosi_next_event(RUNTIME(handle), json, (uintptr_t)length) == length) {
-        event = byte_array(env, json, (uintptr_t)length);
+// Null when nothing waits. `pipe` takes the ID of the pipe that a frame came through, and begins with a zero for an event.
+// Only one thread reads, so the two calls are about the same thing.
+NATIVE(jbyteArray, nextNews, jlong handle, jbyteArray pipe) {
+    char name[KODOSI_PIPE_NAME_BYTES] = "";
+    const int64_t length = kodosi_next_event(RUNTIME(handle), name, NULL, 0);
+    uint8_t *bytes = length > 0 ? malloc((size_t)length) : NULL;
+    jbyteArray news = NULL;
+    if (bytes != NULL && kodosi_next_event(RUNTIME(handle), name, bytes, (uintptr_t)length) == length) {
+        (*env)->SetByteArrayRegion(env, pipe, 0, KODOSI_PIPE_NAME_BYTES - 1, (const jbyte *)name);
+        news = byte_array(env, bytes, (uintptr_t)length);
     }
-    free(json);
-    return event;
+    free(bytes);
+    return news;
 }
 
 NATIVE(jint, sendCommand, jlong handle, jbyteArray json) {
@@ -390,6 +393,18 @@ NATIVE(jint, sendCommand, jlong handle, jbyteArray json) {
     if (!hold(env, json, &command)) return KODOSI_FFI_DESER_FAILED;
     int32_t result = kodosi_send_command(RUNTIME(handle), command.bytes, command.length);
     release(env, json, command);
+    return result;
+}
+
+NATIVE(jint, pipeSend, jlong handle, jstring pipe, jbyteArray frame) {
+    const char *id = NULL;
+    span_t bytes = {0};
+    jint result = KODOSI_FFI_DESER_FAILED;
+    if (hold_strings(env, &pipe, &id, 1) && hold(env, frame, &bytes)) {
+        result = kodosi_pipe_send(RUNTIME(handle), id, bytes.bytes, bytes.length);
+    }
+    release(env, frame, bytes);
+    release_strings(env, &pipe, &id, 1);
     return result;
 }
 

@@ -64,6 +64,10 @@ class SentCommands(var result: Int = KODOSI_FFI_OK) {
             commands += RuntimeJson.parseToJsonElement(bytes.decodeToString()).jsonObject
             result
         }
+        sink.frames = { pipe, frame ->
+            commands += fields("type" to "frame", "pipe" to pipe, "data" to frame.decodeToString())
+            result
+        }
     }
 
     val types: List<String> get() = commands.map { it.string("type") }

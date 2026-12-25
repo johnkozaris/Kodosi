@@ -2,14 +2,6 @@ import Foundation
 import KodosiKit
 import Synchronization
 
-/// A piece of what came through a pipe.
-public struct PipePart: Decodable, Sendable {
-    let pipe: String
-    let sequence: UInt64
-    let more: Bool
-    let data: Data
-}
-
 /// A pipe to one thing of a session: a file, the browser, the screen or the chat. It opens again when it breaks.
 public final class PipeLink: Sendable {
     public enum News: Equatable, Sendable {
@@ -21,8 +13,8 @@ public final class PipeLink: Sendable {
 
     private struct State {
         var pipe: String?
-        var filling = Data()
-        var next: UInt64?
+        /// Frames go both ways.
+        var isOpen = false
         var onFrame: @Sendable (Data) -> Void = { _ in }
         var onNews: @Sendable (News) -> Void = { _ in }
         weak var video: any VideoReceiver?
@@ -31,8 +23,7 @@ public final class PipeLink: Sendable {
         mutating func close() -> String? {
             let previous = pipe
             pipe = nil
-            filling = Data()
-            next = nil
+            isOpen = false
             return previous
         }
 
@@ -42,13 +33,6 @@ public final class PipeLink: Sendable {
             pipe = opening
             return opening
         }
-    }
-
-    private enum Heard {
-        case nothing
-        case news(News, @Sendable (News) -> Void)
-        case frame(Data, @Sendable (Data) -> Void)
-        case broken
     }
 
     /// A pipe has a little over two seconds to come and go.
@@ -75,7 +59,7 @@ public final class PipeLink: Sendable {
 
     /// The pipe, once something can go through it.
     var readyPipe: String? {
-        state.withLock { $0.next == nil ? nil : $0.pipe }
+        state.withLock { $0.isOpen ? $0.pipe : nil }
     }
 
     public var onFrame: @Sendable (Data) -> Void {
@@ -117,34 +101,17 @@ public final class PipeLink: Sendable {
         }
     }
 
+    /// Sends a whole frame. A `motion` can stay behind when the runtime is busy, because the next one says more.
     @discardableResult
-    public func send(_ frame: Data) -> Bool {
-        send(frame, motion: false)
-    }
-
-    @discardableResult
-    func send(_ frame: Data, motion: Bool) -> Bool {
+    public func send(_ frame: Data, motion: Bool = false) -> Bool {
         var broken: (String, String)?
         let sent = state.withLock { state in
-            guard let pipe = state.pipe, state.next != nil else { return false }
-            var offset = frame.startIndex
-            while offset < frame.endIndex {
-                let end = min(offset + Int(KODOSI_PIPE_PART_BYTES), frame.endIndex)
-                let result = commands.post("pipe.send", [
-                    "pipe": .string(pipe), "more": .bool(end < frame.endIndex),
-                    "data": .string(frame[offset ..< end].base64EncodedString()),
-                ], for: account)
-                guard CommandSink.didAcceptSynchronously(result) else {
-                    if motion, offset == frame.startIndex, end == frame.endIndex, result == Int32(KODOSI_FFI_BUSY) {
-                        return false
-                    }
-                    // The runtime may already hold a prefix. No later input can finish that frame.
-                    broken = (pipe, state.prepare())
-                    return false
-                }
-                offset = end
-            }
-            return true
+            guard let pipe = state.pipe, state.isOpen else { return false }
+            let result = commands.post(frame: frame, to: pipe, for: account)
+            if CommandSink.didAcceptSynchronously(result) { return true }
+            // Without this frame the two ends no longer agree.
+            if !(motion && result == Int32(KODOSI_FFI_BUSY)) { broken = (pipe, state.prepare()) }
+            return false
         }
         if let (pipe, replacement) = broken {
             reopen(pipe, as: replacement)
@@ -166,66 +133,34 @@ public final class PipeLink: Sendable {
     }
 
     func renewAfterLoss() {
-        if let pipe {
-            renew(pipe)
+        let renewed = state.withLock { state in state.pipe.map { ($0, state.prepare()) } }
+        if let (old, replacement) = renewed {
+            reopen(old, as: replacement)
         }
     }
 
     func receive(_ event: RuntimeEvent, of pipe: String) {
-        hear(news(event, of: pipe), of: pipe)
-    }
-
-    func receive(_ part: PipePart) {
-        hear(take(part), of: part.pipe)
-    }
-
-    private func hear(_ heard: Heard, of pipe: String) {
-        switch heard {
-        case .nothing:
-            break
-        case let .news(news, onNews):
-            if case .closed = news {
-                videoPipes?.unwatch(pipe)
-            }
-            onNews(news)
-        case let .frame(frame, onFrame):
-            onFrame(frame)
-        case .broken:
-            renew(pipe)
-        }
-    }
-
-    private func news(_ event: RuntimeEvent, of pipe: String) -> Heard {
-        state.withLock { state in
-            guard state.pipe == pipe else { return .nothing }
+        let heard: (news: News, onNews: @Sendable (News) -> Void)? = state.withLock { state in
+            guard state.pipe == pipe else { return nil }
             switch event.type {
             case "pipe.opened":
-                state.filling = Data()
-                state.next = 0
-                return .news(.open, state.onNews)
+                state.isOpen = true
+                return (.open, state.onNews)
             case "pipe.lost":
-                state.filling = Data()
-                state.next = nil
-                return .news(.lost(event.string("message")), state.onNews)
+                state.isOpen = false
+                return (.lost(event.string("message")), state.onNews)
             case "pipe.closed":
                 state.close()
-                return .news(.closed(failed: false), state.onNews)
+                return (.closed(failed: false), state.onNews)
             default:
-                return .nothing
+                return nil
             }
         }
-    }
-
-    private func take(_ part: PipePart) -> Heard {
-        state.withLock { state in
-            guard state.pipe == part.pipe, let expected = state.next else { return .nothing }
-            guard part.sequence == expected else { return .broken }
-            state.next = expected + 1
-            state.filling.append(part.data)
-            guard !part.more else { return .nothing }
-            defer { state.filling = Data() }
-            return .frame(state.filling, state.onFrame)
+        guard let heard else { return }
+        if case .closed = heard.news {
+            videoPipes?.unwatch(pipe)
         }
+        heard.onNews(heard.news)
     }
 
     @MainActor
@@ -239,15 +174,6 @@ public final class PipeLink: Sendable {
             if self.pipe == pipe, let video {
                 videoPipes?.watch(pipe, by: video)
             }
-        }
-    }
-
-    private func renew(_ pipe: String) {
-        let replacement = state.withLock { state in
-            state.pipe == pipe ? state.prepare() : nil
-        }
-        if let replacement {
-            reopen(pipe, as: replacement)
         }
     }
 

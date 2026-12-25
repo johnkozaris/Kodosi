@@ -12,10 +12,11 @@ use tokio::io::AsyncRead;
 use uuid::Uuid;
 
 use super::{
-    ACCOUNT_TIMEOUT, ClientRequest, FromHost, HELLO_TIMEOUT, Hello, START_WAIT, STOP_WAIT,
-    STOPPING_HOST_RETRY, STOPPING_HOST_WAIT, VERSION, Welcome,
+    ACCOUNT_TIMEOUT, ClientRequest, FromHost, HELLO_TIMEOUT, Hello, MAX_FRAME, START_WAIT,
+    STOP_WAIT, STOPPING_HOST_RETRY, STOPPING_HOST_WAIT, VERSION, Welcome,
     framing::{
-        FrameReader, TERMINAL_FRAME_MAX, VIDEO_FRAME_MAX, read_json, write_frame, write_json,
+        FrameReader, PIPE_FRAME_MAX, Said, TERMINAL_FRAME_MAX, VIDEO_FRAME_MAX, read_json,
+        read_said, write_frame, write_json, write_pipe,
     },
     server::{endpoint, local_error, lock_root},
 };
@@ -38,7 +39,7 @@ impl Client {
         }
         let (reader, writer) = tokio::io::split(stream);
         Ok(Self {
-            events: Events(FrameReader::new(reader)),
+            events: Events(FrameReader::up_to(PIPE_FRAME_MAX, reader)),
             commands: Commands(writer),
             initial_events: welcome.events,
         })
@@ -61,7 +62,7 @@ impl Client {
 }
 impl Events {
     pub async fn next(&mut self) -> Result<FromHost> {
-        read_json(&mut self.0).await
+        next(&mut self.0).await
     }
 }
 impl Commands {
@@ -79,6 +80,10 @@ impl Commands {
         )
         .await?;
         stop_reply(&mut events.0, forward).await
+    }
+
+    pub async fn frame(&mut self, pipe: Uuid, frame: &[u8]) -> Result<()> {
+        write_pipe(&mut self.0, pipe, frame).await
     }
 
     pub async fn command(&mut self, command: Box<CommandEnvelope>) -> Result<()> {
@@ -103,12 +108,19 @@ pub async fn stop_other_host(root: &Path, force: bool, update: bool) -> Result<(
     wait_until_stopped(root).await
 }
 
+async fn next<R: AsyncRead + Unpin>(reader: &mut FrameReader<R>) -> Result<FromHost> {
+    Ok(match read_said(reader, MAX_FRAME).await? {
+        Said::Json(said) => said,
+        Said::Frame(pipe, frame) => FromHost::Frame { pipe, frame },
+    })
+}
+
 async fn stop_reply<R: AsyncRead + Unpin>(
     replies: &mut FrameReader<R>,
     mut forward: impl FnMut(FromHost),
 ) -> Result<()> {
     loop {
-        match read_json(replies).await? {
+        match next(replies).await? {
             FromHost::Stopping => return Ok(()),
             FromHost::Rejected { message } => return Err(Error::HostBusy(message)),
             said => forward(said),

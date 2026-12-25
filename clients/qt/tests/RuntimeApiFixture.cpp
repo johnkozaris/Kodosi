@@ -40,14 +40,20 @@ int32_t kodosi_failure_words(int32_t, char* out, uintptr_t)
     *out = '\0';
     return 1;
 }
-int64_t kodosi_next_event(void*, uint8_t* out, uintptr_t capacity)
+int64_t kodosi_next_event(void*, char* pipe, uint8_t* out, uintptr_t capacity)
 {
     if (runtime_fixture::events.isEmpty())
         return 0;
-    const auto length = runtime_fixture::events.first().size();
+    const auto& [from, bytes] = runtime_fixture::events.first();
+    qstrncpy(pipe, from.constData(), KODOSI_PIPE_NAME_BYTES);
+    const auto length = bytes.size();
     if (static_cast<uintptr_t>(length) <= capacity)
-        memcpy(out, runtime_fixture::events.takeFirst().constData(), static_cast<size_t>(length));
+        memcpy(out, runtime_fixture::events.takeFirst().second.constData(), static_cast<size_t>(length));
     return length;
+}
+int32_t kodosi_pipe_send(void*, const char*, const uint8_t*, uintptr_t)
+{
+    return KODOSI_FFI_RUNTIME_STOPPED;
 }
 int32_t kodosi_send_command(void*, const uint8_t* bytes, uintptr_t size)
 {

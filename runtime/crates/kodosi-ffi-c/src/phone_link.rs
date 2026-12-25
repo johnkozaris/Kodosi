@@ -3,7 +3,9 @@
 use std::sync::Arc;
 
 use bytes::Bytes;
-use kodosi_runtime::{CommandEnvelope, Config, Error, Event, RuntimeHandle, terminal, text};
+use kodosi_runtime::{
+    CommandEnvelope, Config, Direct, Error, Event, RuntimeHandle, terminal, text,
+};
 use tokio::sync::broadcast;
 use uuid::Uuid;
 
@@ -56,6 +58,11 @@ impl Link {
                 .try_send(envelope)
                 .map_err(|error| code(&error))
         })
+    }
+
+    pub(super) fn frame(&self, pipe: Uuid, frame: Bytes) -> Done {
+        let sent = self.runtime.try_send_frame(pipe, frame);
+        sent.map_err(|error| code(&error))
     }
 
     pub(super) fn connect_terminal(
@@ -157,12 +164,12 @@ impl Runner {
                     pending.deliver(&state, value);
                 }
             };
-            for event in &initial {
-                deliver(event);
-            }
             let Ok(mut direct) = runtime.direct().await else {
                 return;
             };
+            for event in &initial {
+                deliver(event);
+            }
             loop {
                 state.events.room().await;
                 tokio::select! {
@@ -182,8 +189,9 @@ impl Runner {
                         }
                         Err(broadcast::error::RecvError::Closed) => break,
                     },
-                    event = direct.recv() => match event {
-                        Some(event) => deliver(&event),
+                    direct = direct.recv() => match direct {
+                        Some(Direct::Event(event)) => deliver(&event),
+                        Some(Direct::Frame(pipe, frame)) => state.tell(Some(pipe), frame),
                         None => break,
                     },
                 }

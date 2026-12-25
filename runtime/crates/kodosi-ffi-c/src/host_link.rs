@@ -53,6 +53,7 @@ fn give<T>(queue: &mpsc::Sender<T>, item: T, closed: i32) -> Done {
 
 enum ToHost {
     Command(Box<CommandEnvelope>),
+    Frame(Uuid, Bytes),
     QuietStop(Instant, oneshot::Sender<bool>),
 }
 
@@ -114,6 +115,15 @@ impl Link {
             let command = ToHost::Command(Box::new(command));
             give(&lock(&self.queue), command, KODOSI_FFI_RUNTIME_STOPPED)
         })
+    }
+
+    pub(super) fn frame(&self, pipe: Uuid, frame: Bytes) -> Done {
+        let queue = lock(&self.queue);
+        give(
+            &queue,
+            ToHost::Frame(pipe, frame),
+            KODOSI_FFI_RUNTIME_STOPPED,
+        )
     }
 
     pub(super) fn connect_terminal(
@@ -240,6 +250,13 @@ async fn serve(
             while let Some(request) = queue.recv().await {
                 let command = match request {
                     ToHost::Command(command) => command,
+                    ToHost::Frame(pipe, frame) => {
+                        if let Err(error) = commands.frame(pipe, &frame).await {
+                            tracing::warn!(%error, "could not write to the Kodosi host; reconnecting");
+                            return None;
+                        }
+                        continue;
+                    }
                     ToHost::QuietStop(deadline, reply) => return Some((deadline, reply)),
                 };
                 if !pending.waiting(&command) {
@@ -288,6 +305,7 @@ async fn serve(
 fn receive(said: FromHost, pending: &Pending, state: &State) {
     match said {
         FromHost::Event { event } => pending.deliver(state, event),
+        FromHost::Frame { pipe, frame } => state.tell(Some(pipe), frame),
         FromHost::Resync => {
             tracing::warn!(
                 "the app fell behind the host's events, so answers in between may come late"

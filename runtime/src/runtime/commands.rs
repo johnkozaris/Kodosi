@@ -183,9 +183,6 @@ impl Runtime {
                     Ok(crate::canvas::CanvasAnswer::Attached { key })
                 });
             }
-            Command::PipeSend {
-                pipe, more, data, ..
-            } => self.pipes.send(parse_id(pipe)?, *more, data, &self.scope)?,
             Command::PipeClose { pipe, .. } => {
                 self.pipes.close(parse_id(pipe)?);
             }

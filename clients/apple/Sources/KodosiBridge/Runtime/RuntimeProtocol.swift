@@ -1,13 +1,19 @@
 import Foundation
 import KodosiKit
 
+/// What the runtime says to the app, in its order.
+public enum RuntimeNews: Sendable {
+    case event(RuntimeEvent)
+    /// A whole frame that came through a pipe.
+    case frame(Data, pipe: String)
+}
+
 /// News from the runtime. Whoever needs something of it reads that in the type that it has.
 public struct RuntimeEvent: DecodableWithConfiguration, Sendable {
     /// What comes many times a second, or can be large. It is read beside the main thread.
     public enum Frequent: Sendable {
         case sessions(SessionList)
         case dosi(DosiItem)
-        case part(PipePart)
         case notes(String)
     }
 
@@ -38,7 +44,6 @@ public struct RuntimeEvent: DecodableWithConfiguration, Sendable {
         frequent = switch type {
         case "sessions.snapshot": try .sessions(SessionList(from: decoder))
         case "dosi.item": try .dosi(fields.decode(DosiItem.self, forKey: "item"))
-        case "pipe.frame": try .part(PipePart(from: decoder))
         case "notes.frame": try .notes(fields.decode(String.self, forKey: "frame"))
         default: nil
         }
@@ -150,6 +155,6 @@ public enum RuntimeError: LocalizedError, Equatable {
     public static func words(for code: Int32) -> String {
         var words = [CChar](repeating: 0, count: Int(KODOSI_FAILURE_WORDS_BYTES))
         _ = kodosi_failure_words(code, &words, UInt(words.count))
-        return String(decoding: words.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+        return String(runtime: words)
     }
 }

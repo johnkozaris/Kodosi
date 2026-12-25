@@ -106,7 +106,7 @@
 
 #define KODOSI_VIDEO_SOUND_RATE 48000
 
-#define KODOSI_PIPE_PART_BYTES 262144
+#define KODOSI_PIPE_NAME_BYTES 37
 
 #define KODOSI_MICROPHONE_RATE 16000
 
@@ -267,6 +267,8 @@ extern "C" {
 
  int32_t kodosi_send_command(void *handle, const uint8_t *bytes, uintptr_t len) ;
 
+ int32_t kodosi_pipe_send(void *handle, const char *pipe, const uint8_t *bytes, uintptr_t len) ;
+
 #if defined(__ANDROID__)
  int32_t kodosi_android_init(void *env, void *context) ;
 #endif
@@ -321,7 +323,7 @@ int64_t kodosi_joined_words(const uint8_t *before,
                             uintptr_t capacity)
 ;
 
- int64_t kodosi_next_event(void *handle, uint8_t *out, uintptr_t capacity) ;
+ int64_t kodosi_next_event(void *handle, char *pipe, uint8_t *out, uintptr_t capacity) ;
 
 
 void *kodosi_start(const struct kodosi_callbacks_t *callbacks,

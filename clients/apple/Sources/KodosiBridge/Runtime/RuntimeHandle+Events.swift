@@ -3,19 +3,19 @@ import KodosiKit
 import os
 
 extension RuntimeHandle {
-    /// Gives the runtime's events to the app in their order. `arrivals` says that some wait.
+    /// Gives the app what the runtime says, in its order. `arrivals` says that something waits.
     @MainActor
-    func consume(_ arrivals: AsyncStream<Void>, receive: @MainActor (RuntimeEvent) throws -> Void) async {
+    func consume(_ arrivals: AsyncStream<Void>, receive: @MainActor (RuntimeNews) throws -> Void) async {
         let life = currentLife
         var lastFault: String?
         for await _ in arrivals {
-            while let next = await nextEvent(in: life) {
+            while let next = await next(in: life) {
                 guard !Task.isCancelled else { return }
                 var type: String?
                 do {
-                    let event = try next.get()
-                    type = event.type
-                    try receive(event)
+                    let news = try next.get()
+                    if case let .event(event) = news { type = event.type }
+                    try receive(news)
                 } catch {
                     let fault = "The app could not read \(type.map { "the event \($0)" } ?? "an event"): \(Self.reason(error))"
                     if fault != lastFault {
@@ -27,12 +27,14 @@ extension RuntimeHandle {
         }
     }
 
-    /// Nil when none waits. A long event takes a while to decode, and the app goes on meanwhile.
+    /// Nil when nothing waits. A long event takes a while to decode, and the app goes on meanwhile.
     @concurrent
-    private func nextEvent(in life: UInt64?) async -> Result<RuntimeEvent, any Error>? {
-        let json = call(in: life) { runtime in runtimeAnswer { kodosi_next_event(runtime, $0, $1) } }
-        guard let json = json ?? nil, !json.isEmpty else { return nil }
-        return Result { try RuntimeEvent(json) }
+    private func next(in life: UInt64?) async -> Result<RuntimeNews, any Error>? {
+        var pipe = [CChar](repeating: 0, count: Int(KODOSI_PIPE_NAME_BYTES))
+        let answer = call(in: life) { runtime in runtimeAnswer { kodosi_next_event(runtime, &pipe, $0, $1) } }
+        guard let bytes = answer ?? nil, !bytes.isEmpty else { return nil }
+        guard pipe[0] == 0 else { return .success(.frame(bytes, pipe: String(runtime: pipe))) }
+        return Result { try .event(RuntimeEvent(bytes)) }
     }
 
     private static func reason(_ error: any Error) -> String {

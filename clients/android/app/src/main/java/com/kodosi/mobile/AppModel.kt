@@ -38,6 +38,7 @@ import com.kodosi.mobile.runtime.RuntimeEnvironment
 import com.kodosi.mobile.runtime.RuntimeEvent
 import com.kodosi.mobile.runtime.RuntimeEventFaults
 import com.kodosi.mobile.runtime.RuntimeHandle
+import com.kodosi.mobile.runtime.RuntimeNews
 import com.kodosi.mobile.runtime.ScreenReport
 import com.kodosi.mobile.runtime.Words
 import com.kodosi.mobile.runtime.failureOf
@@ -64,7 +65,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
@@ -181,6 +181,7 @@ class AppModel(
                 RuntimeHandle.Start.Started -> {
                     if (language != spoken) NativeRuntime.setLanguage(language)
                     commands.transport = handle::send
+                    commands.frames = handle::sendFrame
                     video.runtime = handle
                     visits.runtime = handle
                     dosiTalk.runtime = handle
@@ -220,6 +221,7 @@ class AppModel(
         lifecycle.reset()
         commands.cancelPending()
         commands.transport = null
+        commands.frames = null
         video.runtime = null
         visits.runtime = null
         dosiTalk.runtime = null
@@ -237,17 +239,19 @@ class AppModel(
     }
 
     private suspend fun consume(handle: RuntimeHandle) {
-        handle.events
-            .map { json -> runCatching { RuntimeEvent.parse(json) } }
-            .buffer(Channel.RENDEZVOUS)
-            .flowOn(Dispatchers.Default)
-            .collect { read ->
-                try {
-                    receive(read.getOrThrow())
+        handle.news.buffer(Channel.RENDEZVOUS).flowOn(Dispatchers.Default).collect { news ->
+            when (news) {
+                is RuntimeNews.Event -> try {
+                    receive(news.event)
                 } catch (failure: IllegalArgumentException) {
-                    RuntimeEventFaults.unreadable(read.getOrNull()?.type, failure.message.orEmpty())
+                    RuntimeEventFaults.unreadable(news.event.type, failure.message.orEmpty())
                 }
+
+                is RuntimeNews.Unreadable -> RuntimeEventFaults.unreadable(null, news.reason)
+
+                is RuntimeNews.Frame -> links.receive(news.pipe, news.bytes)
             }
+        }
     }
 
     fun present(inFront: Boolean) {

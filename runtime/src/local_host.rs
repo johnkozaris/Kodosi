@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use bytes::Bytes;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
@@ -123,6 +124,12 @@ enum ClientRequest {
 pub enum FromHost<E = Value> {
     Event {
         event: E,
+    },
+    /// What came through a pipe that the app has open. It is no JSON.
+    #[serde(skip)]
+    Frame {
+        pipe: Uuid,
+        frame: Bytes,
     },
     /// The client fell behind, so a snapshot follows.
     Resync,

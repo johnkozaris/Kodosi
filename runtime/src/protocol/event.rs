@@ -159,13 +159,6 @@ pub enum EventBody {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         message: Option<Text>,
     },
-    #[serde(rename = "pipe.frame")]
-    PipeFrame {
-        pipe: String,
-        sequence: u64,
-        more: bool,
-        data: String,
-    },
     #[serde(rename = "pipe.closed")]
     PipeClosed { pipe: String },
     #[serde(rename = "notes.frame")]

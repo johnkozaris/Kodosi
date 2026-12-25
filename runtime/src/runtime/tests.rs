@@ -157,7 +157,7 @@ pub(in crate::runtime) fn changes_of(runtime: &mut Runtime) -> mpsc::Receiver<Se
 pub(in crate::runtime) struct OpenPipe {
     pipe: Uuid,
     client: Client,
-    events: mpsc::Receiver<Event>,
+    direct: mpsc::Receiver<Direct>,
 }
 
 pub(in crate::runtime) fn as_client(runtime: &Runtime, command: Command) -> CommandEnvelope {
@@ -180,7 +180,7 @@ pub(in crate::runtime) fn open_pipe_as(
     origin: Origin,
 ) -> OpenPipe {
     let client = joined(runtime, origin);
-    let events = runtime.clients.listen_directly(client.id);
+    let direct = runtime.clients.listen_directly(client.id);
     let pipe = Uuid::now_v7();
     let open = Command::PipeOpen {
         request_id: Uuid::now_v7().to_string(),
@@ -192,7 +192,7 @@ pub(in crate::runtime) fn open_pipe_as(
     OpenPipe {
         pipe,
         client,
-        events,
+        direct,
     }
 }
 
@@ -240,7 +240,10 @@ pub(in crate::runtime) async fn pipe_ended(
 }
 
 pub(in crate::runtime) async fn heard(pipe: &mut OpenPipe) -> Event {
-    pipe.events.recv().await.unwrap()
+    match pipe.direct.recv().await.unwrap() {
+        Direct::Event(event) => event,
+        Direct::Frame(..) => panic!("expected an event before the next frame"),
+    }
 }
 
 pub(in crate::runtime) fn first_snapshot() -> crate::network::RemoteUpdate {

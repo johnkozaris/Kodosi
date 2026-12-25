@@ -137,7 +137,7 @@ async fn a_message_leaves_without_where_its_photo_was_taken_and_its_app_hears_wh
     assert_eq!(refused["cause"], "notSent");
     assert_eq!(refused["message"], away.to_string());
     assert!(
-        chat.pipe.events.try_recv().is_err(),
+        chat.pipe.direct.try_recv().is_err(),
         "the app hears no frame of the answers"
     );
 }
@@ -363,10 +363,10 @@ async fn pasted_files_go_to_a_session_of_another_computer_one_after_the_other_a_
 }
 
 async fn chat_frame(chat: &mut OpenPipe) -> Value {
-    let event = serde_json::to_value(heard(chat).await).unwrap();
-    assert_eq!(event["type"], "pipe.frame");
-    let data = event["data"].as_str().unwrap();
-    serde_json::from_slice(&crate::pipe::BASE64.decode(data).unwrap()).unwrap()
+    match chat.direct.recv().await.unwrap() {
+        Direct::Frame(pipe, frame) if pipe == chat.pipe => serde_json::from_slice(&frame).unwrap(),
+        other => panic!("expected a frame of the chat, not {other:?}"),
+    }
 }
 
 #[tokio::test]
