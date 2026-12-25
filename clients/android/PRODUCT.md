@@ -101,10 +101,16 @@ the plus after the file tabs to open the picker. The key before the tabs shows e
 Files open as tabs or cards, with support for adding files via the system file picker, saving a
 copy, removing items, or asking the agent about selected content. Tabs run from the last file
 shown to the first, and removing the shown file shows the tab that takes its place. Documents, spreadsheets,
-presentations, PDFs, and text files edit live, images support zoom, and the shared browser
-provides tabs, history, named remote cursors, keyboard input, and downloads. The address bar
-shows the site name and expands to edit the full address. On a phone, **More** holds Back,
+presentations, PDFs, and text files edit live, images and pages (an SVG is one) support zoom, and the
+shared browser provides tabs, history, named remote cursors, keyboard input, and downloads. The address
+bar shows the site name and expands to edit the full address. On a phone, **More** holds Back,
 Forward and Reload when they don't fit beside it.
+
+**Markup** takes a picture of the image, page or browser in front. You draw on it with a finger or a
+pen, add a note, and send both to the agent, or to Dosi on its canvas. Once you use a pen, only the pen
+draws, so your hand can rest beside it. For a session that shows its terminal, the words wait there,
+and you send them. If sending fails, your drawing stays. **More** has Markup too, and on a small phone
+only **More** has it.
 
 When viewing a computer's screen, the phone keeps each session's zoom level and continues
 playing through rotation. It follows another device's choice of display or window until you
@@ -184,6 +190,8 @@ On a phone, **Notes** is a place of the bar when it has a key there, and else a 
 list of the bar's last key that fills the screen until Back lowers it. On a tablet or another wide
 window it is a place of the rail. While nobody is signed in, a device that kept a notebook has a
 **Notes** key on the sign-in pages, which opens the notebook over them until Back lowers it.
+On those pages a note cannot go to an agent. **Draft in chat** and **Open chat** leave Notes for that
+chat. A draft puts the words and a picture of the ink into its box, and you send it there.
 On an e-paper tablet with a pen, a note opens ready to write edge to edge, and scrolling down
 grows the paper automatically. The drawing tools can sit above or below the page, and collapsing
 them tucks the top bar away into a small corner pill. A finger scrolls the page without
