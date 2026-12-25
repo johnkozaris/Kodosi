@@ -511,6 +511,7 @@ impl Room {
         if agent.is_some_and(|agent| agent.leaves_question(&self.chat)) {
             self.press(Key::Answered);
         }
+        self.tell_answers();
         let next = self.told + TEXT_PACE;
         if self.link.as_ref().is_some_and(|link| link.past) {
             // The viewers get it in one piece, without the steps that leave again at once.
@@ -520,7 +521,6 @@ impl Room {
         } else {
             self.publish();
         }
-        self.tell_answers();
     }
 }
 

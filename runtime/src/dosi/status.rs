@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{Chat, DosiBody, DosiItem, DosiTone, conversation::Conversation};
+use super::{Chat, DosiBody, DosiComputer, DosiItem, DosiTone, conversation::Conversation};
 use crate::{deeds::Deed, text::Text};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -57,6 +57,9 @@ pub struct DosiStatus {
     pub news: bool,
     /// Whether a message can go to Dosi now.
     pub takes_messages: bool,
+    /// The computer on which Dosi answers this phone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub computer: Option<DosiComputer>,
 }
 
 /// What Dosi works on.
@@ -138,6 +141,7 @@ impl Chat {
             questions: u32::try_from(questions).unwrap_or(u32::MAX),
             news,
             takes_messages: self.book_user().is_some() && self.ready(),
+            computer: None,
         }
     }
 }

@@ -10,7 +10,7 @@ use crate::{
     agents::{Agent, SessionFace},
     canvas::{CanvasAnswer, view::question},
     ids::parse_id,
-    protocol::{Reply, SessionEntry},
+    protocol::Reply,
     terminal::Board,
 };
 
@@ -33,6 +33,7 @@ impl Runtime {
             session_id,
             key,
             picture,
+            address,
             note,
             ..
         } = command
@@ -45,13 +46,14 @@ impl Runtime {
                 .filter(|canvas| canvas.id == *session_id)
         };
         let entry = self.entry(id).or_else(dosi).ok_or(Error::NotFound)?;
-        let text = format!("{}{}", about(&entry, key), note.trim());
+        let about = question(key, address.as_deref().unwrap_or_default(), "");
+        let text = format!("{about}{}", note.trim());
         let pictures = vec![picture.clone()];
         if entry.dosi {
             let message = ForDosi {
                 text,
                 context: None,
-                device: self.dosi_elsewhere().map(|computer| computer.device),
+                device: entry.host_device_id,
             };
             return self.send_files_to_dosi(command, message, pictures, Vec::new());
         }
@@ -89,16 +91,6 @@ impl Runtime {
             Ok(())
         });
     }
-}
-
-/// The start of a question about a thing on the canvas of a session.
-fn about(entry: &SessionEntry, key: &str) -> String {
-    let browser = entry
-        .canvas
-        .as_ref()
-        .and_then(|canvas| canvas.browser.as_ref());
-    let page = browser.and_then(|browser| browser.tabs.iter().find(|tab| tab.active));
-    question(key, page.map_or("", |page| &page.url), "")
 }
 
 fn reply(command: &Command, answer: CanvasAnswer) -> Result<Reply> {

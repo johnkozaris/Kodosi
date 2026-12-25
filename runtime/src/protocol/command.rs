@@ -520,6 +520,10 @@ pub enum Command {
         key: String,
         #[check(files)]
         picture: String,
+        /// The page in the picture, if it shows the browser. Another one can be open by now.
+        #[serde(default)]
+        #[check(text(crate::canvas::MOST_URL))]
+        address: Option<String>,
         /// The drawing can say all by itself.
         #[serde(default)]
         note: String,
@@ -822,6 +826,13 @@ pub enum Command {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         #[check(files)]
         files: Vec<String>,
+    },
+    /// The person wants this computer to run Dosi for a phone.
+    #[serde(rename = "dosi.pick")]
+    DosiPick {
+        request_id: String,
+        #[check(id)]
+        device: String,
     },
     #[serde(rename = "dosi.stop")]
     DosiStop { request_id: String },

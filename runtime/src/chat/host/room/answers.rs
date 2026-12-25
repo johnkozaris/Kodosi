@@ -20,9 +20,11 @@ impl Room {
         self.awaited.push(Awaited { viewer, id, name });
     }
 
-    /// Tells everybody who waits what the agent said, once the turn that read the message is over.
+    /// Tells everybody who waits what the agent said. Who hears that the agent did not take the message asks
+    /// again, so it does not wait here for the next turn.
     pub(super) fn tell_answers(&mut self) {
         let (chat, viewers) = (&self.chat, &mut self.viewers);
+        let mut returned = Vec::new();
         self.awaited.retain(|awaited| {
             let Some(viewer) = viewers.get(&awaited.viewer) else {
                 return false;
@@ -38,11 +40,17 @@ impl Room {
                 Ok(text) => (text, None),
                 Err(why) => (String::new(), Some(why)),
             };
+            if failure.is_some() {
+                returned.extend(awaited.name.clone());
+            }
             let id = awaited.id.clone();
             if !viewer.show(encoded(&ChatFrame::Answered { id, text, failure })) {
                 viewers.remove(&awaited.viewer);
             }
             false
         });
+        for name in returned {
+            self.chat.queue.remove(&name);
+        }
     }
 }

@@ -209,6 +209,84 @@ async fn a_question_from_a_note_reaches_its_agent_once_and_the_answer_comes_afte
 }
 
 #[tokio::test]
+async fn a_question_that_cannot_go_out_ends_and_never_goes_out_later() {
+    let (mut runtime, _root) = registry_fixture();
+    sign_in(&mut runtime, true);
+    runtime.notes_account();
+    let notebook = runtime.notes.state().unwrap();
+    let remote = my_terminal("studio");
+    let (_view, mut requests, _updates) = open_view(&mut runtime, &remote).await;
+    let record = &mut runtime.remotes.get_mut(remote.id).unwrap().record;
+    record.program = Some("copilot".to_owned());
+    record.face = Some(crate::agents::SessionFace::Chat);
+    runtime.publish_catalog();
+    let target = format!("{}:{}:copilot", remote.id, remote.incarnation_id);
+    let open = json!({"type":"open","view":"v","today":"2026-11-28"});
+    runtime.notes_send(notebook, &open.to_string());
+    let shows = async |runtime: &mut Runtime, wanted: &str| {
+        let mut shown = false;
+        while !shown {
+            let said = timeout(Duration::from_secs(20), runtime.notes.said()).await;
+            let answer = said.expect(wanted);
+            shown = answer.frames.iter().any(|frame| {
+                let frame: Value = serde_json::from_str(frame).unwrap();
+                let ask = frame["asks"].get(0);
+                ask.is_some_and(|ask| ask["state"] == wanted)
+            });
+            runtime.notes_answer(answer);
+        }
+    };
+    let ask = json!({"type":"ask","view":"v","id":"whale","leaf":"page:ideas","target":target,"text":"What is this?","waits":true});
+    let ask = serde_json::from_value(ask).unwrap();
+    runtime.notes_answer(::notes::Answer {
+        outside: Some(::notes::Outside::Ask(ask)),
+        ..::notes::Answer::default()
+    });
+
+    // The computer went just now. Each connection breaks before the words are out.
+    let mut tries = 0;
+    loop {
+        let running = runtime.jobs.len();
+        runtime.tend_asks();
+        if runtime.jobs.len() == running {
+            break;
+        }
+        drop(pipe_opened(&mut requests).await);
+        let due = loop {
+            complete_next_job(&mut runtime).await;
+            if let Some(due) = runtime.asks.due() {
+                break due;
+            }
+        };
+        tries += 1;
+        assert!(tries < 20, "it has an end");
+        tokio::time::pause();
+        tokio::time::sleep_until(due).await;
+        tokio::time::resume();
+    }
+    assert!(tries > 1, "it tried again by itself");
+    shows(&mut runtime, "failed").await;
+    runtime.tend_asks();
+    assert_eq!(runtime.jobs.len(), 0, "nothing goes out later");
+
+    for _ in 0..2 {
+        runtime.notes_answer(::notes::Answer {
+            outside: Some(::notes::Outside::AskAgain("whale".to_owned())),
+            ..::notes::Answer::default()
+        });
+        runtime.tend_asks();
+    }
+    assert_eq!(runtime.jobs.len(), 1, "two presses ask once");
+    shows(&mut runtime, "working").await;
+
+    // Nobody waits for ever after a new sign-in.
+    runtime.network.assume_nobody();
+    runtime.synchronize_account().unwrap();
+    shows(&mut runtime, "failed").await;
+    runtime.notes.shutdown().await;
+}
+
+#[tokio::test]
 async fn the_notebook_of_a_computer_is_open_whatever_the_sign_in_does_and_each_account_has_its_own()
 {
     let (mut runtime, _root) = registry_fixture();

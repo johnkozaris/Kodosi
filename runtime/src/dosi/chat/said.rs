@@ -24,6 +24,12 @@ impl Chat {
         }
         let text = last_words(said.iter().map(|body| match body {
             DosiBody::Text { text, .. } => Said::Words(text),
+            // Dosi asks something back.
+            DosiBody::Question {
+                question,
+                answer: None,
+                ..
+            } => Said::Words(question),
             DosiBody::Tool { .. } => Said::Step,
             _ => Said::Nothing,
         }));

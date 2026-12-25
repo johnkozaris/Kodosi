@@ -4,7 +4,10 @@
 use std::time::Duration;
 
 use serde::{Deserialize, de::IgnoredAny};
-use tokio::{sync::mpsc, time::timeout};
+use tokio::{
+    sync::mpsc,
+    time::{Instant, timeout, timeout_at},
+};
 use uuid::Uuid;
 
 use super::super::Runtime;
@@ -16,9 +19,12 @@ use crate::{
     pipe::{CHAT_PIPE, PipeEnds},
     protocol::message_wait,
     terminal::Answer,
+    text::Text,
 };
 
-/// How long a chat has to link to its agent.
+/// How long a chat has to come. Its first frame is all of it.
+const CHAT_WAIT: Duration = Duration::from_secs(30);
+/// How long it then has to link to its agent.
 const AGENT_WAIT: Duration = Duration::from_secs(8);
 
 pub(in crate::runtime) struct Prompt {
@@ -27,6 +33,28 @@ pub(in crate::runtime) struct Prompt {
     pub(in crate::runtime) agent: Agent,
     pub(in crate::runtime) text: String,
     pub(in crate::runtime) attached: Attached,
+}
+
+/// Why an agent does not have the words.
+pub(in crate::runtime) enum Missed {
+    /// It does not take them.
+    Refused(Text),
+    /// The connection went before they were out.
+    Unsent,
+    /// Nobody knows whether they arrived.
+    Unconfirmed,
+}
+
+impl From<Missed> for Error {
+    fn from(missed: Missed) -> Self {
+        match missed {
+            Missed::Refused(why) => Self::Refused(why),
+            Missed::Unsent => Self::Refused(away()),
+            Missed::Unconfirmed => Self::Text(text!(
+                "Kodosi does not know whether the message arrived. Look at the chat before you send it again."
+            )),
+        }
+    }
 }
 
 impl Runtime {
@@ -48,7 +76,7 @@ impl Runtime {
                 text,
                 attached: loading.await.map_err(Error::before_send)?,
             };
-            give(&mut opening.await?, &prompt).await
+            Ok(give(&mut opening.await?, &prompt).await?)
         };
         self.spawn_for(command, giving, |runtime, command, ()| {
             runtime.result(command);
@@ -65,9 +93,11 @@ impl Runtime {
 }
 
 /// Hands the words to the agent, and waits until its chat has them.
-pub(in crate::runtime) async fn give(chat: &mut PipeEnds, prompt: &Prompt) -> Result<()> {
-    let destination = timeout(AGENT_WAIT, linked(&mut chat.receiver, prompt.agent)).await;
-    let destination = destination.ok().flatten().ok_or_else(away)?;
+pub(in crate::runtime) async fn give(
+    chat: &mut PipeEnds,
+    prompt: &Prompt,
+) -> std::result::Result<(), Missed> {
+    let destination = linked(&mut chat.receiver, prompt.agent).await?;
     let frame = ChatRequest::message_frame(
         destination,
         prompt.id.clone(),
@@ -77,17 +107,16 @@ pub(in crate::runtime) async fn give(chat: &mut PipeEnds, prompt: &Prompt) -> Re
         &prompt.attached,
     );
     let wait = message_wait(frame.len());
-    chat.sender.send(frame).await.map_err(|_| away())?;
+    let sent = chat.sender.send(frame).await;
+    sent.map_err(|_| Missed::Unsent)?;
     let sent = heard(&mut chat.receiver, |frame| match frame {
         Frame::Sent { id, refusal } if id == prompt.id => Some(refusal),
         _ => None,
     });
     match timeout(wait, sent).await.ok().flatten() {
         Some(None) => Ok(()),
-        Some(Some(refusal)) => Err(Error::Refused(refusal)),
-        None => Err(Error::Text(text!(
-            "Kodosi does not know whether the message arrived. Look at the chat before you send it again."
-        ))),
+        Some(Some(refusal)) => Err(Missed::Refused(refusal)),
+        None => Err(Missed::Unconfirmed),
     }
 }
 
@@ -105,10 +134,8 @@ pub(in crate::runtime) async fn answer(chat: &mut PipeEnds, prompt: &str) -> Opt
     .await
 }
 
-fn away() -> Error {
-    Error::Refused(text!(
-        "The agent takes no messages now. Send it again once it is back."
-    ))
+fn away() -> Text {
+    text!("The agent takes no messages now. Send it again once it is back.")
 }
 
 async fn heard<T>(
@@ -124,7 +151,10 @@ async fn heard<T>(
 }
 
 /// Where a message for this agent goes, as soon as the chat is linked to it.
-async fn linked(frames: &mut mpsc::Receiver<Vec<u8>>, agent: Agent) -> Option<String> {
+async fn linked(
+    frames: &mut mpsc::Receiver<Vec<u8>>,
+    agent: Agent,
+) -> std::result::Result<String, Missed> {
     #[derive(Deserialize)]
     struct Facts {
         agent: Option<String>,
@@ -144,10 +174,15 @@ async fn linked(frames: &mut mpsc::Receiver<Vec<u8>>, agent: Agent) -> Option<St
         facts: Option<Facts>,
     }
     let (mut there, mut place) = (None, String::new());
+    let mut by = Instant::now() + CHAT_WAIT;
     loop {
-        match serde_json::from_slice::<Frame<Snapshot, Update>>(&frames.recv().await?) {
+        let frame = timeout_at(by, frames.recv()).await;
+        let frame = frame.map_err(|_| Missed::Refused(away()))?;
+        let frame = frame.ok_or(Missed::Unsent)?;
+        match serde_json::from_slice::<Frame<Snapshot, Update>>(&frame) {
             Ok(Frame::Snapshot(snapshot)) => {
                 (there, place) = (snapshot.facts.agent, snapshot.destination);
+                by = Instant::now() + AGENT_WAIT;
             }
             Ok(Frame::Update(update)) => {
                 for change in update.changes {
@@ -162,7 +197,7 @@ async fn linked(frames: &mut mpsc::Receiver<Vec<u8>>, agent: Agent) -> Option<St
             _ => {}
         }
         if there.as_deref() == Some(agent.name()) {
-            return Some(place);
+            return Ok(place);
         }
     }
 }

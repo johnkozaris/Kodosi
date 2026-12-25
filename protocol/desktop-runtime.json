@@ -76,6 +76,7 @@
       "canvas.desktop": {"expectedRuntimeIncarnationId":"string","requestId":"string","sessionId":"string","tool":"DesktopTool"},
       "canvas.document": {"arguments":"[string]","folder":"string","requestId":"string","sessionId":"string"},
       "canvas.mark": {
+        "address?": "string | null",
         "expectedRuntimeIncarnationId": "string",
         "key": "string",
         "note?": "string",
@@ -131,6 +132,7 @@
       "dosi.history": {"before":"string","requestId":"string"},
       "dosi.live": {"after?":"u64 | null","requestId":"string"},
       "dosi.new": {"requestId":"string"},
+      "dosi.pick": {"device":"string","requestId":"string"},
       "dosi.read": {"itemId":"string","requestId":"string"},
       "dosi.search": {"requestId":"string","words":"string"},
       "dosi.send": {
@@ -1129,6 +1131,7 @@
     },
     "DosiState": "'idle' | 'working' | 'stopping' | 'connecting' | 'unavailable' | 'off'",
     "DosiStatus": {
+      "computer?": {"orNull":{"device":"string","name":"string"}},
       "line": "string",
       "mood": "DosiMood",
       "news": "boolean",

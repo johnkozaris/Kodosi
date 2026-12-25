@@ -15,7 +15,7 @@ pub(super) const DOSI: &str = "dosi";
 
 /// Those who can be asked now, as the pages know it.
 #[derive(Default)]
-pub(super) struct Targets {
+pub(in crate::runtime) struct Targets {
     dosi: Option<Target>,
     sessions: Vec<Target>,
 }
@@ -68,15 +68,16 @@ impl Runtime {
     /// Tells the pages who can be asked, if that is another answer now.
     pub(in crate::runtime) fn follow_targets(&mut self, sessions: &[SessionEntry]) {
         let sessions = sessions.iter().filter_map(target).collect::<Vec<_>>();
-        if self.asks.targets.sessions != sessions {
-            self.asks.targets.sessions = sessions;
+        if self.note_targets.sessions != sessions {
+            self.note_targets.sessions = sessions;
             self.tell_targets();
         }
     }
 
     pub(in crate::runtime) fn follow_dosi(&mut self) {
-        let status = self.dosi.status();
-        let dosi = status.takes_messages.then(|| Target {
+        let status = self.dosi_status();
+        let reached = cfg!(feature = "host") || status.computer.is_some();
+        let dosi = (status.takes_messages && reached).then(|| Target {
             id: DOSI.to_owned(),
             session: None,
             name: "Dosi".to_owned(),
@@ -87,15 +88,15 @@ impl Runtime {
                 _ => Doing::Nothing,
             },
         });
-        if self.asks.targets.dosi != dosi {
-            self.asks.targets.dosi = dosi;
+        if self.note_targets.dosi != dosi {
+            self.note_targets.dosi = dosi;
             self.tell_targets();
         }
     }
 
     pub(super) fn tell_targets(&self) {
         if let Some(notebook) = self.notes.state() {
-            let targets = self.asks.targets.all().cloned().collect();
+            let targets = self.note_targets.all().cloned().collect();
             self.notes.tell(notebook, ToView::Targets { targets });
         }
     }

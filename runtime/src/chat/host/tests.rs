@@ -67,6 +67,60 @@ fn the_reply_replay_matches_the_reconnected_transcript() {
 }
 
 #[test]
+fn a_message_gets_its_own_answer_although_one_turn_reads_several() {
+    let person = |words: &str| ChatBody::Person {
+        text: words.to_owned(),
+        by: None,
+        relay: None,
+        mentions: Vec::new(),
+        handoff: None,
+        pictures: Vec::new(),
+        files: Vec::new(),
+    };
+    let step = || ChatBody::Tool {
+        tool: Box::new(ChatTool::new("view", ToolKind::Read, ToolState::Done)),
+    };
+    let answer = |words: &str| Some(Ok(words.to_owned()));
+    let mut chat = Chat::at_home(None);
+    chat.linked = true;
+
+    let whale = chat.push(0, person("What is this?"));
+    chat.push(0, said("I look at it."));
+    chat.push(0, step());
+    chat.push(0, said("A whale."));
+    assert_eq!(chat.said_to(&whale), None, "it can still say more");
+    let shark = chat.push(0, person("And that?"));
+    assert_eq!(chat.said_to(&whale), answer("A whale."));
+    chat.push(0, said("A shark."));
+    chat.push(0, step());
+    chat.push(0, said("The tests pass."));
+    chat.push(
+        0,
+        ChatBody::Turn {
+            end: TurnEnd::Done,
+            ms: 1,
+        },
+    );
+    assert_eq!(chat.said_to(&whale), answer("A whale."));
+    assert_eq!(
+        chat.said_to(&shark),
+        answer("A shark.\n\nThe tests pass."),
+        "it can answer first and go on with its work"
+    );
+
+    let first = chat.push(0, person("Both of them?"));
+    let second = chat.push(0, person("In one picture?"));
+    chat.push(0, said("Yes, both."));
+    assert_eq!(chat.said_to(&first), None);
+    chat.leave();
+    for message in [&first, &second] {
+        assert_eq!(chat.said_to(message), answer("Yes, both."), "it is gone");
+    }
+    let last = chat.push(0, person("Hello?"));
+    assert!(matches!(chat.said_to(&last), Some(Err(_))));
+}
+
+#[test]
 fn a_permission_shows_the_whole_command_or_is_left_to_the_agent() {
     let (before, mut request) = until(record!("antigravity/allow"), "request");
     let long = format!("printf '{}終'\nprintf final", "x".repeat(MOST_TARGET));

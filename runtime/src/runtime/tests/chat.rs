@@ -185,6 +185,7 @@ async fn a_marked_picture_goes_only_to_the_agent_and_only_in_the_chosen_run_of_a
         expected_runtime_incarnation_id: incarnation.to_string(),
         key: "/work/plan.png".into(),
         picture: picture.to_string_lossy().into_owned(),
+        address: None,
         note: note.into(),
     };
     for silent in ["", " "] {

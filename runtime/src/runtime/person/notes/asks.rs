@@ -7,13 +7,14 @@ use base64::Engine as _;
 use bytes::Bytes;
 use notes::{Artwork, Asked, Outcome, Question, ToView};
 use tokio::time::Instant;
+use tokio_util::sync::{CancellationToken, DropGuard};
 use uuid::Uuid;
 
-use super::targets::{DOSI, Targets, chat_id, session_of};
+use super::targets::{DOSI, chat_id, session_of};
 use crate::runtime::{
     Client, Lease, Origin, Runtime,
     person::dosi::keep_all,
-    pipes::{Prompt, answer, give, retry_wait},
+    pipes::{Missed, Prompt, answer, give, retry_wait},
 };
 use crate::{
     Error, Result,
@@ -33,7 +34,6 @@ const CONNECT_WAIT: Duration = Duration::from_secs(30);
 #[derive(Default)]
 pub(in crate::runtime) struct Asks {
     open: Vec<Ask>,
-    pub(super) targets: Targets,
 }
 
 struct Ask {
@@ -52,10 +52,14 @@ struct Going {
     canvas: Option<Uuid>,
     before: HashSet<String>,
     step: Step,
+    /// The words go out until then, or not at all.
     until: Instant,
     failures: u32,
     /// Keeps the session of another computer connected.
     _lease: Lease,
+    /// Nobody needs the answer any more.
+    ended: CancellationToken,
+    _ends: DropGuard,
 }
 
 #[derive(Clone)]
@@ -84,7 +88,7 @@ enum Step {
 /// How a connection to a chat ended.
 enum Heard {
     Lost { given: bool },
-    Failed(Error),
+    Failed(Text),
     Sent,
     Answered(Spoken),
 }
@@ -140,15 +144,15 @@ async fn converse(
             text: question.text,
             attached: match attached(question.ink).await {
                 Ok(attached) => attached,
-                Err(error) => return Heard::Failed(error),
+                Err(error) => return Heard::Failed(error.text()),
             },
         };
         match give(&mut chat, &prompt).await {
             Ok(()) if question.waits => {}
             Ok(()) => return Heard::Sent,
-            Err(error @ Error::Refused(_)) => return Heard::Failed(error),
-            // Nobody knows whether they arrived. The next try brings the same message.
-            Err(_) => return Heard::Lost { given: false },
+            Err(Missed::Refused(why)) => return Heard::Failed(why),
+            // The next try brings the same message, which arrives once.
+            Err(Missed::Unsent | Missed::Unconfirmed) => return Heard::Lost { given: false },
         }
     }
     let answer = answer(&mut chat, &message).await;
@@ -176,21 +180,32 @@ impl Runtime {
         if self.asks.find(&id).is_some() {
             return;
         }
-        if self.asks.open.len() == MOST_ASKS {
-            self.asks.open.remove(0);
+        // A page shows how far its last question is.
+        let open = &mut self.asks.open;
+        open.retain(|ask| ask.going.is_some() || ask.question.leaf != question.leaf);
+        let finished = open.iter().position(|ask| ask.going.is_none());
+        if open.len() >= MOST_ASKS
+            && let Some(oldest) = finished
+        {
+            open.remove(oldest);
         }
-        let target = self.asks.targets.find(&question.target);
+        let room = open.len() < MOST_ASKS;
+        let target = self.note_targets.find(&question.target);
         self.asks.open.push(Ask {
             name: target.map_or_default(|target| target.name.clone()),
             question,
-            outcome: Outcome::Working,
+            outcome: failed(&Error::Busy.text()),
             going: None,
         });
-        self.ask_again(&id);
+        if room {
+            self.ask_again(&id);
+        } else {
+            self.tell_asks();
+        }
     }
 
     pub(super) fn ask_again(&mut self, id: &str) {
-        let Some(ask) = self.asks.find(id) else {
+        let Some(ask) = self.asks.find(id).filter(|ask| ask.going.is_none()) else {
             return;
         };
         let target = ask.question.target.clone();
@@ -209,8 +224,18 @@ impl Runtime {
         self.tell_asks();
     }
 
+    /// Somebody signed in or out. What went on before that brings its result to nobody now.
+    pub(in crate::runtime) fn lose_asks(&mut self) {
+        for ask in &mut self.asks.open {
+            if ask.going.take().is_some() {
+                ask.outcome = failed(&out_of_reach(&ask.name));
+            }
+        }
+        self.tell_asks();
+    }
+
     fn begin_asking(&mut self, target: &str) -> Result<Going> {
-        self.asks.targets.find(target).ok_or(Error::NotFound)?;
+        self.note_targets.find(target).ok_or(Error::NotFound)?;
         let lease = Lease(Client::new(Origin::Command));
         let (to, canvas) = if target == DOSI {
             let computer = self.dosi_elsewhere();
@@ -235,6 +260,7 @@ impl Runtime {
         let there = self.pictures().into_iter();
         let there = there.filter(|picture| Some(picture.session) == canvas);
         let now = Instant::now();
+        let ended = CancellationToken::new();
         Ok(Going {
             message: Uuid::now_v7().to_string(),
             to,
@@ -247,40 +273,48 @@ impl Runtime {
             until: now + CONNECT_WAIT,
             failures: 0,
             _lease: lease,
+            _ends: ended.clone().drop_guard(),
+            ended,
         })
     }
 
     /// Takes on every question that waits for a connection, if there is one now.
     pub(in crate::runtime) fn tend_asks(&mut self) {
         let now = Instant::now();
-        let waits = |ask: &Ask| match ask.going.as_ref()?.step {
-            Step::Waits { from, given } if from <= now => Some((ask.question.id.clone(), given)),
-            _ => None,
+        let waits = |ask: &Ask| {
+            let going = ask.going.as_ref()?;
+            match going.step {
+                Step::Waits { from, given } if from <= now => {
+                    let late = !given && going.until <= now;
+                    let late = late.then(|| out_of_reach(&ask.name));
+                    Some((ask.question.id.clone(), given, late))
+                }
+                _ => None,
+            }
         };
         let due = self.asks.open.iter().filter_map(waits);
-        for (id, given) in due.collect::<Vec<_>>() {
-            if let Err(error) = self.go_on_asking(&id, given, now) {
-                self.ask_ended(&id, failed(&error.text()));
+        for (id, given, late) in due.collect::<Vec<_>>() {
+            let ended = match late {
+                Some(late) => Some(late),
+                None => self
+                    .go_on_asking(&id, given)
+                    .err()
+                    .map(|error| error.text()),
+            };
+            if let Some(why) = ended {
+                self.ask_ended(&id, failed(&why));
             }
         }
     }
 
-    fn go_on_asking(&mut self, id: &str, given: bool, now: Instant) -> Result<()> {
-        let Some(ask) = self.asks.find(id) else {
+    /// Without a connection it goes on waiting.
+    fn go_on_asking(&mut self, id: &str, given: bool) -> Result<()> {
+        let Some(going) = self.asks.find(id).and_then(|ask| ask.going.as_ref()) else {
             return Ok(());
         };
-        let (question, name) = (ask.question.clone(), ask.name.clone());
-        let Some(going) = &ask.going else {
-            return Ok(());
-        };
-        let (message, until) = (going.message.clone(), going.until);
-        let late = || {
-            Error::Text(text!(
-                "Kodosi could not reach {name}. Try again.",
-                name = name
-            ))
-        };
+        let (message, ended) = (going.message.clone(), going.ended.clone());
         let step = match going.to.clone() {
+            To::Dosi(computer) => return self.ask_dosi(id, message, computer),
             To::Session {
                 id: session,
                 run,
@@ -288,52 +322,62 @@ impl Runtime {
             } => {
                 self.check_incarnation(session, run)?;
                 let opening = self.job_capacity().and_then(|()| self.open_chat(session));
-                match opening {
-                    Ok(opening) => {
-                        let (id, asked) = (id.to_owned(), message.clone());
-                        let talk = converse(opening, question, message, agent, given);
+                match (opening, self.asks.find(id)) {
+                    (Ok(opening), Some(ask)) => {
+                        let question = ask.question.clone();
+                        let talk = converse(opening, question, message.clone(), agent, given);
+                        let talk = async move { ended.run_until_cancelled(talk).await };
+                        let id = id.to_owned();
                         self.spawn_for_person(talk, move |runtime, heard| {
-                            runtime.ask_heard(&id, &asked, heard);
+                            if let Some(heard) = heard {
+                                runtime.ask_heard(&id, &message, heard);
+                            }
                         });
-                        Some(Step::Runs)
+                        Step::Runs
                     }
-                    Err(_) if given => Some(Step::Waits {
-                        from: now + retry_wait(1),
+                    (Err(_), _) if given => Step::Waits {
+                        from: Instant::now() + retry_wait(1),
                         given,
-                    }),
-                    Err(_) => (now < until)
-                        .then_some(())
-                        .ok_or_else(late)
-                        .map(|()| None)?,
+                    },
+                    _ => return Ok(()),
                 }
             }
-            To::Dosi(computer) => match question.ink {
-                None => Some(self.dosi_asked(&question.text, Vec::new(), computer)?),
-                Some(ink) => {
-                    let device = computer.as_ref().map(|computer| computer.device.as_str());
-                    let files = self.job_capacity().and_then(|()| self.dosi_files(device));
-                    match files {
-                        Ok((_, keep)) => {
-                            let id = id.to_owned();
-                            let keeping =
-                                async move { keep_all(keep, attached(Some(ink)).await?).await };
-                            self.spawn_for_person(keeping, move |runtime, files| {
-                                runtime.dosi_drawing_ready(&id, &message, files);
-                            });
-                            Some(Step::Runs)
-                        }
-                        Err(_) if now < until => None,
-                        Err(error) => return Err(error),
-                    }
-                }
-            },
         };
-        if let Some(step) = step
-            && let Some(going) = self.asks.find(id).and_then(|ask| ask.going.as_mut())
-        {
+        if let Some(going) = self.asks.find(id).and_then(|ask| ask.going.as_mut()) {
             going.step = step;
         }
-        self.dosi_took(id);
+        Ok(())
+    }
+
+    fn ask_dosi(
+        &mut self,
+        id: &str,
+        message: String,
+        computer: Option<DosiComputer>,
+    ) -> Result<()> {
+        let Some(question) = self.asks.find(id).map(|ask| &ask.question) else {
+            return Ok(());
+        };
+        if question.ink.is_none() {
+            let text = question.text.clone();
+            let asked = self.dosi_asked(&text, Vec::new(), computer)?;
+            self.dosi_took(id, &message, asked);
+            return Ok(());
+        }
+        let device = computer.as_ref().map(|computer| computer.device.as_str());
+        let files = self.job_capacity().and_then(|()| self.dosi_files(device));
+        let (Ok((_, keep)), Some(ask)) = (files, self.asks.find(id)) else {
+            return Ok(());
+        };
+        let ink = ask.question.ink.clone();
+        if let Some(going) = &mut ask.going {
+            going.step = Step::Runs;
+        }
+        let id = id.to_owned();
+        let keeping = async move { keep_all(keep, attached(ink).await?).await };
+        self.spawn_for_person(keeping, move |runtime, files| {
+            runtime.dosi_drawing_ready(&id, &message, files);
+        });
         Ok(())
     }
 
@@ -356,25 +400,18 @@ impl Runtime {
             .asks
             .find(id)
             .map_or_default(|ask| ask.question.text.clone());
-        let asked = files.and_then(|files| self.dosi_asked(&text, files, computer));
-        match asked {
-            Ok(step) => {
-                if let Some(going) = self.asks.going(id, message) {
-                    going.step = step;
-                }
-                self.dosi_took(id);
-            }
+        match files.and_then(|files| self.dosi_asked(&text, files, computer)) {
+            Ok(asked) => self.dosi_took(id, message, asked),
             Err(error) => self.ask_ended(id, failed(&error.text())),
         }
     }
 
     /// Dosi has the words. A question that waits for no answer is over with that.
-    fn dosi_took(&mut self, id: &str) {
-        let taken = self.asks.find(id).is_some_and(|ask| {
-            let turn = |going: &Going| matches!(going.step, Step::Turn(_));
-            !ask.question.waits && ask.going.as_ref().is_some_and(turn)
-        });
-        if taken {
+    fn dosi_took(&mut self, id: &str, message: &str, asked: Step) {
+        if let Some(going) = self.asks.going(id, message) {
+            going.step = asked;
+        }
+        if self.asks.find(id).is_some_and(|ask| !ask.question.waits) {
             self.ask_ended(id, Outcome::Sent);
         }
     }
@@ -406,7 +443,7 @@ impl Runtime {
                     given,
                 };
             }
-            Heard::Failed(error) => self.ask_ended(id, failed(&error.text())),
+            Heard::Failed(why) => self.ask_ended(id, failed(&why)),
             Heard::Sent => self.ask_ended(id, Outcome::Sent),
             Heard::Answered(said) => self.ask_answered(id, said),
         }
@@ -423,15 +460,24 @@ impl Runtime {
         self.ask_ended(id, outcome);
     }
 
-    /// What the agent showed on its canvas since it was asked, a drawing before a picture.
+    /// What the agent showed on its canvas since it was asked, a drawing before a picture. It belongs to
+    /// this question then, and to no other one.
     fn drawn_for(&mut self, id: &str) -> Option<Artwork> {
         let pictures = self.pictures().into_iter();
         let going = self.asks.find(id)?.going.as_ref()?;
-        pictures
-            .filter(|picture| Some(picture.session) == going.canvas)
+        let canvas = going.canvas;
+        let drawn = pictures
+            .filter(|picture| Some(picture.session) == canvas)
             .map(|picture| picture.artwork)
             .filter(|artwork| !going.before.contains(&artwork.id))
-            .min_by_key(|artwork| !artwork.name.to_ascii_lowercase().ends_with(".ink.svg"))
+            .min_by_key(|artwork| !artwork.name.to_ascii_lowercase().ends_with(".ink.svg"))?;
+        let others = self.asks.open.iter_mut();
+        for other in others.filter_map(|ask| ask.going.as_mut()) {
+            if other.canvas == canvas {
+                other.before.insert(drawn.id.clone());
+            }
+        }
+        Some(drawn)
     }
 
     fn ask_ended(&mut self, id: &str, outcome: Outcome) {
@@ -448,4 +494,8 @@ fn failed(why: &Text) -> Outcome {
     Outcome::Failed {
         why: why.to_string(),
     }
+}
+
+fn out_of_reach(name: &str) -> Text {
+    text!("Kodosi could not reach {name}. Try again.", name = name)
 }

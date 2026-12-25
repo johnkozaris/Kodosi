@@ -148,7 +148,7 @@ impl Runtime {
         let mut events = Vec::from(start.map(|event| self.event(event)));
         events.push(self.listing(self.entries()).event());
         events.push(self.event(EventBody::DosiStatus {
-            dosi: self.dosi.status(),
+            dosi: self.dosi_status(),
         }));
         events.push(self.event(self.dosi_snapshot()));
         events.extend(self.events_here().map(|event| self.event(event)));

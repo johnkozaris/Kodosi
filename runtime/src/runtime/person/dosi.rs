@@ -132,21 +132,36 @@ impl Runtime {
         }
     }
 
-    /// The other computer that a question from a phone goes to: where Dosi answered last, if it can now.
+    /// The computer on which Dosi answers a phone: the one that the person picked, else where Dosi answered
+    /// last, else the first that can start something. Dosi hears the person there, so it is one that the list
+    /// of devices trusts, and nobody takes the place of the picked one.
     pub(in crate::runtime) fn dosi_elsewhere(&self) -> Option<DosiComputer> {
         if cfg!(feature = "host") {
             return None;
         }
-        let last = self.dosi_chat().last().map(|last| last.device.as_str());
-        let there = self.remotes.all().map(|remote| &remote.listed);
-        let listed = there
-            .filter(|listed| listed.dosi && self.owns(listed))
-            .filter(|listed| listed.online || last == Some(listed.host_device_id.as_str()))
-            .min_by_key(|listed| last != Some(listed.host_device_id.as_str()))?;
-        Some(DosiComputer {
-            device: listed.host_device_id.clone(),
-            name: listed.host_name.clone(),
-        })
+        let own = self.network.identity().map(|identity| identity.device_id);
+        let trusted = |id: &String| {
+            let mut devices = self.lists.devices().iter();
+            own.as_ref() != Some(id)
+                && devices.any(|device| device.device_id == *id && !device.recovery_key)
+        };
+        let device = if let Some(picked) = &self.dosi_picked {
+            Some(picked.clone()).filter(trusted)
+        } else {
+            let last = self.dosi_chat().last().map(|last| last.device.clone());
+            last.filter(trusted).or_else(|| {
+                let able = self.computers().into_iter().filter(|there| there.can_start);
+                able.map(|there| there.device_id).find(trusted)
+            })
+        };
+        Some(self.dosi_computer(&device?))
+    }
+
+    pub(in crate::runtime) fn dosi_status(&self) -> DosiStatus {
+        DosiStatus {
+            computer: self.dosi_elsewhere(),
+            ..self.dosi.status()
+        }
     }
 
     /// The canvas on which Dosi shows things there, or on this computer.
@@ -251,6 +266,10 @@ impl Runtime {
                 }
                 self.send_to_dosi(&message, Vec::new())?;
             }
+            Command::DosiPick { device, .. } => {
+                self.dosi_picked = Some(device.clone());
+                self.tell_dosi_status(true);
+            }
             Command::DosiStop { .. } => self.dosi.stop(),
             Command::DosiUnqueue { queued_id, .. } => self.dosi.unqueue(queued_id)?,
             Command::DosiAnswer {
@@ -299,16 +318,16 @@ impl Runtime {
     }
 
     /// Tells the apps how Dosi is. What the person has before them is no news.
-    fn tell_dosi_status(&mut self, changed: bool) {
+    pub(in crate::runtime) fn tell_dosi_status(&mut self, changed: bool) {
         let told = self.dosi_told.status.as_ref();
         let news = told.is_some_and(|told| told.news);
         if !changed && !(news && self.looks_at_dosi()) {
             return;
         }
-        let mut status = self.dosi.status();
+        let mut status = self.dosi_status();
         if status.news && self.looks_at_dosi() {
             self.dosi_chat_mut().person_looks();
-            status = self.dosi.status();
+            status = self.dosi_status();
         }
         if self.dosi_told.status.as_ref() != Some(&status) {
             self.dosi_told.status = Some(status.clone());

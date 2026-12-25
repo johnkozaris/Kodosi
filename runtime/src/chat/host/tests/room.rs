@@ -324,6 +324,20 @@ async fn one_who_waits_for_an_answer_hears_the_last_words_of_the_turn_that_read_
         failure.is_some(),
         "a message that was taken back has no answer"
     );
+
+    asks(&mut room, "full", "Once more?").await;
+    let given = room.commands().await.remove(0);
+    let refusal = json!({"k":"did","n":given["n"],"error":"No quota"});
+    room.hears(vec![refusal]).await;
+    let (id, _, failure) = heard(&mut room).await;
+    assert_eq!(
+        (id.as_str(), failure.as_deref()),
+        ("full", Some("No quota"))
+    );
+    assert!(
+        room.seen().await.queued.is_empty(),
+        "who asked has the words, so they do not go out with the next ones too"
+    );
 }
 
 #[tokio::test]

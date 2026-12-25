@@ -31,6 +31,7 @@ impl Runtime {
         self.details.forget_account();
         self.dosi_watch = dosi::Watch::default();
         self.dosi_told = dosi::Told::default();
+        self.dosi_picked = None;
         self.speech = speech::Speech::default();
         self.wakes.forget_account();
         self.remotes = Remotes::default();
@@ -50,6 +51,7 @@ impl Runtime {
         self.publish_catalog();
         self.publish_power();
         self.dosi_account(true);
+        self.lose_asks();
         self.notes_account();
         self.notes_orphan();
         Ok(())

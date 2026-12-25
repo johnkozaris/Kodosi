@@ -22,11 +22,12 @@ impl Runtime {
             self.wakes.told = Some(told);
             self.emit(self.power_event());
         }
+        self.tell_dosi_status(true);
     }
 
     /// The person's computers as the apps list them: this one first, if it is a computer, then every other
     /// device that is online as a computer or that has said how it wakes, in the order of the list of devices.
-    fn computers(&self) -> Vec<ComputerPower> {
+    pub(in crate::runtime) fn computers(&self) -> Vec<ComputerPower> {
         let identity = self.network.identity();
         let own = identity.filter(|identity| identity.enrolled);
         let own = own.as_ref().map(|identity| identity.device_id.as_str());

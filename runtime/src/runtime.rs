@@ -102,10 +102,13 @@ struct Runtime {
     projects: person::projects::Projects,
     notes: crate::notes::Notebook,
     asks: person::notes::asks::Asks,
+    note_targets: person::notes::targets::Targets,
     speech: person::speech::Speech,
     dosi: here::Dosi,
     dosi_watch: person::dosi::Watch,
     dosi_told: person::dosi::Told,
+    /// The other computer that the person picked for Dosi.
+    dosi_picked: Option<String>,
 
     // How it rests and ends.
     pausing: Option<CancellationToken>,
@@ -218,10 +221,12 @@ impl Runtime {
             projects: person::projects::Projects::load(root),
             notes: crate::notes::Notebook::load(root, cfg!(feature = "host")),
             asks: person::notes::asks::Asks::default(),
+            note_targets: person::notes::targets::Targets::default(),
             speech: person::speech::Speech::default(),
             dosi: parts.dosi,
             dosi_watch: person::dosi::Watch::default(),
             dosi_told: person::dosi::Told::default(),
+            dosi_picked: None,
             pausing: None,
             ending: None,
         }
