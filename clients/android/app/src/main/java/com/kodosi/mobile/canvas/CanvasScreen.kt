@@ -93,7 +93,7 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
 
     val choose: (CanvasItem) -> Unit = { model.canvas.pick(sessionId, it.key) }
     val actions: (CanvasItem) -> Unit = { menu = CanvasMenu(it) }
-    val files = rememberCanvasFiles(model, sessionId, canvas, session?.canControl == true)
+    val files = rememberFileActions(model, sessionId, canvas, session?.canControl == true)
     var selection by remember(item?.key) { mutableStateOf<suspend () -> String?>({ null }) }
 
     fun askAbout(key: String?, words: suspend () -> String?) {
@@ -242,10 +242,10 @@ private suspend fun AppModel.askAbout(session: RuntimeSession, key: String?, sel
 private class CanvasMenu(val item: CanvasItem?)
 
 /** Files between this device and a canvas: a copy saved here, and files added from here. */
-private class CanvasFiles(val working: Boolean, val save: (CanvasItem) -> Unit, val add: (() -> Unit)?)
+private class FileActions(val working: Boolean, val save: (CanvasItem) -> Unit, val add: (() -> Unit)?)
 
 @Composable
-private fun rememberCanvasFiles(model: AppModel, sessionId: String, canvas: Canvas?, controls: Boolean): CanvasFiles {
+private fun rememberFileActions(model: AppModel, sessionId: String, canvas: Canvas?, controls: Boolean): FileActions {
     val context = LocalContext.current
     var working by remember { mutableStateOf(false) }
     var saving by rememberSaveable(sessionId) { mutableStateOf<String?>(null) }
@@ -256,7 +256,7 @@ private fun rememberCanvasFiles(model: AppModel, sessionId: String, canvas: Canv
             model.act {
                 try {
                     val file = target ?: throw RuntimeFailure(model.words.didNotWork)
-                    val data = model.canvas.source(sessionId, file)
+                    val data = model.canvas.files.source(sessionId, file)
                     withContext(Dispatchers.IO) {
                         context.contentResolver.openOutputStream(uri, "wt")?.use { it.write(data) }
                             ?: throw RuntimeFailure(model.words.didNotWork)
@@ -284,7 +284,7 @@ private fun rememberCanvasFiles(model: AppModel, sessionId: String, canvas: Canv
             }
         }
     }
-    return CanvasFiles(
+    return FileActions(
         working,
         save = { file ->
             saving = file.key
@@ -390,7 +390,7 @@ private fun CanvasFile(
     modifier: Modifier,
     selection: (suspend () -> String?) -> Unit
 ) {
-    val content = rememberLoading(item.revision) { model.canvas.content(session, item) }
+    val content = rememberLoading(item.revision) { model.canvas.files.content(session, item) }
     val bytes = content.value
     when {
         bytes != null && item.kind == "page" -> PreviewPage(bytes, modifier, selection)

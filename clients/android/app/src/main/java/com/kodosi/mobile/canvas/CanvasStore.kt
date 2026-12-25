@@ -1,18 +1,16 @@
 package com.kodosi.mobile.canvas
 
+import com.kodosi.mobile.canvas.files.CanvasFiles
 import com.kodosi.mobile.canvas.screen.DesktopControl
 import com.kodosi.mobile.canvas.screen.hasDesktopRun
 import com.kodosi.mobile.runtime.CommandSink
 import com.kodosi.mobile.runtime.NativeRuntime
-import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.Words
 import com.kodosi.mobile.runtime.fields
-import com.kodosi.mobile.runtime.number
 import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.runtime.value
 import com.kodosi.mobile.sessions.RuntimeSession
-import java.util.Base64
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -20,17 +18,18 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.jsonObject
 
-class CanvasStore(private val commands: CommandSink, private val words: Words, private val scope: CoroutineScope) {
-    private data class FileKey(val session: String, val key: String, val preview: Boolean)
-    private data class Cached(val revision: Long, val bytes: ByteArray)
+/** Asks a session's computer something about its canvas. */
+internal suspend fun CommandSink.askCanvas(session: String, request: JsonObject): JsonObject =
+    request("canvas.request", fields("sessionId" to session, "request" to request)).value("answer")
 
+class CanvasStore(private val commands: CommandSink, private val words: Words, private val scope: CoroutineScope) {
     /**
      * The runtime's rule for a canvas view (`runtime/src/canvas/view.rs`): a view and an action in, a
      * step out. Tests run without the runtime and replace it.
      */
     var viewStep: (ByteArray, ByteArray) -> ByteArray? = { view, action -> NativeRuntime.canvasStep(view, action) }
 
-    private val cache = LinkedHashMap<FileKey, Cached>(16, 0.75f, true)
+    val files = CanvasFiles(commands, words)
     private val desktops = mutableMapOf<String, DesktopControl>()
 
     /** Each session's canvas view, kept as the runtime gave it, and what it last observed. */
@@ -46,13 +45,11 @@ class CanvasStore(private val commands: CommandSink, private val words: Words, p
     /** What arrived on a session's canvas and waits for the person to open it: the key of the thing. */
     val news: StateFlow<Map<String, String>>
         field = MutableStateFlow<Map<String, String>>(emptyMap())
-    private var generation = 0
 
     fun reset() {
-        generation++
         desktops.values.forEach(DesktopControl::close)
         desktops.clear()
-        cache.clear()
+        files.reset()
         views.clear()
         observedViews.clear()
         onScreen = null
@@ -97,7 +94,7 @@ class CanvasStore(private val commands: CommandSink, private val words: Words, p
         }
         views.keys.retainAll(present)
         observedViews.keys.retainAll(present)
-        cache.entries.removeAll { !keeps(it.key, it.value.revision) }
+        files.observe(observedViews)
         drawn.value = drawn.value.filterKeys { it in present }
         news.value = news.value.filter { (session, key) -> byId[session]?.canvas?.holds(key) == true }
     }
@@ -193,80 +190,7 @@ class CanvasStore(private val commands: CommandSink, private val words: Words, p
         }
     }
 
-    suspend fun ask(session: String, request: JsonObject): JsonObject =
-        commands.request("canvas.request", fields("sessionId" to session, "request" to request)).value("answer")
-
-    fun trim() = cache.clear()
-
-    fun stored(session: String, item: CanvasItem): ByteArray? =
-        cache[FileKey(session, item.key, item.hasPreview)]?.takeIf { it.revision == item.revision }?.bytes
-
-    suspend fun source(session: String, item: CanvasItem): ByteArray =
-        fetch(FileKey(session, item.key, false), item.revision)
-
-    suspend fun content(session: String, item: CanvasItem): ByteArray =
-        fetch(FileKey(session, item.key, item.hasPreview), item.revision)
-
-    private suspend fun fetch(key: FileKey, requested: Long): ByteArray {
-        cache[key]?.takeIf { it.revision == requested }?.let { return it.bytes }
-        val epoch = generation
-        var revision = requested
-        repeat(4) {
-            var result: ByteArray? = null
-            var offset = 0
-            while (true) {
-                val answer = ask(
-                    key.session,
-                    fields(
-                        "type" to "read",
-                        "key" to key.key,
-                        "preview" to key.preview,
-                        "revision" to revision,
-                        "offset" to offset
-                    )
-                )
-                if (epoch != generation) throw RuntimeFailure(words.accountChanged)
-                if (answer.string("answer") == "stale") {
-                    revision = answer.number("revision") ?: throw RuntimeFailure(words.didNotWork)
-                    break
-                }
-                val size = answer.number("total") ?: throw RuntimeFailure(words.didNotWork)
-                val part = answer.string("data")?.let { runCatching { Base64.getDecoder().decode(it) }.getOrNull() }
-                    ?: throw RuntimeFailure(words.didNotWork)
-                if (answer.string("answer") != "part" || answer.string("key") != key.key ||
-                    answer.number("revision") != revision || answer.number("offset") != offset.toLong() ||
-                    size !in 0..MAX_FILE_BYTES.toLong() || offset + part.size > size ||
-                    (part.isEmpty() && size != 0L) || (result != null && result.size.toLong() != size)
-                ) {
-                    throw RuntimeFailure(words.didNotWork)
-                }
-                if (result == null && part.size == size.toInt()) return keep(key, revision, part)
-                if (result == null) result = ByteArray(size.toInt())
-                part.copyInto(result, offset)
-                offset += part.size
-                if (offset == result.size) return keep(key, revision, result)
-            }
-        }
-        throw RuntimeFailure(words.didNotWork)
-    }
-
-    private fun keeps(key: FileKey, revision: Long): Boolean {
-        // The first list and a disconnected computer may not show the files yet.
-        val (canvas, connected) = observedViews[key.session] ?: return observed == null
-        return !connected || canvas?.availableFile(key.key)?.let { it.revision <= revision } == true
-    }
-
-    private fun keep(key: FileKey, revision: Long, bytes: ByteArray): ByteArray {
-        if (!keeps(key, revision) || cache[key]?.let { it.revision > revision } == true) return bytes
-        cache[key] = Cached(revision, bytes)
-        var used = cache.values.sumOf { it.bytes.size.toLong() }
-        val oldest = cache.values.iterator()
-        while (used > MAX_CACHE_BYTES || cache.size > MAX_CACHE_ENTRIES) {
-            used -= oldest.next().bytes.size
-            oldest.remove()
-        }
-        return bytes
-    }
+    suspend fun ask(session: String, request: JsonObject): JsonObject = commands.askCanvas(session, request)
 
     suspend fun attach(session: String, path: String, page: Boolean = false): String? = commands.request(
         "canvas.attach",
@@ -275,17 +199,17 @@ class CanvasStore(private val commands: CommandSink, private val words: Words, p
 
     suspend fun remove(session: String, key: String) {
         ask(session, fields("type" to "remove", "keys" to listOf(key)))
-        cache.keys.removeAll { it.session == session && it.key == key }
+        files.forget(session, key)
     }
 
     suspend fun removeAll(session: String) {
         ask(session, fields("type" to "remove", "keys" to emptyList<String>()))
-        cache.keys.removeAll { it.session == session }
+        files.forget(session)
     }
 
     suspend fun trash(session: String, key: String) {
         ask(session, fields("type" to "trash", "key" to key))
-        cache.keys.removeAll { it.session == session && it.key == key }
+        files.forget(session, key)
     }
 
     suspend fun wake(session: String) {
@@ -300,11 +224,5 @@ class CanvasStore(private val commands: CommandSink, private val words: Words, p
             woken -= session
             throw failure
         }
-    }
-
-    private companion object {
-        const val MAX_FILE_BYTES = 32 * 1024 * 1024
-        const val MAX_CACHE_BYTES = 64 * 1024 * 1024
-        const val MAX_CACHE_ENTRIES = 64
     }
 }

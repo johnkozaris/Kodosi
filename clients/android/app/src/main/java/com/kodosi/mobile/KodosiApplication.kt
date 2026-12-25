@@ -33,7 +33,7 @@ class KodosiApplication : Application() {
         if (!made.isInitialized()) return
         if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) model.chats.releaseIdleHistory()
         if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
-            model.canvas.trim()
+            model.canvas.files.release()
             model.video.trim()
             model.documents.trim()
             model.chats.pictures.clear()

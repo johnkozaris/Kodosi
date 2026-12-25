@@ -245,7 +245,7 @@ public struct CanvasShelf<Actions: View>: View {
         SteadyScrollView {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 96, maximum: 120), spacing: 14)], spacing: 16) {
                 ForEach(Array(files)) { file in
-                    CanvasCard(file: file, content: store.stored(file, in: session.id), news: store.isNew(.item(file), in: session.id),
+                    CanvasCard(file: file, content: store.files.stored(file, in: session.id), news: store.isNew(.item(file), in: session.id),
                                remove: { remove(file) }, action: { pick(file.key) })
                         .fileMenu { actions(file) }
                         .transition(.scale(scale: 0.94).combined(with: .opacity))

@@ -240,7 +240,7 @@ internal fun CanvasShelf(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         items(files.asReversed(), key = { it.key }) { file ->
-            CanvasCard(file, store.stored(session, file), { choose(file) }, { actions(file) })
+            CanvasCard(file, store.files.stored(session, file), { choose(file) }, { actions(file) })
         }
     }
 }

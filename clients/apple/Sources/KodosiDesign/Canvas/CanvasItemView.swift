@@ -104,7 +104,7 @@ private struct CanvasFileItem: View {
         #if os(macOS)
             guard item.kind != .picture else { return nil }
         #endif
-        return store.stored(item, in: session.id).map { Content(revision: item.revision, data: $0, picture: nil) }
+        return store.files.stored(item, in: session.id).map { Content(revision: item.revision, data: $0, picture: nil) }
     }
 
     private func load() async {
@@ -114,9 +114,9 @@ private struct CanvasFileItem: View {
             return
         }
         guard content?.revision != item.revision else { return }
-        let waited = item.kind != .page && store.stored(item, in: session.id) == nil
+        let waited = item.kind != .page && store.files.stored(item, in: session.id) == nil
         do {
-            let (revision, data) = try await store.content(of: item, in: session.id)
+            let (revision, data) = try await store.files.content(of: item, in: session.id)
             guard !Task.isCancelled else { return }
             #if os(macOS)
                 let picture = item.kind == .picture ? await CanvasPicture.decoder.decode(data) : nil

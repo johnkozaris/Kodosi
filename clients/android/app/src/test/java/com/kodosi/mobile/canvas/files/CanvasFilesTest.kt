@@ -1,13 +1,12 @@
-package com.kodosi.mobile.canvas
+package com.kodosi.mobile.canvas.files
 
+import com.kodosi.mobile.canvas.CanvasItem
 import com.kodosi.mobile.runtime.SentCommands
 import com.kodosi.mobile.runtime.TestWords
-import com.kodosi.mobile.runtime.testCanvasStore
 import java.util.Base64
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
-import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.jsonObject
@@ -15,14 +14,14 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
-class CanvasStoreTest {
+class CanvasFilesTest {
     private val sent = SentCommands()
-    private val store = testCanvasStore(sent.sink, TestScope())
+    private val files = CanvasFiles(sent.sink, TestWords)
     private val item = CanvasItem("file", "report.txt", "text", revision = 1, bytes = 3, changed = 0)
 
     @Test
     fun restartsAStaleReadWithoutMixingRevisionsAndCachesTheResult() = runTest {
-        val reading = async(start = CoroutineStart.UNDISPATCHED) { store.content("terminal", item) }
+        val reading = async(start = CoroutineStart.UNDISPATCHED) { files.content("terminal", item) }
         part(1, 0, "ol")
         runCurrent()
         assertEquals("2", request()["offset"].toString())
@@ -34,14 +33,14 @@ class CanvasStoreTest {
         part(2, 1, "ew")
         assertEquals("new", reading.await().decodeToString())
         val count = sent.commands.size
-        assertEquals("new", store.content("terminal", item.copy(revision = 2)).decodeToString())
+        assertEquals("new", files.content("terminal", item.copy(revision = 2)).decodeToString())
         assertEquals(count, sent.commands.size)
     }
 
     @Test
     fun rejectsAPartForAnotherFile() = runTest {
         val reading = async(start = CoroutineStart.UNDISPATCHED) {
-            runCatching { store.content("terminal", item) }
+            runCatching { files.content("terminal", item) }
         }
         part(1, 0, "new", key = "other")
         assertEquals(TestWords.didNotWork, reading.await().exceptionOrNull()?.message)
