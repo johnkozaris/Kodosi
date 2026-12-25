@@ -11,6 +11,8 @@ KSheet {
     readonly property bool hasList: history.conversations.length > 0
     readonly property bool canSearchEarlier: !hasList && history.hasMore
     readonly property string selectedId: history.selectedConversation.nativeConversationId || ""
+    /// Why the conversation did not go on.
+    property string failure: ""
 
     signal resumed
 
@@ -23,6 +25,7 @@ KSheet {
     padding: 0
     widest: 940
 
+    onSelectedIdChanged: failure = ""
     onClosed: {
         Models.DesktopFiles.cancelDirectory("history");
         Models.ConversationHistory.reset();
@@ -36,6 +39,17 @@ KSheet {
         }
 
         target: Models.DesktopFiles
+    }
+    Connections {
+        function onResumed(failure: string) {
+            root.failure = failure;
+            if (failure.length > 0 || !root.opened)
+                return;
+            root.close();
+            root.resumed();
+        }
+
+        target: Models.SessionActions
     }
     contentItem: ColumnLayout {
         spacing: 0
@@ -118,8 +132,8 @@ KSheet {
             Layout.rightMargin: 22
             Layout.topMargin: 8
             color: KodosiTheme.danger
-            text: root.history.error
-            visible: root.history.error.length > 0
+            text: root.failure || root.history.error
+            visible: text.length > 0
             wraps: true
         }
         RowLayout {
@@ -158,16 +172,13 @@ KSheet {
                 variant: KButton.Primary
                 large: true
                 iconName: "play"
-                enabled: !root.history.busy && root.selectedId.length > 0
+                working: Models.SessionActions.starting
+                enabled: !root.history.busy && !working && root.selectedId.length > 0
                 text: qsTr("Resume in a new session")
 
                 onClicked: {
-                    const selected = root.history.selectedConversation;
-                    if (Models.SessionActions.resume(root.history.provider,
-                            selected.nativeConversationId, selected.workingDirectory)) {
-                        root.close();
-                        root.resumed();
-                    }
+                    root.failure = "";
+                    Models.SessionActions.resume(root.history.provider, root.history.selectedConversation);
                 }
             }
         }

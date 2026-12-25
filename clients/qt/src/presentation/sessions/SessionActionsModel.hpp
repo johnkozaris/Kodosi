@@ -46,7 +46,8 @@ public:
     Q_INVOKABLE bool createSameAgent();
     Q_INVOKABLE bool createOnBranch(const QString& directory, const QString& branch);
     Q_INVOKABLE void suggestBranch();
-    Q_INVOKABLE bool resume(const QString& provider, const QString& nativeConversationId, const QString& workingDirectory);
+    /// Goes on with a saved conversation in a new session. How that went comes with `resumed`, and no note says it.
+    Q_INVOKABLE void resume(const QString& provider, const QVariantMap& conversation);
 
     Q_INVOKABLE bool close(const QString& sessionId);
     Q_INVOKABLE bool hide(const QString& sessionId) { return act(QLatin1StringView("session.hide"), sessionId); }
@@ -68,6 +69,8 @@ signals:
     void workChanged();
     void asked();
     void launched(const QString& id);
+    /// Without a failure the session is there.
+    void resumed(const QString& failure);
     void branchSuggested(QString branch);
 
 private:
@@ -90,7 +93,7 @@ private:
     [[nodiscard]] bool owns(const QString& id);
 
     bool openQuick(const QString& like);
-    /// Starts a session. An empty field says nothing.
-    QString start(QJsonObject fields, CommandSink::Answered answered = {});
+    /// Starts a session. An empty field says nothing. A note reports a failure, unless who asked says it.
+    QString start(QJsonObject fields, CommandSink::Answered answered = {}, bool reports = true);
 };
 }

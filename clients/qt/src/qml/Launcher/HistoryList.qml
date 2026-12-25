@@ -55,7 +55,14 @@ ListView {
                     KIcon { size: KodosiTheme.scaled(10); name: "folder"; color: KodosiTheme.inkFaint }
                     Caption {
                         Layout.fillWidth: true
+                        Layout.maximumWidth: Math.ceil(implicitWidth)
                         text: Models.Sessions.folderName(conversation.modelData.workingDirectory)
+                    }
+                    Caption {
+                        readonly property date date: new Date(conversation.modelData.updatedAt || NaN)
+
+                        visible: !isNaN(date.getTime())
+                        text: visible ? "· " + Prose.day(date) : ""
                     }
                 }
             }
