@@ -16,8 +16,9 @@ const WAITING_MOST: usize = 2 * 1024 * 1024;
 const WAITING_DRAINED: usize = 256 * 1024;
 /// So long after its time a picture should have been taken, with the way there and back.
 const LATE: Duration = Duration::from_millis(750);
-/// The same after the shortest way, as long as nobody knows what the link carries.
+/// The same after the shortest way, as long as nobody knows what the link carries and this much waits.
 const LATE_AT_FIRST: Duration = Duration::from_millis(100);
+const FILLS_A_LINK: usize = 64 * 1024;
 /// Who stays in step for this long has a good link again.
 const STEADY: Duration = Duration::from_secs(10);
 const MOST_FALLS: u32 = 3;
@@ -129,8 +130,10 @@ impl Seat {
     }
 
     fn behind(&self, now: Instant) -> bool {
-        // A link that nobody knows can hold seconds of pictures before the first of them is that late.
-        let first = self.speed.way().filter(|_| self.known().is_none());
+        // A slow link that nobody knows can hold seconds of pictures before the first of them is that late. A few small
+        // ones only wait for a link that stood still.
+        let unknown = self.known().is_none() && self.waiting() > FILLS_A_LINK;
+        let first = self.speed.way().filter(|_| unknown);
         let late = first.map_or(LATE, |way| LATE.min(way + LATE_AT_FIRST));
         self.full() || self.overdue(now) > late
     }

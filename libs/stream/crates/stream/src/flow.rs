@@ -604,6 +604,19 @@ mod tests {
     }
 
     #[test]
+    fn a_short_stall_does_not_stop_a_quiet_picture() {
+        let mut watched = Watched::by(&["a"]);
+        watched.frame(Key, None);
+        watched.now += Duration::from_millis(60);
+        watched.ack("a", 1);
+        // The way stands still for 200 ms, and a small picture goes out every 33 ms.
+        for _ in 0..7 {
+            watched.now += Duration::from_millis(33);
+            assert_eq!(watched.frame(Delta, None), ["a"]);
+        }
+    }
+
+    #[test]
     fn a_viewer_starts_at_a_key_frame_that_is_still_the_newest_picture() {
         let mut watched = Watched::by(&["a"]);
         assert_eq!(watched.frame(Delta, None), Vec::<&str>::new());
