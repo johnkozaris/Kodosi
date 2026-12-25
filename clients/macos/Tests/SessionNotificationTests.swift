@@ -8,15 +8,13 @@ private final class NotificationDriver: DesktopNotificationDriving {
     private(set) var posted: [UNNotificationRequest] = []
     private(set) var withdrawn: [String] = []
     private(set) var prompts = 0
-    private let status = AsyncStream<UNAuthorizationStatus>.makeStream()
+    var status = UNAuthorizationStatus.notDetermined
+    /// Happens while the system looks up what the person allows.
+    var meanwhile: () -> Void = {}
 
     func authorizationStatus() async -> UNAuthorizationStatus {
-        var statuses = status.stream.makeAsyncIterator()
-        return await statuses.next() ?? .denied
-    }
-
-    func answer(_ status: UNAuthorizationStatus) {
-        self.status.continuation.yield(status)
+        meanwhile()
+        return status
     }
 
     func requestAuthorization() async throws -> Bool {
@@ -38,24 +36,27 @@ private final class NotificationDriver: DesktopNotificationDriving {
 @Test(.timeLimit(.minutes(1))) func `a notification asks for no permission and never crosses a restart or an account`() async throws {
     let driver = NotificationDriver()
     let notifications = SessionNotifications(driver: driver)
-    let session = try runtimeSession(kind: "local", connection: "local")
-    func post(_ status: UNAuthorizationStatus, meanwhile change: () -> Void = {}) async throws {
-        let post = try #require(notifications.post(heading: nil, body: "ready", session: session, cue: .banner))
-        change()
-        driver.answer(status)
-        await post.value
+    var fields = sessionFields("waiting", kind: "local", connection: "local")
+    fields["attention"] = true
+    fields["waiting"] = "blocked"
+    let session = try JSONDecoder().decode(RuntimeSession.self, from: JSONEncoder().encode(fields))
+    func call() async throws {
+        notifications.follow([session])
+        try notifications.receive(runtimeEvent("term.attention", fields: ["sessionId": "waiting", "cue": "banner"]))
+        try await #require(notifications.shown["waiting"]?.delivery).value
     }
-    notifications.reconcile(sessions: [session], accountEpoch: 1)
-    try await post(.notDetermined)
-    try await post(.authorized) {
-        notifications.clear()
-        notifications.reconcile(sessions: [session], accountEpoch: 1)
+    try await call()
+    driver.status = .authorized
+    driver.meanwhile = {
+        notifications.follow([])
+        notifications.follow([session])
     }
-    try await post(.authorized) { notifications.reconcile(sessions: [session], accountEpoch: 2) }
+    try await call()
     #expect(driver.posted.isEmpty && driver.prompts == 0)
 
-    try await post(.authorized)
+    driver.meanwhile = {}
+    try await call()
     let shown = try #require(driver.posted.first?.identifier)
-    notifications.reconcile(sessions: [session], accountEpoch: 3)
+    notifications.follow([])
     #expect(driver.withdrawn.contains(shown))
 }
