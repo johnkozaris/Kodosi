@@ -75,7 +75,7 @@ private fun CanvasFile(
     val content = rememberLoading(item.revision) { model.canvas.files.content(session, item) }
     val bytes = content.value
     when {
-        bytes != null && item.kind == CanvasItem.Kind.PAGE -> PreviewPage(bytes, modifier, selection)
+        bytes != null && item.isPage -> PreviewPage(bytes, modifier, selection)
 
         bytes != null && item.kind == CanvasItem.Kind.PICTURE -> Picture(bytes, item.name, modifier)
 

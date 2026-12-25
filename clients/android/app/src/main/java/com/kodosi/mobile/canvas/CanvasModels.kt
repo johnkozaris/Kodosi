@@ -106,6 +106,9 @@ data class CanvasItem(
     enum class View { DOCX, XLSX, PPTX, PDF, TEXT }
 
     val available: Boolean get() = !missing && key.isNotEmpty() && CanvasPart.of(key) == CanvasPart.FILES
+
+    /** An app shows it as a page: its own, or the one that its computer writes for it. */
+    val isPage: Boolean get() = kind == Kind.PAGE || hasPreview
 }
 
 @Serializable

@@ -83,7 +83,13 @@ private fun Page(
     val context = LocalContext.current
     val links = LocalLinkOpener.current
     val lifetime = remember { Job() }
-    val web = remember { sealedWeb(context) }
+    val web = remember {
+        sealedWeb(context).apply {
+            // Two fingers make a page larger, as they do with a picture.
+            settings.builtInZoomControls = true
+            settings.displayZoomControls = false
+        }
+    }
     fun close() {
         if (lifetime.isActive) {
             lifetime.cancel()
