@@ -25,13 +25,18 @@ pub(super) struct Upload {
     pub(super) id: Uuid,
     file: crate::files::SentFile,
     pub(super) reply: oneshot::Sender<Result<Option<String>>>,
+    /// The other computer wants the file.
     asked: bool,
     sent: u64,
     received: u64,
+    /// The parts on their way: where each ends, and when it left.
     parts: VecDeque<(u64, Instant)>,
+    /// How much was there at which time of the other computer, over the last round trip.
     arrivals: VecDeque<(u64, u64)>,
     round_trip: Duration,
+    /// The most bytes in a second that arrived so far. What is on its way fits it.
     speed: f64,
+    /// When the person heard last how far it is.
     told: Instant,
     pub(super) deadline: Instant,
 }
