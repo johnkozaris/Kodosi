@@ -162,21 +162,22 @@ fn messages_stay_behind_when_claude_shows_another_conversation() {
         if !command.is_empty() {
             play.says(command);
         }
+        let mut waiting = vec![("Before", true), ("Next", true)];
         play.says("Before");
         play.says("Next");
         let sent = play.sent.len();
         if !command.is_empty() {
+            let shown = play.view.destination.clone();
             play.take(json!({"k":"end","reason":reason}));
+            play.says("Between");
+            waiting.push(("Between", true));
+            assert_eq!(play.view.destination, shown, "until the next one is here");
         }
         play.take(
             json!({"k":"hello","agent":"claude","session":session,"rewound":command.is_empty()}),
         );
         play.take(json!({"k":"did","n":1}));
-        assert_eq!(
-            play.waiting(),
-            [("Before", true), ("Next", true)],
-            "{command}"
-        );
+        assert_eq!(play.waiting(), waiting, "{command}");
         assert_eq!(play.sent.len(), sent, "{command}");
     }
 }
