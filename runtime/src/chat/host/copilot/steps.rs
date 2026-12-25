@@ -55,6 +55,18 @@ impl Copilot {
         self.now = Some(ChatNow::Tool { item });
     }
 
+    pub(super) fn printed_more(&self, chat: &mut Chat, data: &Value) {
+        if let Some(item) = self.items.get(text(data, "toolCallId")) {
+            chat.grow(item, text(data, "text"));
+        }
+    }
+
+    pub(super) fn progressed(&self, chat: &mut Chat, data: &Value) {
+        if let Some(item) = self.items.get(text(data, "toolCallId")) {
+            chat.mcp_progress(item, text(data, "progressMessage"));
+        }
+    }
+
     pub(super) fn complete(&mut self, chat: &mut Chat, data: &Value, at: u64) {
         let call = text(data, "toolCallId");
         let Some(item) = self.items.get(call).cloned() else {
@@ -228,7 +240,7 @@ impl Copilot {
         let (Some(turn), Some(index)) = (&mut self.turn, data["outputIndex"].as_u64()) else {
             return;
         };
-        if turn.id.is_none() || text(data, "kind") != "web_search" {
+        if turn.round.is_none() || text(data, "kind") != "web_search" {
             return;
         }
         let state = match text(data, "status") {
@@ -266,6 +278,16 @@ impl Copilot {
     }
 
     pub(super) fn helper_event(&mut self, chat: &mut Chat, id: &str, event: &Value) {
+        self.of_helper(chat, id, event);
+        if matches!(
+            text(event, "type"),
+            "subagent.completed" | "subagent.failed" | "tool.execution_complete"
+        ) {
+            self.close_finished(chat, None);
+        }
+    }
+
+    fn of_helper(&mut self, chat: &mut Chat, id: &str, event: &Value) {
         let data = &event["data"];
         let kind = text(event, "type");
         let call = text(data, "toolCallId");
