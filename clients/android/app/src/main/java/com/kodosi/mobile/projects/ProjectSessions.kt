@@ -48,7 +48,6 @@ import com.kodosi.mobile.ui.emptyRow
 import com.kodosi.mobile.ui.moving
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.rememberWork
-import com.kodosi.mobile.ui.tint
 
 @Composable
 fun ProjectSessions(model: AppModel, projectId: String, terminal: (String) -> Unit, start: (String) -> Unit) {

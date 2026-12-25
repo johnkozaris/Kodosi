@@ -31,13 +31,13 @@ import { changesOf } from "./edits";
 import { Grid, type Hand } from "./grid";
 import { type LinkTarget, linkAt, linksOf, moveLinks, placeIn, type SheetLink } from "./links";
 import { People } from "./people";
-import type { Table } from "./tables";
 import "./xlsx.css";
 
-/** Changes that come together. */
+/** Changes that come together. The own ones are an answer, and the grid shows them already. */
 interface Ordered {
   rev: number;
   changes: Change[];
+  own: boolean;
 }
 
 interface Cell {
@@ -66,7 +66,7 @@ class XlsxEditor implements Editor, Pictures, Hand {
   private placeWaits = false;
   /** The cell that someone types in. What others do to it, and all after that, is held until then. */
   private cell: Cell | null = null;
-  private held: (Ordered | "answer")[] = [];
+  private held: Ordered[] = [];
   private keys: Pick<MouseEvent, "metaKey" | "ctrlKey"> = { metaKey: false, ctrlKey: false };
 
   constructor(root: HTMLElement, client: Client) {
@@ -101,7 +101,7 @@ class XlsxEditor implements Editor, Pictures, Hand {
 
   load(raw: unknown, { canEdit }: Person, sent: Sent): void {
     const snapshot = raw as Snapshot;
-    if (this.held.includes("answer")) this.outbox.answered();
+    if (this.held.some(({ own }) => own)) this.outbox.answered();
     const waiting = this.outbox.unanswered();
     const dropped = this.outbox.loaded(sent);
     if (dropped) this.outbox.clear();
@@ -167,7 +167,7 @@ class XlsxEditor implements Editor, Pictures, Hand {
       return;
     }
     for (const ordered of this.held.splice(0)) {
-      if (ordered === "answer") this.answered();
+      if (ordered.own) this.answered(ordered);
       else this.showForeign(ordered);
     }
     this.sendPlace();
@@ -223,15 +223,16 @@ class XlsxEditor implements Editor, Pictures, Hand {
       this.outOfDate =
         changes.some((change) => WHOLE.has(change.kind) || "order" in change) ||
         !changes.every((change) => this.grid?.learnLooks(change));
-      if (!this.outOfDate && !own) this.receive({ rev, changes });
+      if (!this.outOfDate && !own) this.receive({ rev, changes, own });
     }
-    if (own && this.held.length > 0) this.held.push("answer");
-    else if (own) this.answered();
+    if (own && this.held.length > 0) this.held.push({ rev, changes, own });
+    else if (own) this.answered({ rev, changes, own });
     this.rev = rev;
   }
 
-  private answered(): void {
+  private answered({ changes }: Ordered): void {
     this.outbox.answered();
+    this.learn(changes);
     if (this.placeWaits) this.sendPlace();
   }
 
@@ -245,13 +246,24 @@ class XlsxEditor implements Editor, Pictures, Hand {
 
   private showForeign({ rev, changes }: Ordered): void {
     for (const change of changes) {
-      if ("tables" in change) this.grid?.learnTables(change.tables as Table[]);
-    }
-    for (const change of changes) {
       this.outbox.move((waiting) => moveChange(waiting, change));
       this.grid?.show(change, this.outbox.unanswered(), changes);
       this.follow(change, rev);
     }
+    this.learn(changes);
+  }
+
+  /** Takes over names and tables as the host has them. What it had not heard of by then moves them again. */
+  private learn(changes: readonly Change[]): void {
+    const at = changes.findLastIndex(({ kind }) => kind === "workbook");
+    const told = changes[at];
+    if (told?.kind !== "workbook") return;
+    const later = [...changes.slice(at + 1), ...this.outbox.unanswered()];
+    // Moves on their way have moved the names in the library, and nothing here could do that again.
+    if (told.names && !later.some(movesLines)) this.grid?.learnNames(told.names);
+    if (!told.tables) return;
+    this.grid?.learnTables(told.tables);
+    for (const change of later) this.grid?.followTables(change);
   }
 
   peers(peers: readonly Peer[]): void {

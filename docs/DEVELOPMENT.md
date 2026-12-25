@@ -100,6 +100,8 @@ across the client, identity provider and backend before testing login. Apple deb
 loopback interface. Qt and the CLI read `KODOSI__BACKEND__API` and `KODOSI__AUTH__ISSUER`.
 
 Validate against disposable `KODOSI_DATA_ROOT`, real `KODOSI_PRODUCTION_DATA_ROOT`, and disposable `HOME` (`KODOSI__RUNTIME__INITIAL_SHELL` on non-macOS; bogus `DBUS_SESSION_BUS_ADDRESS` on Linux). For `runtime/links/` changes, run `claude plugin validate`.
+With your real `HOME`, for example to use agents that are signed in, such a host keeps Dosi's folder in its own data root
+and leaves Copilot CLI's settings alone. Starting Copilot CLI still adds Kodosi's approval to `~/.copilot/permissions-config.json`.
 
 ## Contracts & native deps
 

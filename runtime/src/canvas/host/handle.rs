@@ -18,21 +18,21 @@ use super::{
     attach,
     browser::Opened,
     browser_agent::{self, AgentBrowser},
+    documents::{DocumentAction, DocumentHost, RenderArguments},
     engine::BrowserHost,
     files::key_of,
-    pipe, render,
-    screen::{ScreenHost, ScreenState},
+    render,
     show::{Show, ShowResult},
     task::Task,
     viewers::not_the_owner,
 };
+use crate::shared_screen::{ScreenHost, ScreenState};
 use crate::{
-    canvas::{
-        BROWSER_PIPE, BrowserAct, Canvas, CanvasAnswer, CanvasRequest, PipeEnds, SCREEN_PIPE,
-    },
+    canvas::{BrowserAct, Canvas, CanvasAnswer, CanvasRequest},
     desktop::Viewer,
-    documents::{DocumentAction, DocumentHost, RenderArguments},
-    terminal::SentFile,
+    files::SentFile,
+    pipe::{self, PipeEnds},
+    pipe::{BROWSER_PIPE, SCREEN_PIPE},
     text::Text,
 };
 
@@ -256,7 +256,7 @@ impl CanvasHandle {
             local,
         };
         match key {
-            crate::desktop::WINDOW_PIPE => {
+            crate::pipe::WINDOW_PIPE => {
                 let owner = owner.ok_or_else(not_the_owner)?;
                 self.desktop.watch(owner, person, name).await
             }
@@ -308,7 +308,7 @@ impl CanvasHandle {
             name,
             can_edit: true,
         };
-        let command = match crate::documents::parse(arguments) {
+        let command = match DocumentAction::parse(arguments) {
             Ok(DocumentAction::Edit(command)) => command.rooted(&folder),
             Ok(DocumentAction::Render(parsed)) => {
                 return self.render(viewer, &folder, parsed).await;
@@ -413,7 +413,8 @@ impl CanvasHandle {
                 Err(not_the_owner())
             }
             (CanvasRequest::Desktop { intent }, Some(owner)) => {
-                Ok(self.desktop.owner(owner, intent).await)
+                let state = self.desktop.owner(owner, intent).await;
+                Ok(CanvasAnswer::Desktop { state })
             }
             (CanvasRequest::ShowScreen, _) => {
                 self.services.screen.offered().await?;

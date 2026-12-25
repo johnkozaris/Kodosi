@@ -25,8 +25,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -64,12 +62,11 @@ fun KodosiButton(
     kind: ButtonKind = ButtonKind.PRIMARY,
     size: ButtonSize = ButtonSize.REGULAR,
     enabled: Boolean = true,
-    down: Boolean = false,
     content: @Composable RowScope.() -> Unit
 ) {
     val colors = KodosiTheme.colors
     val touch = rememberTouch()
-    val pressed = touch.pressed || down
+    val pressed = touch.pressed
     val lit = enabled && (touch.hovered || touch.focused)
     val shape = RoundedCornerShape(
         when (size) {
@@ -114,8 +111,7 @@ fun KodosiButton(
             Row(
                 modifier
                     .minimumInteractiveComponentSize()
-                    .clickable(touch.source, null, enabled = enabled && !down, role = Role.Button, onClick = onClick)
-                    .semantics { if (down) selected = true }
+                    .clickable(touch.source, null, enabled, role = Role.Button, onClick = onClick)
                     .sinking(pressed)
                     .then(faceModifier)
                     .ring(touch.focused, shape)

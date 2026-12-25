@@ -40,7 +40,8 @@ async fn a_host_names_itself_to_another_version_and_stops_for_it() {
     let mut stream = kodosi_os::ipc::connect(&endpoint(&root).unwrap())
         .await
         .unwrap();
-    let older = json!({"version":VERSION - 1,"root":root_identity(&root),"sessionId":null});
+    let older =
+        json!({"version":VERSION - 1,"root":crate::config::root_identity(&root),"sessionId":null});
     write_json(&mut stream, &older).await.unwrap();
     let welcome: Welcome = read_json(&mut FrameReader::new(&mut stream)).await.unwrap();
     assert!(welcome.error.is_some());
@@ -108,7 +109,7 @@ async fn hosted(kind: HostKind) -> (tempfile::TempDir, PathBuf, RuntimeHandle) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn only_the_app_itself_allows_sharing_and_resumes_a_window_whatever_a_client_calls_itself() {
     let (_storage, root, handle) = hosted(HostKind::Background).await;
-    async fn ask(root: &Path, kind: ClientKind, mut command: Value) -> String {
+    async fn ask(root: &std::path::Path, kind: ClientKind, mut command: Value) -> String {
         let mut client = Client::connect(root, kind).await.unwrap();
         let scope = client.initial_events[0].clone();
         let request = Uuid::now_v7().to_string();

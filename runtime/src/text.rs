@@ -12,6 +12,9 @@ use std::{
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de::Error as _, ser::SerializeMap};
 use serde_json::{Map, Value};
+use unicode_properties::{GeneralCategory, UnicodeGeneralCategory as _};
+
+const MOST_WRITTEN_OUT: usize = 8192;
 
 #[macro_export]
 macro_rules! text {
@@ -214,6 +217,44 @@ fn fill(words: &str, args: &[(Cow<'static, str>, Arg)], language: Language) -> S
 fn cut(mut words: String, most: usize) -> String {
     words.truncate(words.floor_char_boundary(most));
     words
+}
+
+/// A letter that nobody sees, or that changes how the ones beside it look.
+pub(crate) fn is_hidden(letter: char) -> bool {
+    matches!(
+        letter.general_category(),
+        GeneralCategory::Control
+            | GeneralCategory::Format
+            | GeneralCategory::LineSeparator
+            | GeneralCategory::ParagraphSeparator
+    )
+}
+
+/// Words for one line of an app, with nothing hidden in them.
+pub(crate) fn is_display_text(text: &str, max_chars: usize) -> bool {
+    !text.is_empty() && text.chars().count() <= max_chars && !text.chars().any(is_hidden)
+}
+
+pub(crate) fn display_text(text: &str, max_chars: usize) -> Option<String> {
+    let text = text
+        .chars()
+        .filter(|character| !is_hidden(*character))
+        .take(max_chars)
+        .collect::<String>();
+    let text = text.trim();
+    (!text.is_empty()).then(|| text.to_owned())
+}
+
+/// The hidden letters by their numbers, so that a person sees them.
+pub(crate) fn written_out(words: &str) -> String {
+    let written = |letter: char| {
+        if is_hidden(letter) {
+            format!("\\u{{{:X}}}", u32::from(letter))
+        } else {
+            letter.to_string()
+        }
+    };
+    words.chars().take(MOST_WRITTEN_OUT).map(written).collect()
 }
 
 #[cfg(feature = "host")]

@@ -23,10 +23,12 @@ internal static class DeviceEndpoints
             Tagged(context, await devices.IdentityAsync(caller.User.Id, userId, context.Request.Headers.IfNoneMatch, ct)));
         api.MapPost("/me/identity/device-list", (DeviceService.ReplaceDeviceList body, RenewingDevice caller, DeviceService devices, CancellationToken ct) =>
             devices.ReplaceListAsync(caller.Device, body, ct));
-        api.MapPost("/me/connections/renew", (DeviceCaller caller, HttpContext context, ConnectionDirectory connections) =>
+        // Each new token of a device comes by here, so a changed name does not wait for its next start.
+        api.MapPost("/me/connections/renew", async (DeviceCaller caller, HttpContext context, ConnectionDirectory connections, AccountService accounts, CancellationToken ct) =>
         {
             if (CurrentUser.ExpiresAt(context.User) is not { } expires) return Results.Unauthorized();
             connections.Renew(caller.User.Id, caller.Device.Id, expires);
+            await accounts.FollowNameAsync(caller.User, context.User, ct);
             return Results.NoContent();
         });
         api.MapPost("/me/identity/reset", async (DeviceService.ResetRequest body, SignedIn me, HttpContext context, DeviceService devices, CancellationToken ct) =>

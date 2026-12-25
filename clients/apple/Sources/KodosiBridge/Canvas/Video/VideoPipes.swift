@@ -49,13 +49,6 @@ protocol VideoReceiver: AnyObject, Sendable {
     func stale(_ stale: Bool)
 }
 
-/// Starts and ends the video of a pipe.
-protocol VideoWatching: AnyObject, Sendable {
-    func watch(_ pipe: String)
-    func restart(_ pipe: String)
-    func unwatch(_ pipe: String)
-}
-
 /// The pipes with video that this device has open, and what listens to each.
 public final class VideoPipes: Sendable {
     private struct Watched {
@@ -64,14 +57,14 @@ public final class VideoPipes: Sendable {
 
     private struct State {
         var watched: [String: Watched] = [:]
-        weak var runtime: any VideoWatching?
+        weak var runtime: RuntimeHandle?
     }
 
     private let state = Mutex(State())
 
     public init() {}
 
-    func attach(_ runtime: any VideoWatching) {
+    func attach(_ runtime: RuntimeHandle) {
         state.withLock { $0.runtime = runtime }
     }
 

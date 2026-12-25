@@ -41,6 +41,7 @@ REQUIRED_FILES = (
     "agent-browser.exe",
     "doc/agent-browser/LICENSE",
     "DocumentViews/index.html",
+    "DocumentViews/content-security-policy.txt",
     "DocumentViews/licenses.md",
     "NotesViews/index.html",
     "conpty.dll",

@@ -3,8 +3,6 @@ import GhosttyKit
 import Synchronization
 
 public final class InMemoryTerminalSession: @unchecked Sendable {
-    private static let slowSurfaceWriteThreshold: Duration = .milliseconds(500)
-
     private let surfaceAccess: InMemoryTerminalSurfaceAccess
     private let lastResize = Mutex<TerminalGridMetrics?>(nil)
     private let writeHandler: @Sendable (Data) -> Void
@@ -115,19 +113,7 @@ public final class InMemoryTerminalSession: @unchecked Sendable {
 
     @discardableResult
     public func receive(_ data: Data) -> Bool {
-        guard surfaceAccess.enqueueWrite(data) else {
-            TerminalDebugLog.log(
-                .output,
-                "terminal <- host dropped \(TerminalDebugLog.describe(data))"
-            )
-            return false
-        }
-
-        TerminalDebugLog.log(
-            .output,
-            "terminal <- host \(TerminalDebugLog.describe(data))"
-        )
-        return true
+        surfaceAccess.enqueueWrite(data)
     }
 
     @discardableResult
@@ -149,8 +135,7 @@ public final class InMemoryTerminalSession: @unchecked Sendable {
     /// The host lends the snapshot on its output thread until restore returns.
     /// Return the generation actually restored, even if the view has since changed.
     @discardableResult
-    public func restoreCheckpointSynchronously(_ snapshot: Span<UInt8>, console: Bool, maximumBytes: Int) -> UInt64? {
-        guard !snapshot.isEmpty, snapshot.count <= maximumBytes else { return nil }
+    public func restoreCheckpointSynchronously(_ snapshot: Span<UInt8>, console: Bool) -> UInt64? {
         let restored = surfaceAccess.restoreCheckpointSynchronously(snapshot, console: console)
         TerminalDebugLog.log(
             .lifecycle,
@@ -166,30 +151,12 @@ public final class InMemoryTerminalSession: @unchecked Sendable {
     }
 
     public func sendInput(_ data: Data) {
-        TerminalDebugLog.log(
-            .input,
-            "host <- direct input \(TerminalDebugLog.describe(data))"
-        )
         writeHandler(data)
     }
 
     static let receiveBufferCallback: ghostty_surface_receive_buffer_cb = { userdata, ptr, len in
-        guard let userdata,
-              len <= InMemoryTerminalSurfaceAccess.maximumPendingWriteBytes
-        else {
-            TerminalDebugLog.log(.input, "terminal callback payload rejected bytes=\(len)")
-            return
-        }
-        let bridge = Unmanaged<TerminalCallbackBridge>
-            .fromOpaque(userdata)
-            .takeUnretainedValue()
-        guard let session = bridge.currentSession else { return }
-        let data = Data(bytes: ptr, count: len)
-        TerminalDebugLog.log(
-            .input,
-            "host <- terminal \(TerminalDebugLog.describe(data))"
-        )
-        session.writeHandler(data)
+        guard len <= InMemoryTerminalSurfaceAccess.maximumPendingWriteBytes else { return }
+        TerminalCallbackBridge.of(userdata)?.currentSession?.writeHandler(Data(bytes: ptr, count: len))
     }
 
     func waitForPendingOutput() {
@@ -197,19 +164,9 @@ public final class InMemoryTerminalSession: @unchecked Sendable {
     }
 
     private static func writeToSurface(_ surface: ghostty_surface_t, _ data: Data) {
-        let duration = SuspendingClock().measure {
-            data.withUnsafeBytes { buffer in
-                guard let ptr = buffer.baseAddress?.assumingMemoryBound(to: UInt8.self) else {
-                    return
-                }
-                ghostty_surface_write_buffer(surface, ptr, UInt(buffer.count))
-            }
-        }
-        if duration >= slowSurfaceWriteThreshold {
-            TerminalDebugLog.log(
-                .output,
-                "surface write slow bytes=\(data.count) duration=\(String(format: "%.3f", duration / .seconds(1)))s"
-            )
+        data.withUnsafeBytes { buffer in
+            guard let ptr = buffer.baseAddress?.assumingMemoryBound(to: UInt8.self) else { return }
+            ghostty_surface_write_buffer(surface, ptr, UInt(buffer.count))
         }
     }
 

@@ -185,6 +185,8 @@ struct AgentLauncher: View {
             ) { id in
                 choose { new.choose(.tab(id == "shell" ? nil : id)) }
             }
+            // The first list is simply there. It moves nothing.
+            .transaction(value: launcher.agents == nil) { $0.disablesAnimations = true }
             .disabled(!available)
             .layoutPriority(1)
             Spacer(minLength: 6)

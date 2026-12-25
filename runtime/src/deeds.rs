@@ -1,60 +1,62 @@
-//! What a step says, in the same words in every app: "reading notes.md", "asked a helper".
-//! The device that shows it translates it, so a step from another computer reads in the
-//! person's own language.
+//! What an agent does in one step, and the words for it, the same in every app: "reading notes.md",
+//! "asked a helper". The device that shows a step translates it, so one from another computer reads
+//! in the person's own language.
 
-use crate::{
-    dosi::{
-        DosiAction::{self, *},
-        DosiBody, DosiItem, DosiTarget, DosiTargetKind, DosiToolStatus, DosiWords,
-    },
-    text::{Arg, Text, language},
-};
+use serde::{Deserialize, Serialize};
+
+use crate::text::{Arg, Text, language};
+use Deed::*;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum Deed {
+    Look,
+    Read,
+    Type,
+    Press,
+    Start,
+    Interrupt,
+    Close,
+    Show,
+    Wait,
+    Post,
+    Run,
+    Write,
+    Edit,
+    Search,
+    Fetch,
+    Plan,
+    Delegate,
+    Other,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum DeedTarget {
+    Terminal,
+    Terminals,
+    Project,
+    Projects,
+    Agent,
+    File,
+    Url,
+    Query,
+    Command,
+    Tool,
+}
 
 /// What a step is about, if it says so.
-pub(crate) fn place(kind: DosiTargetKind, name: &str) -> Option<Arg> {
+pub(crate) fn place(kind: DeedTarget, name: &str) -> Option<Arg> {
     match kind {
-        DosiTargetKind::Terminals => Some(text!("the sessions").into()),
-        DosiTargetKind::Projects => Some(text!("the projects").into()),
+        DeedTarget::Terminals => Some(text!("the sessions").into()),
+        DeedTarget::Projects => Some(text!("the projects").into()),
         _ => (!name.is_empty()).then(|| name.into()),
     }
 }
 
-impl DosiItem {
-    /// The item as an app gets it. The log keeps what happened, not how it reads.
-    pub(crate) fn shown(mut self) -> Self {
-        if let DosiBody::Tool {
-            action,
-            target,
-            text,
-            status,
-            words,
-            ..
-        } = &mut self.body
-        {
-            let running = *status == DosiToolStatus::Running;
-            let place = target.as_ref().and_then(|target| {
-                let shown = *action == Show && target.kind == DosiTargetKind::File;
-                let name = target.value.rsplit(['/', '\\']).next().filter(|_| shown);
-                place(target.kind, name.unwrap_or(&target.value))
-            });
-            let line = text.as_deref().and_then(|text| text.trim().lines().next());
-            let said = said(*action, running, line);
-            *words = Some(DosiWords {
-                step: match (line, place) {
-                    (None, place) => step(*action, running, place),
-                    (Some(_), None) => said.clone(),
-                    (Some(_), Some(place)) => both((&said).into(), place),
-                },
-                said,
-            });
-        }
-        self
-    }
-}
-
 /// A step while it runs or once it is over, with what it is about.
-pub(crate) fn step(action: DosiAction, running: bool, what: Option<Arg>) -> Text {
-    match (action, running, what) {
+pub(crate) fn step(deed: Deed, running: bool, what: Option<Arg>) -> Text {
+    match (deed, running, what) {
         (Look, false, None) => text!("looked at"),
         (Look, false, Some(what)) => text!("looked at {what}", what = what),
         (Look, true, None) => text!("looking at"),
@@ -131,8 +133,8 @@ pub(crate) fn step(action: DosiAction, running: bool, what: Option<Arg>) -> Text
 }
 
 /// What was typed, pressed or posted. Any other step says what it is about.
-fn said(action: DosiAction, running: bool, line: Option<&str>) -> Text {
-    match (action, running, line) {
+pub(crate) fn said(deed: Deed, running: bool, line: Option<&str>) -> Text {
+    match (deed, running, line) {
         (Type, false, None) => text!("typed"),
         (Type, false, Some(what)) => text!("typed {what}", what = what),
         (Type, true, None) => text!("typing"),
@@ -145,17 +147,17 @@ fn said(action: DosiAction, running: bool, line: Option<&str>) -> Text {
         (Post, false, Some(what)) => text!("posted {what}", what = what),
         (Post, true, None) => text!("posting"),
         (Post, true, Some(what)) => text!("posting {what}", what = what),
-        _ => step(action, running, line.map(Arg::from)),
+        _ => step(deed, running, line.map(Arg::from)),
     }
 }
 
 /// One line for the steps of a running row, such as "reading notes.md, plan.md +2".
-pub(crate) fn doing<'a>(
-    mut actions: impl Iterator<Item = DosiAction>,
-    targets: impl Iterator<Item = &'a DosiTarget>,
+pub(crate) fn doing(
+    mut deeds: impl Iterator<Item = Deed>,
+    places: impl Iterator<Item = Arg>,
 ) -> String {
     let mut names = Vec::new();
-    for name in targets.filter_map(|target| place(target.kind, &target.value)) {
+    for name in places {
         if !names.contains(&name) {
             names.push(name);
         }
@@ -166,8 +168,8 @@ pub(crate) fn doing<'a>(
         (Some(first), Some(second)) => Some(both(first, second).into()),
         (first, _) => first,
     };
-    let words = match actions.next() {
-        Some(first) if actions.all(|action| action == first) => step(first, true, what),
+    let words = match deeds.next() {
+        Some(first) if deeds.all(|deed| deed == first) => step(first, true, what),
         _ => match what {
             None => text!("working on"),
             Some(what) => text!("working on {what}", what = what),
@@ -181,6 +183,6 @@ pub(crate) fn doing<'a>(
 }
 
 /// Two parts of one line, such as what was typed and where.
-fn both(first: Arg, second: Arg) -> Text {
+pub(crate) fn both(first: Arg, second: Arg) -> Text {
     text!("{first}, {second}", first = first, second = second)
 }

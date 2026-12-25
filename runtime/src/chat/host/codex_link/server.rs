@@ -154,7 +154,7 @@ impl Server {
             .args(settings(&start.arguments))
             .arg("-c")
             .arg(crate::agents::codex_instructions(
-                crate::agents::CONTEXT.trim(),
+                crate::skills::CONTEXT.trim(),
             ))
             .args(["-c", "tools.update_plan.enabled=true"])
             .env_clear()

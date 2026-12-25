@@ -84,6 +84,17 @@ impl Config {
         home.starts_with(&root)
     }
 
+    /// Where Dosi's agent works. A host with data of its own leaves the one in the person's home alone.
+    #[cfg(feature = "host")]
+    pub(crate) fn dosi_folder(&self) -> PathBuf {
+        let root = if self.manages_home() {
+            &self.home
+        } else {
+            &self.data_root
+        };
+        root.join(".kodosi").join("dosi")
+    }
+
     #[cfg(test)]
     pub(crate) fn isolated(root: &Path) -> Result<Self> {
         secure_directory(root)?;
@@ -112,7 +123,7 @@ impl Config {
 fn server(variable: &str, built_in: &str, what: &str) -> Result<(String, Url)> {
     let address = std::env::var(variable).unwrap_or_else(|_| built_in.to_owned());
     let url = Url::parse(&address).map_err(|error| Error::Invalid(error.to_string()))?;
-    crate::identity::oidc::validate_url(&url)?;
+    crate::web::validate_url(&url)?;
     if url.query().is_some() {
         return Err(Error::Invalid(format!("{what} must not contain a query")));
     }
@@ -148,6 +159,18 @@ fn platform_roots() -> Result<(PathBuf, PathBuf)> {
     let production = resolve_existing(&production)?;
     let home = kodosi_os::fs::home_dir().unwrap_or_else(|_| production.clone());
     Ok((home, production))
+}
+
+/// Stands for a data root where its path is too long or too open.
+#[cfg(feature = "host")]
+pub(crate) fn root_identity(root: &Path) -> String {
+    crate::hex::sha256_hex(root.as_os_str().as_encoded_bytes())
+}
+
+/// The part of it in the addresses of its pipes and in the names of its short folders.
+#[cfg(feature = "host")]
+pub(crate) fn namespace(root: &Path) -> String {
+    root_identity(root)[..24].to_owned()
 }
 
 pub(crate) fn secure_directory(path: &Path) -> Result<()> {

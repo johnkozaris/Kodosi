@@ -6,8 +6,6 @@
 
 namespace kodosi {
 
-inline constexpr qsizetype maximumLinkCharacters = 8'192;
-
 struct LinkDecision {
     enum class Action {
         Open,

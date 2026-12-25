@@ -1,6 +1,7 @@
 package com.kodosi.mobile.sessions
 
 import com.kodosi.mobile.canvas.Canvas
+import com.kodosi.mobile.canvas.screen.DesktopState
 import com.kodosi.mobile.launcher.AgentLive
 import com.kodosi.mobile.launcher.AgentSettings
 import kotlinx.serialization.SerialName
@@ -64,6 +65,8 @@ data class RuntimeSession(
     val connectedUsers: List<String> = emptyList(),
     val restoredFrom: String? = null,
     val canvas: Canvas? = null,
+    /** The window that its agent uses. Only the owner of the session gets it. */
+    val window: DesktopState? = null,
     val face: SessionFace? = null,
     val shownFace: SessionFace = SessionFace.TERMINAL,
     val startingChat: Boolean = false,

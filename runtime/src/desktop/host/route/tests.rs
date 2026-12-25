@@ -3,12 +3,12 @@ use tokio::sync::watch;
 
 use super::*;
 use crate::{
-    canvas::screen::ScreenHost,
     desktop::host::{
         Caller,
         guest::{Origin, serve},
         lock,
     },
+    shared_screen::ScreenHost,
 };
 
 #[tokio::test(start_paused = true)]
@@ -92,17 +92,14 @@ async fn forwarded_control_is_private_to_its_viewer_and_does_not_lose_stop_recei
     assert!(route.owner(&viewer, Intent::State {}).await.is_err());
     assert!(!route.end.is_cancelled());
 
-    let CanvasAnswer::Desktop { state } = source
+    let state = source
         .owner(
             Viewer::Local,
             Intent::Stop {
                 run: id.to_string(),
             },
         )
-        .await
-    else {
-        panic!("missing stop receipt")
-    };
+        .await;
     assert_eq!(state.phase, Phase::Idle);
     assert_eq!(state.result, Some(Code::Stopped));
     timeout(CALL, stopped.cancelled()).await.unwrap();

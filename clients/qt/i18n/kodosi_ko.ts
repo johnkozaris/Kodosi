@@ -901,73 +901,6 @@
     </message>
 </context>
 <context>
-    <name>ChatActivity</name>
-    <message>
-        <source>Tasks: %1 of %2 done</source>
-        <translation>작업: %2개 중 %1개 완료</translation>
-    </message>
-    <message>
-        <source>Hide the tasks</source>
-        <translation>작업 숨기기</translation>
-    </message>
-    <message>
-        <source>Show the tasks</source>
-        <translation>작업 보기</translation>
-    </message>
-    <message>
-        <source>Done</source>
-        <translation>완료</translation>
-    </message>
-    <message numerus="yes">
-        <source>%n helpers work</source>
-        <translation>
-            <numerusform>서브에이전트 %n개 작업 중</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>Hide the helpers</source>
-        <translation>서브에이전트 숨기기</translation>
-    </message>
-    <message>
-        <source>Show the helpers</source>
-        <translation>서브에이전트 보기</translation>
-    </message>
-    <message numerus="yes">
-        <source>%n steps</source>
-        <translation>
-            <numerusform>%n단계</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>Hide what the helper said</source>
-        <translation>서브에이전트가 한 말 숨기기</translation>
-    </message>
-    <message>
-        <source>Show what the helper said</source>
-        <translation>서브에이전트가 한 말 보기</translation>
-    </message>
-    <message>
-        <source>Remove</source>
-        <translation>제거</translation>
-    </message>
-    <message>
-        <source>Command needs terminal view</source>
-        <translation>터미널 보기가 필요한 명령</translation>
-    </message>
-    <message>
-        <source>%1 reads this before its next step.</source>
-        <translation>%1이(가) 다음 단계 전에 이 메시지를 읽어요.</translation>
-    </message>
-    <message>
-        <source>%1 reads this after its turn.</source>
-        <translation>%1이(가) 지금 차례가 끝나면 이 메시지를 읽어요.</translation>
-    </message>
-    <message>
-        <source>Waiting for %1</source>
-        <translation>%1을(를) 기다리는 중</translation>
-    </message>
-</context>
-<context>
     <name>ChatAskCard</name>
     <message>
         <source>Plan</source>
@@ -1003,14 +936,21 @@
     </message>
 </context>
 <context>
-    <name>ChatDock</name>
+    <name>ChatCommandList</name>
     <message>
-        <source>Your answer was not confirmed. Check before sending again.</source>
-        <translation>답변이 확인되지 않았어요. 다시 보내기 전에 확인해 주세요.</translation>
+        <source>Commands</source>
+        <translation>명령</translation>
     </message>
     <message>
         <source>Command needs terminal view</source>
         <translation>터미널 보기가 필요한 명령</translation>
+    </message>
+</context>
+<context>
+    <name>ChatDock</name>
+    <message>
+        <source>Your answer was not confirmed. Check before sending again.</source>
+        <translation>답변이 확인되지 않았어요. 다시 보내기 전에 확인해 주세요.</translation>
     </message>
     <message>
         <source>Waiting for %1</source>
@@ -1019,10 +959,6 @@
     <message>
         <source>No agent runs in this session</source>
         <translation>이 세션에서 실행 중인 에이전트가 없어요</translation>
-    </message>
-    <message>
-        <source>Commands</source>
-        <translation>명령</translation>
     </message>
     <message>
         <source>Or say what to do instead</source>
@@ -1070,6 +1006,37 @@
     <message>
         <source>Hand-off from %1</source>
         <translation>%1에서 인계</translation>
+    </message>
+</context>
+<context>
+    <name>ChatHelpers</name>
+    <message numerus="yes">
+        <source>%n helpers work</source>
+        <translation>
+            <numerusform>서브에이전트 %n개 작업 중</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Hide the helpers</source>
+        <translation>서브에이전트 숨기기</translation>
+    </message>
+    <message>
+        <source>Show the helpers</source>
+        <translation>서브에이전트 보기</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n steps</source>
+        <translation>
+            <numerusform>%n단계</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Hide what the helper said</source>
+        <translation>서브에이전트가 한 말 숨기기</translation>
+    </message>
+    <message>
+        <source>Show what the helper said</source>
+        <translation>서브에이전트가 한 말 보기</translation>
     </message>
 </context>
 <context>
@@ -1230,6 +1197,29 @@
     </message>
 </context>
 <context>
+    <name>ChatQueuedMessage</name>
+    <message>
+        <source>Remove</source>
+        <translation>제거</translation>
+    </message>
+    <message>
+        <source>Command needs terminal view</source>
+        <translation>터미널 보기가 필요한 명령</translation>
+    </message>
+    <message>
+        <source>%1 reads this before its next step.</source>
+        <translation>%1이(가) 다음 단계 전에 이 메시지를 읽어요.</translation>
+    </message>
+    <message>
+        <source>%1 reads this after its turn.</source>
+        <translation>%1이(가) 지금 차례가 끝나면 이 메시지를 읽어요.</translation>
+    </message>
+    <message>
+        <source>Waiting for %1</source>
+        <translation>%1을(를) 기다리는 중</translation>
+    </message>
+</context>
+<context>
     <name>ChatRow</name>
     <message>
         <source>Stopped</source>
@@ -1338,6 +1328,25 @@
     <message>
         <source>Running</source>
         <translation>실행 중</translation>
+    </message>
+</context>
+<context>
+    <name>ChatTasks</name>
+    <message>
+        <source>Tasks: %1 of %2 done</source>
+        <translation>작업: %2개 중 %1개 완료</translation>
+    </message>
+    <message>
+        <source>Hide the tasks</source>
+        <translation>작업 숨기기</translation>
+    </message>
+    <message>
+        <source>Show the tasks</source>
+        <translation>작업 보기</translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <translation>완료</translation>
     </message>
 </context>
 <context>
@@ -2932,6 +2941,49 @@
     </message>
 </context>
 <context>
+    <name>MachineAgents</name>
+    <message>
+        <source>Agents</source>
+        <translation>에이전트</translation>
+    </message>
+    <message>
+        <source>Checking…</source>
+        <translation>확인 중…</translation>
+    </message>
+    <message>
+        <source>Check for updates</source>
+        <translation>업데이트 확인</translation>
+    </message>
+    <message>
+        <source>Update all</source>
+        <translation>모두 업데이트</translation>
+    </message>
+    <message>
+        <source>Not installed</source>
+        <translation>설치되지 않음</translation>
+    </message>
+    <message>
+        <source>Updating…</source>
+        <translation>업데이트 중…</translation>
+    </message>
+    <message>
+        <source>Up to date</source>
+        <translation>최신 상태</translation>
+    </message>
+    <message>
+        <source>Update</source>
+        <translation>업데이트</translation>
+    </message>
+    <message>
+        <source>Run in a session</source>
+        <translation>세션에서 실행</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>다시 시도</translation>
+    </message>
+</context>
+<context>
     <name>MachinesSheet</name>
     <message>
         <source>Machines</source>
@@ -2960,10 +3012,6 @@
     <message>
         <source>Check…</source>
         <translation>확인…</translation>
-    </message>
-    <message>
-        <source>Run in a session</source>
-        <translation>세션에서 실행</translation>
     </message>
     <message>
         <source>Check that %1 wakes from sleep?</source>
@@ -2998,10 +3046,6 @@
         <translation>안 함</translation>
     </message>
     <message>
-        <source>Agents</source>
-        <translation>에이전트</translation>
-    </message>
-    <message>
         <source>Put %1 to sleep?</source>
         <translation>%1을(를) 잠자기로 전환할까요?</translation>
     </message>
@@ -3012,34 +3056,6 @@
     <message>
         <source>Its sessions pause until it wakes.</source>
         <translation>깨어날 때까지 그 컴퓨터의 세션이 일시 정지돼요.</translation>
-    </message>
-    <message>
-        <source>Check for updates</source>
-        <translation>업데이트 확인</translation>
-    </message>
-    <message>
-        <source>Update all</source>
-        <translation>모두 업데이트</translation>
-    </message>
-    <message>
-        <source>Update</source>
-        <translation>업데이트</translation>
-    </message>
-    <message>
-        <source>Not installed</source>
-        <translation>설치되지 않음</translation>
-    </message>
-    <message>
-        <source>Updating…</source>
-        <translation>업데이트 중…</translation>
-    </message>
-    <message>
-        <source>Up to date</source>
-        <translation>최신 상태</translation>
-    </message>
-    <message>
-        <source>Try again</source>
-        <translation>다시 시도</translation>
     </message>
 </context>
 <context>
@@ -3755,47 +3771,7 @@
     </message>
 </context>
 <context>
-    <name>ProjectTasks</name>
-    <message>
-        <source>Reopen %1</source>
-        <translation>%1 다시 열기</translation>
-    </message>
-    <message>
-        <source>Complete %1</source>
-        <translation>%1 완료</translation>
-    </message>
-    <message>
-        <source>Reopen</source>
-        <translation>다시 열기</translation>
-    </message>
-    <message>
-        <source>Complete</source>
-        <translation>완료</translation>
-    </message>
-    <message>
-        <source>Pick up</source>
-        <translation>담당하기</translation>
-    </message>
-    <message>
-        <source>Pick up %1</source>
-        <translation>%1 담당하기</translation>
-    </message>
-    <message>
-        <source>Result or pull request link</source>
-        <translation>결과 또는 풀 리퀘스트 링크</translation>
-    </message>
-    <message>
-        <source>Open issue #%1</source>
-        <translation>이슈 #%1 열기</translation>
-    </message>
-    <message>
-        <source>Release</source>
-        <translation>담당 해제</translation>
-    </message>
-    <message>
-        <source>Save note</source>
-        <translation>메모 저장</translation>
-    </message>
+    <name>ProjectTaskBox</name>
     <message>
         <source>Add a task</source>
         <translation>작업 추가</translation>
@@ -3836,6 +3812,52 @@
         <source>No issue</source>
         <translation>이슈 없음</translation>
     </message>
+</context>
+<context>
+    <name>ProjectTaskCard</name>
+    <message>
+        <source>Reopen</source>
+        <translation>다시 열기</translation>
+    </message>
+    <message>
+        <source>Complete</source>
+        <translation>완료</translation>
+    </message>
+    <message>
+        <source>Reopen %1</source>
+        <translation>%1 다시 열기</translation>
+    </message>
+    <message>
+        <source>Complete %1</source>
+        <translation>%1 완료</translation>
+    </message>
+    <message>
+        <source>Pick up</source>
+        <translation>담당하기</translation>
+    </message>
+    <message>
+        <source>Pick up %1</source>
+        <translation>%1 담당하기</translation>
+    </message>
+    <message>
+        <source>Result or pull request link</source>
+        <translation>결과 또는 풀 리퀘스트 링크</translation>
+    </message>
+    <message>
+        <source>Open issue #%1</source>
+        <translation>이슈 #%1 열기</translation>
+    </message>
+    <message>
+        <source>Release</source>
+        <translation>담당 해제</translation>
+    </message>
+    <message>
+        <source>Save note</source>
+        <translation>메모 저장</translation>
+    </message>
+</context>
+<context>
+    <name>ProjectTasks</name>
     <message>
         <source>No tasks yet</source>
         <translation>아직 작업이 없어요</translation>
@@ -4581,6 +4603,33 @@
     </message>
 </context>
 <context>
+    <name>SidebarFolder</name>
+    <message>
+        <source>%1 on %2</source>
+        <translation>%2의 %1</translation>
+    </message>
+    <message>
+        <source>New session on a new branch in %1</source>
+        <translation>%1의 새 브랜치에서 세션 시작</translation>
+    </message>
+    <message>
+        <source>New session on a new branch</source>
+        <translation>새 브랜치에서 세션 시작</translation>
+    </message>
+    <message>
+        <source>New %1 in %2</source>
+        <translation>%2에서 %1 시작</translation>
+    </message>
+    <message>
+        <source>New session in %1</source>
+        <translation>%1에서 새 세션 시작</translation>
+    </message>
+    <message>
+        <source>Close sessions</source>
+        <translation>세션 닫기</translation>
+    </message>
+</context>
+<context>
     <name>SidebarInvitation</name>
     <message>
         <source>%1 invited you</source>
@@ -4612,30 +4661,6 @@
     <message>
         <source>Sessions</source>
         <translation>세션</translation>
-    </message>
-    <message>
-        <source>%1 on %2</source>
-        <translation>%2의 %1</translation>
-    </message>
-    <message>
-        <source>New session on a new branch in %1</source>
-        <translation>%1의 새 브랜치에서 세션 시작</translation>
-    </message>
-    <message>
-        <source>New session on a new branch</source>
-        <translation>새 브랜치에서 세션 시작</translation>
-    </message>
-    <message>
-        <source>New %1 in %2</source>
-        <translation>%2에서 %1 시작</translation>
-    </message>
-    <message>
-        <source>New session in %1</source>
-        <translation>%1에서 새 세션 시작</translation>
-    </message>
-    <message>
-        <source>Close sessions</source>
-        <translation>세션 닫기</translation>
     </message>
 </context>
 <context>
@@ -5529,10 +5554,6 @@
     <message>
         <source>Kodosi could not start.</source>
         <translation>Kodosi를 시작하지 못했어요.</translation>
-    </message>
-    <message>
-        <source>Kodosi cannot tell if that worked. Check before you try again.</source>
-        <translation>Kodosi가 성공 여부를 알 수 없어요. 다시 시도하기 전에 확인하세요.</translation>
     </message>
 </context>
 <context>

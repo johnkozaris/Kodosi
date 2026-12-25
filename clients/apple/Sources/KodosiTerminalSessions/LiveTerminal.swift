@@ -35,7 +35,7 @@ public final class LiveTerminal {
         case restored(surface: UInt64, columns: UInt16, rows: UInt16)
         case resized(TerminalViewport)
         case control(TerminalControl)
-        case notTyped(TerminalInputFailure)
+        case notTyped(String)
         case lost(String)
     }
 
@@ -46,6 +46,7 @@ public final class LiveTerminal {
 
     @ObservationIgnored public let renderer: TerminalRendererSession
     @ObservationIgnored public let connection: TerminalConnection
+    @ObservationIgnored let session: String
     @ObservationIgnored let incarnation: String
     public let reflow = TerminalReflow()
     public internal(set) var state = State.connecting
@@ -56,7 +57,6 @@ public final class LiveTerminal {
 
     @ObservationIgnored let commands: CommandSink
     @ObservationIgnored private let runtime: RuntimeHandle
-    @ObservationIgnored private let beep: () -> Void
     @ObservationIgnored private let news: AsyncStream<News>.Continuation
     @ObservationIgnored private var following: Task<Void, Never>?
     /// The size that the runtime was asked for and has not refused.
@@ -74,27 +74,22 @@ public final class LiveTerminal {
     /// The views of this terminal that have the keyboard.
     @ObservationIgnored private var focused: Set<UUID> = []
 
-    var session: String {
-        connection.subscription.session
-    }
-
     init(
         session: String, incarnation: String, canResize: Bool, style: TerminalStyle,
-        runtime: RuntimeHandle, commands: CommandSink, beep: @escaping () -> Void,
+        runtime: RuntimeHandle, commands: CommandSink,
     ) {
         let (stream, news) = AsyncStream<News>.makeStream()
-        let subscription = TerminalSubscription(to: session)
-        let connection = TerminalConnection(subscription) { typed in
-            runtime.type(typed, in: subscription, incarnation: incarnation)
-        } failed: { failure in
-            news.yield(.notTyped(failure))
+        let connection = TerminalConnection { typed, view in
+            runtime.type(typed, in: view)
+        } failed: { words in
+            news.yield(.notTyped(words))
         }
         self.connection = connection
+        self.session = session
         self.incarnation = incarnation
         self.canResize = canResize
         self.runtime = runtime
         self.commands = commands
-        self.beep = beep
         self.news = news
         renderer = TerminalRendererSession(
             allowsInput: { connection.takesInput },
@@ -121,7 +116,7 @@ public final class LiveTerminal {
         }
         connection.close()
         renderer.releaseLeftView()
-        runtime.disconnectTerminal(connection.subscription)
+        runtime.disconnectTerminal(connection.view)
     }
 
     private func receive(_ news: News) {
@@ -143,10 +138,10 @@ public final class LiveTerminal {
             }
         case let .control(control):
             receive(control)
-        case let .notTyped(failure):
-            inputError = failure.words
+        case let .notTyped(words):
+            inputError = words
         case let .lost(words):
-            runtime.disconnectTerminal(connection.subscription)
+            runtime.disconnectTerminal(connection.view)
             state = .failed(words)
         }
     }
@@ -165,8 +160,6 @@ public final class LiveTerminal {
                 reflow.cancel()
                 sizeNote = reason ?? sizeNote
             }
-        case .bell:
-            beep()
         case .size, .other:
             break
         }
@@ -177,14 +170,14 @@ private extension LiveTerminal {
     func attach() {
         switch connection.attach(renderer.nativeSurfaceGeneration) {
         case .connect:
-            runtime.connectTerminal(connection.subscription, receiver())
+            runtime.connectTerminal(connection.view, to: session, receiver())
         case .refresh:
             settling?.cancel()
             reflow.cancel()
             asked = nil
             sizeNote = nil
             state = .connecting
-            runtime.refreshTerminal(connection.subscription)
+            runtime.refreshTerminal(connection.view)
         case nil:
             break
         }
@@ -234,13 +227,9 @@ private extension LiveTerminal {
         guard canResize, connection.isOpen, renderer.nativeSurfaceGeneration == fit.surface, asked?.fit != fit,
               viewport.columns > 0, viewport.rows > 0, viewport.cellWidthPixels > 0, viewport.cellHeightPixels > 0 else { return }
         let request = UUIDv7.generate()
-        let subscription = connection.subscription
         let sent = commands.send("session.resize", [
             "sessionId": .string(session), "requestId": .string(request), "expectedRuntimeIncarnationId": .string(incarnation),
-            "subscriptionId": .string(subscription.id), "subscriptionGeneration": .uint(subscription.generation),
-            "surfaceGeneration": .uint(fit.surface), "cols": .uint(UInt64(viewport.columns)), "rows": .uint(UInt64(viewport.rows)),
-            "widthPixels": .uint(UInt64(viewport.columns) * UInt64(viewport.cellWidthPixels)),
-            "heightPixels": .uint(UInt64(viewport.rows) * UInt64(viewport.cellHeightPixels)),
+            "view": .uint(connection.view), "cols": .uint(UInt64(viewport.columns)), "rows": .uint(UInt64(viewport.rows)),
             "cellWidthPixels": .uint(UInt64(viewport.cellWidthPixels)), "cellHeightPixels": .uint(UInt64(viewport.cellHeightPixels)),
         ])
         guard CommandSink.didAcceptSynchronously(sent) else { return }
@@ -271,10 +260,9 @@ public extension LiveTerminal {
     }
 
     private func tell(_ command: String, returning: Bool = false) {
-        let subscription = connection.subscription
         _ = commands.send(command, [
-            "sessionId": .string(session), "subscriptionId": .string(subscription.id), "subscriptionGeneration": .uint(subscription.generation),
-            "requestId": .string(UUIDv7.generate()), "expectedRuntimeIncarnationId": .string(incarnation), "returning": returning ? true : nil,
+            "sessionId": .string(session), "view": .uint(connection.view), "requestId": .string(UUIDv7.generate()),
+            "expectedRuntimeIncarnationId": .string(incarnation), "returning": returning ? true : nil,
         ])
     }
 }

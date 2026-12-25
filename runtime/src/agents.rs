@@ -14,6 +14,15 @@ use serde::{Deserialize, Serialize};
 
 use crate::text::Text;
 
+/// How a session shows: as its terminal, or as the chat with its agent.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "lowercase")]
+pub enum SessionFace {
+    #[default]
+    Terminal,
+    Chat,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum Agent {
@@ -34,6 +43,9 @@ impl Agent {
         Self::Opencode,
         Self::Antigravity,
     ];
+
+    /// The ones that Dosi can run on.
+    pub const FOR_DOSI: [Self; 3] = [Self::Claude, Self::Codex, Self::Copilot];
 
     /// Its name in Kodosi, its program, and its name for people.
     const fn names(self) -> [&'static str; 3] {

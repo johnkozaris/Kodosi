@@ -17,6 +17,13 @@ public func runtimeAnswer(first: Int = 4096, _ ask: (UnsafeMutablePointer<UInt8>
     return (0 ... out.count).contains(length) ? out.prefix(length) : nil
 }
 
+extension String {
+    /// The text that a runtime call wrote into a buffer, up to its zero.
+    init(runtime buffer: [CChar]) {
+        self.init(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
+    }
+}
+
 /// A rule of the runtime: a state and an action go in, the next state and what follows from it come out. The app keeps the
 /// state as the runtime gave it. Tests run without the runtime and put their own rule in its place.
 public typealias RuntimeRule = @MainActor (_ state: Data, _ action: Data) -> Data?

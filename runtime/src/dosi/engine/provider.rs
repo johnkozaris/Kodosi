@@ -16,7 +16,7 @@ use super::{
 };
 use crate::{
     agents::{Agent, Runner},
-    dosi::{DosiFile, TOKEN_VARIABLE, conversation, receipt},
+    dosi::{DosiFile, TOKEN_VARIABLE, receipt},
     steps::Step,
 };
 
@@ -134,7 +134,7 @@ impl Engine {
             |seen| conversation.foreign_since(seen),
         );
         items.retain(|item| item.turn != turn.writing.turn());
-        let missed = context::catch_up(&items, known.is_none(), conversation::now());
+        let missed = context::catch_up(&items, known.is_none(), crate::clock::now_signed_ms());
         let message = missed.map_or_else(
             || turn.text.clone(),
             |missed| format!("{missed}\n\n{}", turn.text),

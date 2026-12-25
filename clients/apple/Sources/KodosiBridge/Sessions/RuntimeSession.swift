@@ -105,6 +105,8 @@ public struct RuntimeSession: Decodable, Equatable, Identifiable, Sendable {
     public let activity: String?
     public let context: TerminalContext?
     public let canvas: Canvas?
+    /// The window that its agent uses. Only the owner of the session gets it.
+    public let window: DesktopState?
     public let face: SessionFace?
     public let shownFace: SessionFace
     public let startingChat: Bool?

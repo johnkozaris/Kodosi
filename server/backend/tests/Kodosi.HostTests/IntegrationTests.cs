@@ -279,7 +279,7 @@ public sealed class IntegrationTests(PostgresFixture postgres)
         var ct = TestContext.Current.CancellationToken;
         foreach (int size in new[] { block, block, block - 1, 19, block + 1, block })
         {
-            var frame = PipeFrame(pipe, toHost[..(size - ConnectionEndpoints.PipeIdBytes)]);
+            var frame = PipeFrame(pipe, toHost[..(size - Wire.PipeIdBytes)]);
             await viewer.SendAsync(frame.AsMemory(0, 8), WebSocketMessageType.Binary, false, ct);
             await viewer.SendAsync(frame.AsMemory(8), WebSocketMessageType.Binary, true, ct);
             Assert.Equal(frame, await BinaryAsync(host));

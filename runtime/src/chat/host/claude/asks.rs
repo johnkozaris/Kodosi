@@ -183,6 +183,8 @@ impl Claude {
         let mut yes = Vec::new();
         let mut fields = None;
         let body = match asking.detail {
+            // Claude would not hear a yes.
+            _ if event["terminal"] == true => AskBody::Terminal,
             Some(ToolDetail::Question { questions, .. }) => {
                 fields = Some(Box::new(Questions(input.clone())) as Box<dyn Fields>);
                 AskBody::Question { questions }
@@ -210,7 +212,7 @@ impl Claude {
                 let helper = self.helpers.get(text(event, "agent"));
                 let helper = helper.map_or_default(|helper| helper.task.clone());
                 let command = (asking.kind == ToolKind::Command).then(|| text(input, "command"));
-                let Some(body) = AskBody::permission(asking, command, always, helper) else {
+                let Some(body) = AskBody::permission(asking, command, input, always, helper) else {
                     // The hook falls back to Claude's own prompt.
                     return;
                 };

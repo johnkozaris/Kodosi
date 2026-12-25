@@ -8,12 +8,12 @@ use super::{
     hidden::Hidden, no_keys,
 };
 use crate::{
+    limits::PROJECT_ITEM_BYTES,
     network::{Error, Result, http::Credentials, invalid},
     projects::{
         self, Payload, Snapshot,
         crypto::{Secret, VerifiedState},
     },
-    protocol::PROJECT_ITEM_BYTES,
 };
 
 impl ContentPage {
@@ -185,17 +185,28 @@ impl ProjectCache {
             .is_some_and(CachedProject::key_maker_left)
     }
 
-    pub(super) fn writing_key(&self, project: Uuid) -> Result<(u64, u64, Secret)> {
+    pub(super) fn writing_key(&self, project: Uuid) -> Result<WritingKey> {
         self.projects
             .get(&project)
             .filter(|cached| !cached.key_maker_left())
             .and_then(|cached| {
                 let state = &cached.newest().ok()?.state;
                 let key = cached.keys.get(&state.epoch)?.clone();
-                Some((state.version, state.epoch, key))
+                Some(WritingKey {
+                    version: state.version,
+                    epoch: state.epoch,
+                    key,
+                })
             })
             .ok_or(Error::ProjectKeysPending)
     }
+}
+
+/// The newest key of a project: what this device encrypts with when it writes there.
+pub(super) struct WritingKey {
+    pub(super) version: u64,
+    pub(super) epoch: u64,
+    pub(super) key: Secret,
 }
 
 fn not_loaded() -> Error {

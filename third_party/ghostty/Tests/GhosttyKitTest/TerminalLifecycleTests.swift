@@ -22,18 +22,9 @@ struct TerminalLifecycleTests {
         let session = InMemoryTerminalSession(write: { _ in }, resize: { _, _ in })
         let controller = TerminalController()
         let bridge = TerminalCallbackBridge()
-        let restoreInProgress = LockedFlag()
-        var selectionChanges = 0
-        var callbacksDuringRestore = 0
-        bridge.onSelectionChanged = {
-            if restoreInProgress.value {
-                callbacksDuringRestore += 1
-            }
-            selectionChanges += 1
-        }
         let surface = try #require(controller.createSurface(
             bridge: bridge,
-            configuration: TerminalSurfaceOptions(session: session),
+            options: TerminalSurfaceOptions(session: session),
             platformSetup: { config in
                 config.platform_tag = GHOSTTY_PLATFORM_MACOS
                 config.platform = ghostty_platform_u(
@@ -60,36 +51,21 @@ struct TerminalLifecycleTests {
             ghostty_surface_binding_action(surface, $0, UInt("select_all".utf8.count))
         })
         #expect(ghostty_surface_has_selection(surface))
-        try? await Task.sleep(for: .milliseconds(20))
-        selectionChanges = 0
-        let restored = await Task.detached {
-            restoreInProgress.value = true
-            defer { restoreInProgress.value = false }
-            return session.restoreCheckpointSynchronously(checkpoint, console: false)
-        }.value
-        #expect(restored)
-        #expect(callbacksDuringRestore == 0)
+        #expect(await session.restoreCheckpoint(checkpoint))
         #expect(!ghostty_surface_has_selection(surface))
         let size = ghostty_surface_size(surface)
         #expect(size.columns == 8)
         #expect(size.rows == 2)
         let viewportText = session.readViewportText()
         #expect(viewportText?.filter { !$0.isWhitespace }.contains("ALT") == true, "Restored viewport: \(viewportText ?? "nil")")
-        controller.tick()
-        try? await Task.sleep(for: .milliseconds(20))
-        #expect(selectionChanges == 1)
 
         let beforeSize = ghostty_surface_size(surface)
         #expect(await !session.restoreCheckpoint(Data("{".utf8)))
-        controller.tick()
-        try? await Task.sleep(for: .milliseconds(20))
-        #expect(selectionChanges == 1)
         let afterSize = ghostty_surface_size(surface)
         #expect(afterSize.columns == beforeSize.columns)
         #expect(afterSize.rows == beforeSize.rows)
 
         #expect(await session.restoreCheckpoint(checkpoint))
-        #expect(callbacksDuringRestore == 0)
     }
 
     @Test
@@ -101,7 +77,7 @@ struct TerminalLifecycleTests {
         let bridge = TerminalCallbackBridge()
         let surface = try #require(controller.createSurface(
             bridge: bridge,
-            configuration: TerminalSurfaceOptions(session: session),
+            options: TerminalSurfaceOptions(session: session),
             platformSetup: { config in
                 config.platform_tag = GHOSTTY_PLATFORM_MACOS
                 config.platform = ghostty_platform_u(macos: ghostty_platform_macos_s(
@@ -154,7 +130,7 @@ struct TerminalLifecycleTests {
         let earlierViewGrids = viewGrids.values.count
         let surface = try #require(controller.createSurface(
             bridge: bridge,
-            configuration: TerminalSurfaceOptions(session: session),
+            options: TerminalSurfaceOptions(session: session),
             platformSetup: { config in
                 config.platform_tag = GHOSTTY_PLATFORM_MACOS
                 config.platform = ghostty_platform_u(macos: ghostty_platform_macos_s(
@@ -192,11 +168,11 @@ struct TerminalLifecycleTests {
             let view = NSView(frame: NSRect(x: 0, y: 0, width: 160, height: 80))
             view.wantsLayer = true
             let session = InMemoryTerminalSession(write: { _ in }, resize: { _, _ in })
-            let controller = TerminalController(configuration: .init { $0.withCustom("scrollback-limit-bytes", "0") })
+            let controller = TerminalController(configuration: .init { $0.set("scrollback-limit-bytes", 0) })
             let bridge = TerminalCallbackBridge()
             let surface = try #require(controller.createSurface(
                 bridge: bridge,
-                configuration: TerminalSurfaceOptions(session: session, scrollbackLimitBytes: budget),
+                options: TerminalSurfaceOptions(session: session, configuration: .init { $0.set("scrollback-limit-bytes", budget) }),
                 platformSetup: { config in
                     config.platform_tag = GHOSTTY_PLATFORM_MACOS
                     config.platform = ghostty_platform_u(macos: ghostty_platform_macos_s(
@@ -248,15 +224,15 @@ struct TerminalLifecycleTests {
             defer: false
         )
         view.controller = controller
-        view.configuration = TerminalSurfaceOptions(session: session)
+        view.options = TerminalSurfaceOptions(session: session)
         window.contentView = view
         view.core.rebuildIfReady()
 
         #expect(session.currentSurface != nil)
         #expect(controller.retainedBridges.count == 1)
 
-        view.configuration = TerminalSurfaceOptions(session: session, fontSize: 15)
-        let firstConfigReleased = { [weak config = view.core.bridge.surfaceConfig] in config == nil }
+        view.options = TerminalSurfaceOptions(session: session, configuration: .init { $0.set("font-size", 15) })
+        let firstConfigReleased = { [weak config = view.core.bridge.config] in config == nil }
         #expect(!firstConfigReleased())
         let replacement = TerminalController()
         view.controller = replacement
@@ -265,7 +241,7 @@ struct TerminalLifecycleTests {
         #expect(session.currentSurface != nil)
         #expect(replacement.retainedBridges.count == 1)
 
-        let lastConfigReleased = { [weak config = view.core.bridge.surfaceConfig] in config == nil }
+        let lastConfigReleased = { [weak config = view.core.bridge.config] in config == nil }
         #expect(!lastConfigReleased())
         view.tearDownSurface()
         #expect(lastConfigReleased())
@@ -298,7 +274,7 @@ struct TerminalLifecycleTests {
         let view = TerminalView(frame: NSRect(x: 0, y: 0, width: 640, height: 480))
         let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
         view.controller = controller
-        view.configuration = .init(session: session)
+        view.options = .init(session: session)
         window.contentView = view
         defer {
             view.tearDownSurface()
@@ -373,7 +349,7 @@ struct TerminalLifecycleTests {
         let windows = [earlier, shown].map { view in
             let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
             view.controller = controller
-            view.configuration = TerminalSurfaceOptions(session: session)
+            view.options = TerminalSurfaceOptions(session: session)
             window.contentView = view
             return window
         }
@@ -385,10 +361,11 @@ struct TerminalLifecycleTests {
         let cell = try ghostty_surface_size(#require(shown.surface?.rawValue))
         let scale = shown.core.scaleFactor()
         let grid = { (width: Double, height: Double) in
-            let metrics = TerminalConfiguration().grid(
-                widthPixels: UInt32(width * scale),
-                heightPixels: UInt32(height * scale),
+            let metrics = TerminalGridMetrics(
+                fittingWidth: UInt32(width * scale),
+                height: UInt32(height * scale),
                 scale: scale,
+                padding: TerminalConfiguration().padding,
                 cellWidthPixels: cell.cell_width_px,
                 cellHeightPixels: cell.cell_height_px
             )
@@ -418,7 +395,7 @@ struct TerminalLifecycleTests {
         let bridge = TerminalCallbackBridge()
         let surface = try #require(controller.createSurface(
             bridge: bridge,
-            configuration: TerminalSurfaceOptions(session: session),
+            options: TerminalSurfaceOptions(session: session),
             platformSetup: { config in
                 config.platform_tag = GHOSTTY_PLATFORM_MACOS
                 config.platform = ghostty_platform_u(
@@ -451,8 +428,8 @@ struct TerminalLifecycleTests {
         let delegate = ClipboardReadDelegate(allows: true)
         let session = InMemoryTerminalSession(write: { writes.append($0) }, resize: { _, _ in })
         let controller = TerminalController(configuration: .init {
-            $0.withCustom("clipboard-read", "allow")
-            $0.withCustom("clipboard-write", "allow")
+            $0.set("clipboard-read", "allow")
+            $0.set("clipboard-write", "allow")
         })
         let coordinator = TerminalSurfaceCoordinator()
         let hostView = NSView(frame: NSRect(x: 0, y: 0, width: 640, height: 480))
@@ -475,24 +452,14 @@ struct TerminalLifecycleTests {
                 )
             )
         }
-        coordinator.configuration = .init(session: session)
+        coordinator.options = .init(session: session)
         coordinator.controller = controller
         coordinator.delegate = delegate
-        let pasteboard = NSPasteboard.general
-        let saved = (pasteboard.pasteboardItems ?? []).map { item in
-            let copy = NSPasteboardItem()
-            for type in item.types {
-                if let data = item.data(forType: type) {
-                    copy.setData(data, forType: type)
-                }
-            }
-            return copy
-        }
+        let pasteboard = TestPasteboard()
         defer {
             coordinator.freeSurface()
             window.contentView = nil
-            pasteboard.clearContents()
-            pasteboard.writeObjects(saved)
+            pasteboard.end()
         }
         let output = { (bytes: String) in
             #expect(session.receive(Data(bytes.utf8)))
@@ -501,7 +468,7 @@ struct TerminalLifecycleTests {
         }
 
         output("\u{1B}]52;c;a29kb3NpLWNsaXBib2FyZA==\u{07}")
-        #expect(pasteboard.string(forType: .string) == "kodosi-clipboard")
+        #expect(pasteboard.board.string(forType: .string) == "kodosi-clipboard")
 
         output("\u{1B}]52;c;?\u{07}")
         #expect(delegate.requests == 0)
@@ -527,7 +494,7 @@ struct TerminalLifecycleTests {
         let bridge = TerminalCallbackBridge()
         let rawSurface = try #require(controller.createSurface(
             bridge: bridge,
-            configuration: TerminalSurfaceOptions(session: session),
+            options: TerminalSurfaceOptions(session: session),
             platformSetup: { config in
                 config.platform_tag = GHOSTTY_PLATFORM_MACOS
                 config.platform = ghostty_platform_u(
@@ -548,11 +515,8 @@ struct TerminalLifecycleTests {
         #expect(session.receive(Data("\u{1B}[?5522h".utf8)))
         session.waitForPendingOutput()
 
-        let pasteboard = NSPasteboard.general
-        let saved = SavedPasteboard()
-        pasteboard.clearContents()
-        #expect(pasteboard.setString("paste-event-policy", forType: .string))
-        defer { saved.restore() }
+        let pasteboard = TestPasteboard(text: "paste-event-policy")
+        defer { pasteboard.end() }
 
         let surface = TerminalSurface(rawSurface)
         #expect(surface.performBindingAction("paste_from_clipboard"))
@@ -568,7 +532,7 @@ struct TerminalLifecycleTests {
         let view = TerminalView(frame: NSRect(x: 0, y: 0, width: 640, height: 480))
         let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
         view.controller = controller
-        view.configuration = TerminalSurfaceOptions(session: session)
+        view.options = TerminalSurfaceOptions(session: session)
         window.contentView = view
         defer {
             view.tearDownSurface()
@@ -629,7 +593,7 @@ struct TerminalLifecycleTests {
         coordinator.applyFocus = { _, focused in
             focus.append(focused)
         }
-        coordinator.configuration = .init(session: session)
+        coordinator.options = .init(session: session)
         coordinator.controller = TerminalController()
         defer {
             coordinator.freeSurface()
@@ -674,7 +638,7 @@ struct TerminalLifecycleTests {
                 )
             )
         }
-        coordinator.configuration = .init(session: firstSession)
+        coordinator.options = .init(session: firstSession)
         coordinator.controller = controller
         defer {
             coordinator.freeSurface()
@@ -687,7 +651,7 @@ struct TerminalLifecycleTests {
         #expect(firstSession.currentSurface == initialRawSurface)
 
         viewSize = (0, 0)
-        coordinator.configuration = .init(session: replacementSession)
+        coordinator.options = .init(session: replacementSession)
         #expect(coordinator.surface === initialSurface)
         #expect(firstSession.currentSurface == initialRawSurface)
         #expect(replacementSession.currentSurface == nil)
@@ -710,7 +674,7 @@ struct TerminalLifecycleTests {
 
         let surface = controller.createSurface(
             bridge: bridge,
-            configuration: .init(session: session)
+            options: .init(session: session)
         ) { _ in }
 
         #expect(surface == nil)
@@ -724,10 +688,10 @@ struct TerminalLifecycleTests {
         let view = TerminalView(frame: NSRect(x: 0, y: 0, width: 640, height: 480))
         let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
         view.controller = TerminalController()
-        view.configuration = .init(session: first)
+        view.options = .init(session: first)
         window.contentView = view
         #expect(first.currentSurface != nil)
-        view.configuration = .init(session: second)
+        view.options = .init(session: second)
         #expect(first.currentSurface == nil)
         #expect(second.currentSurface != nil)
         view.tearDownSurface()
@@ -741,7 +705,7 @@ private func testLifecycleSurface(_ address: Int) -> ghostty_surface_t {
 }
 
 @MainActor
-private final class ClipboardReadDelegate: TerminalSurfaceClipboardReadDelegate {
+private final class ClipboardReadDelegate: TerminalSurfaceViewDelegate {
     let allows: Bool
     private(set) var requests = 0
 
@@ -753,27 +717,28 @@ private final class ClipboardReadDelegate: TerminalSurfaceClipboardReadDelegate 
         requests += 1
         answer(allows)
     }
+
+    func terminalDidAttachSurface() {}
+    func terminalDidResize(_: TerminalGridMetrics) {}
+    func terminalDidRequestOpenURL(_: String, kind _: TerminalOpenURLKind) {}
+    func terminalDidPasteFiles(_: TerminalFiles) {}
+    func terminalDidPastePicture(_: Data) {}
 }
 
+/// A pasteboard in place of the one of whoever runs the tests.
 @MainActor
-private struct SavedPasteboard {
-    private let items: [NSPasteboardItem]
+private struct TestPasteboard {
+    let board = NSPasteboard.withUniqueName()
 
-    init() {
-        items = (NSPasteboard.general.pasteboardItems ?? []).map { item in
-            let copy = NSPasteboardItem()
-            for type in item.types {
-                if let data = item.data(forType: type) {
-                    copy.setData(data, forType: type)
-                }
-            }
-            return copy
-        }
+    init(text: String = "") {
+        board.clearContents()
+        board.setString(text, forType: .string)
+        TerminalPasteboardContent.shared = board
     }
 
-    func restore() {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.writeObjects(items)
+    func end() {
+        TerminalPasteboardContent.shared = .general
+        board.releaseGlobally()
     }
 }
 
@@ -795,7 +760,7 @@ private func withHostManagedSurface(
     bridge.hasFocus = true
     let rawSurface = try #require(controller.createSurface(
         bridge: bridge,
-        configuration: TerminalSurfaceOptions(session: session),
+        options: TerminalSurfaceOptions(session: session),
         platformSetup: { config in
             config.platform_tag = GHOSTTY_PLATFORM_MACOS
             config.platform = ghostty_platform_u(
@@ -807,14 +772,11 @@ private func withHostManagedSurface(
         }
     ))
     session.setSurface(rawSurface)
-    let pasteboard = NSPasteboard.general
-    let saved = SavedPasteboard()
-    pasteboard.clearContents()
-    pasteboard.setString(pasteboardText, forType: .string)
+    let pasteboard = TestPasteboard(text: pasteboardText)
 
     await body(session, writes)
 
-    saved.restore()
+    pasteboard.end()
     session.clearSurface(ifMatches: rawSurface)
     ghostty_surface_free(rawSurface)
     controller.remove(bridge)

@@ -13,7 +13,7 @@ struct TerminalSelectionMenuTests {
         let view = AppTerminalView(frame: NSRect(x: 0, y: 0, width: 640, height: 240))
         let window = NSWindow(contentRect: view.frame, styleMask: [.titled], backing: .buffered, defer: false)
         view.controller = controller
-        view.configuration = .init(session: session)
+        view.options = .init(session: session)
         window.contentView = view
         defer {
             view.tearDownSurface()

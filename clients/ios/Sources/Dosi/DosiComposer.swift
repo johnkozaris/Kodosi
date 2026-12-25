@@ -26,7 +26,7 @@ struct DosiComposer: View {
         let chooses = computer.map { model.dosiComputers.count > 1 || model.dosiAway($0) } ?? true
         VStack(alignment: .leading, spacing: 8) {
             DosiQueue(dosi)
-            if let session = model.dosiCanvas, session.hasDesktopRun {
+            if let session = model.dosiCanvas, session.window != nil {
                 DesktopStrip(DesktopTools(session, store: model.sessions.canvas))
             }
             DosiConnectionNote(dosi, account: model.account)

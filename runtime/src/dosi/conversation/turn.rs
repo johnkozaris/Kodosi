@@ -2,7 +2,7 @@
 
 use uuid::Uuid;
 
-use super::{Conversation, blank_reply, now};
+use super::{Conversation, blank_reply};
 use crate::dosi::{DosiBody, DosiItem, DosiToolStatus};
 
 impl Conversation {
@@ -10,7 +10,7 @@ impl Conversation {
         let item = DosiItem {
             id: Uuid::now_v7().to_string(),
             turn,
-            at: now(),
+            at: crate::clock::now_signed_ms(),
             computer: None,
             body,
         };

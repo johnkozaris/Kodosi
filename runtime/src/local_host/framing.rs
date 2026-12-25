@@ -6,6 +6,7 @@ use bytes::{Buf, Bytes};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
+use uuid::Uuid;
 
 use super::{MAX_FRAME, WRITE_TIMEOUT};
 use crate::{
@@ -21,12 +22,16 @@ pub(super) const INPUT: u8 = 4;
 pub(super) const RESIZE: u8 = 5;
 const INPUT_ACK: u8 = 6;
 pub(super) const REFRESH: u8 = 7;
+/// Begins a frame of a pipe. What an app and its host say beside those is JSON and begins with a brace.
+const PIPE: u8 = 8;
+const PIPE_HEADER: usize = 17;
 
 const STALE: u8 = 2;
 const TAKEN: u8 = 3;
 const FAILED: u8 = 4;
 const RESTART: u8 = 5;
-pub(super) const VIDEO_FRAME_MAX: usize = crate::canvas::MOST_PIPE_FRAME + 1;
+pub(super) const VIDEO_FRAME_MAX: usize = crate::pipe::MOST_PIPE_FRAME + 1;
+pub(super) const PIPE_FRAME_MAX: usize = crate::pipe::MOST_PIPE_FRAME + PIPE_HEADER;
 
 /// What came of one input. When the session shows what went wrong, nobody else has to.
 #[derive(Debug, Serialize, Deserialize)]
@@ -228,6 +233,35 @@ pub(super) async fn read_json<R: AsyncRead + Unpin, T: serde::de::DeserializeOwn
     reader: &mut FrameReader<R>,
 ) -> Result<T> {
     serde_json::from_slice(&read_frame(reader).await?).map_err(Into::into)
+}
+/// What an app and its host say on their one line.
+pub(super) enum Said<T> {
+    Json(T),
+    Frame(Uuid, Bytes),
+}
+pub(super) async fn read_said<R: AsyncRead + Unpin, T: serde::de::DeserializeOwned>(
+    reader: &mut FrameReader<R>,
+    most_json: usize,
+) -> Result<Said<T>> {
+    let mut bytes = Bytes::from(read_frame(reader).await?);
+    if bytes.first() == Some(&PIPE) && bytes.len() >= PIPE_HEADER {
+        let frame = bytes.split_off(PIPE_HEADER);
+        let pipe = Uuid::from_slice(&bytes[1..]).unwrap_or_default();
+        return Ok(Said::Frame(pipe, frame));
+    }
+    if bytes.len() > most_json {
+        return Err(Error::Invalid("local frame exceeds its bound".into()));
+    }
+    Ok(Said::Json(serde_json::from_slice(&bytes)?))
+}
+pub(super) async fn write_pipe<W: AsyncWrite + Unpin>(
+    writer: &mut W,
+    pipe: Uuid,
+    frame: &[u8],
+) -> Result<()> {
+    let mut header = [PIPE; PIPE_HEADER];
+    header[1..].copy_from_slice(pipe.as_bytes());
+    write_parts(writer, &header, frame).await
 }
 pub(super) async fn write_json<W: AsyncWrite + Unpin + Send, T: Serialize + Sync>(
     writer: &mut W,

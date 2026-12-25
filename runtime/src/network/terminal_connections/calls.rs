@@ -11,9 +11,13 @@ use crate::network::{BackendClient, Error, Result, http::Credentials, invalid};
 #[cfg(feature = "host")]
 use super::{link::Visitor, wire::Refuse};
 #[cfg(feature = "host")]
-use futures_util::{StreamExt as _, stream::FuturesUnordered};
+use crate::pipe::PipeEnds;
+#[cfg(feature = "host")]
+use futures_util::{StreamExt as _, future::BoxFuture, stream::FuturesUnordered};
 #[cfg(feature = "host")]
 use std::{pin::Pin, sync::Arc};
+#[cfg(feature = "host")]
+use tokio_util::sync::CancellationToken;
 
 #[cfg(feature = "host")]
 mod window;
@@ -24,7 +28,7 @@ const WAITING_ASKS: usize = 16;
 #[cfg(feature = "host")]
 const HOST_IDLE: Duration = Duration::from_mins(2);
 #[cfg(feature = "host")]
-const CALLS: usize = crate::protocol::CALLS_MOST;
+const CALLS: usize = crate::limits::CALLS_MOST;
 
 pub(crate) struct Ask {
     request: Value,
@@ -35,8 +39,15 @@ pub(crate) struct Ask {
 pub(crate) struct Lines {
     regular: std::sync::Mutex<BTreeMap<String, mpsc::Sender<Ask>>>,
     #[cfg(feature = "host")]
-    windows: std::sync::OnceLock<crate::desktop::Listener>,
+    windows: std::sync::OnceLock<Welcoming>,
 }
+
+/// Takes what another computer of the same person opens to a window here: who asks, what they open in
+/// the words of the windows, and until when.
+#[cfg(feature = "host")]
+pub(crate) type Welcoming = Arc<
+    dyn Fn(String, String, CancellationToken) -> BoxFuture<'static, Option<PipeEnds>> + Send + Sync,
+>;
 
 #[cfg(feature = "host")]
 pub(crate) type Answering =

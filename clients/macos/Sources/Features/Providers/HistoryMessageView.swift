@@ -18,7 +18,7 @@ struct HistoryMessageView: View {
         } else if entry.role == "user" {
             HStack {
                 Spacer(minLength: 60)
-                text.projectBubble()
+                text.bubble()
             }
         } else {
             HStack(alignment: .top, spacing: 10) {

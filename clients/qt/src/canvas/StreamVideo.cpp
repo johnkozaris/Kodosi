@@ -35,7 +35,6 @@ StreamVideo::StreamVideo(const QString& key, QQuickItem* parent)
     connect(m_stream.get(), &VideoStream::received, this, &StreamVideo::received, Qt::QueuedConnection);
     connect(m_stream.get(), &VideoStream::pictureReady, this, &StreamVideo::showPicture, Qt::QueuedConnection);
     connect(m_stream.get(), &VideoStream::soundReady, this, &StreamVideo::soundReady, Qt::QueuedConnection);
-    connect(m_stream.get(), &VideoStream::fellBehind, this, &StreamVideo::fellBehind, Qt::QueuedConnection);
     if (m_key == "browser"_L1) {
         connect(m_stream.get(), &VideoStream::layerReady, this, [this] {
             m_stream->readingLayer();
@@ -271,7 +270,7 @@ void StreamVideo::watch(bool allowLayer)
 
 void StreamVideo::received(quint64 generation, const QByteArray& message)
 {
-    if (!m_stream->tookState(generation, message.size()))
+    if (!m_stream->current(generation))
         return;
     auto state = QJsonDocument::fromJson(message).object();
     if (windowOnly() && state.contains(u"control"_s)) {
@@ -438,15 +437,6 @@ void StreamVideo::retry()
     join();
 }
 
-void StreamVideo::fellBehind()
-{
-    if (m_pipes && !m_pipe.isEmpty()) {
-        stopWatching();
-        m_pipes->renew(m_pipe);
-    }
-    m_stream->caughtUp();
-}
-
 QString StreamVideo::showing() const
 {
     if (const auto reason = away(); !reason.isEmpty())
@@ -488,7 +478,7 @@ void StreamVideo::post(const QJsonObject& message, bool motion)
         return;
     QByteArray bytes(1, messageTag);
     bytes += QJsonDocument(message).toJson(QJsonDocument::Compact);
-    m_pipes->sendVideo(m_pipe, bytes, motion);
+    m_pipes->sendFrame(m_pipe, bytes, motion);
 }
 
 QSize StreamVideo::pictureSize() const

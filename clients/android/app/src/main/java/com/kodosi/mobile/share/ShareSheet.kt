@@ -14,7 +14,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldLineLimits
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -42,7 +41,6 @@ import com.kodosi.mobile.dosi.computers
 import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.sessions.SessionFace
-import com.kodosi.mobile.sessions.agentLabel
 import com.kodosi.mobile.terminal.TerminalConnection
 import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AgentMark
@@ -59,10 +57,10 @@ import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.OneLine
 import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.SpacedRow
+import com.kodosi.mobile.ui.agentLabel
 import com.kodosi.mobile.ui.raised
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ShareSheet(model: AppModel, share: IncomingShare, visible: String?, open: (String?) -> Unit) {
     val colors = KodosiTheme.colors

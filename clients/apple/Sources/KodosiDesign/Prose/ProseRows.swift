@@ -160,7 +160,7 @@ private struct ProseRow: View, Equatable {
             if let ink {
                 LiveText(reading: ink, part: .block(row), look: .body(quoted: block.quote > 0), caret: live)
             } else {
-                ChatFindText(words: runs.marked(code: code))
+                FoundText(words: runs.marked(code: code))
                     .appTextStyle(.body).lineSpacing(3)
                     .foregroundStyle(block.quote > 0 ? theme.colors.inkMuted : theme.colors.ink)
                     .messageTextSelection().tint(theme.colors.accentStrong)
@@ -171,7 +171,7 @@ private struct ProseRow: View, Equatable {
                 if let ink {
                     LiveText(reading: ink, part: .block(row), look: .heading(level))
                 } else {
-                    ChatFindText(words: runs.marked(code: code))
+                    FoundText(words: runs.marked(code: code))
                         .proseHeading(level).foregroundStyle(theme.colors.ink)
                         .messageTextSelection().tint(theme.colors.accentStrong)
                 }

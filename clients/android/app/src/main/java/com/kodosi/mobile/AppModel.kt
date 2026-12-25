@@ -27,6 +27,7 @@ import com.kodosi.mobile.notes.NotesPages
 import com.kodosi.mobile.notifications.FirebaseConfiguration
 import com.kodosi.mobile.notifications.MessagingService
 import com.kodosi.mobile.notifications.PushRegistration
+import com.kodosi.mobile.notifications.SessionNotifications
 import com.kodosi.mobile.people.PeopleStore
 import com.kodosi.mobile.projects.ProjectStore
 import com.kodosi.mobile.runtime.CommandSink
@@ -36,14 +37,13 @@ import com.kodosi.mobile.runtime.PipeLinks
 import com.kodosi.mobile.runtime.RuntimeEnvironment
 import com.kodosi.mobile.runtime.RuntimeEvent
 import com.kodosi.mobile.runtime.RuntimeEventFaults
-import com.kodosi.mobile.runtime.RuntimeEventInbox
 import com.kodosi.mobile.runtime.RuntimeHandle
+import com.kodosi.mobile.runtime.RuntimeNews
 import com.kodosi.mobile.runtime.ScreenReport
 import com.kodosi.mobile.runtime.Words
 import com.kodosi.mobile.runtime.failureOf
 import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.sessions.RuntimeSession
-import com.kodosi.mobile.sessions.SessionNotifications
 import com.kodosi.mobile.sessions.SessionStore
 import com.kodosi.mobile.sessions.SessionVisits
 import com.kodosi.mobile.share.IncomingShares
@@ -52,6 +52,7 @@ import com.kodosi.mobile.sharing.SharingApprovals
 import com.kodosi.mobile.talk.MessageReader
 import com.kodosi.mobile.talk.SpeechAccount
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -64,7 +65,6 @@ import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
@@ -182,6 +182,7 @@ class AppModel(
                 RuntimeHandle.Start.Started -> {
                     if (language != spoken) NativeRuntime.setLanguage(language)
                     commands.transport = handle::send
+                    commands.frames = handle::sendFrame
                     video.runtime = handle
                     visits.runtime = handle
                     dosiTalk.runtime = handle
@@ -221,6 +222,7 @@ class AppModel(
         lifecycle.reset()
         commands.cancelPending()
         commands.transport = null
+        commands.frames = null
         video.runtime = null
         visits.runtime = null
         dosiTalk.runtime = null
@@ -238,36 +240,19 @@ class AppModel(
     }
 
     private suspend fun consume(handle: RuntimeHandle) {
-        flow { while (true) emit(handle.events.next() ?: break) }
-            .buffer(Channel.RENDEZVOUS)
-            .flowOn(Dispatchers.Default)
-            .collect { arrival ->
-                when (arrival) {
-                    is RuntimeEventInbox.Arrival.Event -> try {
-                        receive(arrival.event)
-                    } catch (failure: IllegalArgumentException) {
-                        RuntimeEventFaults.unreadable(arrival.event.type, failure.message.orEmpty())
-                    }
-
-                    is RuntimeEventInbox.Arrival.Unreadable -> RuntimeEventFaults.unreadable(null, arrival.reason)
-
-                    is RuntimeEventInbox.Arrival.Behind -> {
-                        RuntimeEventFaults.behind(arrival.events, arrival.bytes)
-                        catchUp()
-                    }
+        handle.news.buffer(Channel.RENDEZVOUS).flowOn(Dispatchers.Default).collect { news ->
+            when (news) {
+                is RuntimeNews.Event -> try {
+                    receive(news.event)
+                } catch (failure: IllegalArgumentException) {
+                    RuntimeEventFaults.unreadable(news.event.type, failure.message.orEmpty())
                 }
-            }
-    }
 
-    private fun catchUp() {
-        commands.abandonPending()
-        speech.interruptStreams()
-        canvas.renewDesktops()
-        links.renewAfterLoss()
-        video.renewPipes()
-        notes.renewAfterLoss()
-        sharing.reset()
-        commands.send("app.resync")
+                is RuntimeNews.Unreadable -> RuntimeEventFaults.unreadable(null, news.reason)
+
+                is RuntimeNews.Frame -> links.receive(news.pipe, news.bytes)
+            }
+        }
     }
 
     fun present(inFront: Boolean) {
@@ -501,7 +486,7 @@ class AppModel(
 
     private fun offerTalk() = DosiTalkStartActivity.offer(application, dosiTalk.available)
 
-    fun updatePush(force: Boolean = false, registered: String? = null): Long? {
+    fun updatePush(force: Boolean = false, registered: String? = null): Deferred<Boolean>? {
         val current = account.state.value
         if (!current.settled) return null
         if (!preferences.state.value.notifications) notifications.dismiss()
@@ -523,7 +508,7 @@ class AppModel(
                 }
             }.filterNotNull().first()
             if (!restored) return@withTimeoutOrNull false
-            updatePush(force = true)?.let { push.await(it) } ?: true
+            updatePush(force = true)?.await() ?: true
         } ?: false
     }
 

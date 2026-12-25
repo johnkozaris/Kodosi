@@ -45,7 +45,6 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.SecureFlagPolicy
 import com.kodosi.mobile.R
-import com.kodosi.mobile.launcher.label
 import com.kodosi.mobile.terminal.InterruptedTyping
 import com.kodosi.mobile.terminal.TerminalConnection
 import com.kodosi.mobile.ui.ActionIcon
@@ -58,7 +57,6 @@ import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.UndimmedOnPaper
-import com.kodosi.mobile.ui.colors
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.well
 import kotlinx.coroutines.launch

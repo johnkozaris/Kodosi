@@ -7,7 +7,7 @@ import androidx.compose.runtime.Composer
 import androidx.compose.runtime.tooling.ComposeStackTraceMode
 import com.kodosi.mobile.dosi.DosiTalkService
 import com.kodosi.mobile.notifications.FirebaseConfiguration
-import com.kodosi.mobile.sessions.SessionNotifications
+import com.kodosi.mobile.notifications.SessionNotifications
 
 class KodosiApplication : Application() {
     val preferences: AppPreferences by lazy { AppPreferences(this) }
@@ -33,7 +33,7 @@ class KodosiApplication : Application() {
         if (!made.isInitialized()) return
         if (level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) model.chats.releaseIdleHistory()
         if (level >= ComponentCallbacks2.TRIM_MEMORY_BACKGROUND) {
-            model.canvas.trim()
+            model.canvas.files.release()
             model.video.trim()
             model.documents.trim()
             model.chats.pictures.clear()

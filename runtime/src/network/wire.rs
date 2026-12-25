@@ -5,7 +5,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use super::{Result, TerminalControl, TerminalStatus, invalid};
-use crate::protocol::check::Checked as _;
+use crate::check::Checked as _;
 use crate::terminal::{
     TERMINAL_CHECKPOINT_SCHEMA_VERSION, TERMINAL_INPUT_MAX_BYTES, TERMINAL_SNAPSHOT_MAX_BYTES,
 };
@@ -115,11 +115,9 @@ pub(crate) fn decode_control(value: &[u8]) -> Result<TerminalControl> {
 fn check_control(control: &TerminalControl) -> Result<()> {
     let refused = match control {
         TerminalControl::Paste { names, text } => {
-            names.len() > crate::terminal::MOST_PASTED_FILES
-                || names
-                    .iter()
-                    .any(|name| !crate::terminal::is_file_name(name))
-                || text.len() > crate::terminal::MOST_PASTED_TEXT
+            names.len() > crate::files::MOST_PASTED_FILES
+                || names.iter().any(|name| !crate::files::is_file_name(name))
+                || text.len() > crate::files::MOST_PASTED_TEXT
                 || names.is_empty() && text.is_empty()
         }
         TerminalControl::Canvas { request } => !request.is_valid(),
@@ -222,7 +220,7 @@ pub(crate) enum Notice {
     Elsewhere(Elsewhere),
 }
 pub(crate) fn decode_b64(value: &Value, field: &str, limit: usize) -> Result<Vec<u8>> {
-    crate::identity::pins::decode(text(value, field)?, limit)
+    crate::identity::crypto::decode(text(value, field)?, limit)
 }
 
 #[cfg(any(feature = "host", test))]

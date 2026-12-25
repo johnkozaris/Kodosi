@@ -1,16 +1,21 @@
 //! Everything that an app or a command can ask of the engine.
 
 use super::{
-    AppLifecycle, BrowserCopyScope, ChatDraft, DraftPlace, KeepAwake, ListenSide, ListenWord,
-    MeetingAction, MeetingReport, MeetingTarget, Presence, PushEnvironment, PushPlatform,
-    ResizeIdentity, SignInBrowser, StartSize, WakeDetails, area, check, parse_id,
+    AppLifecycle, DraftPlace, KeepAwake, MeetingAction, MeetingReport, MeetingTarget, Presence,
+    PushEnvironment, PushPlatform, SignInBrowser, StartSize, WakeDetails, area,
 };
 use crate::agents::{Agent, AgentChoiceChange, AgentStart, AgentsLook};
-use crate::canvas::ENCODED_PART_BYTES;
 use crate::dosi::{DosiContext, MAX_ANSWER_BYTES, MAX_OPTION_BYTES, MAX_QUESTION_BYTES};
 use crate::identity::friends::parse_invite;
 use crate::provider::{ConversationIdentity, Provider};
-use crate::terminal::{TERMINAL_INPUT_MAX_BYTES, is_picture_name};
+use crate::{
+    canvas::BrowserCopyScope,
+    chat::ChatDraft,
+    check,
+    ids::parse_id,
+    speech::{ListenSide, ListenWord},
+};
+use crate::{files::is_picture_name, terminal::TERMINAL_INPUT_MAX_BYTES};
 use serde::{Deserialize, Deserializer, Serialize};
 
 const DEVICE_CODE_BYTES: usize = 256;
@@ -363,8 +368,6 @@ pub enum Command {
     },
     #[serde(rename = "app.network")]
     NetworkChanged { request_id: String },
-    #[serde(rename = "app.resync")]
-    Resync { request_id: String },
     #[serde(rename = "app.look")]
     Look {
         request_id: String,
@@ -406,7 +409,7 @@ pub enum Command {
     PickFace {
         request_id: String,
         session_id: String,
-        face: crate::terminal::TerminalFace,
+        face: crate::agents::SessionFace,
     },
     /// Puts sessions of a folder in this order.
     #[serde(rename = "session.arrange")]
@@ -466,7 +469,7 @@ pub enum Command {
         #[serde(default)]
         browser: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
-        screen: Option<crate::canvas::ScreenShown>,
+        screen: Option<crate::shared_screen::ScreenShown>,
         #[check(directory)]
         folder: String,
     },
@@ -549,15 +552,6 @@ pub enum Command {
         pipe: String,
         #[check(text(4096))]
         key: String,
-    },
-    #[serde(rename = "pipe.send")]
-    PipeSend {
-        request_id: String,
-        #[check(id)]
-        pipe: String,
-        more: bool,
-        #[check(that(|data| data.len() <= ENCODED_PART_BYTES, "The document part is too long."))]
-        data: String,
     },
     #[serde(rename = "pipe.close")]
     PipeClose {
@@ -1005,35 +999,33 @@ pub enum Command {
         #[serde(default)]
         cue: bool,
     },
+    /// The size that a view of the terminal wants. `view` is the number that the app gave it.
     #[serde(rename = "session.resize")]
-    #[request_in(identity)]
     Resize {
+        request_id: String,
         session_id: String,
-        #[serde(flatten)]
-        #[check]
-        identity: ResizeIdentity,
+        expected_runtime_incarnation_id: String,
+        view: u64,
+        cols: u16,
+        rows: u16,
+        cell_width_pixels: u32,
+        cell_height_pixels: u32,
     },
     #[serde(rename = "session.focus")]
     Focus {
         request_id: String,
         session_id: String,
         expected_runtime_incarnation_id: String,
-        #[check(id)]
-        subscription_id: String,
-        #[check(not_zero)]
-        subscription_generation: u64,
+        view: u64,
         #[serde(default)]
         returning: bool,
     },
     #[serde(rename = "session.blur")]
     Blur {
+        request_id: String,
         session_id: String,
         expected_runtime_incarnation_id: String,
-        #[check(id)]
-        subscription_id: String,
-        #[check(not_zero)]
-        subscription_generation: u64,
-        request_id: String,
+        view: u64,
     },
 }
 
@@ -1094,7 +1086,7 @@ impl Command {
                 request: crate::canvas::CanvasRequest::Desktop { .. },
                 ..
             } => "Use the Kodosi app to control a window.",
-            Self::PipeOpen { key, .. } if key == crate::desktop::WINDOW_PIPE => {
+            Self::PipeOpen { key, .. } if key == crate::pipe::WINDOW_PIPE => {
                 "Use the Kodosi app to control a window."
             }
             Self::MeetingStart { .. }
@@ -1113,7 +1105,6 @@ impl Command {
                 | Self::Presence { .. }
                 | Self::Lifecycle { .. }
                 | Self::NetworkChanged { .. }
-                | Self::Resync { .. }
                 | Self::Look { .. }
                 | Self::NotesSend { .. }
         )

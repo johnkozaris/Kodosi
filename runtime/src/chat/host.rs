@@ -32,19 +32,14 @@ mod viewer;
 
 #[cfg(unix)]
 pub(crate) use acp::{Choices as AcpChoices, run as run_acp};
-pub(crate) use claude::MODULE as CLAUDE_MODULE;
-pub(crate) use copilot::{
-    EXTENSION as COPILOT_EXTENSION, HISTORY as COPILOT_HISTORY,
-    tool_succeeded as copilot_tool_succeeded,
-};
+pub(crate) use agent::{AgentRuns, ChatAgent};
+pub(crate) use copilot::tool_succeeded as copilot_tool_succeeded;
 pub(crate) use link::{Links, SessionChat, report_shown};
 pub(crate) use mention::Peer;
-pub(crate) use room::{ChatHandle, Enter};
+pub(crate) use room::{ChatHandle, Key, Press};
 
-pub(crate) const CHAT_MODULE: &str = include_str!("../../links/chat.mjs");
 pub(crate) const LINK_VARIABLE: &str = "KODOSI_AGENT_LINK";
 pub(crate) const PIPE_VARIABLE: &str = "KODOSI_AGENT_PIPE";
-pub(crate) const CODEX_VARIABLE: &str = "KODOSI_CODEX_SERVER";
 
 const MOST_STEPS: usize = 1024;
 const MOST_DIALOGUE: usize = 1536;

@@ -6,11 +6,8 @@ use uuid::Uuid;
 
 use super::target::type_line;
 use crate::{
-    Command, Error, Result,
-    network::TerminalControl,
-    protocol::{Reply, parse_id},
-    runtime::Runtime,
-    terminal::Answer,
+    Command, Error, Result, ids::parse_id, network::TerminalControl, protocol::Reply,
+    runtime::Runtime, terminal::Answer,
 };
 
 const CONVERSATION_WAIT: Duration = Duration::from_secs(10);
@@ -44,7 +41,7 @@ impl Runtime {
             let chat = self.canvas_target(id)?.open(
                 Uuid::now_v7(),
                 Uuid::now_v7(),
-                crate::chat::CHAT_PIPE.to_owned(),
+                crate::pipe::CHAT_PIPE.to_owned(),
                 self.shown_name(),
             );
             Box::pin(read_conversation(chat, folders))
@@ -162,7 +159,7 @@ impl Runtime {
             let chat = self.session_entries().any(|entry| {
                 entry.id == key
                     && self.faces.shown(self.scope.user.as_deref(), &entry)
-                        == crate::terminal::TerminalFace::Chat
+                        == crate::agents::SessionFace::Chat
             });
             if chat {
                 self.faces.close_chat(&key);
@@ -184,7 +181,7 @@ impl Runtime {
 }
 
 async fn read_conversation(
-    chat: impl Future<Output = Result<crate::canvas::PipeEnds>>,
+    chat: impl Future<Output = Result<crate::pipe::PipeEnds>>,
     folders: Vec<PathBuf>,
 ) -> Result<String> {
     let mut ends = chat.await?;

@@ -8,7 +8,8 @@ use super::{Here, Runtime, terminal};
 use crate::{
     Command, Error, Result,
     agents::{AgentStart, AgentTaskKind},
-    protocol::{Reply, WakeTest, parse_id},
+    ids::parse_id,
+    protocol::{Reply, WakeTest},
     runtime::commands::run_on_host,
 };
 
@@ -20,7 +21,7 @@ impl Here {
     /// Where the pictures of a session's chat are on this computer.
     pub(in crate::runtime) fn picture_folders(&self, id: Uuid) -> Vec<PathBuf> {
         self.local.get(&id).map_or_else(Vec::new, |local| {
-            let pictures = crate::terminal::pictures_root(&self.config.data_root);
+            let pictures = crate::files::pictures_root(&self.config.data_root);
             vec![local.files.1.clone(), pictures.join(id.to_string())]
         })
     }
@@ -165,10 +166,8 @@ impl Runtime {
         self.job_capacity()?;
         let folders = self.here.repository_folders(project);
         let client = self.network.web().clone();
-        let reading = async move {
-            let choices = crate::projects::providers::choices(&client, folders).await;
-            choices.map_err(Error::from)
-        };
+        let reading =
+            async move { Ok(crate::projects::providers::choices(&client, folders).await) };
         self.spawn_for(command, reading, |runtime, command, repositories| {
             runtime.reply(command, Reply::Repositories { repositories });
             Ok(())

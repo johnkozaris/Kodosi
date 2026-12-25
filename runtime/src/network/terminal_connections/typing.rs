@@ -7,7 +7,10 @@ use tokio::sync::{oneshot, watch};
 use uuid::Uuid;
 
 use super::RECONNECT_WAIT;
-use crate::network::{Moment, Result, invalid};
+use crate::{
+    network::{Moment, Result, invalid},
+    terminal::TERMINAL_INPUT_MAX_BYTES,
+};
 
 const MOST_UNCONFIRMED: u64 = 64 * 1024;
 const MOST_AT_ONCE: usize = 64 * 1024;
@@ -106,7 +109,7 @@ impl TypingLine {
     /// Whether no more waits to be released than one input may have.
     pub(crate) fn waits_for_little(&self) -> bool {
         let line = self.line.borrow();
-        line.end - line.ready <= crate::terminal::TERMINAL_INPUT_MAX_BYTES as u64
+        line.end - line.ready <= TERMINAL_INPUT_MAX_BYTES as u64
     }
 
     /// Takes what is typed. It goes as soon as it is released, in this order.
@@ -116,11 +119,13 @@ impl TypingLine {
 
     fn write_at(&self, bytes: Vec<u8>, typed: Moment) -> Words {
         let length = bytes.len() as u64;
+        let mut bytes = Bytes::from(bytes);
         let mut let_go = 0;
         self.line.send_if_modified(|line| {
-            if !bytes.is_empty() {
-                line.end += length;
-                line.kept.push_back((bytes.into(), typed));
+            line.end += length;
+            while !bytes.is_empty() {
+                let part = bytes.split_to(bytes.len().min(TERMINAL_INPUT_MAX_BYTES));
+                line.kept.push_back((part, typed));
             }
             let_go = line.let_go;
             false
@@ -310,7 +315,8 @@ impl Line {
         self.ready - self.confirmed < MOST_UNCONFIRMED
     }
 
-    /// What was typed at once stays together, so that nobody else types in the middle of a paste.
+    /// What was typed at once stays together as far as one message can take it, so that nobody types into the
+    /// middle of a paste.
     fn after(&self, from: u64) -> Option<Bytes> {
         let mut skip = usize::try_from(from.checked_sub(self.confirmed)?).ok()?;
         let mut goes = usize::try_from(self.ready - self.confirmed).ok()?;

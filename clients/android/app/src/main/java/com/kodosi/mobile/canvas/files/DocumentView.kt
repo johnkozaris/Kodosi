@@ -44,7 +44,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.JsonPrimitive
 
 @Composable
 fun DocumentView(
@@ -111,12 +110,12 @@ internal class DocumentPages(
     private val scope: CoroutineScope,
     private val failure: (String) -> Unit
 ) {
-    private data class Key(val session: String, val item: String, val kind: String)
+    private data class Key(val session: String, val item: String, val kind: CanvasItem.View)
     private data class Entry(val page: DocumentPage, var expiry: Job? = null, var visible: Boolean = true)
     private val pages = LinkedHashMap<Key, Entry>(4, 0.75f, true)
 
     fun acquire(context: Context, session: String, item: CanvasItem, openLink: (String) -> Unit): DocumentPage {
-        val key = Key(session, item.key, item.view ?: "text")
+        val key = Key(session, item.key, item.view ?: CanvasItem.View.TEXT)
         val entry = pages.getOrPut(key) {
             Entry(DocumentPage(this.context, scope, links.link(session, item.key), key.kind, failure))
         }
@@ -169,9 +168,9 @@ internal class DocumentPage(
     context: Context,
     scope: CoroutineScope,
     private val link: PipeLink,
-    private val kind: String,
+    private val kind: CanvasItem.View,
     private val failure: (String) -> Unit
-) : ViewHost(context, scope, name = "document", bundle = "documents", policy = POLICY) {
+) : ViewHost(context, scope, name = "document", bundle = "documents", sealed = true) {
     private var openLink: (String) -> Unit = {}
     var openFailed by mutableStateOf(false)
         private set
@@ -209,7 +208,7 @@ internal class DocumentPage(
         scripts.trySend { script }
     }
 
-    override fun options() = "kind: ${JsonPrimitive(kind)}, preferences: $preferences, left: () => tell('left')"
+    override fun options() = "kind: '${kind.name.lowercase()}', preferences: $preferences, left: () => tell('left')"
 
     override fun receive(message: JsonObject) {
         if (message.string("type") == "left") left.complete(Unit)
@@ -303,9 +302,5 @@ internal class DocumentPage(
 
     private companion object {
         const val LEAVING_MILLIS = 3_000L
-        const val POLICY =
-            "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; " +
-                "style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; " +
-                "connect-src 'self'; form-action 'none'; base-uri 'none'; frame-src 'none'"
     }
 }

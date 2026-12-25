@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use super::{
     channel::Channel,
-    route::{Finder, Paths, Role, Route},
+    route::{Finder, OtherEnd, Paths, Role, Route},
     typing::TypingLine,
     wire::Frame,
 };
@@ -34,7 +34,7 @@ pub(crate) async fn connect(
     let cancellation = credentials.account.view();
     let opened = async {
         let (mut dto, kept) = network.known_session(&credentials, id).await?;
-        let (channel, public, paths, pipe) = match open(&network, &credentials, &dto).await {
+        let (channel, paths, host) = match open(&network, &credentials, &dto).await {
             Err(
                 Error::Stale
                 | Error::Backend {
@@ -46,9 +46,9 @@ pub(crate) async fn connect(
             }
             opened => opened?,
         };
-        Ok::<_, Error>((dto, channel, public, paths, pipe))
+        Ok::<_, Error>((dto, channel, paths, host))
     };
-    let (dto, channel, public, paths, pipe) = cancellation
+    let (dto, channel, paths, host) = cancellation
         .run_until_cancelled(opened)
         .await
         .ok_or(Error::Stale)??;
@@ -57,21 +57,16 @@ pub(crate) async fn connect(
     let session = dto.clone().into();
     let cancel = cancellation.clone();
     let peers = network.peers(&credentials)?;
-    let own = dto.owner_user_id == credentials.user_id;
-    let (late, path, link) = (paths.late(), paths.path(), paths.link());
-    let finder = Finder::viewer(
-        peers,
-        paths,
-        (public.clone(), pipe, own),
-        Arc::clone(&network.inner.link),
-    );
+    let public = host.key.clone();
+    let link = Arc::clone(&network.inner.link);
+    let finder = Finder::viewer(peers, paths.clone(), host, link);
     let mut viewer = Viewer::new(
         channel,
         commands_rx,
         updates_tx,
         finder,
+        &paths,
         Arc::clone(&typing),
-        (late, path, link),
         !dto.dosi,
     )?;
     tokio::spawn(async move {
@@ -94,11 +89,11 @@ async fn open(
     network: &BackendClient,
     credentials: &Credentials,
     dto: &SessionDto,
-) -> Result<(Channel<Route>, Vec<u8>, Paths, Uuid)> {
+) -> Result<(Channel<Route>, Paths, OtherEnd)> {
     let pipe = network.inner.link.open(dto.id, dto.incarnation_id).await?;
     let id = pipe.id();
     let (route, paths) = Route::new(pipe, Role::Viewer);
-    let public = network
+    let key = network
         .device_key(
             credentials,
             dto.project_id,
@@ -107,11 +102,16 @@ async fn open(
         )
         .await?
         .ok_or_else(|| Error::Trust(text!("The hosting device is not approved.")))?;
+    let host = OtherEnd {
+        key,
+        pipe: id,
+        own: dto.owner_user_id == credentials.user_id,
+    };
     let mut channel = Channel::connect(
         route,
         &network.peers(credentials)?.keys,
         &dto.host_device_id,
-        &public,
+        &host.key,
     )
     .await?;
     let version = channel.version()?;
@@ -138,7 +138,7 @@ async fn open(
             ) {
                 return Err(untrusted("The host answered for another session."));
             }
-            Ok((channel, public, paths, id))
+            Ok((channel, paths, host))
         }
         Some((Frame::Refuse(refuse), _)) => Err(refuse.into()),
         _ => Err(Error::Closed),

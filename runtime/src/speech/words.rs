@@ -117,7 +117,7 @@ impl Words {
         response: Response,
         output: &mut impl FnMut(Frame) -> Result<()>,
     ) -> Result<()> {
-        if response.final_audio_proc_ms > crate::protocol::MAX_LISTEN_TIME {
+        if response.final_audio_proc_ms > crate::speech::MAX_LISTEN_TIME {
             return Err(unavailable());
         }
         let mut words = Vec::<ListenWord>::new();
@@ -146,7 +146,7 @@ impl Words {
             };
             let start = token.start_ms.unwrap_or(self.last);
             let end = token.end_ms.unwrap_or(start).max(start);
-            if start > crate::protocol::MAX_LISTEN_TIME || end > crate::protocol::MAX_LISTEN_TIME {
+            if start > crate::speech::MAX_LISTEN_TIME || end > crate::speech::MAX_LISTEN_TIME {
                 return Err(unavailable());
             }
             self.last = self.last.max(end);

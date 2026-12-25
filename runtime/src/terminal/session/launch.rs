@@ -138,9 +138,6 @@ impl LocalActor {
         })
         .await
         .map_err(|error| Error::Other(format!("Terminal startup failed: {error}")))??;
-        let (enter, enters) = mpsc::channel(1);
-        chat.runs_in(cfg!(unix).then(|| pty.child_pid()), enter)
-            .await;
         let cancellation = CancellationToken::new();
         let (mailbox, steps) = Mailbox::new(cancellation.clone(), REQUEST_TIMEOUT, || {
             Error::Other("terminal request timed out".to_owned())
@@ -154,9 +151,11 @@ impl LocalActor {
             look,
             ..TerminalMetadata::default()
         });
+        let (press, keys) = mpsc::channel(1);
+        let processes = cfg!(unix).then(|| pty.child_pid());
+        let (waits, person) = watch::channel(false);
+        chat.runs_in(processes, press, person).await;
         let (prompt, at_prompt) = watch::channel(false);
-        let canvas_state = canvas.state();
-        let screen_state = canvas.screen_state();
         let session = TerminalSession {
             incarnation_id: incarnation,
             process: kodosi_os::process::Identity::of(pty.child_pid()),
@@ -187,18 +186,19 @@ impl LocalActor {
             controllers: Views::default(),
             typing,
             program: Program::new(),
-            record: Record::new(id, record, prompt, changes),
+            record: Record::new(id, record, waits, prompt, changes),
             viewers: crate::canvas::Viewers::of(canvas.clone()),
             beside: Beside {
-                canvas,
-                state: canvas_state,
+                state: canvas.state(),
                 due: false,
-                screen: screen_state,
+                window: canvas.desktop.subscribe(),
+                screen: canvas.screen_state(),
+                canvas,
             },
             linked: Linked {
                 agent: chat.linked(),
                 runs: None,
-                enters,
+                keys,
                 chat,
             },
             host_look,
@@ -239,7 +239,7 @@ fn kodosi_variables(
         ("KODOSI_VERSION", crate::PRODUCT_VERSION.to_owned()),
         (
             crate::agents::CONTEXT_VARIABLE,
-            crate::agents::CONTEXT.trim().to_owned(),
+            crate::skills::CONTEXT.trim().to_owned(),
         ),
     ];
     variables.extend(chat);

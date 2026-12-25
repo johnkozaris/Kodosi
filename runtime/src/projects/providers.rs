@@ -1,9 +1,10 @@
 //! Repositories of GitHub and Gitea, and their issues. Only a computer has a sign-in for them.
 
 use reqwest::Url;
+use serde::{Deserialize, Serialize};
 
 use super::Repository;
-use crate::network::{Error, Result};
+use crate::error::network::{Error, Result};
 
 #[cfg(feature = "host")]
 mod computer;
@@ -16,6 +17,31 @@ pub(crate) use computer::{
 };
 #[cfg(feature = "phone")]
 pub(crate) use phone::{create_issue, issues, update_issue};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum GitHubState {
+    Ready,
+    SignedOut,
+    Missing,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RepositoryChoice {
+    pub name: String,
+    pub url: String,
+    pub provider: String,
+    pub folder: Option<String>,
+    pub private: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct RepositoryList {
+    pub github: GitHubState,
+    pub repositories: Vec<RepositoryChoice>,
+}
 
 pub(crate) fn repository(remote: &str, provider: Option<&str>) -> Result<Repository> {
     let remote = remote.trim();
@@ -41,7 +67,7 @@ pub(crate) fn repository(remote: &str, provider: Option<&str>) -> Result<Reposit
     };
     let mut url = Url::parse(&normalized)
         .map_err(|_| Error::Text(text!("Use a repository URL or Git remote.")))?;
-    crate::identity::oidc::validate_url(&url)?;
+    crate::web::validate_url(&url)?;
     if !url.username().is_empty() || url.password().is_some() {
         return Err(Error::Text(text!(
             "Use a repository address without credentials."

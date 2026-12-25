@@ -7,8 +7,9 @@ use super::{
     files::{Files, examine_all},
 };
 use crate::{
-    canvas::{Canvas, CanvasAnswer, CanvasOpen, CanvasRequest, PART_BYTES},
-    protocol::check::Checked as _,
+    canvas::{Canvas, CanvasAnswer, CanvasOpen, CanvasRequest},
+    check::Checked as _,
+    pipe::PART_BYTES,
 };
 
 async fn show(files: &mut Files, paths: Vec<PathBuf>) {
@@ -27,15 +28,15 @@ fn parts_preserve_the_received_prefix_and_obey_both_decoded_size_limits() {
         standard.encode(vec![8; PART_BYTES + 3]),
         "ZGF0YQ=!".to_owned(),
     ] {
-        assert!(crate::canvas::append_part(&data, &mut bytes, limit + 4).is_err());
+        assert!(crate::pipe::append_part(&data, &mut bytes, limit + 4).is_err());
         assert_eq!(bytes, [3; 9]);
     }
     let encoded = standard.encode(&part);
-    assert!(crate::canvas::append_part(&encoded, &mut bytes, limit - 1).is_err());
+    assert!(crate::pipe::append_part(&encoded, &mut bytes, limit - 1).is_err());
     assert_eq!(bytes, [3; 9]);
-    crate::canvas::append_part(&encoded, &mut bytes, limit).unwrap();
+    crate::pipe::append_part(&encoded, &mut bytes, limit).unwrap();
     assert_eq!(&bytes[9..], part);
-    assert!(crate::canvas::append_part("YQ==", &mut bytes, limit).is_err());
+    assert!(crate::pipe::append_part("YQ==", &mut bytes, limit).is_err());
     assert_eq!(bytes.len(), limit);
 }
 
@@ -91,7 +92,7 @@ async fn a_person_adds_a_file_and_a_taken_name_gets_a_number() {
         ("notes 2.md", b"second".as_slice()),
     ] {
         let file =
-            crate::terminal::SentFile::new(bytes::Bytes::from_static(words), "notes.md".to_owned())
+            crate::files::SentFile::new(bytes::Bytes::from_static(words), "notes.md".to_owned())
                 .unwrap();
         let key = canvas.attach(file, false).await.unwrap();
         assert!(key.ends_with(number), "{key}");
@@ -159,7 +160,7 @@ async fn interleaving_files_cannot_splice_different_versions_of_one_page() {
     ));
     read(&mut files, b, 0).await;
     std::fs::write(page, vec![b'b'; PART_BYTES + 2]).unwrap();
-    let CanvasAnswer::Stale { revision, .. } = read(&mut files, a, PART_BYTES as u64).await else {
+    let CanvasAnswer::Stale { revision } = read(&mut files, a, PART_BYTES as u64).await else {
         panic!("an edited page needs a fresh read");
     };
     assert!(revision > a.revision);
@@ -203,7 +204,7 @@ async fn a_restored_canvas_recovers_the_latest_temporary_html_until_the_original
         else {
             panic!("expected the page");
         };
-        crate::canvas::BASE64.decode(data).unwrap()
+        crate::pipe::BASE64.decode(data).unwrap()
     };
     let item = restored
         .items()

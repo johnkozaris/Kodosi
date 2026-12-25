@@ -1,15 +1,15 @@
 //! What a link in a terminal, a chat or a document may do when a person opens it.
 
-mod place;
-
 use std::path::{Component, Path, PathBuf};
 
 use percent_encoding::percent_decode_str;
 use serde::Serialize;
-use unicode_properties::{GeneralCategory, UnicodeGeneralCategory as _};
 use url::Url;
 
-pub(crate) use place::Place;
+use crate::{
+    paths::Place,
+    text::{is_hidden, written_out},
+};
 
 const MOST_CHARACTERS: usize = 8_192;
 
@@ -119,7 +119,7 @@ pub fn on_canvas(link: &str, home: &str, files: &[&str], tabs: &[&str]) -> Optio
             .iter()
             .filter_map(|tab| Url::parse(tab).ok())
             .any(|tab| page(&tab) == page(&address));
-        return shown.then(|| crate::canvas::BROWSER_PIPE.to_owned());
+        return shown.then(|| crate::pipe::BROWSER_PIPE.to_owned());
     }
     let path = if let Ok(address) = Url::parse(link)
         && address.scheme() == "file"
@@ -249,30 +249,6 @@ fn has_hidden_characters(value: &str) -> bool {
             .decode_utf8_lossy()
             .chars()
             .any(is_hidden)
-}
-
-pub(crate) fn is_hidden(letter: char) -> bool {
-    matches!(
-        letter.general_category(),
-        GeneralCategory::Control
-            | GeneralCategory::Format
-            | GeneralCategory::LineSeparator
-            | GeneralCategory::ParagraphSeparator
-    )
-}
-
-pub(crate) fn written_out(value: &str) -> String {
-    value
-        .chars()
-        .take(MOST_CHARACTERS)
-        .map(|letter| {
-            if is_hidden(letter) {
-                format!("\\u{{{:X}}}", u32::from(letter))
-            } else {
-                letter.to_string()
-            }
-        })
-        .collect()
 }
 
 fn decided(action: LinkAction, url: &Url, target: &str) -> LinkDecision {

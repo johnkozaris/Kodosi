@@ -7,14 +7,15 @@ use uuid::Uuid;
 
 use crate::{
     Error, Result,
-    terminal::{AgentRuns, Said, SessionChange, TerminalMetadata},
+    chat::AgentRuns,
+    terminal::{ProgramState, Said, SessionChange, TerminalMetadata},
     text::Text,
 };
 
 pub(super) fn folder_of(repository: Option<PathBuf>) -> Option<String> {
     repository
         .map(|path| path.to_string_lossy().into_owned())
-        .filter(|folder| crate::terminal::is_valid_folder(folder))
+        .filter(|folder| crate::paths::is_folder(folder))
 }
 
 /// The one record of a session, and who has heard of its changes.
@@ -23,6 +24,8 @@ pub(super) struct Record {
     now: watch::Sender<TerminalMetadata>,
     /// Sees what the viewers do not have yet.
     published: watch::Receiver<TerminalMetadata>,
+    /// Whether the program in front waits for a person.
+    waits: watch::Sender<bool>,
     prompt: watch::Sender<bool>,
     host: mpsc::Sender<SessionChange>,
     /// The host has not heard of the last change.
@@ -33,6 +36,7 @@ impl Record {
     pub(super) fn new(
         id: Uuid,
         now: watch::Sender<TerminalMetadata>,
+        waits: watch::Sender<bool>,
         prompt: watch::Sender<bool>,
         host: mpsc::Sender<SessionChange>,
     ) -> Self {
@@ -40,6 +44,7 @@ impl Record {
             id,
             published: now.subscribe(),
             now,
+            waits,
             prompt,
             host,
             unheard: false,
@@ -56,7 +61,14 @@ impl Record {
 
     /// Changes the record. The host hears of it after this turn, the viewers at the next upkeep.
     fn change(&mut self, change: impl FnOnce(&mut TerminalMetadata) -> bool) {
-        self.unheard |= self.now.send_if_modified(change);
+        if !self.now.send_if_modified(change) {
+            return;
+        }
+        self.unheard = true;
+        let status = self.read().status.as_ref().map(|status| status.state);
+        let waits = status == Some(ProgramState::Blocked);
+        self.waits
+            .send_if_modified(|held| std::mem::replace(held, waits) != waits);
     }
 
     pub(super) fn tell<T: PartialEq>(

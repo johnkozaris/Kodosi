@@ -11,12 +11,12 @@ use tokio::sync::Mutex;
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use super::{Error, Identity, Result, backend_client::Account, crypto, invalid};
-use crate::identity::{
-    keys::DeviceKeys,
-    oidc::{read_bounded, validate_url},
+use super::{Error, Identity, Result, backend_client::Account, invalid, proofs};
+use crate::{
+    identity::{crypto, keys::DeviceKeys},
+    text::Text,
+    web::{read_bounded, validate_url},
 };
-use crate::text::Text;
 
 pub(crate) struct Http {
     pub(crate) client: Client,
@@ -127,14 +127,14 @@ impl Http {
                 .ok_or_else(|| invalid("The server did not report its Kodosi versions."))
         };
         supported(
-            crate::protocol::BACKEND_API_VERSION,
+            crate::limits::BACKEND_API_VERSION,
             reported("oldestApiContractVersion")?,
             reported("apiContractVersion")?,
         )?;
         let auth = reported("authContractVersion")?;
-        supported(crate::protocol::AUTH_VERSION, auth, auth)?;
+        supported(crate::limits::AUTH_VERSION, auth, auth)?;
         supported(
-            crate::protocol::TERMINAL_CONNECTION_VERSION,
+            crate::limits::TERMINAL_CONNECTION_VERSION,
             reported("oldestTerminalConnectionProtocolVersion")?,
             reported("terminalConnectionProtocolVersion")?,
         )?;
@@ -230,7 +230,7 @@ impl Credentials {
             .and_then(Value::as_str)
             .and_then(|bytes| BASE64.decode(bytes).ok())
             .ok_or_else(|| invalid("Backend device challenge is absent."))?;
-        let preimage = crypto::device_session_proof_preimage(
+        let preimage = proofs::device_session(
             &self.user_id,
             &self.keys.device_id,
             &challenge_id,
@@ -579,10 +579,10 @@ fn backend_refusals() -> Vec<Text> {
 #[cfg(test)]
 pub(crate) fn current_versions() -> Value {
     serde_json::json!({
-        "apiContractVersion": crate::protocol::BACKEND_API_VERSION,
-        "oldestApiContractVersion": crate::protocol::BACKEND_API_VERSION,
-        "authContractVersion": crate::protocol::AUTH_VERSION,
-        "terminalConnectionProtocolVersion": crate::protocol::TERMINAL_CONNECTION_VERSION,
-        "oldestTerminalConnectionProtocolVersion": crate::protocol::TERMINAL_CONNECTION_VERSION,
+        "apiContractVersion": crate::limits::BACKEND_API_VERSION,
+        "oldestApiContractVersion": crate::limits::BACKEND_API_VERSION,
+        "authContractVersion": crate::limits::AUTH_VERSION,
+        "terminalConnectionProtocolVersion": crate::limits::TERMINAL_CONNECTION_VERSION,
+        "oldestTerminalConnectionProtocolVersion": crate::limits::TERMINAL_CONNECTION_VERSION,
     })
 }

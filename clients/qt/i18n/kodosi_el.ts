@@ -904,75 +904,6 @@
     </message>
 </context>
 <context>
-    <name>ChatActivity</name>
-    <message>
-        <source>Tasks: %1 of %2 done</source>
-        <translation>Εργασίες: %1 από %2 έτοιμες</translation>
-    </message>
-    <message>
-        <source>Hide the tasks</source>
-        <translation>Απόκρυψη εργασιών</translation>
-    </message>
-    <message>
-        <source>Show the tasks</source>
-        <translation>Εμφάνιση εργασιών</translation>
-    </message>
-    <message>
-        <source>Done</source>
-        <translation>Τέλος</translation>
-    </message>
-    <message numerus="yes">
-        <source>%n helpers work</source>
-        <translation>
-            <numerusform>%n βοηθός δουλεύει</numerusform>
-            <numerusform>%n βοηθοί δουλεύουν</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>Hide the helpers</source>
-        <translation>Απόκρυψη βοηθών</translation>
-    </message>
-    <message>
-        <source>Show the helpers</source>
-        <translation>Εμφάνιση βοηθών</translation>
-    </message>
-    <message numerus="yes">
-        <source>%n steps</source>
-        <translation>
-            <numerusform>%n βήμα</numerusform>
-            <numerusform>%n βήματα</numerusform>
-        </translation>
-    </message>
-    <message>
-        <source>Hide what the helper said</source>
-        <translation>Απόκρυψη όσων είπε ο βοηθός</translation>
-    </message>
-    <message>
-        <source>Show what the helper said</source>
-        <translation>Εμφάνιση όσων είπε ο βοηθός</translation>
-    </message>
-    <message>
-        <source>Remove</source>
-        <translation>Αφαίρεση</translation>
-    </message>
-    <message>
-        <source>Command needs terminal view</source>
-        <translation>Η εντολή χρειάζεται την προβολή τερματικού</translation>
-    </message>
-    <message>
-        <source>%1 reads this before its next step.</source>
-        <translation>Το %1 το διαβάζει πριν από το επόμενο βήμα του.</translation>
-    </message>
-    <message>
-        <source>%1 reads this after its turn.</source>
-        <translation>Το %1 το διαβάζει όταν τελειώσει τη σειρά του.</translation>
-    </message>
-    <message>
-        <source>Waiting for %1</source>
-        <translation>Περιμένει το %1</translation>
-    </message>
-</context>
-<context>
     <name>ChatAskCard</name>
     <message>
         <source>Plan</source>
@@ -1008,14 +939,21 @@
     </message>
 </context>
 <context>
-    <name>ChatDock</name>
+    <name>ChatCommandList</name>
     <message>
-        <source>Your answer was not confirmed. Check before sending again.</source>
-        <translation>Η απάντησή σας δεν επιβεβαιώθηκε. Ελέγξτε την πριν τη στείλετε ξανά.</translation>
+        <source>Commands</source>
+        <translation>Εντολές</translation>
     </message>
     <message>
         <source>Command needs terminal view</source>
         <translation>Η εντολή χρειάζεται την προβολή τερματικού</translation>
+    </message>
+</context>
+<context>
+    <name>ChatDock</name>
+    <message>
+        <source>Your answer was not confirmed. Check before sending again.</source>
+        <translation>Η απάντησή σας δεν επιβεβαιώθηκε. Ελέγξτε την πριν τη στείλετε ξανά.</translation>
     </message>
     <message>
         <source>Waiting for %1</source>
@@ -1024,10 +962,6 @@
     <message>
         <source>No agent runs in this session</source>
         <translation>Δεν τρέχει κανένας agent σε αυτή τη συνεδρία</translation>
-    </message>
-    <message>
-        <source>Commands</source>
-        <translation>Εντολές</translation>
     </message>
     <message>
         <source>Or say what to do instead</source>
@@ -1076,6 +1010,39 @@
     <message>
         <source>Hand-off from %1</source>
         <translation>Παράδοση από τη συνεδρία %1</translation>
+    </message>
+</context>
+<context>
+    <name>ChatHelpers</name>
+    <message numerus="yes">
+        <source>%n helpers work</source>
+        <translation>
+            <numerusform>%n βοηθός δουλεύει</numerusform>
+            <numerusform>%n βοηθοί δουλεύουν</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Hide the helpers</source>
+        <translation>Απόκρυψη βοηθών</translation>
+    </message>
+    <message>
+        <source>Show the helpers</source>
+        <translation>Εμφάνιση βοηθών</translation>
+    </message>
+    <message numerus="yes">
+        <source>%n steps</source>
+        <translation>
+            <numerusform>%n βήμα</numerusform>
+            <numerusform>%n βήματα</numerusform>
+        </translation>
+    </message>
+    <message>
+        <source>Hide what the helper said</source>
+        <translation>Απόκρυψη όσων είπε ο βοηθός</translation>
+    </message>
+    <message>
+        <source>Show what the helper said</source>
+        <translation>Εμφάνιση όσων είπε ο βοηθός</translation>
     </message>
 </context>
 <context>
@@ -1236,6 +1203,29 @@
     </message>
 </context>
 <context>
+    <name>ChatQueuedMessage</name>
+    <message>
+        <source>Remove</source>
+        <translation>Αφαίρεση</translation>
+    </message>
+    <message>
+        <source>Command needs terminal view</source>
+        <translation>Η εντολή χρειάζεται την προβολή τερματικού</translation>
+    </message>
+    <message>
+        <source>%1 reads this before its next step.</source>
+        <translation>Το %1 το διαβάζει πριν από το επόμενο βήμα του.</translation>
+    </message>
+    <message>
+        <source>%1 reads this after its turn.</source>
+        <translation>Το %1 το διαβάζει όταν τελειώσει τη σειρά του.</translation>
+    </message>
+    <message>
+        <source>Waiting for %1</source>
+        <translation>Περιμένει το %1</translation>
+    </message>
+</context>
+<context>
     <name>ChatRow</name>
     <message>
         <source>Stopped</source>
@@ -1345,6 +1335,25 @@
     <message>
         <source>Running</source>
         <translation>Σε λειτουργία</translation>
+    </message>
+</context>
+<context>
+    <name>ChatTasks</name>
+    <message>
+        <source>Tasks: %1 of %2 done</source>
+        <translation>Εργασίες: %1 από %2 έτοιμες</translation>
+    </message>
+    <message>
+        <source>Hide the tasks</source>
+        <translation>Απόκρυψη εργασιών</translation>
+    </message>
+    <message>
+        <source>Show the tasks</source>
+        <translation>Εμφάνιση εργασιών</translation>
+    </message>
+    <message>
+        <source>Done</source>
+        <translation>Τέλος</translation>
     </message>
 </context>
 <context>
@@ -2947,6 +2956,49 @@
     </message>
 </context>
 <context>
+    <name>MachineAgents</name>
+    <message>
+        <source>Agents</source>
+        <translation>Agents</translation>
+    </message>
+    <message>
+        <source>Checking…</source>
+        <translation>Γίνεται έλεγχος…</translation>
+    </message>
+    <message>
+        <source>Check for updates</source>
+        <translation>Έλεγχος για ενημερώσεις</translation>
+    </message>
+    <message>
+        <source>Update all</source>
+        <translation>Ενημέρωση όλων</translation>
+    </message>
+    <message>
+        <source>Not installed</source>
+        <translation>Δεν έχει εγκατασταθεί</translation>
+    </message>
+    <message>
+        <source>Updating…</source>
+        <translation>Γίνεται ενημέρωση…</translation>
+    </message>
+    <message>
+        <source>Up to date</source>
+        <translation>Ενημερωμένο</translation>
+    </message>
+    <message>
+        <source>Update</source>
+        <translation>Ενημέρωση</translation>
+    </message>
+    <message>
+        <source>Run in a session</source>
+        <translation>Εκτέλεση σε συνεδρία</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Δοκιμάστε ξανά</translation>
+    </message>
+</context>
+<context>
     <name>MachinesSheet</name>
     <message>
         <source>Machines</source>
@@ -2975,10 +3027,6 @@
     <message>
         <source>Check…</source>
         <translation>Έλεγχος…</translation>
-    </message>
-    <message>
-        <source>Run in a session</source>
-        <translation>Εκτέλεση σε συνεδρία</translation>
     </message>
     <message>
         <source>Check that %1 wakes from sleep?</source>
@@ -3013,10 +3061,6 @@
         <translation>Ποτέ</translation>
     </message>
     <message>
-        <source>Agents</source>
-        <translation>Agents</translation>
-    </message>
-    <message>
         <source>Put %1 to sleep?</source>
         <translation>Να τεθεί ο υπολογιστής %1 σε ύπνο;</translation>
     </message>
@@ -3027,34 +3071,6 @@
     <message>
         <source>Its sessions pause until it wakes.</source>
         <translation>Οι συνεδρίες του σταματούν προσωρινά μέχρι να ξυπνήσει.</translation>
-    </message>
-    <message>
-        <source>Check for updates</source>
-        <translation>Έλεγχος για ενημερώσεις</translation>
-    </message>
-    <message>
-        <source>Update all</source>
-        <translation>Ενημέρωση όλων</translation>
-    </message>
-    <message>
-        <source>Update</source>
-        <translation>Ενημέρωση</translation>
-    </message>
-    <message>
-        <source>Not installed</source>
-        <translation>Δεν έχει εγκατασταθεί</translation>
-    </message>
-    <message>
-        <source>Updating…</source>
-        <translation>Γίνεται ενημέρωση…</translation>
-    </message>
-    <message>
-        <source>Up to date</source>
-        <translation>Ενημερωμένο</translation>
-    </message>
-    <message>
-        <source>Try again</source>
-        <translation>Δοκιμάστε ξανά</translation>
     </message>
 </context>
 <context>
@@ -3775,47 +3791,7 @@
     </message>
 </context>
 <context>
-    <name>ProjectTasks</name>
-    <message>
-        <source>Reopen %1</source>
-        <translation>Άνοιγμα ξανά: %1</translation>
-    </message>
-    <message>
-        <source>Complete %1</source>
-        <translation>Ολοκλήρωση %1</translation>
-    </message>
-    <message>
-        <source>Reopen</source>
-        <translation>Άνοιγμα ξανά</translation>
-    </message>
-    <message>
-        <source>Complete</source>
-        <translation>Ολοκληρώθηκαν</translation>
-    </message>
-    <message>
-        <source>Pick up</source>
-        <translation>Ανάληψη</translation>
-    </message>
-    <message>
-        <source>Pick up %1</source>
-        <translation>Ανάληψη %1</translation>
-    </message>
-    <message>
-        <source>Result or pull request link</source>
-        <translation>Αποτέλεσμα ή σύνδεσμος pull request</translation>
-    </message>
-    <message>
-        <source>Open issue #%1</source>
-        <translation>Άνοιγμα του issue #%1</translation>
-    </message>
-    <message>
-        <source>Release</source>
-        <translation>Αποδέσμευση</translation>
-    </message>
-    <message>
-        <source>Save note</source>
-        <translation>Αποθήκευση σημείωσης</translation>
-    </message>
+    <name>ProjectTaskBox</name>
     <message>
         <source>Add a task</source>
         <translation>Προσθήκη εργασίας</translation>
@@ -3856,6 +3832,52 @@
         <source>No issue</source>
         <translation>Χωρίς issue</translation>
     </message>
+</context>
+<context>
+    <name>ProjectTaskCard</name>
+    <message>
+        <source>Reopen</source>
+        <translation>Άνοιγμα ξανά</translation>
+    </message>
+    <message>
+        <source>Complete</source>
+        <translation>Ολοκληρώθηκαν</translation>
+    </message>
+    <message>
+        <source>Reopen %1</source>
+        <translation>Άνοιγμα ξανά: %1</translation>
+    </message>
+    <message>
+        <source>Complete %1</source>
+        <translation>Ολοκλήρωση %1</translation>
+    </message>
+    <message>
+        <source>Pick up</source>
+        <translation>Ανάληψη</translation>
+    </message>
+    <message>
+        <source>Pick up %1</source>
+        <translation>Ανάληψη %1</translation>
+    </message>
+    <message>
+        <source>Result or pull request link</source>
+        <translation>Αποτέλεσμα ή σύνδεσμος pull request</translation>
+    </message>
+    <message>
+        <source>Open issue #%1</source>
+        <translation>Άνοιγμα του issue #%1</translation>
+    </message>
+    <message>
+        <source>Release</source>
+        <translation>Αποδέσμευση</translation>
+    </message>
+    <message>
+        <source>Save note</source>
+        <translation>Αποθήκευση σημείωσης</translation>
+    </message>
+</context>
+<context>
+    <name>ProjectTasks</name>
     <message>
         <source>No tasks yet</source>
         <translation>Δεν υπάρχουν ακόμη εργασίες</translation>
@@ -4604,6 +4626,33 @@
     </message>
 </context>
 <context>
+    <name>SidebarFolder</name>
+    <message>
+        <source>%1 on %2</source>
+        <translation>%1 στο %2</translation>
+    </message>
+    <message>
+        <source>New session on a new branch in %1</source>
+        <translation>Νέα συνεδρία σε νέο branch στο %1</translation>
+    </message>
+    <message>
+        <source>New session on a new branch</source>
+        <translation>Νέα συνεδρία σε νέο branch</translation>
+    </message>
+    <message>
+        <source>New %1 in %2</source>
+        <translation>Εκκίνηση %1 στο %2</translation>
+    </message>
+    <message>
+        <source>New session in %1</source>
+        <translation>Νέα συνεδρία στο %1</translation>
+    </message>
+    <message>
+        <source>Close sessions</source>
+        <translation>Κλείσιμο συνεδριών</translation>
+    </message>
+</context>
+<context>
     <name>SidebarInvitation</name>
     <message>
         <source>%1 invited you</source>
@@ -4635,30 +4684,6 @@
     <message>
         <source>Sessions</source>
         <translation>Συνεδρίες</translation>
-    </message>
-    <message>
-        <source>%1 on %2</source>
-        <translation>%1 στο %2</translation>
-    </message>
-    <message>
-        <source>New session on a new branch in %1</source>
-        <translation>Νέα συνεδρία σε νέο branch στο %1</translation>
-    </message>
-    <message>
-        <source>New session on a new branch</source>
-        <translation>Νέα συνεδρία σε νέο branch</translation>
-    </message>
-    <message>
-        <source>New %1 in %2</source>
-        <translation>Εκκίνηση %1 στο %2</translation>
-    </message>
-    <message>
-        <source>New session in %1</source>
-        <translation>Νέα συνεδρία στο %1</translation>
-    </message>
-    <message>
-        <source>Close sessions</source>
-        <translation>Κλείσιμο συνεδριών</translation>
     </message>
 </context>
 <context>
@@ -5559,10 +5584,6 @@
     <message>
         <source>Kodosi could not start.</source>
         <translation>Το Kodosi δεν μπόρεσε να ξεκινήσει.</translation>
-    </message>
-    <message>
-        <source>Kodosi cannot tell if that worked. Check before you try again.</source>
-        <translation>Το Kodosi δεν ξέρει αν αυτό πέτυχε. Ελέγξτε πριν δοκιμάσετε ξανά.</translation>
     </message>
 </context>
 <context>

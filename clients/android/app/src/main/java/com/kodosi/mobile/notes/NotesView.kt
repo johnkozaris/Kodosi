@@ -68,7 +68,6 @@ import com.kodosi.mobile.runtime.number
 import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.sessions.SessionFace
-import com.kodosi.mobile.sessions.labelResource
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.Elevation
@@ -79,6 +78,7 @@ import com.kodosi.mobile.ui.LocalLinkOpener
 import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.ViewHost
 import com.kodosi.mobile.ui.ViewReply
+import com.kodosi.mobile.ui.labelResource
 import com.kodosi.mobile.ui.launchExternal
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.reducedMotion
@@ -531,8 +531,6 @@ internal class NotesPages(
         }
     }
 
-    fun renewAfterLoss() = pages.toList().forEach(NotesPage::renew)
-
     fun reset() = turn(null)
 
     private fun turn(named: Long?) {
@@ -737,10 +735,6 @@ internal class NotesPage(
         shown = false
         unloaded()
         call("hide()")
-    }
-
-    fun renew() {
-        if (shown) call("reopen()")
     }
 
     fun leave() {

@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -65,7 +64,6 @@ import com.kodosi.mobile.ui.Unfolding
 import com.kodosi.mobile.ui.Work
 import com.kodosi.mobile.ui.rememberWork
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SharingSheet(model: AppModel, session: RuntimeSession, dismiss: () -> Unit, addFriend: () -> Unit) {
     val colors = KodosiTheme.colors
@@ -78,8 +76,9 @@ fun SharingSheet(model: AppModel, session: RuntimeSession, dismiss: () -> Unit, 
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AgentMark(
-                    session,
+                    session.agent,
                     34.dp,
+                    account = session.programAccount,
                     activity = if (session.isWorking) MarkActivity.WORKING else MarkActivity.AWAKE
                 )
                 Column(Modifier.weight(1f).padding(start = 11.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -233,15 +232,14 @@ private fun ProjectPills(projects: List<Project>, chosen: String?, enabled: Bool
 /** A friend whose identity changed can lose the session, but not get it. */
 @Composable
 private fun FriendRow(friend: Person, selected: Boolean, enabled: Boolean, choose: (Boolean) -> Unit) {
-    val changedIdentity = friend.changed
-    val blocked = changedIdentity && !selected
+    val blocked = friend.identityChanged && !selected
     CheckRow(
         friend.name,
         selected,
         choose,
         modifier = Modifier.alpha(if (blocked) 0.5f else 1f),
         enabled = enabled && !blocked,
-        subtitle = if (changedIdentity) stringResource(R.string.identity_changed) else "@${friend.handle}",
+        subtitle = if (friend.identityChanged) stringResource(R.string.identity_changed) else "@${friend.handle}",
         leading = { Avatar(friend.name, friend.userId) }
     )
 }

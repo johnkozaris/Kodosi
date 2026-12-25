@@ -221,8 +221,17 @@ fn apply_one(model: &mut Model, change: &mut Change) -> Result<(), Refused> {
             }
         }
         Change::Rows { .. } | Change::Columns { .. } => {
-            if let Some((sheet, shift)) = change.shift() {
-                move_lines(model, sheet, shift)?;
+            if let Some((sheet, shift)) = change.shift()
+                && move_lines(model, sheet, shift)?
+            {
+                // So the pages hear of it, and a restart needs no memory of the moves.
+                let restored = Change::Workbook {
+                    order: None,
+                    names: Some(model.names.clone()),
+                    tables: Some(model.tables.clone()),
+                };
+                let changes = vec![change.clone(), restored];
+                *change = Change::Group { changes };
             }
         }
         Change::AddSheet {

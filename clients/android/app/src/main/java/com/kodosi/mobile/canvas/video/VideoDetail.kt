@@ -9,7 +9,8 @@ import android.graphics.Rect
 import android.graphics.RectF
 import androidx.compose.ui.unit.IntSize
 import androidx.core.graphics.createBitmap
-import com.kodosi.mobile.runtime.Ffi
+import com.kodosi.mobile.BuildConfig.KODOSI_DETAIL_CLEAR
+import com.kodosi.mobile.BuildConfig.KODOSI_DETAIL_EXACT
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
 
@@ -30,8 +31,8 @@ internal sealed interface VideoPatch {
     companion object {
         fun of(kind: Int, size: IntSize, area: ShortArray, places: ShortArray, png: ByteArray): VideoPatch =
             when (kind) {
-                Ffi.DETAIL_EXACT -> Exact(size, area.places().single(), places.places(), png)
-                Ffi.DETAIL_CLEAR -> Clear(size, places.places())
+                KODOSI_DETAIL_EXACT -> Exact(size, area.places().single(), places.places(), png)
+                KODOSI_DETAIL_CLEAR -> Clear(size, places.places())
                 else -> Reset(size)
             }
 
@@ -75,7 +76,7 @@ internal class VideoDetail(private val redraw: () -> Unit) {
     fun takeDamage() = damage.also { damage = null }
 
     @Synchronized
-    fun submitted(time: Long, frame: IntSize, damage: VideoPatch?, region: FrameRegion? = null) {
+    fun submitted(time: Long, frame: IntSize, damage: VideoPatch?, region: FrameRegion?) {
         if (size != frame || crop != region) {
             clearLayer()
             size = frame

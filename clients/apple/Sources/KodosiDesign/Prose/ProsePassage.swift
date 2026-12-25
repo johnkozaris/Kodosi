@@ -59,7 +59,7 @@
         }
 
         private struct Page: View {
-            @Environment(\.chatFindQuery) private var query
+            @Environment(\.findQuery) private var query
             let text: NSTextStorage
             let ranges: [NSRange]
             let measurement: ComposerMeasurement
@@ -71,7 +71,7 @@
                         if let first = matches.first {
                             GeometryReader { proxy in
                                 let y = measurement.lineMiddle(at: first.location, width: proxy.size.width)
-                                Color.clear.anchorPreference(key: ChatFindLine.self, value: .point(CGPoint(x: 0, y: y))) { $0 }
+                                Color.clear.anchorPreference(key: FoundLine.self, value: .point(CGPoint(x: 0, y: y))) { $0 }
                             }
                             .allowsHitTesting(false)
                         }

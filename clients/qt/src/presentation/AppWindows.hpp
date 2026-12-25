@@ -25,7 +25,7 @@ public:
     ~AppWindows() override;
 
     [[nodiscard]] QWindow* main() const;
-    void attachMain(QWindow* window, std::optional<QSize> size = std::nullopt);
+    void attachMain(QWindow* window, std::optional<QSize> size);
     void attachNotes(QWindow* window);
     [[nodiscard]] bool notesOnTop() const { return m_notesOnTop; }
     void setNotesOnTop(bool value);
@@ -47,14 +47,9 @@ public:
 signals:
     void watchingChanged();
     void onScreenChanged();
-    /// The person pressed a key in the main window.
-    void typed();
     void notesOnTopChanged();
     void modalOpenChanged();
     void dialogsDismissed();
-
-protected:
-    bool eventFilter(QObject*, QEvent*) override;
 
 private:
     QSettings& m_settings;

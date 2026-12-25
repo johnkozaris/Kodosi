@@ -9,33 +9,21 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.Rect
 import android.net.Uri
-import android.os.SystemClock
-import android.text.InputType
-import android.view.ActionMode
 import android.view.DragEvent
-import android.view.GestureDetector
-import android.view.InputDevice
 import android.view.KeyEvent
-import android.view.Menu
-import android.view.MenuItem
 import android.view.MotionEvent
 import android.view.View
-import android.view.inputmethod.BaseInputConnection
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
-import com.kodosi.mobile.R
 import com.kodosi.mobile.sessions.TerminalLook
-import com.kodosi.mobile.ui.TypedKeys
-import com.kodosi.mobile.ui.copyText
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.max
-import kotlin.math.min
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 
+/** The screen of a session. It draws, and hands what the person does to its keyboard, its pointer and its selection. */
 @SuppressLint("ViewConstructor")
 class TerminalView(
     context: Context,
@@ -43,129 +31,36 @@ class TerminalView(
     private val viewScope: CoroutineScope,
     private val epaper: Boolean = false
 ) : View(context) {
-    var control = false
-        set(value) {
-            field = value
-            onControlChanged(value)
-        }
-    var onControlChanged: (Boolean) -> Unit = {}
     var onLink: (String) -> Unit = {}
     var onFailure: () -> Unit = {}
     var onClipboardRead: (((String) -> Boolean) -> Unit) = { if (!it("")) onFailure() }
-
     var onPasteFiles: (List<Uri>) -> Unit = {}
-    var onSelectionChanged: (Boolean) -> Unit = {}
 
+    private val kernel = connection.kernel
     private val painter = TerminalPainter(resources)
-    private var scrolled = 0f
-    private var wheelRows = 0f
-    private val typed = TypedKeys()
-    private var issuedEditor = 0L
-    private var activeEditor = 0L
-    private var composing = ""
-    private var selection: ActionMode? = null
-    private var selecting = false
-    private var mouseButton = 0
+    private val pace = if (epaper) PaperPace(this, kernel::holdLeft, ::changed) else null
+    internal val keyboard = TerminalKeyboard(this, connection) { pace?.typed() }
+    internal val selection = TerminalSelection(this, kernel, ::changed, paste = ::pasteClipboard)
+    private val pointer = TerminalPointer(this, connection, painter, selection, { reading?.frame }, Pointed())
     private val clipboardWrites = Channel<ByteArray>(Channel.CONFLATED)
     private var clipboardJob: Job? = null
-    private val changeListener: () -> Unit = {
-        if (!epaper) {
-            changed()
-        } else if (frameQueued.compareAndSet(false, true) && !post(frameUpdate)) {
-            frameQueued.set(false)
-        }
-    }
-    private val frameQueued = AtomicBoolean()
-    private val frameUpdate = Runnable {
-        frameQueued.set(false)
-        paperUpdate()
-    }
+    private val follow: () -> Unit = { if (pace == null) changed() else pace.ask() }
     private val animate = Runnable { changed() }
 
     @Volatile
     private var reading: TerminalReading? = null
-    private val shown: TerminalFrame?
-        get() = reading?.frame
 
-    private fun changed() {
-        reading?.ask()
-    }
+    private inner class Pointed : TerminalPointer.Host {
+        override fun changed() = this@TerminalView.changed()
 
-    private var typedAt = 0L
-    private var flushedAt = 0L
-    private val flush = object : Runnable {
-        override fun run() {
-            val held = connection.kernel.heldFor()
-            if (held in 0 until TerminalKernel.HOLD_LIMIT_MILLIS) {
-                postDelayed(this, TerminalKernel.HOLD_LIMIT_MILLIS - held)
-                return
-            }
-            flushedAt = SystemClock.uptimeMillis()
-            changed()
+        override fun typed() {
+            pace?.typed()
         }
+
+        override fun open(link: String) = onLink(link)
+
+        override fun tapped() = showKeyboard()
     }
-
-    private fun paperUpdate() {
-        removeCallbacks(flush)
-        val now = SystemClock.uptimeMillis()
-        if (now - typedAt < ECHO_MILLIS) {
-            flush.run()
-        } else {
-            postDelayed(flush, (flushedAt + OUTPUT_MILLIS - now).coerceAtLeast(0))
-        }
-    }
-
-    private val gestures = GestureDetector(
-        context,
-        object : GestureDetector.SimpleOnGestureListener() {
-            override fun onDown(event: MotionEvent) = true
-
-            override fun onSingleTapUp(event: MotionEvent): Boolean {
-                val frame = shown
-                val column = (event.x / painter.cellWidth).toInt()
-                val row = ((event.y + (frame?.let { painter.top(it, height) } ?: 0)) / painter.cellHeight).toInt()
-                if (tracksMouse(event)) {
-                    mouse(0, event, 1)
-                    mouse(1, event, 1)
-                    return true
-                }
-                (connection.kernel.link(column, row) ?: frame?.link(column, row))?.let {
-                    onLink(it)
-                    return true
-                }
-                selection?.finish()
-                showKeyboard()
-                return true
-            }
-
-            override fun onLongPress(event: MotionEvent) {
-                val frame = shown ?: return
-                if (tracksMouse(event)) {
-                    mouse(0, event, 2)
-                    mouse(1, event, 2)
-                    return
-                }
-                connection.kernel.select(
-                    (event.x / painter.cellWidth).toInt(),
-                    ((event.y + painter.top(frame, height)) / painter.cellHeight).toInt(),
-                    word = true
-                )
-                showSelection()
-                selecting = selection != null
-                changed()
-            }
-
-            override fun onScroll(first: MotionEvent?, event: MotionEvent, dx: Float, dy: Float): Boolean {
-                scrolled += dy
-                val rows = (scrolled / painter.cellHeight).toInt()
-                if (rows != 0) {
-                    scrolled -= rows * painter.cellHeight
-                    scrollRows(event, rows, tracksMouse(event))
-                }
-                return true
-            }
-        }
-    )
 
     init {
         isFocusable = true
@@ -173,6 +68,10 @@ class TerminalView(
         isFocusedByDefault = true
         defaultFocusHighlightEnabled = false
         isClickable = true
+    }
+
+    private fun changed() {
+        reading?.ask()
     }
 
     fun showKeyboard() {
@@ -190,7 +89,7 @@ class TerminalView(
 
     fun look(next: TerminalLook) {
         if (painter.onPaper(epaper && next == TerminalLook.LIGHT)) invalidate()
-        if (connection.kernel.look(next)) changed()
+        if (kernel.look(next)) changed()
     }
 
     fun paste(content: String, enter: Boolean = false): Boolean =
@@ -200,11 +99,10 @@ class TerminalView(
         pasteBytes(content, enter = true)?.let { connection.submit(it) } == true
 
     private fun pasteBytes(content: String, enter: Boolean): ByteArray? {
-        typedAt = SystemClock.uptimeMillis()
-        if (!connection.fitsInput(content.length)) return null
-        val bytes = connection.kernel.encodePaste(content) ?: return null
+        pace?.typed()
+        val bytes = kernel.encodePaste(content) ?: return null
         if (!enter) return bytes
-        val end = connection.kernel.encodeKey(TerminalKernel.Key.ENTER) ?: return null
+        val end = kernel.encodeKey(TerminalKernel.Key.ENTER) ?: return null
         return bytes + end
     }
 
@@ -237,37 +135,22 @@ class TerminalView(
         return true
     }
 
-    override fun performClick(): Boolean {
-        super.performClick()
-        showKeyboard()
-        return true
-    }
-
+    /** What a program in the terminal copies, or asks to read. */
     private fun clipboard(content: ByteArray) {
         val kind = content[0].toInt() and 7
         if (kind != 0) clipboardWrites.trySend(content)
         if (content[0].toInt() and 8 != 0) connection.clipboardReader()?.let(onClipboardRead)
     }
 
-    fun selectAll() {
-        connection.kernel.select(-1, -1, word = true)
-        showSelection()
-        changed()
-    }
-
-    fun endSelection() {
-        selection?.finish()
-    }
-
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        connection.onChange = changeListener
+        connection.onChange = follow
         clipboardJob?.cancel()
         clipboardJob = viewScope.launch {
             for (content in clipboardWrites) if (!context.putOnClipboard(content)) onFailure()
         }
         reading = TerminalReading(
-            connection.kernel,
+            kernel,
             holding = epaper,
             clipboard = { content -> post { clipboard(content) } },
             fresh = ::postInvalidateOnAnimation
@@ -275,67 +158,18 @@ class TerminalView(
     }
 
     override fun onDetachedFromWindow() {
-        mouseButton = 0
-        wheelRows = 0f
-        endEditing()
-        endSelection()
-        if (connection.onChange === changeListener) connection.onChange = {}
+        pointer.forget()
+        keyboard.end()
+        selection.end()
+        if (connection.onChange === follow) connection.onChange = {}
         clipboardJob?.cancel()
         clipboardJob = null
         removeCallbacks(animate)
-        removeCallbacks(frameUpdate)
-        removeCallbacks(flush)
-        frameQueued.set(false)
+        pace?.stop()
         reading?.end()
         reading = null
         painter.discard()
         super.onDetachedFromWindow()
-    }
-
-    private fun showSelection() {
-        if (selection != null) return
-        selection = startActionMode(
-            object : ActionMode.Callback {
-                override fun onCreateActionMode(mode: ActionMode, menu: Menu): Boolean {
-                    menu.add(0, 1, 0, R.string.copy)
-                    menu.add(0, 2, 1, R.string.paste)
-                    return true
-                }
-                override fun onPrepareActionMode(mode: ActionMode, menu: Menu) = false
-                override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
-                    if (item.itemId == 1) {
-                        connection.kernel.selected()?.let { context.copyText(it) }
-                    } else {
-                        pasteClipboard()
-                    }
-                    mode.finish()
-                    return true
-                }
-                override fun onDestroyActionMode(mode: ActionMode) {
-                    selection = null
-                    selecting = false
-                    connection.kernel.clearSelection()
-                    changed()
-                    onSelectionChanged(false)
-                }
-            },
-            ActionMode.TYPE_FLOATING
-        )
-        onSelectionChanged(selection != null)
-    }
-
-    fun press(key: TerminalKernel.Key) {
-        val modifiers = if (control) TerminalKernel.Modifier.CONTROL else 0
-        control = false
-        send(key, modifiers)
-    }
-
-    private fun send(key: TerminalKernel.Key, modifiers: Int) {
-        typedAt = SystemClock.uptimeMillis()
-        connection.type(
-            connection.kernel.encodeKey(key, modifiers),
-            backspace = key == TerminalKernel.Key.BACKSPACE && modifiers == 0
-        )
     }
 
     override fun onSizeChanged(width: Int, height: Int, oldWidth: Int, oldHeight: Int) {
@@ -351,240 +185,43 @@ class TerminalView(
         if (hasWindowFocus && isFocusableInTouchMode) requestFocus()
     }
 
-    @SuppressLint("ClickableViewAccessibility")
-    override fun onTouchEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked == MotionEvent.ACTION_DOWN) {
-            scrolled = 0f
-            selecting = false
-            mouseButton = when {
-                event.getToolType(0) != MotionEvent.TOOL_TYPE_MOUSE || !tracksMouse(event) -> 0
-                event.buttonState and MotionEvent.BUTTON_SECONDARY != 0 -> 2
-                event.buttonState and MotionEvent.BUTTON_TERTIARY != 0 -> 3
-                else -> 1
-            }
-        }
-        val button = mouseButton
-        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
-            selecting = false
-            mouseButton = 0
-        }
-        if (button != 0) {
-            val action = when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> 0
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> 1
-                MotionEvent.ACTION_MOVE -> 2
-                else -> return true
-            }
-            mouse(action, event, button)
-            return true
-        }
-        // GestureDetector stops producing scroll callbacks after a long press.
-        if (selecting && event.actionMasked == MotionEvent.ACTION_MOVE) {
-            val frame = shown ?: return true
-            connection.kernel.select(
-                (event.x / painter.cellWidth).toInt(),
-                ((event.y + painter.top(frame, height)) / painter.cellHeight).toInt(),
-                word = false
-            )
-            changed()
-            return true
-        }
-        return gestures.onTouchEvent(event) || super.onTouchEvent(event)
-    }
-
-    private fun tracksMouse(event: MotionEvent) =
-        shown?.mouseTracking == true && event.metaState and KeyEvent.META_SHIFT_ON == 0
-
-    private fun mouse(action: Int, event: MotionEvent, button: Int) {
-        typedAt = SystemClock.uptimeMillis()
-        val frame = shown ?: return
-        val modifiers = (if (event.metaState and KeyEvent.META_SHIFT_ON != 0) TerminalKernel.Modifier.SHIFT else 0) or
-            (if (event.metaState and KeyEvent.META_CTRL_ON != 0) TerminalKernel.Modifier.CONTROL else 0) or
-            (if (event.metaState and KeyEvent.META_ALT_ON != 0) TerminalKernel.Modifier.ALT else 0)
-        connection.kernel.mouse(
-            action, event.x, event.y + painter.top(frame, height), width, frame.rows * painter.cellHeight,
-            painter.cellWidth, painter.cellHeight, button, modifiers
-        )?.let(connection::send)
-    }
-
-    override fun onGenericMotionEvent(event: MotionEvent): Boolean {
-        if (event.actionMasked != MotionEvent.ACTION_SCROLL) return super.onGenericMotionEvent(event)
-        val delta = event.getAxisValue(MotionEvent.AXIS_VSCROLL)
-        if (shown == null || delta == 0f || !delta.isFinite()) return false
-        val tracking = tracksMouse(event)
-        wheelRows -= if (tracking) delta.coerceIn(-32f, 32f) else delta * 3f
-        val rows = wheelRows.toInt()
-        wheelRows -= rows
-        scrollRows(event, rows, tracking)
-        return true
-    }
-
-    private fun scrollRows(event: MotionEvent, rows: Int, tracking: Boolean) {
-        // The terminal reserves a zero-row scroll for jumping to the bottom.
-        if (rows == 0) return
-        if (tracking) {
-            repeat(kotlin.math.abs(rows.coerceIn(-32, 32))) { mouse(0, event, if (rows < 0) 4 else 5) }
-        } else if (connection.kernel.scroll(rows)) {
-            changed()
-        }
-    }
-
     override fun onFocusChanged(gained: Boolean, direction: Int, previous: Rect?) {
         super.onFocusChanged(gained, direction, previous)
-        if (!gained) endEditing()
+        if (!gained) keyboard.end()
         invalidate()
-    }
-
-    private fun endEditing() {
-        activeEditor = ++issuedEditor
-        composing = ""
-        typed.forget()
-        control = false
     }
 
     override fun onDraw(canvas: Canvas) {
         painter.draw(canvas, reading?.drawing() ?: return, height, focused = hasFocus())
         if (!epaper) {
             removeCallbacks(animate)
-            connection.kernel.animationDelay?.let { postDelayed(animate, it.coerceAtLeast(8)) }
+            kernel.animationDelay?.let { postDelayed(animate, it.coerceAtLeast(8)) }
         }
     }
 
-    override fun onCheckIsTextEditor() = true
-
-    override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean {
-        // While Android reattaches the IME, its asynchronous replies can put Return ahead of earlier keys.
-        if (event.action == KeyEvent.ACTION_DOWN && event.flags and KeyEvent.FLAG_SOFT_KEYBOARD == 0 &&
-            (event.source == InputDevice.SOURCE_UNKNOWN || event.isFromSource(InputDevice.SOURCE_KEYBOARD)) &&
-            !event.isMetaPressed && composing.isEmpty() && terminalKey(keyCode, event)
-        ) {
-            return true
-        }
-        return super.onKeyPreIme(keyCode, event)
-    }
-
-    override fun onCreateInputConnection(attributes: EditorInfo): InputConnection {
-        attributes.inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or
-            InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-        attributes.imeOptions = EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_EXTRACT_UI or
-            EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING or EditorInfo.IME_ACTION_NONE
-        return Typing(++issuedEditor)
-    }
-
-    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean =
-        terminalKey(keyCode, event) || super.onKeyDown(keyCode, event)
-
-    private fun terminalKey(keyCode: Int, event: KeyEvent): Boolean {
-        val modifiers = modifiers(event)
-        val key = when (keyCode) {
-            KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER -> TerminalKernel.Key.ENTER
-            KeyEvent.KEYCODE_DEL -> TerminalKernel.Key.BACKSPACE
-            KeyEvent.KEYCODE_FORWARD_DEL -> TerminalKernel.Key.DELETE
-            KeyEvent.KEYCODE_TAB -> TerminalKernel.Key.TAB
-            KeyEvent.KEYCODE_ESCAPE -> TerminalKernel.Key.ESCAPE
-            KeyEvent.KEYCODE_DPAD_UP -> TerminalKernel.Key.UP
-            KeyEvent.KEYCODE_DPAD_DOWN -> TerminalKernel.Key.DOWN
-            KeyEvent.KEYCODE_DPAD_LEFT -> TerminalKernel.Key.LEFT
-            KeyEvent.KEYCODE_DPAD_RIGHT -> TerminalKernel.Key.RIGHT
-            KeyEvent.KEYCODE_MOVE_HOME -> TerminalKernel.Key.HOME
-            KeyEvent.KEYCODE_MOVE_END -> TerminalKernel.Key.END
-            KeyEvent.KEYCODE_PAGE_UP -> TerminalKernel.Key.PAGE_UP
-            KeyEvent.KEYCODE_PAGE_DOWN -> TerminalKernel.Key.PAGE_DOWN
-            else -> null
-        }
-        if (key != null) {
-            control = false
-            send(key, modifiers)
-            return true
-        }
-        type(typed.words(event, ignored = KeyEvent.META_CTRL_MASK or KeyEvent.META_ALT_MASK) ?: return false, modifiers)
+    override fun performClick(): Boolean {
+        super.performClick()
+        showKeyboard()
         return true
     }
 
-    private fun modifiers(event: KeyEvent): Int {
-        var modifiers = 0
-        if (event.isShiftPressed) modifiers = modifiers or TerminalKernel.Modifier.SHIFT
-        if (event.isCtrlPressed || control) modifiers = modifiers or TerminalKernel.Modifier.CONTROL
-        if (event.isAltPressed) modifiers = modifiers or TerminalKernel.Modifier.ALT
-        return modifiers
-    }
+    @SuppressLint("ClickableViewAccessibility")
+    override fun onTouchEvent(event: MotionEvent): Boolean = pointer.touch(event) || super.onTouchEvent(event)
 
-    private fun type(content: String, modifiers: Int = if (control) TerminalKernel.Modifier.CONTROL else 0) {
-        if (content.isEmpty()) return
-        typedAt = SystemClock.uptimeMillis()
-        val modified = modifiers and (TerminalKernel.Modifier.CONTROL or TerminalKernel.Modifier.ALT) != 0
-        control = false
-        for (piece in content.split('\n').withIndex()) {
-            if (piece.index > 0) send(TerminalKernel.Key.ENTER, 0)
-            val words = piece.value
-            if (words.isEmpty()) continue
-            val bytes = if (modified && words.length == 1) {
-                connection.kernel.encodeKey(TerminalKernel.Key.CHARACTER, modifiers, words)
-            } else {
-                words.encodeToByteArray()
-            }
-            connection.type(bytes, words.takeUnless { modified })
-        }
-    }
+    override fun onGenericMotionEvent(event: MotionEvent): Boolean =
+        if (event.actionMasked == MotionEvent.ACTION_SCROLL) pointer.wheel(event) else super.onGenericMotionEvent(event)
 
-    private inner class Typing(private val number: Long) : BaseInputConnection(this@TerminalView, false) {
-        private var closed = false
+    override fun onKeyPreIme(keyCode: Int, event: KeyEvent): Boolean =
+        keyboard.takesBeforeIme(keyCode, event) || super.onKeyPreIme(keyCode, event)
 
-        private fun current(): Boolean {
-            if (closed || number < activeEditor || !isAttachedToWindow || !isFocused || !hasWindowFocus()) return false
-            // Android can create a second connection but keep serving the first. Only actual input switches editors.
-            if (number != activeEditor) {
-                activeEditor = number
-                composing = ""
-            }
-            return true
-        }
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean =
+        keyboard.takes(keyCode, event) || super.onKeyDown(keyCode, event)
 
-        override fun closeConnection() {
-            closed = true
-            if (number == activeEditor) composing = ""
-            super.closeConnection()
-        }
+    override fun onCheckIsTextEditor() = true
 
-        override fun commitText(text: CharSequence, newCursorPosition: Int): Boolean {
-            if (!current()) return false
-            composing = ""
-            type(text.toString())
-            return true
-        }
+    override fun onCreateInputConnection(attributes: EditorInfo): InputConnection = keyboard.editor(attributes)
 
-        override fun setComposingText(text: CharSequence, newCursorPosition: Int): Boolean {
-            if (!current()) return false
-            if (text.isNotEmpty()) connection.composing()
-            composing = text.toString()
-            return true
-        }
-
-        override fun finishComposingText(): Boolean {
-            if (!current()) return false
-            val pending = composing
-            composing = ""
-            type(pending)
-            return true
-        }
-
-        override fun deleteSurroundingText(beforeLength: Int, afterLength: Int): Boolean {
-            if (!current()) return false
-            if (composing.isNotEmpty()) {
-                composing = composing.dropLast(beforeLength)
-                return true
-            }
-            repeat(min(beforeLength, MAX_DELETE)) { press(TerminalKernel.Key.BACKSPACE) }
-            return true
-        }
-
-        override fun sendKeyEvent(event: KeyEvent): Boolean = current() && this@TerminalView.dispatchKeyEvent(event)
-    }
-
-    companion object {
+    private companion object {
         const val MINIMUM_ROWS = 10
-        private const val ECHO_MILLIS = 300L
-        private const val OUTPUT_MILLIS = 333L
-        private const val MAX_DELETE = 64
     }
 }

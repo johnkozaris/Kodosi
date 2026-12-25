@@ -3,11 +3,15 @@ package com.kodosi.mobile.settings
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import com.kodosi.mobile.AppFont
 import com.kodosi.mobile.AppLanguage
 import com.kodosi.mobile.AppModel
+import com.kodosi.mobile.Appearance
+import com.kodosi.mobile.EpaperChoice
 import com.kodosi.mobile.EpaperMaker
 import com.kodosi.mobile.Preferences
 import com.kodosi.mobile.R
+import com.kodosi.mobile.canvas.CanvasItem
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.IconTile
 import com.kodosi.mobile.ui.KodosiTextButton
@@ -33,15 +37,9 @@ internal fun AppearanceSettings(model: AppModel, preferences: Preferences) {
                     SegmentOption(stringResource(R.string.light)),
                     SegmentOption(stringResource(R.string.dark))
                 ),
-                when (preferences.appearance) {
-                    "light" -> 1
-                    "dark" -> 2
-                    else -> 0
-                }
+                preferences.appearance.ordinal
             ) { index ->
-                model.preferences.update {
-                    it.copy(savedAppearance = listOf("system", "light", "dark")[index])
-                }
+                model.preferences.update { it.copy(savedAppearance = Appearance.entries[index]) }
             }
         }
         ListLine(stringResource(R.string.app_font), leading = {
@@ -52,9 +50,9 @@ internal fun AppearanceSettings(model: AppModel, preferences: Preferences) {
                     SegmentOption(stringResource(R.string.system_font)),
                     SegmentOption(stringResource(R.string.app_name))
                 ),
-                if (preferences.appFont == "kodosi") 1 else 0
+                preferences.appFont.ordinal
             ) { index ->
-                model.preferences.update { it.copy(appFont = listOf("system", "kodosi")[index]) }
+                model.preferences.update { it.copy(appFont = AppFont.entries[index]) }
             }
         }
         ListLine(stringResource(R.string.app_text_size), leading = {
@@ -78,7 +76,7 @@ internal fun AppearanceSettings(model: AppModel, preferences: Preferences) {
         }
         ListLine(
             stringResource(R.string.epaper_display),
-            subtitle = EpaperMaker.device?.takeIf { preferences.epaper == "automatic" }?.let {
+            subtitle = EpaperMaker.device?.takeIf { preferences.epaper == EpaperChoice.AUTOMATIC }?.let {
                 stringResource(R.string.epaper_found, it.title)
             },
             leading = { IconTile(AppSymbol.DISPLAY, TileTint.graphite) }
@@ -89,13 +87,9 @@ internal fun AppearanceSettings(model: AppModel, preferences: Preferences) {
                     SegmentOption(stringResource(R.string.on)),
                     SegmentOption(stringResource(R.string.off))
                 ),
-                when (preferences.epaper) {
-                    "on" -> 1
-                    "off" -> 2
-                    else -> 0
-                }
+                preferences.epaper.ordinal
             ) { index ->
-                model.preferences.update { it.copy(epaper = listOf("automatic", "on", "off")[index]) }
+                model.preferences.update { it.copy(epaper = EpaperChoice.entries[index]) }
             }
         }
     }
@@ -149,11 +143,11 @@ internal fun SessionSettings(model: AppModel, preferences: Preferences) {
 internal fun DocumentSettings(model: AppModel, preferences: Preferences) {
     ListGroup(title = stringResource(R.string.documents)) {
         val viewers = listOf(
-            Triple("docx", R.string.document_viewer, AppSymbol.LIVE_DOC),
-            Triple("xlsx", R.string.sheet_viewer, AppSymbol.SHEET),
-            Triple("pptx", R.string.presentation_viewer, AppSymbol.PRESENTATION),
-            Triple("pdf", R.string.pdf_viewer, AppSymbol.FILE),
-            Triple("text", R.string.text_viewer, AppSymbol.ALIGN)
+            Triple(CanvasItem.View.DOCX, R.string.document_viewer, AppSymbol.LIVE_DOC),
+            Triple(CanvasItem.View.XLSX, R.string.sheet_viewer, AppSymbol.SHEET),
+            Triple(CanvasItem.View.PPTX, R.string.presentation_viewer, AppSymbol.PRESENTATION),
+            Triple(CanvasItem.View.PDF, R.string.pdf_viewer, AppSymbol.FILE),
+            Triple(CanvasItem.View.TEXT, R.string.text_viewer, AppSymbol.ALIGN)
         )
         viewers.forEachIndexed { index, (kind, label, symbol) ->
             SwitchRow(

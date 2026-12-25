@@ -45,12 +45,10 @@ import com.kodosi.mobile.account.AccountState
 import com.kodosi.mobile.account.ComputerPower
 import com.kodosi.mobile.chat.UsageRing
 import com.kodosi.mobile.chat.tint
-import com.kodosi.mobile.machines.computerSymbol
 import com.kodosi.mobile.projects.ProjectStore
 import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.sessions.AgentKind
 import com.kodosi.mobile.sessions.TerminalLook
-import com.kodosi.mobile.sessions.agentLabel
 import com.kodosi.mobile.sessions.shownLook
 import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AgentMark
@@ -80,7 +78,9 @@ import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.TileTint
 import com.kodosi.mobile.ui.WhileResumed
 import com.kodosi.mobile.ui.Work
+import com.kodosi.mobile.ui.agentLabel
 import com.kodosi.mobile.ui.compactIme
+import com.kodosi.mobile.ui.computerSymbol
 import com.kodosi.mobile.ui.percentWords
 import com.kodosi.mobile.ui.rememberLoading
 import com.kodosi.mobile.ui.rememberWakeGate

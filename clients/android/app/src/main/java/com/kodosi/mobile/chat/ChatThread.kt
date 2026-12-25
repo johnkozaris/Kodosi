@@ -7,7 +7,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -75,7 +74,6 @@ import androidx.compose.ui.unit.round
 import com.kodosi.mobile.R
 import com.kodosi.mobile.sessions.AgentKind
 import com.kodosi.mobile.sessions.SessionSign
-import com.kodosi.mobile.sessions.agentLabel
 import com.kodosi.mobile.talk.MessageReader
 import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AgentMark
@@ -90,6 +88,7 @@ import com.kodosi.mobile.ui.ProjectMark
 import com.kodosi.mobile.ui.SelectableWords
 import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.StatusSign
+import com.kodosi.mobile.ui.agentLabel
 import com.kodosi.mobile.ui.compactIme
 import com.kodosi.mobile.ui.copyText
 import com.kodosi.mobile.ui.moving
@@ -411,7 +410,6 @@ private fun Said(row: ChatRow.Person, terminals: MentionSessions, hold: () -> Un
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Relayed(row: ChatRow.Person, relay: ChatRelay, terminals: MentionSessions, hold: () -> Unit) {
     val colors = KodosiTheme.colors

@@ -6,8 +6,9 @@ use uuid::Uuid;
 use crate::runtime::Runtime;
 use crate::{
     Command, Error, EventBody, Result,
+    identity::storage::CredentialStore,
     network::{AccountNews, Identity, LINK_LIFE, Over, SavedSignIn, Waits},
-    protocol::{AccountDeletion, AccountState, AccountStep, CredentialStore, DeviceReset},
+    protocol::{AccountDeletion, AccountState, AccountStep, DeviceReset},
     text::Text,
 };
 
@@ -311,7 +312,7 @@ impl SignIn {
 
 /// How long a device still waits before it may start fresh.
 fn left(reset: &DeviceReset) -> Duration {
-    let now = crate::identity::now_ms().cast_signed();
+    let now = crate::clock::now_signed_ms();
     let left = reset.ready_at_ms.saturating_sub(now);
     Duration::from_millis(u64::try_from(left).unwrap_or_default())
 }

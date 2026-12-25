@@ -6,38 +6,33 @@ import Testing
 @MainActor
 @Test func `a pending clipboard prompt cannot authorize a second read or a replacement session`() {
     let view = TerminalRendererHostedView(frame: .zero)
-    let first = TerminalRendererSession(allowsInput: { true }, write: { _ in }, resize: { _, _ in })
-    let second = TerminalRendererSession(allowsInput: { true }, write: { _ in }, resize: { _, _ in })
-    view.owner = first
-    view.configureClipboard(sessionName: "First", ask: false)
-    let firstRead = view.delegateProxy.clipboardReadRequested
+    let sessions = (0 ..< 2).map { _ in TerminalRendererSession(allowsInput: { true }, write: { _ in }, resize: { _, _ in }) }
+    view.asksBeforeClipboardRead = false
+    view.show(sessions[0], options: sessions[0].options, allowsInput: true, visible: false)
     var answers: [Bool] = []
     let earlier = TerminalClipboardQuestion { answers.append($0) }
     view.clipboardQuestion = earlier
-    view.delegateProxy.terminalDidRequestClipboardRead { answers.append($0) }
-    view.disconnectClipboard()
-    view.owner = second
-    view.configureClipboard(sessionName: "Second", ask: false)
+    view.terminalDidRequestClipboardRead { answers.append($0) }
+    view.show(sessions[1], options: sessions[1].options, allowsInput: true, visible: false)
     earlier.answer(true)
-    firstRead? { answers.append($0) }
-    view.delegateProxy.terminalDidRequestClipboardRead { answers.append($0) }
-    #expect(answers == [false, false, false, true])
+    view.terminalDidRequestClipboardRead { answers.append($0) }
+    #expect(answers == [false, false, true])
 }
 
 #if os(macOS)
     @MainActor
     @Test func `read only view consumes paste and cannot request clipboard access`() {
         let view = TerminalRendererHostedView(frame: .zero)
-        view.allowsInput = false
-        #expect(view.tryToPerform(NSSelectorFromString("paste:"), with: nil))
+        let session = TerminalRendererSession(allowsInput: { true }, write: { _ in }, resize: { _, _ in })
+        view.asksBeforeClipboardRead = false
+        view.show(session, options: session.options, allowsInput: true, visible: false)
         var answers: [Bool] = []
         let earlier = TerminalClipboardQuestion { answers.append($0) }
         view.clipboardQuestion = earlier
-        view.configureClipboard(sessionName: "Read only", ask: false)
-        view.delegateProxy.terminalDidRequestClipboardRead { answers.append($0) }
-        view.disconnectClipboard()
-        view.delegateProxy.terminalDidRequestClipboardRead { answers.append($0) }
+        view.show(session, options: session.options, allowsInput: false, visible: false)
+        #expect(view.tryToPerform(NSSelectorFromString("paste:"), with: nil))
+        view.terminalDidRequestClipboardRead { answers.append($0) }
         earlier.answer(true)
-        #expect(answers == [false, false, false])
+        #expect(answers == [false, false])
     }
 #endif

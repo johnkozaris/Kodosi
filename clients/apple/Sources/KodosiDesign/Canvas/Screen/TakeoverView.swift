@@ -58,7 +58,7 @@ public struct TakeoverKey: View {
                     Button { start(.apple) } label: { face }.buttonStyle(PressScaleStyle())
                 }
             }
-            if inMenu, let error = control.failure, control.state?.run == nil {
+            if inMenu, let error = control.failure, control.state == nil {
                 Text(verbatim: error).appTextStyle(.footnote).foregroundStyle(theme.colors.caution)
                     .fixedSize(horizontal: false, vertical: true).frame(width: 210).padding(8)
             }
@@ -71,7 +71,7 @@ public struct TakeoverKey: View {
         .accessibilityHidden(!control.canStartTakeover || !control.decisions && !Takeover.appleAvailable)
         .accessibilityLabel(title).accessibilityIdentifier("desktop.takeover")
         .kodosiPopover(isPresented: Binding(
-            get: { !inMenu && control.failure != nil && control.state?.run == nil },
+            get: { !inMenu && control.failure != nil && control.state == nil },
             set: { if !$0 { control.failure = nil } },
         )) {
             Text(verbatim: control.failure ?? "").appTextStyle(.footnote)
@@ -102,7 +102,7 @@ public struct TakeoverKey: View {
 
     private func start(_ model: Takeover.Model) {
         #if os(macOS)
-            if control.here, control.state?.run == nil {
+            if control.here, control.state == nil {
                 control.startTakeover(model, front: Self.frontWindow())
                 return
             }

@@ -1,7 +1,8 @@
-//! The documents, chats and videos of a session that an app has open.
+//! The chats, files, pages and screens of a session that an app has open.
 
 use std::{collections::HashMap, path::Path, time::Duration};
 
+use bytes::Bytes;
 use tokio::sync::{mpsc, oneshot};
 use tokio::time::Instant;
 use uuid::Uuid;
@@ -9,7 +10,7 @@ use uuid::Uuid;
 use super::{Client, Runtime, Scope};
 use crate::{
     Error, Result,
-    canvas::PipeEnds,
+    pipe::{BROWSER_PIPE, CHAT_PIPE, PipeEnds, SCREEN_PIPE, WINDOW_PIPE, shows_video},
     text::Text,
     video::{SHOWN_QUEUE, TOOK_QUEUE, VideoWatch},
 };
@@ -64,39 +65,21 @@ impl Pipes {
             .is_some_and(|kept| kept.carries(attempt))
     }
 
-    /// Takes a part of a frame. The last part sends the frame.
-    pub(super) fn send(&mut self, pipe: Uuid, more: bool, data: &str, scope: &Scope) -> Result<()> {
-        let kept = self.open.get_mut(&pipe).ok_or(Error::NotFound)?;
-        kept.within_frame = more;
-        let State::Open {
-            sender,
-            filling,
-            skipping,
-            ..
-        } = &mut kept.state
-        else {
+    /// Passes a frame of a client on. A pipe that cannot take it starts again.
+    fn send(&mut self, client: Uuid, pipe: Uuid, frame: Bytes, scope: &Scope) -> Result<()> {
+        let kept = self.open.get_mut(&pipe);
+        let kept = kept
+            .filter(|kept| kept.client.id == client)
+            .ok_or(Error::NotFound)?;
+        let State::Open { sender, .. } = &kept.state else {
             return Ok(());
         };
-        if *skipping {
-            *skipping = more;
+        if sender.try_send(frame.into()).is_ok() {
             return Ok(());
         }
-        let failure =
-            match crate::canvas::append_part(data, filling, crate::canvas::MOST_PIPE_FRAME) {
-                Err(base64::DecodeSliceError::DecodeError(_)) => {
-                    Error::Invalid("The document part is not valid.".to_owned())
-                }
-                Err(base64::DecodeSliceError::OutputSliceTooSmall) => {
-                    Error::Invalid("The document frame is too long.".to_owned())
-                }
-                Ok(()) if more || sender.try_send(std::mem::take(filling)).is_ok() => {
-                    return Ok(());
-                }
-                Ok(()) => Error::Busy,
-            };
         kept.wait(true);
         kept.fall(None, scope);
-        Err(failure)
+        Err(Error::Busy)
     }
 
     fn watch(&mut self, pipe: Uuid) -> Result<VideoWatch> {
@@ -159,7 +142,6 @@ struct Kept {
     close: oneshot::Sender<Scope>,
     state: State,
     failures: u32,
-    within_frame: bool,
     opened: bool,
     told: Told,
 }
@@ -179,8 +161,6 @@ enum State {
     Open {
         attempt: Uuid,
         sender: mpsc::Sender<Vec<u8>>,
-        filling: Vec<u8>,
-        skipping: bool,
     },
 }
 
@@ -224,13 +204,6 @@ impl Kept {
     }
 }
 
-fn shows_video(key: &str) -> bool {
-    matches!(
-        key,
-        crate::canvas::BROWSER_PIPE | crate::canvas::SCREEN_PIPE | crate::desktop::WINDOW_PIPE
-    )
-}
-
 fn retry_wait(failures: u32) -> Duration {
     match failures {
         0 => Duration::ZERO,
@@ -241,7 +214,7 @@ fn retry_wait(failures: u32) -> Duration {
 }
 
 impl Runtime {
-    pub(super) fn open_document(
+    pub(super) fn open_pipe(
         &mut self,
         session: Uuid,
         pipe: Uuid,
@@ -258,33 +231,33 @@ impl Runtime {
         if self.pipes.open.len() >= MOST_PIPES {
             tracing::warn!(
                 pipes = MOST_PIPES,
-                "the host keeps the most documents open, so a view waits"
+                "the host keeps the most pipes open, so a view waits"
             );
             return Err(Error::Busy);
         }
+        let carrier = self.clients.carrier(client.id)?;
         let (news, heard) = mpsc::unbounded_channel();
         let (close, closed) = oneshot::channel();
         tokio::spawn(
             Delivery {
                 pipe,
-                chat: (key == crate::chat::CHAT_PIPE).then(|| {
+                chat: (key == CHAT_PIPE).then(|| {
                     if self.clients.is_app(client.id) {
                         ChatReader::App(None)
                     } else {
                         ChatReader::Other
                     }
                 }),
-                carrier: self.clients.carrier(client.id),
+                carrier,
                 scope: self.scope.clone(),
                 news: heard,
                 ended: self.changes.clone(),
                 frames: None,
                 carried: false,
-                sequence: 0,
                 lost_at: None,
                 reason: None,
                 told: false,
-                video: shows_video(key).then(|| Video::new(key == crate::canvas::BROWSER_PIPE)),
+                video: shows_video(key).then(|| Video::new(key == BROWSER_PIPE)),
             }
             .run(closed),
         );
@@ -301,12 +274,17 @@ impl Runtime {
                     for_terminal: false,
                 },
                 failures: 0,
-                within_frame: false,
                 opened: false,
                 told: Told::Nothing,
             },
         );
         Ok(())
+    }
+
+    pub(super) fn send_frame(&mut self, client: Uuid, pipe: Uuid, frame: Bytes) {
+        if let Err(error) = self.pipes.send(client, pipe, frame, &self.scope) {
+            tracing::debug!(%pipe, %error, "a frame of an app went nowhere");
+        }
     }
 
     pub(super) fn watch_video(&mut self, pipe: Uuid, reply: oneshot::Sender<Result<VideoWatch>>) {
@@ -366,10 +344,7 @@ impl Runtime {
             .and_then(|()| self.canvas_target(kept.session))
             .map(|target| {
                 let attempt = Uuid::now_v7();
-                let name = if matches!(
-                    kept.key.as_str(),
-                    crate::canvas::SCREEN_PIPE | crate::desktop::WINDOW_PIPE
-                ) {
+                let name = if matches!(kept.key.as_str(), SCREEN_PIPE | WINDOW_PIPE) {
                     crate::network::host_label()
                 } else {
                     self.shown_name()
@@ -384,7 +359,7 @@ impl Runtime {
             Ok((attempt, opening)) => {
                 kept.state = State::Opening(attempt);
                 self.spawn(opening, move |runtime, result, current| {
-                    runtime.document_opened(pipe, attempt, result, current);
+                    runtime.pipe_opened(pipe, attempt, result, current);
                 });
             }
             Err(_) => {
@@ -396,13 +371,7 @@ impl Runtime {
         }
     }
 
-    fn document_opened(
-        &mut self,
-        pipe: Uuid,
-        attempt: Uuid,
-        result: Result<PipeEnds>,
-        current: bool,
-    ) {
+    fn pipe_opened(&mut self, pipe: Uuid, attempt: Uuid, result: Result<PipeEnds>, current: bool) {
         let scope = self.scope.clone();
         let Some(kept) = self
             .pipes
@@ -418,8 +387,6 @@ impl Runtime {
                 kept.state = State::Open {
                     attempt,
                     sender: ends.sender,
-                    filling: Vec::new(),
-                    skipping: kept.within_frame,
                 };
                 kept.opened = true;
                 kept.told = Told::Nothing;

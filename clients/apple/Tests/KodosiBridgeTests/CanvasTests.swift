@@ -69,8 +69,8 @@ func canvasFile(_ name: String) throws -> CanvasItem {
 @Test func `editing an agent mention preserves the rest of the draft`() throws {
     let draft = "Ask 🧭 @Ma about @Other and café."
     let caret = try #require(draft.range(of: "@Ma")?.upperBound)
-    let target = ProjectMention(id: "m", name: "Map Agent", kind: .terminal(.codex))
-    let result = ProjectMentions.completion(in: draft, at: caret, with: target)
+    let target = MentionTarget(id: "m", name: "Map Agent", kind: .terminal(.codex))
+    let result = Mentions.completion(in: draft, at: caret, with: target)
     #expect(result.text == "Ask 🧭 @Map Agent about @Other and café.")
     #expect(String(result.text.dropFirst(result.offset)) == " about @Other and café.")
 }
@@ -110,7 +110,7 @@ func canvasFile(_ name: String) throws -> CanvasItem {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1))) func `after the app falls behind, an open pipe and a pipe whose answer went missing both start again`() async throws {
+@Test(.timeLimit(.minutes(1))) func `after the host is lost, an open pipe and a pipe whose answer went missing both start again`() async throws {
     let rig = CanvasRig()
     let (log, links) = (rig.log, rig.store.links)
     let open = try rig.store.document(canvasFile("notes.txt"), in: "01992e43-53db-7040-8e02-f6ebf4149b28")
@@ -126,7 +126,7 @@ func canvasFile(_ name: String) throws -> CanvasItem {
     let unanswered = try await log.next("pipe.open")
     let second = try #require(unanswered["pipe"] as? String)
 
-    rig.commands.abandonPending()
+    rig.commands.endPending()
     links.renewAfterLoss()
     try links.receive(canvasEvent("pipe.opened", fields: ["pipe": .string(second)]))
     #expect(!waiting.send(Data([1])))
@@ -141,8 +141,8 @@ func canvasFile(_ name: String) throws -> CanvasItem {
         try links.receive(canvasEvent("pipe.closed", fields: ["pipe": .string(old)]))
     }
     #expect(open.send(Data([2])) && waiting.send(Data([3])))
-    #expect(log.take("pipe.send")?["pipe"] as? String == open.pipe)
-    #expect(log.take("pipe.send")?["pipe"] as? String == waiting.pipe)
+    #expect(log.take("frame")?["pipe"] as? String == open.pipe)
+    #expect(log.take("frame")?["pipe"] as? String == waiting.pipe)
 }
 
 @MainActor
@@ -161,7 +161,7 @@ private struct DesktopRequests {
         return try #require(request["requestId"] as? String)
     }
 
-    func answer(_ id: String, phase: String, generation: UInt64 = 1, _ values: [String: JSONValue] = [:]) throws {
+    func window(_ phase: String, generation: UInt64 = 1, _ values: [String: JSONValue] = [:]) -> JSONValue {
         let mine = phase == "human" || phase == "live"
         var state: JSONValue = [
             "phase": .string(phase), "generation": .uint(generation), "mine": .bool(mine),
@@ -175,8 +175,17 @@ private struct DesktopRequests {
         for (key, value) in values {
             state[key] = value
         }
+        return state
+    }
+
+    /// The session says what its agent does with the window. The engine does that before it answers.
+    func tell(_ window: JSONValue) throws {
+        try rig.store.observe([canvasTerminal(canvas: nil, overrides: ["window": window])])
+    }
+
+    func answer(_ id: String, _ window: JSONValue) throws {
         try rig.commands.receive(canvasEvent("command.result", fields: [
-            "operation": "canvas.request", "requestId": .string(id), "answer": ["state": state],
+            "operation": "canvas.request", "requestId": .string(id), "answer": ["state": window],
         ]))
     }
 
@@ -184,7 +193,7 @@ private struct DesktopRequests {
     func launch() async throws -> (control: DesktopControl, request: String) {
         let control = try rig.store.desktop(canvasTerminal(canvas: nil))
         let ready = Task { await control.checkDecisions() }
-        try await answer(next("liveReady"), phase: "idle", ["decisions": true])
+        try await answer(next("liveReady"), window("idle", ["decisions": true]))
         await ready.value
         control.startTakeover(.copilot, front: (42, 55))
         return try await (control, next("liveWindow", ["pid": .int(42), "window": .int(55)]))
@@ -192,55 +201,32 @@ private struct DesktopRequests {
 }
 
 @MainActor
-@Test(.timeLimit(.minutes(1))) func `a right to control a window counts only while it is the newest answer`() async throws {
-    let host = DesktopRequests()
-    let store = host.rig.store
-    let control = try store.desktop(canvasTerminal(canvas: ["desktopRevision": .uint(1)], remote: true))
-    let lost = try await host.next("state")
-    host.rig.commands.abandonPending()
-    let retry = try await host.next("state")
-    try host.answer(lost, phase: "human")
-    #expect(control.state == nil)
-    for revision in 2 ... 8 {
-        try store.observe([canvasTerminal(canvas: ["desktopRevision": .uint(UInt64(revision))], remote: true)])
-    }
-    try host.answer(retry, phase: "human")
-    let last = try await host.next("state")
-    #expect(control.state == nil && !control.feed.shared)
-    try #require(host.rig.log.take("canvas.request") == nil)
-    try host.answer(last, phase: "agent", generation: 8)
-    try await waitForUpdate { control.state?.generation == 8 }
-    control.watch()
-    #expect(control.watching && control.feed.shared)
-    try store.observe([canvasTerminal(canvas: nil, remote: true)])
-    #expect(!control.watching && !control.feed.shared && control.state == nil)
-}
-
-@MainActor
 @Test(.timeLimit(.minutes(1))) func `steering cancels a pending match and Stop keeps the command bar open`() async throws {
     let host = DesktopRequests()
     let (control, launch) = try await host.launch()
-    try host.answer(launch, phase: "live", ["localWindow": .int(55), "canResume": false])
+    let granted = host.window("live", ["localWindow": .int(55), "canResume": false])
+    try host.tell(granted)
+    try host.answer(launch, granted)
     try await waitForUpdate { !control.changing }
     let live = try #require(control.takeover)
     let turn: JSONValue = ["run": .string(host.run), "generation": .int(1)]
     live.submit("Start the video")
     var query = turn
     query["words"] = "Start the video"
-    try await host.answer(host.next("liveRead", query), phase: "live", [
+    try await host.answer(host.next("liveRead", query), host.window("live", [
         "target": "start the video", "controls": [["reference": "old", "label": "Play", "kind": "button"]],
-    ])
+    ]))
     var match = turn
     match["basis"] = "old"
     let pending = try await host.next("liveChoose", match)
     live.editing()
     #expect(live.feedback == .ready)
-    try host.answer(pending, phase: "live", ["choice": "old"])
+    try host.answer(pending, host.window("live", ["choice": "old"]))
     live.submit("Stop")
-    try await host.answer(host.next("liveRead", turn), phase: "live")
+    try await host.answer(host.next("liveRead", turn), host.window("live"))
     #expect(control.takeover === live && live.feedback == .ready)
     live.submit("Stop control")
-    try await host.answer(host.next("stop", ["run": .string(host.run)]), phase: "idle")
+    try await host.answer(host.next("stop", ["run": .string(host.run)]), host.window("idle"))
     #expect(control.takeover == nil && host.rig.log.take("canvas.request") == nil)
 }
 
@@ -248,10 +234,8 @@ private struct DesktopRequests {
 @Test(.timeLimit(.minutes(1))) func `a delayed launch cannot replace a newer window or turn on speech`() async throws {
     let host = DesktopRequests()
     let (control, launch) = try await host.launch()
-    try host.rig.store.observe([canvasTerminal(canvas: ["desktopRevision": .uint(3)])])
-    try await host.answer(host.next("state"), phase: "live", generation: 3)
-    try await waitForUpdate { control.state?.generation == 3 }
-    try host.answer(launch, phase: "live", ["localWindow": .int(55)])
+    try host.tell(host.window("live", generation: 3))
+    try host.answer(launch, host.window("live", ["localWindow": .int(55)]))
     try await waitForUpdate { !control.changing }
     #expect(control.state?.generation == 3 && control.takeover == nil && !control.usingMicrophone)
 }

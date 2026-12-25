@@ -264,6 +264,7 @@ impl Runtime {
         view.phase = Phase::Active(Instant::now());
         view.failure.worked();
         view.problem = None;
+        self.follow_window_anew(id);
         self.publish_catalog();
         for command in commands {
             if matches!(command, Command::OpenRemote { .. }) {

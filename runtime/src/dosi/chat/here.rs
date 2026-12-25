@@ -71,7 +71,7 @@ impl Chat {
                 turn: turn.to_owned(),
                 open,
                 computer: self.computer(),
-                at: conversation::now(),
+                at: crate::clock::now_signed_ms(),
             });
         }
     }
@@ -98,7 +98,7 @@ impl Chat {
         let mut failures = Vec::new();
         for message in queued {
             let item = DosiItem {
-                at: conversation::time_of(&message.id).unwrap_or_else(conversation::now),
+                at: conversation::time_of(&message.id).unwrap_or_else(crate::clock::now_signed_ms),
                 id: message.id.clone(),
                 turn: message.id,
                 body: DosiBody::Person {

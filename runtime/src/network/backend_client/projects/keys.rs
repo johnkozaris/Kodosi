@@ -12,10 +12,13 @@ use super::{
     Standing, no_keys, project_key_proof,
 };
 use crate::{
-    identity::{self, keys::PROJECT_PUBLIC_BYTES, pins::IdentityBundle, storage::kept},
-    network::{
-        Error, Result, backend_client::BackendClient, crypto, http::Credentials, invalid, wire,
+    identity::{
+        crypto,
+        keys::PROJECT_PUBLIC_BYTES,
+        pins::{IdentityBundle, Root},
+        storage::kept,
     },
+    network::{Error, Result, backend_client::BackendClient, http::Credentials, invalid, wire},
     projects::{
         crypto as project_crypto,
         crypto::{Secret, SignedState, State as KeyState, VerifiedState},
@@ -62,7 +65,7 @@ impl BackendClient {
                     state,
                     &recipient.user_id,
                     &recipient.device_id,
-                    &identity::pins::decode(&recipient.public_key, PROJECT_PUBLIC_BYTES)?,
+                    &crypto::decode(&recipient.public_key, PROJECT_PUBLIC_BYTES)?,
                     key,
                 )
             })
@@ -87,7 +90,7 @@ impl BackendClient {
         if !participants.iter().any(|user| user == owner) {
             return Err(invalid("Project members are missing."));
         }
-        let created = identity::now_ms();
+        let created = crate::clock::now_ms();
         let mut standing = Standing {
             members: BTreeMap::new(),
             identities: BTreeMap::new(),
@@ -144,7 +147,7 @@ impl BackendClient {
         project: Uuid,
         cached: &CachedProject,
         owner: &str,
-    ) -> Result<identity::pins::Root> {
+    ) -> Result<Root> {
         if let Some((_, first)) = cached.states.first_key_value() {
             return first
                 .state
@@ -336,8 +339,7 @@ impl BackendClient {
         written: &Value,
     ) -> Result<()> {
         let body = wire::text(written, "body")?;
-        let state: KeyState =
-            serde_json::from_slice(&identity::pins::decode(body, 3 * 1024 * 1024)?)?;
+        let state: KeyState = serde_json::from_slice(&crypto::decode(body, 3 * 1024 * 1024)?)?;
         let known = credentials
             .projects()
             .await?
@@ -378,7 +380,7 @@ impl BackendClient {
             .keys
             .get(&previous.state.epoch)
             .ok_or(Error::ProjectKeysPending)?;
-        let created = identity::now_ms().max(previous.state.created_at_ms);
+        let created = crate::clock::now_ms().max(previous.state.created_at_ms);
         let mut standing = self
             .project_standing(credentials, previous, created, lookups)
             .await?;
@@ -457,7 +459,7 @@ impl BackendClient {
         {
             return Ok(None);
         }
-        let created = identity::now_ms().max(previous.state.created_at_ms);
+        let created = crate::clock::now_ms().max(previous.state.created_at_ms);
         let standing = self
             .project_standing(credentials, previous, created, lookups)
             .await?;

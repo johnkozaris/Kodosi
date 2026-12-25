@@ -17,7 +17,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{
-    BackendConfig, BackendEvent, Error, NetworkEvent, RemoteConnection, Result, TypingLine, crypto,
+    BackendConfig, BackendEvent, Error, NetworkEvent, RemoteConnection, Result, TypingLine,
     http::{Credentials, Http},
     invalid, terminal_connections,
     wire::{self, SessionDto},
@@ -28,9 +28,8 @@ use crate::{
         friends::FriendLists,
         oidc::Oidc,
         pins::{IdentityBundle, Pins},
-        storage::{Secrets, kept},
+        storage::{CredentialStore, Secrets, kept},
     },
-    protocol::CredentialStore,
 };
 
 #[derive(Clone)]
@@ -225,7 +224,7 @@ impl BackendClient {
         let _operation = self.inner.operations.write().await;
         self.still(&account)?;
         match self.restore_saved(&account).await {
-            Err(error) if error.over().is_some() => Ok(()),
+            Err(error) if Over::of(&error).is_some() => Ok(()),
             Err(error) if error.unanswered() => {
                 tracing::warn!(%error, "saved sign-in was not restored; it will be tried again");
                 Ok(())
@@ -260,7 +259,7 @@ impl BackendClient {
             match self.look_after_sign_in().await {
                 Ok(()) => failure.worked(),
                 Err(Error::Busy) => pause = LOOK_AGAIN,
-                Err(error) if error.over().is_some() => {}
+                Err(error) if Over::of(&error).is_some() => {}
                 Err(error) if error.user_facing() && failure.new_failure(&error) => {
                     tracing::warn!(%error, "the account was not refreshed; it will be tried again");
                 }
@@ -362,7 +361,7 @@ impl BackendClient {
     pub(crate) async fn ask_computer(&self, device: &str, command: &Command) -> Result<EventBody> {
         let request = serde_json::to_value(command)?;
         let answer = terminal_connections::ask_computer(self, device, request).await?;
-        serde_json::from_value(answer).map_err(|_| Error::Text(crate::protocol::other_version()))
+        serde_json::from_value(answer).map_err(|_| Error::Text(crate::error::other_version()))
     }
 
     pub(crate) async fn public_ipv4(&self) -> Option<std::net::Ipv4Addr> {

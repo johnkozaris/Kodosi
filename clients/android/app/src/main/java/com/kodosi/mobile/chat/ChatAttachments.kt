@@ -51,9 +51,10 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.AgentPictures
+import com.kodosi.mobile.BuildConfig.KODOSI_MESSAGE_MAX_BYTES
+import com.kodosi.mobile.BuildConfig.KODOSI_MESSAGE_MAX_FILES
 import com.kodosi.mobile.R
 import com.kodosi.mobile.SentFiles
-import com.kodosi.mobile.runtime.Limits
 import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.scale
 import com.kodosi.mobile.ui.AppIcon
@@ -95,7 +96,8 @@ internal object ChatAttachments {
     }
 
     fun fits(attached: List<DraftAttachment>, added: DraftAttachment): Boolean =
-        attached.size < Limits.messageFiles && attached.sumOf { it.bytes } + added.bytes <= Limits.messageBytes
+        attached.size < KODOSI_MESSAGE_MAX_FILES &&
+            attached.sumOf { it.bytes } + added.bytes <= KODOSI_MESSAGE_MAX_BYTES
 
     fun picture(context: Context, file: File, side: Int): DraftPicture? {
         if (!AgentPictures.prepare(context, file)) return null
@@ -137,7 +139,7 @@ internal class DockAttachments(
             sendable,
             ready,
             take,
-            key = { AttachKey(enabled && attached.size + preparing < Limits.messageFiles, pickPhotos, pickFiles) },
+            key = { AttachKey(enabled && attached.size + preparing < KODOSI_MESSAGE_MAX_FILES, pickPhotos, pickFiles) },
             attached = { if (showPreview) Preview() }
         )
 }
@@ -150,7 +152,7 @@ internal fun rememberDockAttachments(draft: DraftAttachments, scope: CoroutineSc
         scope.launch(start = CoroutineStart.UNDISPATCHED) { draft.add(context, given, side) }
     }
     val photos = rememberLauncherForActivityResult(
-        remember { ActivityResultContracts.PickMultipleVisualMedia(Limits.messageFiles) },
+        remember { ActivityResultContracts.PickMultipleVisualMedia(KODOSI_MESSAGE_MAX_FILES) },
         take
     )
     val files = rememberLauncherForActivityResult(remember { ActivityResultContracts.OpenMultipleDocuments() }, take)
@@ -244,7 +246,7 @@ private fun DraftFileChip(file: DraftFile) {
             .background(lerp(colors.lifted, colors.ink, 0.04f), shape).border(0.5.dp, colors.hairline, shape)
             .padding(start = 10.dp, end = 14.dp)
     ) {
-        FileIcon(name, "", 30.dp)
+        FileIcon(name, null, 30.dp)
         OneLine(name, KodosiType.footnote, colors.ink, cut = TextOverflow.MiddleEllipsis)
     }
 }

@@ -8,10 +8,12 @@ use tokio::time::Instant;
 use uuid::Uuid;
 
 use super::entry::continues;
-use crate::runtime::{Runtime, saver::Saver};
 use crate::{
     Error, Result,
-    protocol::{ChatDraft, ConnectionState, DraftPlace, SessionEntry, SessionKind},
+    chat::ChatDraft,
+    protocol::{ConnectionState, DraftPlace, SessionEntry, SessionKind},
+    runtime::Runtime,
+    saver::Saver,
 };
 
 const MOST_DRAFTS: usize = 32;
@@ -107,10 +109,10 @@ impl Runtime {
             return Err(Error::Stale);
         }
         Ok(Chat {
-            session: entry.id.clone(),
+            session: entry.id,
             kind: entry.kind,
-            owner: entry.owner_user_id.clone().filter(|_| remote),
-            host: entry.host_device_id.clone().filter(|_| remote),
+            owner: entry.owner_user_id.filter(|_| remote),
+            host: entry.host_device_id.filter(|_| remote),
             conversation: conversation.to_owned(),
         })
     }
@@ -118,7 +120,7 @@ impl Runtime {
     pub(in crate::runtime) fn unsent(&mut self, place: &DraftPlace) -> Result<ChatDraft> {
         let key = self.draft_key(place)?;
         let entries = self.session_entries();
-        let listed = entries.map(|entry| entry.id.clone()).collect();
+        let listed = entries.map(|entry| entry.id).collect();
         self.drafts.adopt(&key, &listed);
         Ok(self.drafts.get(&key).cloned().unwrap_or_default())
     }

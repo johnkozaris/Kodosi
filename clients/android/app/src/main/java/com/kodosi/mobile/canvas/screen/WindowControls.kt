@@ -30,7 +30,6 @@ import com.kodosi.mobile.R
 import com.kodosi.mobile.canvas.video.FrameRegion
 import com.kodosi.mobile.canvas.video.Placement
 import com.kodosi.mobile.sessions.RuntimeSession
-import com.kodosi.mobile.sessions.agentLabel
 import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AgentMark
 import com.kodosi.mobile.ui.AppIcon
@@ -38,24 +37,23 @@ import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.ButtonSize
 import com.kodosi.mobile.ui.DosiFace
 import com.kodosi.mobile.ui.DosiMood
-import com.kodosi.mobile.ui.ErrorNote
 import com.kodosi.mobile.ui.KodosiButton
-import com.kodosi.mobile.ui.KodosiTextButton
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.SpacedRow
+import com.kodosi.mobile.ui.agentLabel
 import com.kodosi.mobile.ui.bezel
 import kotlinx.coroutines.delay
 
 @Composable
 internal fun WindowControls(model: AppModel, session: RuntimeSession, microphoneBusy: Boolean = false) {
-    if (!session.hasDesktopRun) return
+    if (session.window == null) return
     val control = model.canvas.desktop(session)
     val failure by control.failure.collectAsStateWithLifecycle()
     val current by control.state.collectAsStateWithLifecycle()
     val watching by control.watching.collectAsStateWithLifecycle()
     val host = session.hostLabel
-    if (!watching) failure?.let { WindowFailure(it, control) }
+    if (!watching) failure?.let { WindowFailure(it) }
     val state = current ?: return
     val run = state.run ?: return
     if (!watching) {
@@ -66,21 +64,15 @@ internal fun WindowControls(model: AppModel, session: RuntimeSession, microphone
         val feed = remember(session.id, run) { model.video.window(session.id, run) }
         Column(Modifier.fillMaxSize().background(KodosiTheme.colors.surface).imePadding()) {
             WindowActions(model, session, control, state, microphoneBusy, feed)
-            failure?.let { WindowFailure(it, control) }
+            failure?.let { WindowFailure(it) }
             ScreenView(model, session.id, state.computer?.name ?: host, state.watchable, !session.isConnected, state)
         }
     }
 }
 
 @Composable
-private fun WindowFailure(message: String, control: DesktopControl) {
-    if (control.needsState) {
-        ErrorNote(message) {
-            KodosiTextButton(stringResource(R.string.try_again), onClick = control::retryState)
-        }
-    } else {
-        Text(message, style = KodosiType.footnote, color = KodosiTheme.colors.caution)
-    }
+private fun WindowFailure(message: String) {
+    Text(message, style = KodosiType.footnote, color = KodosiTheme.colors.caution)
 }
 
 @Composable
@@ -101,7 +93,7 @@ private fun WindowActions(
     }
     SpacedRow(6.dp, Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
         if (feed != null) ActionIcon(AppSymbol.CLOSE, R.string.close, control::hide)
-        if (state.phase == "human" || state.phase == "live") {
+        if (state.phase == DesktopState.Phase.HUMAN || state.phase == DesktopState.Phase.LIVE) {
             AppIcon(AppSymbol.PERSON, Modifier.size(18.dp), tint = KodosiTheme.colors.inkMuted)
         } else {
             DesktopMark(session)
@@ -121,7 +113,7 @@ private fun WindowActions(
             }
         } else {
             val live by feed.live.collectAsStateWithLifecycle()
-            if (state.phase != "live" && state.inputGeneration != null) {
+            if (state.phase != DesktopState.Phase.LIVE && state.inputGeneration != null) {
                 TakeoverKey(session, control, state, live && !changing)
             }
         }
@@ -160,7 +152,7 @@ internal fun WindowPointer(
 ) {
     var visible by remember(marker.step) { mutableStateOf(true) }
     LaunchedEffect(marker.step) {
-        if (marker.action != "point") {
+        if (marker.action != DesktopState.Marker.Action.POINT) {
             delay(1600)
             visible = false
         }
@@ -174,12 +166,13 @@ internal fun WindowPointer(
         area.width.toFloat(),
         area.height.toFloat()
     )
-    val pointing = marker.action == "point"
+    val clicking =
+        marker.action == DesktopState.Marker.Action.CLICK || marker.action == DesktopState.Marker.Action.SET
     CanvasPointer(
         Rect(rect.x, rect.y, rect.x + rect.width, rect.y + rect.height),
         area,
-        pointing = pointing,
-        clicks = if (marker.action == "click" || marker.action == "set") marker.step else 0,
+        pointing = marker.action == DesktopState.Marker.Action.POINT,
+        clicks = if (clicking) marker.step else 0,
         verified = marker.verified
     ) {
         if (directed) return@CanvasPointer

@@ -12,12 +12,13 @@ use tokio::io::AsyncRead;
 use uuid::Uuid;
 
 use super::{
-    ACCOUNT_TIMEOUT, ClientRequest, FromHost, HELLO_TIMEOUT, Hello, START_WAIT, STOP_WAIT,
-    STOPPING_HOST_RETRY, STOPPING_HOST_WAIT, VERSION, Welcome,
+    ACCOUNT_TIMEOUT, ClientRequest, FromHost, HELLO_TIMEOUT, Hello, MAX_FRAME, START_WAIT,
+    STOP_WAIT, STOPPING_HOST_RETRY, STOPPING_HOST_WAIT, VERSION, Welcome,
     framing::{
-        FrameReader, TERMINAL_FRAME_MAX, VIDEO_FRAME_MAX, read_json, write_frame, write_json,
+        FrameReader, PIPE_FRAME_MAX, Said, TERMINAL_FRAME_MAX, VIDEO_FRAME_MAX, read_json,
+        read_said, write_frame, write_json, write_pipe,
     },
-    server::{endpoint, local_error, lock_root, root_identity},
+    server::{endpoint, local_error, lock_root},
 };
 use crate::{CommandEnvelope, Error, Result, protocol::ClientKind};
 
@@ -38,7 +39,7 @@ impl Client {
         }
         let (reader, writer) = tokio::io::split(stream);
         Ok(Self {
-            events: Events(FrameReader::new(reader)),
+            events: Events(FrameReader::up_to(PIPE_FRAME_MAX, reader)),
             commands: Commands(writer),
             initial_events: welcome.events,
         })
@@ -61,7 +62,7 @@ impl Client {
 }
 impl Events {
     pub async fn next(&mut self) -> Result<FromHost> {
-        read_json(&mut self.0).await
+        next(&mut self.0).await
     }
 }
 impl Commands {
@@ -81,9 +82,13 @@ impl Commands {
         stop_reply(&mut events.0, forward).await
     }
 
+    pub async fn frame(&mut self, pipe: Uuid, frame: &[u8]) -> Result<()> {
+        write_pipe(&mut self.0, pipe, frame).await
+    }
+
     pub async fn command(&mut self, command: Box<CommandEnvelope>) -> Result<()> {
         let bytes = serde_json::to_vec(&ClientRequest::Command { command })?;
-        if bytes.len() > crate::protocol::MAX_COMMAND_BYTES {
+        if bytes.len() > crate::limits::MAX_COMMAND_BYTES {
             return Err(Error::Invalid("command exceeds 2 MiB".into()));
         }
         write_frame(&mut self.0, &bytes).await
@@ -103,12 +108,19 @@ pub async fn stop_other_host(root: &Path, force: bool, update: bool) -> Result<(
     wait_until_stopped(root).await
 }
 
+async fn next<R: AsyncRead + Unpin>(reader: &mut FrameReader<R>) -> Result<FromHost> {
+    Ok(match read_said(reader, MAX_FRAME).await? {
+        Said::Json(said) => said,
+        Said::Frame(pipe, frame) => FromHost::Frame { pipe, frame },
+    })
+}
+
 async fn stop_reply<R: AsyncRead + Unpin>(
     replies: &mut FrameReader<R>,
     mut forward: impl FnMut(FromHost),
 ) -> Result<()> {
     loop {
-        match read_json(replies).await? {
+        match next(replies).await? {
             FromHost::Stopping => return Ok(()),
             FromHost::Rejected { message } => return Err(Error::HostBusy(message)),
             said => forward(said),
@@ -133,22 +145,14 @@ pub async fn wait_until_stopped(root: &Path) -> Result<()> {
 pub struct TerminalClient {
     pub reader: FrameReader<ReadHalf>,
     pub writer: WriteHalf,
-    pub incarnation_id: Uuid,
 }
 
 impl TerminalClient {
     pub async fn connect(root: &Path, session: Uuid, client: ClientKind) -> Result<Self> {
-        let (stream, welcome) = connect(root, Some(session), None, client).await?;
-        let terminal = welcome
-            .terminal
-            .ok_or_else(|| Error::Invalid("the host did not name the terminal".into()))?;
+        let (stream, _) = connect(root, Some(session), None, client).await?;
         let (reader, writer) = tokio::io::split(stream);
         let reader = FrameReader::up_to(TERMINAL_FRAME_MAX, reader);
-        Ok(Self {
-            reader,
-            writer,
-            incarnation_id: terminal.incarnation_id,
-        })
+        Ok(Self { reader, writer })
     }
 }
 
@@ -218,7 +222,7 @@ async fn handshake(
         &mut stream,
         &Hello {
             version: VERSION,
-            root: root_identity(&root),
+            root: crate::config::root_identity(&root),
             session_id,
             pipe,
             client,

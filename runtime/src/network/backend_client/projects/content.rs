@@ -10,15 +10,12 @@ use zeroize::Zeroizing;
 
 use super::{
     CachedProject, Content, ContentPage, Item, Lookups, PAGE_LIMIT, ProjectCache, SHOWN_MESSAGES,
-    hidden::Hidden,
+    cache::WritingKey, hidden::Hidden,
 };
 use crate::{
     EventBody, identity,
     network::{Error, Result, backend_client::BackendClient, http::Credentials, invalid},
-    projects::{
-        Payload, Snapshot, crypto as project_crypto,
-        crypto::{Secret, VerifiedState},
-    },
+    projects::{Payload, Snapshot, crypto as project_crypto, crypto::VerifiedState},
 };
 
 impl CachedProject {
@@ -29,7 +26,7 @@ impl CachedProject {
         item: &Item,
         limit: usize,
     ) -> Result<(&VerifiedState, project_crypto::Content, usize)> {
-        let bytes = identity::pins::decode(&item.body, limit)?;
+        let bytes = identity::crypto::decode(&item.body, limit)?;
         let content: project_crypto::Content = serde_json::from_slice(&bytes)?;
         if content.project_id != project
             || content.id != item.id
@@ -285,7 +282,7 @@ impl BackendClient {
         if matches!(written, Err(Error::Backend { status: 409, .. })) {
             self.project_keys(credentials, project).await?;
             let newer = self.writing_key(credentials, project).await?;
-            if newer.0 > key.0 {
+            if newer.version > key.version {
                 key = newer;
                 written = self
                     .put_project_item(credentials, project, id, expected, payload, &key)
@@ -303,7 +300,7 @@ impl BackendClient {
         &self,
         credentials: &Credentials,
         project: Uuid,
-    ) -> Result<(u64, u64, Secret)> {
+    ) -> Result<WritingKey> {
         if credentials.projects().await?.key_maker_left(project) {
             self.refresh_project_keys(credentials, project, Some(&mut Lookups::default()))
                 .await?;
@@ -318,15 +315,15 @@ impl BackendClient {
         id: Uuid,
         expected: u64,
         payload: &Payload,
-        (version, epoch, key): &(u64, u64, Secret),
+        writing: &WritingKey,
     ) -> Result<Item> {
         let mut content = project_crypto::Content {
             project_id: project,
             id,
             kind: payload.kind().into(),
             version: expected + 1,
-            key_version: *version,
-            epoch: *epoch,
+            key_version: writing.version,
+            epoch: writing.epoch,
             author_id: credentials.user_id.clone(),
             device_id: credentials.keys.device_id.clone(),
             nonce: String::new(),
@@ -335,7 +332,7 @@ impl BackendClient {
         if matches!(payload, Payload::Speech { .. }) {
             credentials.projects().await?.check_speech(project)?;
         }
-        content.encrypt(key, &Zeroizing::new(serde_json::to_vec(payload)?))?;
+        content.encrypt(&writing.key, &Zeroizing::new(serde_json::to_vec(payload)?))?;
         let (body, signature) =
             project_crypto::sign(project_crypto::CONTENT_DOMAIN, &credentials.keys, &content)?;
         let mut request =

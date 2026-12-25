@@ -6,12 +6,13 @@ use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use reqwest::Method;
 use serde_json::{Value, json};
 
-use super::{BackendClient, Credentials, Result, SessionDto, crypto};
+use super::{BackendClient, Credentials, Result, SessionDto};
+use crate::{identity::crypto, network::proofs};
 
 impl BackendClient {
     pub(super) fn close_request(credentials: &Credentials, current: &SessionDto) -> Result<Value> {
         let device = &credentials.keys.device_id;
-        let preimage = crypto::terminal_close_preimage(
+        let preimage = proofs::terminal_close(
             &current.owner_user_id,
             current.id,
             current.incarnation_id,
@@ -46,7 +47,7 @@ pub(crate) fn close_signature_holds(dto: &SessionDto, public: &[u8]) -> bool {
     let Some(request) = &dto.close_request else {
         return false;
     };
-    crypto::terminal_close_preimage(
+    proofs::terminal_close(
         &dto.owner_user_id,
         dto.id,
         dto.incarnation_id,
@@ -69,7 +70,7 @@ mod tests {
     fn asked(keys: &DeviceKeys, user: &str) -> SessionDto {
         let mut dto: SessionDto =
             serde_json::from_value(listed("owner", "host", None, &[])).unwrap();
-        let preimage = crypto::terminal_close_preimage(
+        let preimage = proofs::terminal_close(
             &dto.owner_user_id,
             dto.id,
             dto.incarnation_id,

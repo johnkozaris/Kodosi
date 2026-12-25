@@ -154,37 +154,10 @@ pub(in crate::runtime) fn changes_of(runtime: &mut Runtime) -> mpsc::Receiver<Se
     receiver
 }
 
-#[tokio::test]
-async fn an_app_that_fell_behind_gets_the_whole_state_again_also_after_an_account_change() {
-    let (mut runtime, _root) = registry_fixture();
-    let mut events = runtime.clients.listen();
-    let app = Client::new(Origin::App);
-    let resync = CommandEnvelope {
-        account_user_id: Some("an account that went away".to_owned()),
-        account_epoch: runtime.scope.epoch + 1,
-        computer: None,
-        command: Command::Resync {
-            request_id: Uuid::now_v7().to_string(),
-        },
-    };
-    runtime.command(&resync, app.clone());
-    let heard: Vec<_> = std::iter::from_fn(|| events.try_recv().ok())
-        .map(|event| (event.event.kind(), event.recipient, event.account_epoch))
-        .collect();
-    let snapshot: Vec<_> = runtime
-        .snapshot_events()
-        .iter()
-        .map(|event| (event.event.kind(), Some(app.id), runtime.scope.epoch))
-        .chain([("command.done", Some(app.id), runtime.scope.epoch)])
-        .collect();
-    assert_eq!(heard, snapshot);
-    assert!(heard.iter().any(|(kind, ..)| *kind == "sessions.snapshot"));
-}
-
-pub(in crate::runtime) struct OpenDocument {
+pub(in crate::runtime) struct OpenPipe {
     pipe: Uuid,
     client: Client,
-    events: mpsc::Receiver<Event>,
+    direct: mpsc::Receiver<Direct>,
 }
 
 pub(in crate::runtime) fn as_client(runtime: &Runtime, command: Command) -> CommandEnvelope {
@@ -196,11 +169,7 @@ pub(in crate::runtime) fn as_client(runtime: &Runtime, command: Command) -> Comm
     }
 }
 
-pub(in crate::runtime) fn open_pipe(
-    runtime: &mut Runtime,
-    session: Uuid,
-    key: &str,
-) -> OpenDocument {
+pub(in crate::runtime) fn open_pipe(runtime: &mut Runtime, session: Uuid, key: &str) -> OpenPipe {
     open_pipe_as(runtime, session, key, Origin::App)
 }
 
@@ -209,9 +178,9 @@ pub(in crate::runtime) fn open_pipe_as(
     session: Uuid,
     key: &str,
     origin: Origin,
-) -> OpenDocument {
+) -> OpenPipe {
     let client = joined(runtime, origin);
-    let events = runtime.clients.listen_directly(client.id);
+    let direct = runtime.clients.listen_directly(client.id);
     let pipe = Uuid::now_v7();
     let open = Command::PipeOpen {
         request_id: Uuid::now_v7().to_string(),
@@ -220,10 +189,10 @@ pub(in crate::runtime) fn open_pipe_as(
         key: key.to_owned(),
     };
     runtime.command(&as_client(runtime, open), client.clone());
-    OpenDocument {
+    OpenPipe {
         pipe,
         client,
-        events,
+        direct,
     }
 }
 
@@ -270,8 +239,11 @@ pub(in crate::runtime) async fn pipe_ended(
     }
 }
 
-pub(in crate::runtime) async fn heard(document: &mut OpenDocument) -> Event {
-    document.events.recv().await.unwrap()
+pub(in crate::runtime) async fn heard(pipe: &mut OpenPipe) -> Event {
+    match pipe.direct.recv().await.unwrap() {
+        Direct::Event(event) => event,
+        Direct::Frame(..) => panic!("expected an event before the next frame"),
+    }
 }
 
 pub(in crate::runtime) fn first_snapshot() -> crate::network::RemoteUpdate {

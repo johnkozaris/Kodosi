@@ -7,12 +7,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::CanvasHandle;
-use crate::{
-    canvas::{CanvasRequest, PipeEnds},
-    desktop::Viewer,
-    terminal::SentFile,
-    text::Text,
-};
+use crate::{canvas::CanvasRequest, desktop::Viewer, files::SentFile, pipe::PipeEnds, text::Text};
 
 type Reply<T> = oneshot::Sender<Result<T, Text>>;
 
@@ -61,7 +56,7 @@ impl Viewers {
             return false;
         }
         self.prune();
-        let room = self.connected.len() < crate::protocol::TERMINAL_VIEWERS_MOST
+        let room = self.connected.len() < crate::limits::TERMINAL_VIEWERS_MOST
             || self.connected.contains_key(&connection);
         if room {
             self.disconnect(connection);

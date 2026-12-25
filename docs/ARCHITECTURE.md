@@ -46,6 +46,9 @@ reads them as `Models.<name>` and keeps only what belongs to a view. `terminal/`
 `canvas/` the pictures of the browser and the screen, and `platform/` holds what Linux and Windows do
 differently. The folders say which files belong to a part of the build.
 
+Android, Linux and Windows draw their terminals themselves. What they do alike with one, such as opening a
+checkpoint, its colors and its limits, is in [clients/terminal](../clients/terminal).
+
 What a person types at a session that they picked, before it has the keyboard, waits for it. It goes in as a
 whole or not at all, and the end of a line whose start came too early does not go in either, because half a
 command could still run ([TypeAhead.swift](../clients/apple/Sources/KodosiApp/Sessions/TypeAhead.swift),
@@ -60,14 +63,16 @@ how a picture is prepared for an agent, and which video frames reach a decoder, 
 Each app gets them in its events or calls its C interface.
 
 An app and its runtime talk through that C interface: a command is one question with one answer, and
-events tell what changed. A chat, a file, the browser and a screen send many parts in both directions,
-often to a session on another computer, so each of them has a line of its own through the interface, a
-pipe. `pipe.open` names the session and the thing, `pipe.send` and `pipe.frame` carry the parts in
-their order, and the app opens a pipe that breaks again
+events tell what changed. A chat, a file, the browser and a screen say much in both directions, often
+to a session on another computer, so each of them has a line of its own through the interface, a pipe.
+`pipe.open` names the session and the thing. Its frames go as bytes, without the way through JSON: the
+app gives one with `kodosi_pipe_send`, and what comes for the app has its place among the events, in one
+queue that the runtime keeps until the app has read it
+([events.rs](../runtime/crates/kodosi-ffi-c/src/events.rs)). The app opens a pipe that breaks again
 ([PipeLink.swift](../clients/apple/Sources/KodosiBridge/Runtime/PipeLink.swift),
 [PipeLink.kt](../clients/android/app/src/main/java/com/kodosi/mobile/runtime/PipeLink.kt),
-[Pipes.cpp](../clients/qt/src/presentation/Pipes.cpp)). Pictures and sound of a pipe take a call of
-their own, without the way through JSON.
+[Pipes.cpp](../clients/qt/src/presentation/Pipes.cpp)). Pictures and sound take calls of their own,
+straight to what decodes them.
 
 The backend is a single ASP.NET Core service with PostgreSQL. It stores accounts, metadata, and
 ciphertext, connects devices, and relays their encrypted traffic. It reads each session's name,
@@ -88,10 +93,16 @@ data and the rules about it: who uses the runtime, what they have open, the view
 requests that change access. It never calls the runtime. It answers with what follows, and the runtime does
 that: it takes what comes in, lets the parts change, and tells who has to know. The parts stand by subject:
 the [sessions](../runtime/src/runtime/sessions), the [person](../runtime/src/runtime/person) who is signed
-in and what is theirs, who may do what ([sharing](../runtime/src/runtime/sharing)), and the documents, chats
-and videos that an app has open ([pipes](../runtime/src/runtime/pipes)). Every command starts in
+in and what is theirs, who may do what ([sharing](../runtime/src/runtime/sharing)), and the chats, files,
+browsers and screens that an app has open ([pipes](../runtime/src/runtime/pipes)). Every command starts in
 [commands.rs](../runtime/src/runtime/commands.rs), which does it or passes it to the table of the computer,
 the phone or the server.
+
+What several parts use has a file of its own beside them in `runtime/src`: IDs, limits and their checks,
+errors, the clock, paths of any system, files that people send, the pipe, small files that are saved soon
+after a change, the words for what an agent does, the manuals for agents. So no part looks into another one
+for them. A part also keeps the types of its subject, and the contract with the apps is put together from
+those.
 
 There are two builds. `host` is a computer: it runs sessions, agents and the canvas, and serves the apps and
 commands on it. `phone` only views other computers, and talks with Dosi. What only one of them has stands in
@@ -111,10 +122,9 @@ busy, and one that was taken waits for its turn. It ends in one of three ways: i
 brought something back, or it failed with words for the person and what the failure means. What an app only
 tells, such as what is on its screen or that a person is at the keyboard of a session, has no answer. News
 go to every client, an answer only to the one who asked, a question about access only to the apps, and the
-frames of a document or a picture only to who opened it. What the server tells, and what a command changed
+frames of a pipe only to who opened it. What the server tells, and what a command changed
 there, comes to the runtime in one line and in its order, and an answer comes after the news of what it did
-([backend.rs](../runtime/src/runtime/backend.rs)). So a client takes the news as they come. Only where a
-state carries a number, as a controlled window does, the client drops the older one.
+([backend.rs](../runtime/src/runtime/backend.rs)). So a client takes the news as they come.
 
 What belongs to a sign-in is one object ([account.rs](../runtime/src/network/backend_client/account.rs)):
 its pass, the identities and projects that it read, the sessions that it shares and the views that it
@@ -140,7 +150,8 @@ app opens it, and only that command prints it.
 
 The computer that starts a session owns its process, its terminal state (kept with Ghostty's VT
 library), and the order of its output. Each view gets a checkpoint, then ordered updates with
-bounded buffering.
+bounded buffering. The runtime also knows how a dark and a light terminal look
+([colors.rs](../runtime/src/terminal/colors.rs)): programs that ask hear the colors that every app draws.
 
 Remote views reach the host over end-to-end encrypted channels, one per view, that the backend
 relays. Two devices of the same person that can reach each other move the channel onto a direct
@@ -176,7 +187,8 @@ does not even put the list together more often than that.
 An app says what it has on its screen: the sessions, the conversation with Dosi, the project whose chat
 shows down to its end, and whether the person has the app before them. From that the runtime alone knows
 what the person has seen of the sessions, the conversations and the project chats. What is new on a canvas,
-and among the tasks and repositories of a project, each app marks for itself.
+and among the tasks and repositories of a project, each app marks for itself. What comes back on a canvas
+with its session after a restart is new to nobody, and the computer of the session says so.
 
 The host saves its list of sessions as it changes and their screens when it stops, so after a restart
 sessions come back with their screens and the commands that resume their agents. After a crash they come
@@ -429,8 +441,8 @@ only their author hears that a program wrote over them.
 
 Each format has a crate that reads, edits and writes it, and an editor page. Text and Office
 packages are shared. A save changes only the edited places in the file that is on the disk. What
-the editor does not understand stays there and goes along with what it belongs to. A formula over
-a table of a workbook means cells, in the calculator of the host and in the page. What they cannot
+the editor does not understand stays there and goes along with what it belongs to. A table or a
+name in a formula means cells, in the calculator of the host and in the page. What they cannot
 work out keeps the result of the file. Formulas follow the new name of a column in the save, and
 the open workbook takes them over from there.
 
@@ -440,6 +452,8 @@ copies that other programs keep. The table of contents loses the words that no p
 more. A page that nobody can read counts as showing nothing, so a scan can lose all of its titles.
 
 The editor loads a bundled page without network access. The page treats document text as data.
+What it may load stands beside it in `content-security-policy.txt`. The apps and the browser host
+send that rule with every file of the page, and without it they do not open the page.
 Agents use the same host task through `kodosi doc`.
 
 ### Shared browser
@@ -475,8 +489,10 @@ Input is played once or not at all. What still waits when someone loses control 
 
 The [session host](../runtime/src/desktop/) matches `kodosi desktop` to the running terminal
 or Dosi process in a private session. `use` resolves a window by app, title or a reference
-bound to the native window and process lifetime. An ambiguous name returns no target. The
-canvas carries a revision, not the window list, tool results or video.
+bound to the native window and process lifetime. An ambiguous name returns no target. Everybody
+who looks at a session hears only that something changed about its window. What changed goes to
+the owner alone: the runtime of each of their devices asks the session's computer and puts the
+answer in the session's entry ([windows.rs](../runtime/src/runtime/sessions/windows.rs)).
 
 The calling agent chooses the destination. `desktop spaces` lists online computers on the
 same account. `windows` and `use` accept `--computer`; without it they use the active target's
@@ -627,7 +643,7 @@ header; change them together. The backend advertises the versions that it suppor
 app asks to be updated and a newer one says that the server needs an upgrade.
 
 A field of a command or of a message from another computer says its limits where it is declared, with [these
-rules](../runtime/src/protocol/check.rs). What several fields owe each other, and a few limits that need
+rules](../runtime/src/check.rs). What several fields owe each other, and a few limits that need
 more than one line, stand in [validate.rs](../runtime/src/protocol/validate.rs). A rule for something that a
 person types, such as a name, refuses in words for that person, and an app shows them as they are instead of
 checking by itself.

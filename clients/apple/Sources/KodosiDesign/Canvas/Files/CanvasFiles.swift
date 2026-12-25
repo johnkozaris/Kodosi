@@ -222,42 +222,6 @@ private extension View {
     }
 #endif
 
-struct RemoveKey: View {
-    @Environment(\.theme) private var theme
-    let size: CGFloat
-    var title = String(localized: "Remove from Canvas", bundle: .module)
-    let identifier: String
-    var onCard = false
-    var inTab = false
-    let action: () -> Void
-    @State private var hovered = false
-
-    var body: some View {
-        Button(action: action) {
-            let face = Image(icon: .close).font(.system(size: size * 0.5, weight: .bold))
-                .foregroundStyle(hovered ? theme.colors.ink : theme.colors.inkMuted)
-                .frame(width: size, height: size)
-                .background(theme.colors.ink.opacity(hovered ? 0.14 : 0.08), in: Circle())
-            if inTab {
-                face.frame(width: 44, height: 44).contentShape(Rectangle())
-            } else if onCard {
-                face.contentShape(Circle())
-            } else {
-                #if os(iOS)
-                    face.touchTarget(Circle(), reach: 6)
-                #else
-                    face.contentShape(Circle().inset(by: min(0, (size - 24) / 2)))
-                #endif
-            }
-        }
-        .buttonStyle(PressScaleStyle(scale: 0.88))
-        .onHover { hovered = $0 }
-        .help(title)
-        .accessibilityLabel(Text(title))
-        .accessibilityIdentifier(identifier)
-    }
-}
-
 public struct CanvasShelf<Actions: View>: View {
     @Environment(\.theme) private var theme
     let session: RuntimeSession
@@ -281,7 +245,7 @@ public struct CanvasShelf<Actions: View>: View {
         SteadyScrollView {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: 96, maximum: 120), spacing: 14)], spacing: 16) {
                 ForEach(Array(files)) { file in
-                    CanvasCard(file: file, content: store.stored(file, in: session.id), news: store.isNew(.item(file), in: session.id),
+                    CanvasCard(file: file, content: store.files.stored(file, in: session.id), news: store.isNew(.item(file), in: session.id),
                                remove: { remove(file) }, action: { pick(file.key) })
                         .fileMenu { actions(file) }
                         .transition(.scale(scale: 0.94).combined(with: .opacity))

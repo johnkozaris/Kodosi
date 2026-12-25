@@ -10,11 +10,12 @@ use serde_json::json;
 use super::{BackendClient, device_identity, host_label, projects};
 use crate::{
     identity::{
+        crypto::{self, decode},
         keys::{DeviceKeys, ProjectKeyPair},
-        pins::{Pins, VerifiedIdentity, decode},
+        pins::{Pins, VerifiedIdentity},
         recovery::{self, RecoveryKey},
     },
-    network::{Error, NetworkEvent, Result, crypto, http::Credentials},
+    network::{Error, NetworkEvent, Result, http::Credentials},
 };
 
 const SAVED_PROJECT_KEY_BYTES: usize = 4096;

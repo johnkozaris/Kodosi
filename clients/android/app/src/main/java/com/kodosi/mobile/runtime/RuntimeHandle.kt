@@ -2,39 +2,61 @@ package com.kodosi.mobile.runtime
 
 import android.content.Context
 import androidx.compose.ui.unit.IntSize
+import com.kodosi.mobile.BuildConfig.KODOSI_FFI_OK
+import com.kodosi.mobile.BuildConfig.KODOSI_FFI_RUNTIME_STOPPED
+import com.kodosi.mobile.BuildConfig.KODOSI_FFI_SESSION_NOT_FOUND
+import com.kodosi.mobile.BuildConfig.KODOSI_FFI_STALE
+import com.kodosi.mobile.BuildConfig.KODOSI_PIPE_NAME_BYTES
+import com.kodosi.mobile.BuildConfig.KODOSI_TALK_HUSH
+import com.kodosi.mobile.BuildConfig.KODOSI_TALK_SENTENCE_END
+import com.kodosi.mobile.BuildConfig.KODOSI_TALK_SOUND
+import com.kodosi.mobile.BuildConfig.KODOSI_VIDEO_FAILED
+import com.kodosi.mobile.BuildConfig.KODOSI_VIDEO_KEY
+import com.kodosi.mobile.BuildConfig.KODOSI_VIDEO_TAKEN
 import com.kodosi.mobile.canvas.video.VideoPatch
 import com.kodosi.mobile.canvas.video.VideoPipes
 import com.kodosi.mobile.dosi.TalkPlayback
-import com.kodosi.mobile.launcher.detail
 import java.nio.ByteBuffer
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 
-interface TerminalLink {
-    val subscriptionId: String
-    val generation: Long
+/** What the runtime says to the app, in its order. */
+sealed interface RuntimeNews {
+    class Event(val event: RuntimeEvent) : RuntimeNews
 
-    fun onData(sequence: Long, bytes: ByteBuffer)
+    class Unreadable(val reason: String) : RuntimeNews
 
-    fun onControl(json: ByteArray)
+    /** A whole frame that came through a pipe. */
+    class Frame(val pipe: String, val bytes: ByteArray) : RuntimeNews
+}
 
-    fun onCheckpoint(nextSequence: Long, rows: Int, cols: Int, console: Boolean, snapshot: ByteBuffer): Int
+/** A view of a terminal, as the runtime talks with it. */
+abstract class TerminalLink {
+    /** The number that the runtime knows it by. */
+    val view: Long = views.incrementAndGet()
 
-    fun onConnectResult(result: Int)
+    abstract fun onData(bytes: ByteBuffer)
 
-    companion object {
-        private val generations = AtomicLong()
+    abstract fun onControl(json: ByteArray)
 
-        fun nextGeneration(): Long = generations.incrementAndGet()
+    abstract fun onCheckpoint(rows: Int, cols: Int, console: Boolean, snapshot: ByteBuffer): Int
+
+    abstract fun onConnectResult(result: Int)
+
+    private companion object {
+        val views = AtomicLong()
     }
 }
 
 interface TerminalRuntime {
     fun connect(sessionId: String, link: TerminalLink): Int
 
-    fun disconnect(sessionId: String, link: TerminalLink)
+    fun disconnect(link: TerminalLink)
 
-    fun input(sessionId: String, incarnationId: String, link: TerminalLink, bytes: ByteArray): Int
+    fun input(link: TerminalLink, bytes: ByteArray): Int
 }
 
 /**
@@ -50,21 +72,35 @@ class RuntimeHandle(private val video: VideoPipes) : TerminalRuntime {
         data class Failed(val message: String?) : Start
     }
 
-    val events = RuntimeEventInbox()
+    private val newsWait = Channel<Unit>(Channel.CONFLATED)
+
+    val news: Flow<RuntimeNews> = flow {
+        val pipe = ByteArray(KODOSI_PIPE_NAME_BYTES - 1)
+        for (some in newsWait) {
+            while (true) {
+                val bytes = NativeRuntime.nextNews(handle, pipe) ?: break
+                emit(if (pipe[0] == 0.toByte()) event(bytes) else RuntimeNews.Frame(pipe.decodeToString(), bytes))
+            }
+        }
+    }
+
+    private fun event(json: ByteArray): RuntimeNews = try {
+        RuntimeNews.Event(RuntimeEvent.parse(json))
+    } catch (failure: IllegalArgumentException) {
+        RuntimeNews.Unreadable(failure.message.orEmpty())
+    }
 
     @Volatile
     private var handle = 0L
 
     @Volatile
     internal var talkSpeaker: TalkPlayback? = null
-    private val links = ConcurrentHashMap<String, TerminalLink>()
+    private val links = ConcurrentHashMap<Long, TerminalLink>()
 
     fun start(context: Context, language: String): Start {
-        if (NativeRuntime.abiVersion() != Ffi.ABI_VERSION || NativeRuntime.protocolVersion() != Ffi.PROTOCOL_VERSION) {
-            return Start.Incompatible
-        }
+        if (!NativeRuntime.matches()) return Start.Incompatible
         KeystoreSecrets.initialize(context)
-        if (NativeRuntime.prepare(context.applicationContext) != Ffi.OK) return Start.Failed(null)
+        if (NativeRuntime.prepare(context.applicationContext) != KODOSI_FFI_OK) return Start.Failed(null)
         NativeRuntime.setLanguage(language)
         val started = NativeRuntime.start(this)
         if (started == 0L) return Start.Failed(NativeRuntime.lastStartFailure())
@@ -78,33 +114,28 @@ class RuntimeHandle(private val video: VideoPipes) : TerminalRuntime {
         talkSpeaker = null
         links.clear()
         if (current != 0L) NativeRuntime.stop(current)
-        events.close()
     }
 
     fun send(json: ByteArray): Int? = handle.takeIf { it != 0L }?.let { NativeRuntime.sendCommand(it, json) }
 
+    fun sendFrame(pipe: String, frame: ByteArray): Int? =
+        handle.takeIf { it != 0L }?.let { NativeRuntime.pipeSend(it, pipe, frame) }
+
     override fun connect(sessionId: String, link: TerminalLink): Int {
-        links[sessionId] = link
-        val current = handle.takeIf { it != 0L } ?: return Ffi.RUNTIME_STOPPED
-        return NativeRuntime.terminalConnect(current, sessionId, link.subscriptionId, link.generation)
+        links[link.view] = link
+        val current = handle.takeIf { it != 0L } ?: return KODOSI_FFI_RUNTIME_STOPPED
+        return NativeRuntime.terminalConnect(current, sessionId, link.view)
     }
 
-    override fun disconnect(sessionId: String, link: TerminalLink) {
-        links.remove(sessionId, link)
+    override fun disconnect(link: TerminalLink) {
+        links.remove(link.view)
         val current = handle.takeIf { it != 0L } ?: return
-        NativeRuntime.terminalDisconnect(current, sessionId, link.subscriptionId, link.generation)
+        NativeRuntime.terminalDisconnect(current, link.view)
     }
 
-    override fun input(sessionId: String, incarnationId: String, link: TerminalLink, bytes: ByteArray): Int {
-        val current = handle.takeIf { it != 0L } ?: return Ffi.RUNTIME_STOPPED
-        return NativeRuntime.terminalInput(
-            current,
-            sessionId,
-            incarnationId,
-            link.subscriptionId,
-            link.generation,
-            bytes
-        )
+    override fun input(link: TerminalLink, bytes: ByteArray): Int {
+        val current = handle.takeIf { it != 0L } ?: return KODOSI_FFI_RUNTIME_STOPPED
+        return NativeRuntime.terminalInput(current, link.view, bytes)
     }
 
     fun watchVideo(pipe: String) = video(pipe, "watch", NativeRuntime::videoWatch)
@@ -116,37 +147,27 @@ class RuntimeHandle(private val video: VideoPipes) : TerminalRuntime {
     private fun video(pipe: String, act: String, call: (Long, String) -> Int) {
         val current = handle.takeIf { it != 0L } ?: return
         val result = call(current, pipe)
-        if (result != Ffi.OK && result != Ffi.SESSION_NOT_FOUND) RuntimeEventFaults.video(act, result)
+        if (result != KODOSI_FFI_OK && result != KODOSI_FFI_SESSION_NOT_FOUND) RuntimeEventFaults.video(act, result)
     }
 
-    private fun link(sessionId: String, subscriptionId: String, generation: Long): TerminalLink? =
-        links[sessionId]?.takeIf { it.subscriptionId == subscriptionId && it.generation == generation }
-
-    fun onEvent(json: ByteArray) = events.push(json)
-
-    fun onTerminalData(sessionId: String, subscriptionId: String, generation: Long, sequence: Long, bytes: ByteBuffer) {
-        link(sessionId, subscriptionId, generation)?.onData(sequence, bytes)
+    fun onEvents() {
+        newsWait.trySend(Unit)
     }
 
-    fun onTerminalControl(sessionId: String, subscriptionId: String, generation: Long, json: ByteArray) {
-        link(sessionId, subscriptionId, generation)?.onControl(json)
+    fun onTerminalData(view: Long, bytes: ByteBuffer) {
+        links[view]?.onData(bytes)
     }
 
-    fun onTerminalConnectResult(sessionId: String, subscriptionId: String, generation: Long, result: Int) {
-        link(sessionId, subscriptionId, generation)?.onConnectResult(result)
+    fun onTerminalControl(view: Long, json: ByteArray) {
+        links[view]?.onControl(json)
     }
 
-    fun onTerminalCheckpoint(
-        sessionId: String,
-        subscriptionId: String,
-        generation: Long,
-        nextSequence: Long,
-        rows: Int,
-        cols: Int,
-        console: Boolean,
-        snapshot: ByteBuffer
-    ): Int = link(sessionId, subscriptionId, generation)?.onCheckpoint(nextSequence, rows, cols, console, snapshot)
-        ?: Ffi.STALE_SUBSCRIPTION
+    fun onTerminalConnectResult(view: Long, result: Int) {
+        links[view]?.onConnectResult(result)
+    }
+
+    fun onTerminalCheckpoint(view: Long, rows: Int, cols: Int, console: Boolean, snapshot: ByteBuffer): Int =
+        links[view]?.onCheckpoint(rows, cols, console, snapshot) ?: KODOSI_FFI_STALE
 
     fun onVideoFrame(
         pipe: String,
@@ -157,8 +178,8 @@ class RuntimeHandle(private val video: VideoPipes) : TerminalRuntime {
         region: FloatArray?,
         bytes: ByteBuffer
     ): Int {
-        val took = video.frame(pipe, codec, IntSize(width, height), kind == Ffi.VIDEO_KEY, region, bytes)
-        return if (took) Ffi.VIDEO_TAKEN else Ffi.VIDEO_FAILED
+        val took = video.frame(pipe, codec, IntSize(width, height), kind == KODOSI_VIDEO_KEY, region, bytes)
+        return if (took) KODOSI_VIDEO_TAKEN else KODOSI_VIDEO_FAILED
     }
 
     fun onVideoMessage(pipe: String, json: ByteArray) = video.message(pipe, json)
@@ -194,9 +215,9 @@ class RuntimeHandle(private val video: VideoPipes) : TerminalRuntime {
     fun onTalkSound(wave: Long, kind: Int, sentence: Long, samples: FloatArray) {
         val speaker = talkSpeaker ?: return
         when (kind) {
-            Ffi.TALK_SOUND -> speaker.sound(wave, sentence, samples)
-            Ffi.TALK_SENTENCE_END -> speaker.ended(wave, sentence)
-            Ffi.TALK_HUSH -> speaker.hush(wave)
+            KODOSI_TALK_SOUND -> speaker.sound(wave, sentence, samples)
+            KODOSI_TALK_SENTENCE_END -> speaker.ended(wave, sentence)
+            KODOSI_TALK_HUSH -> speaker.hush(wave)
         }
     }
 }

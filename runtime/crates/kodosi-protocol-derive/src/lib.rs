@@ -5,7 +5,7 @@ use proc_macro::TokenStream;
 use quote::{format_ident, quote};
 use syn::{Data, DeriveInput, Error, Field, LitStr, Type, parse_macro_input};
 
-/// The run of the session that the person saw. `request_in` names a field that holds it with the request ID.
+/// The run of the session that the person saw.
 const INCARNATION: &str = "expected_runtime_incarnation_id";
 
 /// Fields that many commands have, and the method that gives each of them.
@@ -15,7 +15,7 @@ const SHARED: [(&str, &str); 3] = [
     ("project_id", "project_id"),
 ];
 
-#[proc_macro_derive(Command, attributes(request_in))]
+#[proc_macro_derive(Command)]
 pub fn command(input: TokenStream) -> TokenStream {
     accessors(parse_macro_input!(input), true).unwrap_or_else(compile_error)
 }
@@ -50,7 +50,6 @@ fn accessors(input: DeriveInput, command: bool) -> syn::Result<TokenStream> {
     for variant in data.variants {
         let id = variant.ident;
         let mut tag = None;
-        let mut nested = None;
         for attr in variant.attrs {
             if attr.path().is_ident("serde") {
                 attr.parse_nested_meta(|meta| {
@@ -60,8 +59,6 @@ fn accessors(input: DeriveInput, command: bool) -> syn::Result<TokenStream> {
                     tag = Some(meta.value()?.parse::<LitStr>()?);
                     Ok(())
                 })?;
-            } else if attr.path().is_ident("request_in") {
-                nested = Some(attr.parse_args::<syn::Ident>()?);
             }
         }
         let tag = tag.ok_or_else(|| Error::new_spanned(&id, "missing Serde name"))?;
@@ -80,22 +77,13 @@ fn accessors(input: DeriveInput, command: bool) -> syn::Result<TokenStream> {
                     quote!(Some(#name))
                 };
                 arms.push(quote!(Self::#id {#name, ..} => #value,));
-            } else if let Some(field) = nested.as_ref().filter(|_| known == INCARNATION) {
-                let name = format_ident!("{known}");
-                arms.push(quote!(Self::#id {#field, ..} => Some(& #field.#name),));
             }
         }
-        requests.push(match (command, direct, nested) {
-            (true, true, None) => quote!(Self::#id {request_id, ..} => request_id,),
-            (true, false, Some(field)) => quote!(Self::#id {#field, ..} => & #field.request_id,),
-            (false, true, None) => quote!(Self::#id {request_id, ..} => Some(request_id),),
-            (false, false, None) => quote!(Self::#id { .. } => None,),
-            _ => {
-                return Err(Error::new_spanned(
-                    id,
-                    "a command needs exactly one request ID",
-                ));
-            }
+        requests.push(match (command, direct) {
+            (true, true) => quote!(Self::#id {request_id, ..} => request_id,),
+            (false, true) => quote!(Self::#id {request_id, ..} => Some(request_id),),
+            (false, false) => quote!(Self::#id { .. } => None,),
+            (true, false) => return Err(Error::new_spanned(id, "a command needs a request ID")),
         });
     }
     let (method, result) = if command {

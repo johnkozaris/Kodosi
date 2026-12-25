@@ -17,8 +17,11 @@ use super::{
 };
 use crate::{
     Error, Result,
-    projects::{Action, Issue, Snapshot, TaskChange},
-    protocol::{GitHubState, RepositoryList, refers_to, short_id},
+    ids::{refers_to, short_id},
+    projects::{
+        Action, Issue, Snapshot, TaskChange,
+        providers::{GitHubState, RepositoryList},
+    },
 };
 
 #[derive(clap::Args)]
@@ -463,7 +466,7 @@ async fn tasks(cli: &mut Cli, project: &str, action: TaskAction) -> Result<()> {
     };
     let tasks = snapshot.tasks.iter();
     let tasks = tasks.map(|task| (task.id.as_str(), task.title.as_str()));
-    let matching = crate::protocol::referred(&reference, tasks);
+    let matching = crate::ids::referred(&reference, tasks);
     let task = only(&matching, "task", &reference, "kodosi project task list")?;
     let action = Action::UpdateTask {
         task_id: task.to_owned(),
@@ -575,7 +578,7 @@ fn message_id(snapshot: &Snapshot, reference: &str) -> Result<String> {
     }
     let messages = snapshot.messages.iter();
     let messages = messages.map(|message| (message.id.as_str(), ""));
-    let matching = crate::protocol::referred(reference, messages);
+    let matching = crate::ids::referred(reference, messages);
     only(&matching, "message", reference, "kodosi project read").map(str::to_owned)
 }
 

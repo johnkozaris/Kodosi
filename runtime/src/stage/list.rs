@@ -67,12 +67,12 @@ impl Stage {
         self.follow_pins(&list);
         self.showing = ids(sessions, |session| session.shows_canvas);
         self.hidden = ids(sessions, |session| session.hidden);
+        self.local = ids(sessions, |session| session.local);
         self.canvases_left_open.retain(|id| list.get(id).is_some());
         self.closing.retain(|id| list.get(id).is_some());
         let mut arrived = self.bring_back(&list);
-        let restored = self.restore(&list);
-        self.select_after(!restored.is_empty());
-        arrived.extend(restored);
+        arrived.extend(self.restore(&list));
+        self.select_after();
         if !arrived.is_empty() {
             effects.push(Effect::Arrived { ids: arrived });
         }
@@ -190,16 +190,20 @@ impl Stage {
         });
         let extra = self.departures.len().saturating_sub(MOST_DEPARTURES);
         self.departures.drain(..extra);
-        let selected = self.selected.take_if(|selected| selected == id);
-        let canvas_open = self.canvas.as_deref() == Some(id);
-        self.dismiss(id);
-        if let Some(id) = selected {
-            self.waiting_selected
-                .get_or_insert(Selection { id, canvas_open });
+        // One of this computer has ended. One of another computer may only start again there.
+        if !self.local.contains(id)
+            && let Some(selected) = self.selected.take_if(|selected| selected == id)
+        {
+            self.waiting_selected = Some(Selection {
+                canvas_open: self.canvas.as_deref() == Some(id),
+                id: selected,
+            });
         }
+        self.dismiss(id);
     }
 
-    fn select_after(&mut self, restored: bool) {
+    /// The session that stood in front stands there again as soon as it is there.
+    fn select_after(&mut self) {
         if let Some(target) = self.waiting_selected.take() {
             if self.on_stage(&target.id) {
                 if target.canvas_open {
@@ -213,8 +217,9 @@ impl Stage {
                 self.waiting_selected = Some(target);
             }
         }
-        if self.selected.is_none() && restored {
-            self.select(self.staged.first().cloned());
+        if self.selected.is_none() && self.waiting_selected.is_none() {
+            let shown = self.focused.as_ref().or(self.staged.first());
+            self.select(shown.cloned());
         }
         if self.single() && self.focused.is_none() {
             self.stand_one_alone();
@@ -245,9 +250,7 @@ impl Stage {
         let mut selected = self.canvas.as_ref().or(self.selected.as_ref());
         let mut canvas_open = self.canvas.is_some();
         if let Some(target) = &self.waiting_selected {
-            if target.canvas_open
-                && let Some(departure) = self.departures.iter().find(|d| d.id == target.id)
-            {
+            if let Some(departure) = self.departures.iter().find(|d| d.id == target.id) {
                 sessions.insert(departure.place.min(sessions.len()), target.id.clone());
             }
             if sessions.contains(&target.id) {

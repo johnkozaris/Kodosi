@@ -61,20 +61,3 @@ pub struct Meeting {
     pub source: String,
     pub file: String,
 }
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub enum ListenSide {
-    You,
-    Others,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ListenWord {
-    pub text: String,
-    pub start: u32,
-    pub end: u32,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub speaker: Option<u8>,
-}

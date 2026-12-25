@@ -77,7 +77,7 @@ fun FriendScreen(model: AppModel, id: String, back: () -> Unit, terminal: (Strin
                     KodosiTextButton(stringResource(R.string.verify_identity)) { verifying = true }
                 }
             }
-            if (person.changed && !person.inviteNeeded) {
+            if (person.identityChanged && !person.inviteNeeded) {
                 item {
                     KodosiTextButton(stringResource(R.string.trust_identity), enabled = !trusting) {
                         trusting = true
@@ -157,7 +157,7 @@ fun FriendCard(person: Person, shared: List<RuntimeSession>, open: (() -> Unit)?
                 }
                 if (open != null) RowArrow(Modifier.padding(top = 4.dp))
             }
-            if (person.changed) {
+            if (person.identityChanged) {
                 val advice =
                     if (person.inviteNeeded) R.string.identity_changed_invite else R.string.identity_changed_trust
                 Text(stringResource(advice), style = KodosiType.footnote, color = colors.caution)

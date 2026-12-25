@@ -7,8 +7,24 @@ use document::Refused;
 use super::check::{no_sheet, not_there, sheet_with_cells, within};
 use crate::{
     formula::{MOST_COLUMNS, MOST_ROWS, Shift, shift_formula},
-    model::{Model, Sheet},
+    model::{DefinedName, Model, Move, Sheet},
+    table::Table,
 };
+
+/// How many moves of lines can be taken back.
+const MOST_MOVES: usize = 32;
+
+impl Move {
+    /// What is left of the names and tables after it, in a sheet of this name.
+    fn after(&self, name: &str) -> (Vec<DefinedName>, Vec<Table>) {
+        let (mut names, mut tables) = (self.names.clone(), self.tables.clone());
+        for defined in &mut names {
+            defined.text = shift_formula(&defined.text, false, name, self.shift);
+        }
+        tables.retain_mut(|table| table.sheet != self.sheet || table.follow(self.shift));
+        (names, tables)
+    }
+}
 
 /// Whether something that a sheet holds would fall off its end.
 fn would_overflow(sheet: &Sheet, shift: Shift) -> bool {
@@ -23,7 +39,9 @@ fn would_overflow(sheet: &Sheet, shift: Shift) -> bool {
             .any(|&[_, _, bottom, right]| falls(bottom, right))
 }
 
-pub(super) fn move_lines(model: &mut Model, id: &str, shift: Shift) -> Result<(), Refused> {
+/// Says whether names or tables are again what they were before the last move, because this one takes it back.
+/// Lines that go cut what ends there, and lines that come do not make it longer.
+pub(super) fn move_lines(model: &mut Model, id: &str, shift: Shift) -> Result<bool, Refused> {
     let limit = if shift.rows { MOST_ROWS } else { MOST_COLUMNS };
     if shift.count == 0 || shift.at.saturating_add(shift.count.unsigned_abs()) > limit {
         return Err(not_there());
@@ -36,12 +54,27 @@ pub(super) fn move_lines(model: &mut Model, id: &str, shift: Shift) -> Result<()
     within([frozen.top.saturating_add(frozen.rows)], true)?;
     within([frozen.left.saturating_add(frozen.columns)], false)?;
     let name = target.name.clone();
-    model
-        .tables
-        .retain_mut(|table| table.sheet != id || table.follow(shift));
-    for defined in &mut model.names {
-        defined.text = shift_formula(&defined.text, false, &name, shift);
+    let now = Move {
+        sheet: id.to_owned(),
+        shift,
+        names: std::mem::take(&mut model.names),
+        tables: std::mem::take(&mut model.tables),
+    };
+    let after = now.after(&name);
+    let last = model.moves.pop_if(|last| {
+        let (names, tables) = last.after(&name);
+        let is_back = last.sheet == id && last.shift == shift.back();
+        is_back && names == now.names && tables == now.tables
+    });
+    let before = last.map(|last| (last.names, last.tables));
+    let is_restored = before.as_ref().is_some_and(|before| *before != after);
+    if before.is_none() {
+        if model.moves.len() == MOST_MOVES {
+            model.moves.remove(0);
+        }
+        model.moves.push(now);
     }
+    (model.names, model.tables) = before.unwrap_or(after);
     for sheet in &mut model.sheets {
         let own = sheet.id == id;
         for cell in sheet.cells.values_mut() {
@@ -90,7 +123,7 @@ pub(super) fn move_lines(model: &mut Model, id: &str, shift: Shift) -> Result<()
         *ranges = shift.ranges(ranges);
     }
     sheet.links.retain(|(ranges, _)| !ranges.is_empty());
-    Ok(())
+    Ok(is_restored)
 }
 
 fn moved_keys<Value: Clone>(lines: &BTreeMap<u32, Value>, shift: Shift) -> BTreeMap<u32, Value> {

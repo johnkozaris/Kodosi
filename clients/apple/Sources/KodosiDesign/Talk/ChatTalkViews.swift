@@ -153,7 +153,7 @@ private struct ChatTalkBubble: View {
                     SteadyScrollView { spoken }.defaultScrollAnchor(.bottom).scrollIndicators(.hidden)
                 }
             }
-            .projectBubble()
+            .bubble()
             .contentShape(Rectangle())
             .onTapGesture(perform: edit)
         }

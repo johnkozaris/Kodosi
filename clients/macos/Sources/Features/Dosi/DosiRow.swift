@@ -74,7 +74,7 @@ struct LookingDosiFace: View {
     @Environment(\.sidebarPointer) private var pointer
     let mood: DosiFace.Mood
     var size: CGFloat = 20
-    var follows = true
+    let follows: Bool
     var reacts = 0
     @State private var center: CGPoint?
 

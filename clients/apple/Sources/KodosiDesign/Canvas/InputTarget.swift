@@ -59,8 +59,8 @@ extension InputTarget {
     func type(_ text: String) {
         for character in text {
             if let key = ViewerKeys.key(character: character) {
-                send(.key(.keyDown, key: key.named ?? String(character), code: key.code, text: String(character), keyCode: key.windows))
-                send(.key(.keyUp, key: key.named ?? String(character), code: key.code, keyCode: key.windows))
+                send(.key(.keyDown, key: key.named ?? String(character), code: key.code, text: String(character)))
+                send(.key(.keyUp, key: key.named ?? String(character), code: key.code))
             } else {
                 send(.text(String(character)))
             }
@@ -90,26 +90,5 @@ extension ViewerInput.Modifiers {
 
     init(_ flags: Flags) {
         self = Self(Self.names.compactMap { flags.contains($0) ? $1 : nil })
-    }
-}
-
-@MainActor
-public enum Pasteboard {
-    static func text() -> String? {
-        #if os(macOS)
-            let text = NSPasteboard.general.string(forType: .string)
-        #else
-            let text = UIPasteboard.general.string
-        #endif
-        return text?.isEmpty == false ? text : nil
-    }
-
-    public static func copy(_ words: String) {
-        #if os(macOS)
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(words, forType: .string)
-        #else
-            UIPasteboard.general.string = words
-        #endif
     }
 }

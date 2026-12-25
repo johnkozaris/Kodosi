@@ -27,8 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
-import com.kodosi.mobile.launcher.label
-import com.kodosi.mobile.machines.computerSymbol
+import com.kodosi.mobile.account.ComputerPower
 import com.kodosi.mobile.terminal.TerminalView
 import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AgentMark
@@ -48,6 +47,7 @@ import com.kodosi.mobile.ui.SegmentOption
 import com.kodosi.mobile.ui.SegmentedPill
 import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.StatusSign
+import com.kodosi.mobile.ui.computerSymbol
 import com.kodosi.mobile.ui.fade
 
 @Composable
@@ -90,7 +90,7 @@ internal fun SessionActions(
                 enabled = session.canControl && view.canPaste,
                 choose = view::pasteClipboard
             )
-            Item(stringResource(R.string.select_text), choose = view::selectAll)
+            Item(stringResource(R.string.select_text), choose = view.selection::all)
         }
     }
 }
@@ -104,7 +104,12 @@ private sealed interface HeaderLine {
     data class Notice(val words: String) : HeaderLine
 
     /** A session on its computer, and there in a folder or on a machine that its shell reached from there. */
-    data class Place(val host: String, val system: String?, val symbol: AppSymbol, val name: String?) : HeaderLine
+    data class Place(
+        val host: String,
+        val system: ComputerPower.System?,
+        val symbol: AppSymbol,
+        val name: String?
+    ) : HeaderLine
 }
 
 private val ShellContext.Place.symbol: AppSymbol
@@ -117,7 +122,7 @@ internal fun SessionHeader(
     back: () -> Unit,
     rename: () -> Unit,
     showChanges: () -> Unit,
-    system: String?
+    system: ComputerPower.System?
 ) {
     val colors = KodosiTheme.colors
     Row(

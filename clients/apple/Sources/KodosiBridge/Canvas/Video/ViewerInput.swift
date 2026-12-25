@@ -33,7 +33,7 @@ public enum ViewerInput: Equatable, Sendable {
 
     case mouse(MouseEvent, x: Double, y: Double, button: MouseButton = .none, clicks: Int = 0, deltaX: Double = 0, deltaY: Double = 0,
                modifiers: Modifiers = [])
-    case key(KeyEvent, key: String, code: String, text: String? = nil, keyCode: Int = 0, modifiers: Modifiers = [])
+    case key(KeyEvent, key: String, code: String, text: String? = nil, modifiers: Modifiers = [])
     case text(String)
 
     var isMotion: Bool {
@@ -43,7 +43,7 @@ public enum ViewerInput: Equatable, Sendable {
 
     var isRelease: Bool {
         switch self {
-        case .mouse(.mouseReleased, _, _, _, _, _, _, _), .key(.keyUp, _, _, _, _, _): true
+        case .mouse(.mouseReleased, _, _, _, _, _, _, _), .key(.keyUp, _, _, _, _): true
         default: false
         }
     }
@@ -62,10 +62,10 @@ public enum ViewerInput: Equatable, Sendable {
                 "kind": "mouse", "action": .string(event.rawValue), "x": .double(x), "y": .double(y), "button": .string(button.rawValue),
                 "clicks": .int(Int64(clicks)), "deltaX": .double(deltaX), "deltaY": .double(deltaY), "modifiers": modifiers.json,
             ]
-        case let .key(event, key, code, text, keyCode, modifiers):
+        case let .key(event, key, code, text, modifiers):
             [
                 "kind": "key", "action": .string(event.rawValue), "key": .string(key), "code": .string(code),
-                "text": text.map(JSONValue.string), "keyCode": .int(Int64(keyCode)), "modifiers": modifiers.json,
+                "text": text.map(JSONValue.string), "modifiers": modifiers.json,
             ]
         case let .text(text): ["kind": "text", "text": .string(text)]
         }

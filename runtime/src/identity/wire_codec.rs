@@ -2,7 +2,8 @@
 
 use aws_lc_rs::signature::PqdsaKeyPair;
 
-use crate::network::{Result, crypto, invalid};
+use super::crypto;
+use crate::error::network::{Result, invalid};
 
 pub(super) const MAX_FIELD_LEN: u32 = 65_536;
 pub(crate) const USER_ID_LEN: usize = 36;

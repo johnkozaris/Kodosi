@@ -95,7 +95,7 @@ async fn a_saved_sign_in_that_the_server_refuses_is_renewed_and_never_blocks_a_n
         json!({"access_token":"new","refresh_token":"next","expires_in":600,"token_type":"Bearer"});
     let refused = || (401, json!({}));
     let (_root, network) = client(address);
-    let saved = json!({"access_token":"old","refresh_token":"refresh","expires_at":identity::now_ms() + 600_000});
+    let saved = json!({"access_token":"old","refresh_token":"refresh","expires_at":crate::clock::now_ms() + 600_000});
     network
         .inner
         .secrets
@@ -570,8 +570,8 @@ async fn a_device_refuses_a_friend_list_that_does_not_continue_its_own_or_that_a
 #[tokio::test]
 async fn an_app_below_the_server_range_asks_once_for_an_update() {
     let mut newer = crate::network::http::current_versions();
-    newer["apiContractVersion"] = json!(crate::protocol::BACKEND_API_VERSION + 1);
-    newer["oldestApiContractVersion"] = json!(crate::protocol::BACKEND_API_VERSION + 1);
+    newer["apiContractVersion"] = json!(crate::limits::BACKEND_API_VERSION + 1);
+    newer["oldestApiContractVersion"] = json!(crate::limits::BACKEND_API_VERSION + 1);
     let address = serve(move |_| (200, newer.clone())).await;
     let (_root, network, _user) = signed_in_at(&address).await;
     let mut events = network.events();

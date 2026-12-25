@@ -20,16 +20,6 @@ bool Refusal::quiet() const
     return cause == "declined"_L1 || cause == "refresh"_L1 || cause == "ended"_L1;
 }
 
-bool Refusal::unknown() const
-{
-    return cause == "timedOut"_L1 || renewed();
-}
-
-bool Refusal::renewed() const
-{
-    return cause == "lost"_L1 || cause == "ended"_L1;
-}
-
 QString CommandSink::newId()
 {
     return QUuid::createUuidV7().toString(QUuid::WithoutBraces);

@@ -10,7 +10,10 @@ use std::{
 };
 
 use bytes::Bytes;
-use futures_util::StreamExt as _;
+use futures_util::{
+    StreamExt as _,
+    stream::{FuturesOrdered, FuturesUnordered},
+};
 use kodosi_os::ipc::Stream;
 use serde_json::Value;
 use tokio::{
@@ -23,17 +26,19 @@ use uuid::Uuid;
 
 use super::{
     ClientRequest, FromHost, HELLO_TIMEOUT, Hello, HostDescription, LOCK_RETRY, LOCK_WAIT,
-    MAX_CONNECTIONS, TerminalWelcome, VERSION, Welcome, desktop,
+    MAX_CONNECTIONS, VERSION, Welcome, desktop,
     framing::{
-        CONTROL, Control, FrameReader, INPUT, REFRESH, RESIZE, control_frame, input_ack_frame,
-        read_frame, read_json, read_took, write_checkpoint, write_data, write_frame, write_json,
-        write_shown,
+        CONTROL, Control, FrameReader, INPUT, PIPE_FRAME_MAX, REFRESH, RESIZE, Said, control_frame,
+        input_ack_frame, read_frame, read_json, read_said, read_took, write_checkpoint, write_data,
+        write_frame, write_json, write_pipe, write_shown,
     },
-    local_sessions, namespace,
+    local_sessions,
 };
 use crate::{
-    CommandEnvelope, Error, Event, EventBody, Result, RuntimeHandle, protocol::ClientKind,
-    terminal, text::Text,
+    Command, CommandEnvelope, Direct, Error, Event, EventBody, Result, RuntimeHandle, config,
+    protocol::ClientKind,
+    terminal::{ControlFrame, Frame, Subscription},
+    text::Text,
 };
 
 const ACCEPT_AGAIN: Duration = Duration::from_millis(100);
@@ -109,15 +114,15 @@ impl Door {
     }
 }
 
-pub(super) fn root_identity(root: &Path) -> String {
-    crate::hex::sha256_hex(root.as_os_str().as_encoded_bytes())
-}
 pub(super) fn endpoint(root: &Path) -> Result<kodosi_os::ipc::Endpoint> {
     role_endpoint(root, "host")
 }
 
 pub(super) fn role_endpoint(root: &Path, role: &str) -> Result<kodosi_os::ipc::Endpoint> {
-    Ok(kodosi_os::ipc::Endpoint::new(&namespace(root), role)?)
+    Ok(kodosi_os::ipc::Endpoint::new(
+        &config::namespace(root),
+        role,
+    )?)
 }
 
 pub(super) fn lock_root(root: &Path) -> Result<File> {
@@ -152,7 +157,7 @@ pub async fn lock_data_root(root: &Path) -> Result<HostLock> {
         match lock_root(&root) {
             Ok(file) => return Ok(HostLock { _file: file, root }),
             Err(Error::HostBusy(message)) => {
-                let live = matches!(kodosi_os::ipc::connect(&socket).await, Ok(_));
+                let live = kodosi_os::ipc::connect(&socket).await.is_ok();
                 if live || tokio::time::Instant::now() >= deadline {
                     return Err(Error::HostBusy(message));
                 }
@@ -173,7 +178,7 @@ pub async fn serve(
     let mut door = Door::open(&root, "host", MAX_CONNECTIONS).await?;
     let clients = Arc::new(clients);
     Ok(LocalServer::start(|stop| async move {
-        let identity = root_identity(&root);
+        let identity = config::root_identity(&root);
         let mut connections = JoinSet::new();
         loop {
             let (stream, place) = tokio::select! {
@@ -262,9 +267,6 @@ async fn serve_connection(
     };
     let welcome = Welcome {
         version: VERSION,
-        terminal: Some(TerminalWelcome {
-            incarnation_id: subscription.incarnation_id,
-        }),
         ..Welcome::default()
     };
     write_json(&mut stream, &welcome).await?;
@@ -342,7 +344,7 @@ async fn serve_commands(
     };
     write_json(&mut stream, &welcome).await?;
     let (reader, writer) = tokio::io::split(stream);
-    let mut reader = FrameReader::up_to(crate::protocol::MAX_COMMAND_BYTES, reader);
+    let mut reader = FrameReader::up_to(PIPE_FRAME_MAX, reader);
     let mut client = Hearer {
         writer,
         account: snapshot.last().map(account_of).unwrap_or_default(),
@@ -350,45 +352,52 @@ async fn serve_commands(
     loop {
         tokio::select! {
             biased;
-            ()=cancel.cancelled()=>return Ok(()),
-            request=read_json::<_,ClientRequest>(&mut reader)=>{
-                match request? {
-                    ClientRequest::Command{mut command}=>{
-                        let request=command.command.request_id().to_owned();
-                        let operation=command.command.operation();
-                        if let crate::Command::CanvasDesktop { caller: peer, .. } = &mut command.command {
-                            *peer = caller;
-                        }
-                        if let Err(error)=runtime.send(*command).await && crate::protocol::answers(operation) {
-                            client.refuse(&request,operation,&error).await?;
-                        }
+            () = cancel.cancelled() => return Ok(()),
+            said = read_said(&mut reader, crate::limits::MAX_COMMAND_BYTES) => match said? {
+                Said::Frame(pipe, frame) => runtime.send_frame(pipe, frame).await,
+                Said::Json(ClientRequest::Command { mut command }) => {
+                    let request = command.command.request_id().to_owned();
+                    let operation = command.command.operation();
+                    if let Command::CanvasDesktop { caller: peer, .. } = &mut command.command {
+                        *peer = caller;
                     }
-                    ClientRequest::Stop{force,update}=>{
-                        if stop(&mut client.writer,&runtime,force,update).await? {
-                            return Ok(());
-                        }
+                    if let Err(error) = runtime.send(*command).await
+                        && crate::protocol::answers(operation)
+                    {
+                        client.refuse(&request, operation, &error).await?;
                     }
                 }
-            }
-            event=events.recv()=>match event {
-                Ok(event) if event.reaches(runtime.client())=>client.hear(&event).await?,
-                Ok(_)=>{}
-                Err(broadcast::error::RecvError::Lagged(skipped))=>{
+                Said::Json(ClientRequest::Stop { force, update }) => {
+                    if stop(&mut client.writer, &runtime, force, update).await? {
+                        return Ok(());
+                    }
+                }
+            },
+            event = events.recv() => match event {
+                Ok(event) if event.reaches(runtime.client()) => client.hear(&event).await?,
+                Ok(_) => {}
+                Err(broadcast::error::RecvError::Lagged(skipped)) => {
                     tracing::warn!(skipped, "a client fell behind the host's events, so it starts again from a snapshot");
-                    write_json(&mut client.writer,&FromHost::<()>::Resync).await?;
+                    write_json(&mut client.writer, &FromHost::<()>::Resync).await?;
                     let (snapshot, receiver) = runtime.observe().await?;
                     events = receiver;
-                    for event in snapshot { client.hear(&event).await?; }
+                    for event in snapshot {
+                        client.hear(&event).await?;
+                    }
                 }
-                Err(broadcast::error::RecvError::Closed)=>return Ok(()),
+                Err(broadcast::error::RecvError::Closed) => return Ok(()),
             },
-            event=direct.recv()=>match event {
-                Some(event)=>client.hear(&event).await?,
-                None=>return Ok(()),
+            direct = direct.recv() => match direct {
+                Some(Direct::Event(event)) => client.hear(&event).await?,
+                Some(Direct::Frame(pipe, frame)) => {
+                    write_pipe(&mut client.writer, pipe, &frame).await?;
+                }
+                None => return Ok(()),
             },
         }
     }
 }
+
 async fn serve_video(
     mut stream: Stream,
     runtime: &RuntimeHandle,
@@ -427,13 +436,11 @@ async fn serve_video(
     }
 }
 
-type Pending<T> = futures_util::stream::FuturesOrdered<futures_util::future::BoxFuture<'static, T>>;
-
 async fn serve_terminal(
     stream: Stream,
     runtime: RuntimeHandle,
     session: Uuid,
-    mut subscription: terminal::Subscription,
+    mut subscription: Subscription,
     cancel: CancellationToken,
 ) -> Result<()> {
     const PENDING: usize = 32;
@@ -448,61 +455,59 @@ async fn serve_terminal(
     let incarnation = subscription.incarnation_id;
     let connection = subscription.connection_id;
     // An input that waits for its session does not hold up the answers to the ones after it.
-    let mut admissions = futures_util::stream::FuturesUnordered::new();
-    let mut controls = Pending::<Result<Option<Value>>>::new();
+    let mut inputs = FuturesUnordered::new();
+    let mut controls = FuturesOrdered::new();
     loop {
         tokio::select! {
             biased;
-            ()=cancel.cancelled()=>return Ok(()),
-            result=admissions.next(),if !admissions.is_empty()=>{
-                if let Some(result)=result {
-                    write_frame(&mut writer,&input_ack_frame(&result)?).await?;
+            () = cancel.cancelled() => return Ok(()),
+            Some(taken) = inputs.next() => {
+                write_frame(&mut writer, &input_ack_frame(&taken)?).await?;
+            }
+            Some(answer) = controls.next() => {
+                let answer: Result<Option<Value>> = answer;
+                if let Some(answer) = answer? {
+                    write_frame(&mut writer, &control_frame(&answer)?).await?;
                 }
             }
-            answer=controls.next(),if !controls.is_empty()=>{
-                if let Some(answer)=answer.transpose()?.flatten() {
-                    write_frame(&mut writer,&control_frame(&answer)?).await?;
-                }
-            }
-            frame=read_frame(&mut reader),if admissions.len()<PENDING && controls.len()<PENDING=>{
-                let bytes=frame?;
-                match bytes.first() {
-                    Some(&INPUT)=>{
-                        let handle=runtime.clone();
-                        let input=Bytes::from(bytes).slice(1..);
-                        admissions.push(async move {handle.write_input(session,incarnation,connection,input).await});
+            frame = read_frame(&mut reader), if inputs.len() < PENDING && controls.len() < PENDING => {
+                let bytes = Bytes::from(frame?);
+                let handle = runtime.clone();
+                match *bytes {
+                    [INPUT, ..] => inputs.push(async move {
+                        handle.write_input(session, incarnation, connection, bytes.slice(1..)).await
+                    }),
+                    [CONTROL, ref command @ ..] => {
+                        let command: CommandEnvelope = serde_json::from_slice(command)?;
+                        controls.push_back(async move { handle.terminal_control(command, connection).await });
                     }
-                    Some(&CONTROL)=>{
-                        let command:CommandEnvelope=serde_json::from_slice(&bytes[1..])?;
-                        let handle=runtime.clone();
-                        controls.push_back(Box::pin(async move {handle.terminal_control(command,connection).await}));
-                    }
-                    Some(&REFRESH) if bytes.len()==1=>subscription.start_over(),
-                    Some(&RESIZE) if bytes.len()==5=>{
-                        let cols=u16::from_be_bytes([bytes[1],bytes[2]]);let rows=u16::from_be_bytes([bytes[3],bytes[4]]);
-                        if let Err(error)=runtime.resize(session,incarnation,connection,cols,rows).await {
-                            tracing::warn!(%session,%error,"terminal view resize was not applied");
+                    [REFRESH] => subscription.start_over(),
+                    [RESIZE, c1, c2, r1, r2] => {
+                        let (cols, rows) = (u16::from_be_bytes([c1, c2]), u16::from_be_bytes([r1, r2]));
+                        if let Err(error) = runtime.resize(session, incarnation, connection, cols, rows).await {
+                            tracing::warn!(%session, %error, "terminal view resize was not applied");
                         }
                     }
-                    _=>return Err(Error::Invalid("unsupported terminal input frame".into())),
+                    _ => return Err(Error::Invalid("unsupported terminal input frame".into())),
                 }
             }
-            frame=subscription.recv()=>match frame? {
-                Some(terminal::Frame::Data(frame))=>{
-                    write_data(&mut writer, frame.sequence, &frame.bytes).await?;
+            frame = subscription.recv() => match frame? {
+                Some(Frame::Data(output)) => {
+                    write_data(&mut writer, output.sequence, &output.bytes).await?;
                 }
-                Some(terminal::Frame::Control(terminal::ControlFrame::Resize(resize)))=>{
-                    write_frame(&mut writer,&control_frame(&Control::Resize(resize))?).await?;
+                Some(Frame::Control(ControlFrame::Resize(size))) => {
+                    write_frame(&mut writer, &control_frame(&Control::Resize(size))?).await?;
                 }
-                Some(terminal::Frame::Control(terminal::ControlFrame::Snapshot{checkpoint,next_sequence}))=>{
+                Some(Frame::Control(ControlFrame::Snapshot { checkpoint, next_sequence })) => {
                     write_checkpoint(&mut writer, &checkpoint, next_sequence).await?;
                 }
-                Some(terminal::Frame::Control(terminal::ControlFrame::Closed{reason,final_sequence}))=>{
-                    write_frame(&mut writer,&control_frame(&Control::Closed{reason,final_sequence})?).await?;
+                Some(Frame::Control(ControlFrame::Closed { reason, final_sequence })) => {
+                    let closed = Control::Closed { reason, final_sequence };
+                    write_frame(&mut writer, &control_frame(&closed)?).await?;
                     return Ok(());
                 }
-                None=>return Ok(()),
-            }
+                None => return Ok(()),
+            },
         }
     }
 }

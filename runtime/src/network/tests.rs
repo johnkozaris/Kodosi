@@ -43,6 +43,7 @@ fn the_server_hears_the_agent_and_its_state_but_not_its_text() {
             root: true,
         }),
         canvas: None,
+        window_changes: Some(3),
         screen_available: true,
         face: None,
         helpers: 0,

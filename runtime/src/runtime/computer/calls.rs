@@ -63,7 +63,7 @@ impl Desk {
 
     async fn call_command(&self, request: Value, own: &str) -> Result<EventBody> {
         let command: Command = serde_json::from_value(request)
-            .map_err(|_| Error::Text(crate::protocol::other_version()))?;
+            .map_err(|_| Error::Text(crate::error::other_version()))?;
         command.validate()?;
         if !command.runs_on_other_computers() {
             return Err(Error::Refused(text!(

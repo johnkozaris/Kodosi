@@ -33,7 +33,7 @@ struct AgentTurnPart<Content: View>: View {
 
 struct ChatRowView: View, Equatable {
     @Environment(\.theme) private var theme
-    @Environment(\.chatFindTarget) private var findTarget
+    @Environment(\.findTarget) private var findTarget
     @Environment(\.chatDraft) private var chat
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
     let row: ChatRow
@@ -71,7 +71,7 @@ struct ChatRowView: View, Equatable {
             } else if let handoff = said.handoff {
                 HStack(spacing: 0) {
                     Spacer(minLength: 56)
-                    ChatHandOffLine(handoff: handoff).projectBubble()
+                    ChatHandOffLine(handoff: handoff).bubble()
                 }
                 .padding(.top, 18)
             } else {

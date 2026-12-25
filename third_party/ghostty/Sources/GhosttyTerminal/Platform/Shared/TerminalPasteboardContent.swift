@@ -25,6 +25,13 @@ enum TerminalPasteboardContent {
         return UTType(mimeType: mime)?.identifier ?? mime
     }
 
+    #if os(macOS)
+    /// The person's own. A test takes another one.
+    nonisolated(unsafe) static var shared = NSPasteboard.general
+    #elseif os(iOS)
+    nonisolated(unsafe) static var shared = UIPasteboard.general
+    #endif
+
     static let pictureTypes: [UTType] = [.png, .jpeg, .gif, .webP, .tiff, .heic]
 
     static func text(string: String?, urls: [URL]) -> String? {
@@ -37,7 +44,7 @@ enum TerminalPasteboardContent {
     }
 
     #if os(macOS)
-    static func plainText(from pasteboard: NSPasteboard = .general) -> String? {
+    static func plainText(from pasteboard: NSPasteboard = shared) -> String? {
         pasteboard.string(forType: .string)
     }
 
@@ -50,7 +57,7 @@ enum TerminalPasteboardContent {
         return text.isEmpty ? nil : text
     }
 
-    static func paste(from pasteboard: NSPasteboard = .general) -> Paste? {
+    static func paste(from pasteboard: NSPasteboard = shared) -> Paste? {
         if !files(from: pasteboard).isEmpty {
             return .files
         }
@@ -61,17 +68,17 @@ enum TerminalPasteboardContent {
         return picture(from: pasteboard).map(Paste.picture)
     }
 
-    static func files(from pasteboard: NSPasteboard = .general) -> TerminalFiles {
+    static func files(from pasteboard: NSPasteboard = shared) -> TerminalFiles {
         (pasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
     }
 
-    static func picture(from pasteboard: NSPasteboard = .general) -> Data? {
+    static func picture(from pasteboard: NSPasteboard = shared) -> Data? {
         pictureTypes.lazy
             .compactMap { pasteboard.data(forType: NSPasteboard.PasteboardType($0.identifier)) }
             .first
     }
 
-    static func write(_ representations: [Representation], to pasteboard: NSPasteboard = .general) {
+    static func write(_ representations: [Representation], to pasteboard: NSPasteboard = shared) {
         let types = representations.map {
             NSPasteboard.PasteboardType(typeIdentifier(mime: $0.mime))
         }
@@ -81,11 +88,11 @@ enum TerminalPasteboardContent {
         }
     }
     #elseif os(iOS)
-    static func plainText(from pasteboard: UIPasteboard = .general) -> String? {
+    static func plainText(from pasteboard: UIPasteboard = shared) -> String? {
         pasteboard.hasStrings ? pasteboard.string : nil
     }
 
-    static func paste(from pasteboard: UIPasteboard = .general) -> Paste? {
+    static func paste(from pasteboard: UIPasteboard = shared) -> Paste? {
         let string = pasteboard.hasStrings ? pasteboard.string : nil
         if let text = text(string: string, urls: pasteboard.hasURLs ? pasteboard.urls ?? [] : []) {
             return .text(text)
@@ -96,21 +103,21 @@ enum TerminalPasteboardContent {
         return canPaste(from: pasteboard) ? .files : nil
     }
 
-    static func files(from pasteboard: UIPasteboard = .general) -> TerminalFiles {
+    static func files(from pasteboard: UIPasteboard = shared) -> TerminalFiles {
         pasteboard.itemProviders
     }
 
-    static func canPaste(from pasteboard: UIPasteboard = .general) -> Bool {
+    static func canPaste(from pasteboard: UIPasteboard = shared) -> Bool {
         pasteboard.numberOfItems > 0
     }
 
-    static func picture(from pasteboard: UIPasteboard = .general) -> Data? {
+    static func picture(from pasteboard: UIPasteboard = shared) -> Data? {
         pictureTypes.lazy
             .compactMap { pasteboard.data(forPasteboardType: $0.identifier) }
             .first ?? pasteboard.image?.pngData()
     }
 
-    static func write(_ representations: [Representation], to pasteboard: UIPasteboard = .general) {
+    static func write(_ representations: [Representation], to pasteboard: UIPasteboard = shared) {
         pasteboard.setItems([Dictionary(
             representations.map { (typeIdentifier(mime: $0.mime), $0.data as Any) },
             uniquingKeysWith: { _, last in last }

@@ -32,6 +32,7 @@ import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
 import com.kodosi.mobile.account.ComputerPower
 import com.kodosi.mobile.account.Device
+import com.kodosi.mobile.account.KeepAwake
 import com.kodosi.mobile.sessions.SessionSign
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
@@ -52,15 +53,16 @@ import com.kodosi.mobile.ui.RuntimePermission
 import com.kodosi.mobile.ui.StatusSign
 import com.kodosi.mobile.ui.TileTint
 import com.kodosi.mobile.ui.WhileResumed
+import com.kodosi.mobile.ui.computerSymbol
 import com.kodosi.mobile.ui.rememberLocalNetworkPermission
 import com.kodosi.mobile.ui.rememberWakeGate
 
-private class AwakeChoice(val value: String, @StringRes val title: Int, val symbol: AppSymbol, val tint: Color)
+private class AwakeChoice(val value: KeepAwake, @StringRes val title: Int, val symbol: AppSymbol, val tint: Color)
 
 private val awakeChoices = listOf(
-    AwakeChoice("agents", R.string.keep_awake_agents, AppSymbol.AGENTS, TileTint.blue),
-    AwakeChoice("always", R.string.keep_awake_always, AppSymbol.AWAKE, TileTint.orange),
-    AwakeChoice("never", R.string.keep_awake_never, AppSymbol.ASLEEP, TileTint.purple)
+    AwakeChoice(KeepAwake.AGENTS, R.string.keep_awake_agents, AppSymbol.AGENTS, TileTint.blue),
+    AwakeChoice(KeepAwake.ALWAYS, R.string.keep_awake_always, AppSymbol.AWAKE, TileTint.orange),
+    AwakeChoice(KeepAwake.NEVER, R.string.keep_awake_never, AppSymbol.ASLEEP, TileTint.purple)
 )
 
 @Composable
@@ -187,7 +189,7 @@ private fun ComputerProblem(model: AppModel, power: ComputerPower, localNetwork:
 private fun StayAwake(model: AppModel, power: ComputerPower, enabled: Boolean) {
     ListGroup(
         title = stringResource(R.string.stay_awake),
-        footer = stringResource(R.string.stay_awake_battery).takeIf { power.keepAwake == "always" }
+        footer = stringResource(R.string.stay_awake_battery).takeIf { power.keepAwake == KeepAwake.ALWAYS }
     ) {
         awakeChoices.forEach { choice ->
             val chosen = power.keepAwake == choice.value
@@ -212,12 +214,13 @@ private fun WakeFromSleep(power: ComputerPower, test: (() -> Unit)?) {
     ListGroup {
         ListLine(
             stringResource(R.string.wake_from_sleep),
-            subtitle = power.note.takeIf { power.wakes == "blocked" },
+            subtitle = power.note.takeIf { power.wakes == ComputerPower.Wakes.BLOCKED },
             leading = { IconTile(AppSymbol.ALARM, TileTint.teal) }
         ) {
             when (power.wakes) {
-                "tested" -> StatusSign(SessionSign.DONE, 14.dp)
-                "blocked" -> StatusSign(SessionSign.FAILED, 14.dp)
+                ComputerPower.Wakes.TESTED -> StatusSign(SessionSign.DONE, 14.dp)
+                ComputerPower.Wakes.BLOCKED -> StatusSign(SessionSign.FAILED, 14.dp)
+                ComputerPower.Wakes.UNTESTED, null -> Unit
             }
             if (test != null) {
                 KodosiButton(

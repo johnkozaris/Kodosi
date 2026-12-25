@@ -2,13 +2,14 @@
 
 use aws_lc_rs::signature::{KeyPair, PqdsaKeyPair};
 
+use super::crypto;
 use super::wire_codec::{
     DEVICE_LABEL_MAX_UTF16_CODE_UNITS, LpReader, LpWriter, MAX_DEVICE_CERTIFICATE_BODY_LEN,
     ML_DSA_65_PUBLIC_KEY_LEN, Signed, check_length, decode_expiry, encode_expiry,
     validate_canonical_device_id, validate_canonical_text, validate_canonical_user_id,
     validate_timestamps,
 };
-use crate::network::{Result, crypto, invalid};
+use crate::error::network::{Result, invalid};
 const DEVICE_CERT_V3: &[u8] = b"kodosi-device-cert-v3";
 
 const DEVICE_CERT_CONTEXT: &str = "device cert";

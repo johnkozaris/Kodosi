@@ -29,8 +29,9 @@ void BrowserSound::discardBuffered() noexcept
     m_read.store(m_written.load(std::memory_order_acquire), std::memory_order_release);
 }
 
-void BrowserSound::pull(std::span<std::int16_t> output, Clock::time_point now) noexcept
+void BrowserSound::pull(std::span<std::int16_t> output) noexcept
 {
+    const auto now = Clock::now();
     auto read = m_read.load(std::memory_order_relaxed);
     const auto written = m_written.load(std::memory_order_acquire);
     while (!output.empty() && read != written && !m_muted) {

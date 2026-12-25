@@ -28,6 +28,9 @@ struct DosiPanel: View {
             deps.workbench.request = nil
             finding.toggle()
         }
+        .onChange(of: finding) { _, open in
+            if !open { focus.take() }
+        }
         .animation(theme.motion.spring, value: deps.listener.busy)
         .animation(theme.motion.spring, value: deps.listener.audioIssue)
         .environment(deps.dosiPlace)

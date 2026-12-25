@@ -150,7 +150,7 @@ struct SessionTileHeader: View {
             session.shownFace
         } set: { face in
             select()
-            deps.sessions.pick(face, of: session.id)
+            deps.pick(face, of: session)
         }
     }
 
@@ -296,9 +296,8 @@ struct SessionNameField: View {
     var body: some View {
         TextField("Name", text: $draft)
             .textFieldStyle(.plain)
-            .focused($focused)
+            .startsFocused($focused)
             .onAppear { draft = session.name }
-            .task { focused = true }
             .onSubmit {
                 sessions.rename(session, to: draft)
                 renaming = false

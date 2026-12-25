@@ -11,18 +11,7 @@ namespace Kodosi.TerminalConnections;
 
 internal static partial class ConnectionEndpoints
 {
-    internal const int PipeIdBytes = 16;
-    internal const int MessageBytes = 256 * 1024 + PipeIdBytes;
-    internal const int ControlBytes = 16 * 1024;
-    private const int MessageBurst = 4096;
-    private const int MessagesEachSecond = 128;
-    private const int DatabaseCost = 2;
-    private const int StatusBurst = 600;
-    private const int StatusesEachSecond = 10;
-    private const int PresenceBurst = 30;
-    private const int PresencesEachSecond = 1;
     private static readonly TimeSpan Handshake = TimeSpan.FromSeconds(10);
-    private static readonly TimeSpan Admission = TimeSpan.FromSeconds(5);
 
     public static void MapTerminalConnections(this IEndpointRouteBuilder app) =>
         app.MapGet("/ws/device", RunAsync).RequireAuthorization().RequireRateLimiting(RateLimits.Socket);
@@ -61,7 +50,7 @@ internal static partial class ConnectionEndpoints
             connection.Send(Wire.Encode(new ReadyNotice(relay.Place)));
             directory.Ready(connection);
             using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted, connection.Stopped, connection.Expired);
-            await ListenAsync(connection, reader, directory, scopes, relay, metrics, clock, logger, lifetime.Token);
+            await new DeviceListener(connection, reader, directory, scopes, relay, metrics, clock, logger).ListenAsync(lifetime.Token);
         }
         catch (Exception error) when (error is ApiException or JsonException or InvalidOperationException or KeyNotFoundException or FormatException
                                       or WebSocketException or OperationCanceledException or IOException or TimeoutException)
@@ -87,7 +76,7 @@ internal static partial class ConnectionEndpoints
 
     private static async Task<(string DeviceId, string? Session, bool Hosts)> HelloAsync(WebSocket socket, MessageReader reader, CancellationToken ct)
     {
-        if (await reader.ReadAsync(ControlBytes, ct) != WebSocketMessageType.Text) throw ApiException.Invalid("Expected device connection hello.");
+        if (await reader.ReadAsync(Wire.ControlBytes, ct) != WebSocketMessageType.Text) throw ApiException.Invalid("Expected device connection hello.");
         using var hello = JsonDocument.Parse(reader.Memory, new JsonDocumentOptions { MaxDepth = 32, AllowDuplicateProperties = false });
         var root = hello.RootElement;
         if (root.GetProperty("type").GetString() != "hello") throw ApiException.Invalid("Expected device connection hello.");
@@ -110,140 +99,6 @@ internal static partial class ConnectionEndpoints
         throw new ApiException(428, "A device session is required.");
     }
 
-    private static async Task ListenAsync(DeviceConnection connection, MessageReader reader, ConnectionDirectory directory, IServiceScopeFactory scopes,
-        RelaySettings relay, ServerMetrics metrics, TimeProvider clock, ILogger logger, CancellationToken ct)
-    {
-        var messages = new TokenBucket(MessageBurst, MessagesEachSecond, clock);
-        var statuses = new TokenBucket(StatusBurst, StatusesEachSecond, clock);
-        var presences = new TokenBucket(PresenceBurst, PresencesEachSecond, clock);
-        while (!ct.IsCancellationRequested)
-        {
-            var type = await reader.ReadAsync(MessageBytes, ct);
-            if (type is null) return;
-            connection.Heard();
-            if (type == WebSocketMessageType.Binary)
-            {
-                if (reader.Length <= PipeIdBytes) throw ApiException.Invalid("Terminal channel message is too short.");
-                var relayed = directory.Relay(connection, new Guid(reader.Message[..PipeIdBytes], bigEndian: true), reader.Message);
-                if (relayed > 0) metrics.Relayed(relayed - PipeIdBytes);
-                continue;
-            }
-            if (reader.Length > ControlBytes) throw ApiException.Invalid("Connection message is too large.");
-            var message = Wire.Decode(reader.Message);
-            if (!messages.TryTake(message is HostMessage or OpenMessage ? DatabaseCost : 1))
-            {
-                metrics.Refused("messages");
-                Flooded(logger, connection.UserId, connection.DeviceId);
-                return;
-            }
-            switch (message)
-            {
-                case PingMessage:
-                    connection.Send(Wire.Pong);
-                    break;
-                case HostMessage host:
-                {
-                    var refusal = await AdmitAsync(scopes, ct, async (sessions, admission) =>
-                    {
-                        var beforeRevocation = directory.Revocations.OfSession(connection.UserId, host.SessionId);
-                        var session = await sessions.HostAsync(host.SessionId, connection.UserId, connection.DeviceId, admission);
-                        SessionService.Incarnation(session, host.IncarnationId);
-                        var afterRevocation = directory.Host(connection, session);
-                        if (afterRevocation != beforeRevocation)
-                        {
-                            try { await sessions.HostAsync(host.SessionId, connection.UserId, connection.DeviceId, admission); }
-                            catch { directory.Unhost(connection, host.SessionId); throw; }
-                        }
-                    });
-                    if (refusal is not null) connection.Send(Wire.Encode(new UnhostedNotice(host.SessionId, refusal.Status, refusal.Message)));
-                    else await AdmitAsync(scopes, ct, (sessions, admission) => sessions.ShowAgainAsync(host.SessionId, admission));
-                    break;
-                }
-                case UnhostMessage unhost:
-                    directory.Unhost(connection, unhost.SessionId);
-                    break;
-                case StatusMessage status:
-                {
-                    var reported = SessionStatus.Checked(status.Status);
-                    if (statuses.TryTake(1)) directory.Share(connection, status.SessionId, status.IncarnationId, reported);
-                    break;
-                }
-                case PresenceMessage presence:
-                {
-                    var state = presence.Checked();
-                    if (presences.TryTake(1)) directory.Present(connection, state);
-                    break;
-                }
-                case OpenMessage open:
-                {
-                    var refusal = open.Pipe == Guid.Empty ? ApiException.Invalid("A view identity is required.") : await AdmitAsync(scopes, ct, async (sessions, admission) =>
-                    {
-                        var beforeRevocation = directory.Revocations.OfSession(connection.UserId, open.SessionId);
-                        var afterRevocation = directory.Open(connection, open.Pipe, await AuthorizedAsync(sessions, open, connection.UserId, admission));
-                        if (afterRevocation != beforeRevocation)
-                        {
-                            try { await AuthorizedAsync(sessions, open, connection.UserId, admission); }
-                            catch { directory.Close(connection, open.Pipe); throw; }
-                        }
-                    });
-                    if (refusal is not null)
-                    {
-                        metrics.Refused(refusal.Status.ToString(CultureInfo.InvariantCulture));
-                        connection.Send(Wire.Encode(new ClosedNotice(open.Pipe, refusal.Status, refusal.Message)));
-                    }
-                    break;
-                }
-                case CallMessage call:
-                {
-                    try
-                    {
-                        if (call.Pipe == Guid.Empty) throw ApiException.Invalid("A view identity is required.");
-                        directory.Call(connection, call.Pipe, call.DeviceId);
-                    }
-                    catch (ApiException refusal)
-                    {
-                        metrics.Refused(refusal.Status.ToString(CultureInfo.InvariantCulture));
-                        connection.Send(Wire.Encode(new ClosedNotice(call.Pipe, refusal.Status, refusal.Message)));
-                    }
-                    break;
-                }
-                case CloseMessage close:
-                    directory.Close(connection, close.Pipe);
-                    break;
-                case RelayMessage relayed when relay.Address is not null:
-                    directory.RelayBetween(connection, relayed.Pipe);
-                    break;
-            }
-        }
-    }
-
-    private static async Task<Session> AuthorizedAsync(SessionService sessions, OpenMessage open, Guid userId, CancellationToken ct)
-    {
-        var session = await sessions.AuthorizedNoTrackingAsync(open.SessionId, userId, ct);
-        SessionService.Incarnation(session, open.IncarnationId);
-        return session;
-    }
-
-    private static async Task<ApiException?> AdmitAsync(IServiceScopeFactory scopes, CancellationToken ct, Func<SessionService, CancellationToken, Task> admit)
-    {
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        limit.CancelAfter(Admission);
-        try
-        {
-            await using var scope = scopes.CreateAsyncScope();
-            await admit(scope.ServiceProvider.GetRequiredService<SessionService>(), limit.Token);
-            return null;
-        }
-        catch (ApiException refusal)
-        {
-            return refusal;
-        }
-        catch (Exception error) when (!ct.IsCancellationRequested && (error is OperationCanceledException || Failures.IsDatabaseUnavailable(error)))
-        {
-            return new ApiException(503, "The server could not check this session; try again.");
-        }
-    }
-
     private static async Task RequireApprovedAsync(IServiceScopeFactory scopes, Guid userId, string deviceId, CancellationToken ct)
     {
         await using var scope = scopes.CreateAsyncScope();
@@ -255,26 +110,4 @@ internal static partial class ConnectionEndpoints
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Connection refused: account {Account}, device {Device}, reason {Reason}: {Detail}")]
     private static partial void Refused(ILogger logger, Guid account, string? device, string reason, string detail);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Device connection closed for too many messages: account {Account}, device {Device}")]
-    private static partial void Flooded(ILogger logger, Guid account, string device);
-}
-
-internal struct TokenBucket(double burst, double eachSecond, TimeProvider clock)
-{
-    private readonly double burst = burst;
-    private readonly double eachSecond = eachSecond;
-    private readonly TimeProvider clock = clock;
-    private double tokens = burst;
-    private long last = clock.GetTimestamp();
-
-    public bool TryTake(int cost)
-    {
-        var now = clock.GetTimestamp();
-        tokens = Math.Min(burst, tokens + clock.GetElapsedTime(last, now).TotalSeconds * eachSecond);
-        last = now;
-        if (tokens < cost) return false;
-        tokens -= cost;
-        return true;
-    }
 }

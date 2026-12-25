@@ -11,7 +11,7 @@ use tokio::sync::{oneshot, watch};
 use uuid::Uuid;
 
 use super::{
-    Client, MAX_JOBS, MAX_SESSIONS, Origin, Runtime, RuntimeHandle, saver,
+    Client, MAX_JOBS, MAX_SESSIONS, Origin, Runtime, RuntimeHandle,
     sessions::{entry, target},
 };
 use crate::{
@@ -175,7 +175,7 @@ fn launcher(config: &Config) -> Arc<crate::agents::Launcher> {
 fn dosi_engine(config: &Config, launcher: &Arc<crate::agents::Launcher>) -> Dosi {
     crate::dosi::Engine::load(
         &config.data_root,
-        &config.home,
+        config.dosi_folder(),
         Arc::new(crate::dosi::Installed {
             launcher: Arc::clone(launcher),
             shell: creation::shell(config),
@@ -198,7 +198,7 @@ pub(super) async fn open(
     let restore = restore::Restore::load(&root);
     crate::canvas::close_left(&root).await;
     restore.keep_returning(&root).await;
-    remove_files(crate::terminal::pictures_root(&root)).await;
+    remove_files(crate::files::pictures_root(&root)).await;
     let dosi = dosi_engine(&config, &launcher);
     let services = crate::canvas::CanvasServices::new(&root, config.isolated, network.owner());
     services.desktop.connect(network);
@@ -328,7 +328,7 @@ impl Runtime {
         self.here.services.close().await;
         let config = &self.here.config;
         crate::canvas::close_left(&config.data_root).await;
-        remove_files(crate::terminal::pictures_root(&config.data_root)).await;
+        remove_files(crate::files::pictures_root(&config.data_root)).await;
         self.here.restore.finish(for_update).await;
         self.here.dosi_canvas.saved().await;
         self.here.look.saved().await;
@@ -404,6 +404,12 @@ impl Runtime {
     pub(super) fn before_listing(&mut self) {
         self.check_meeting_target();
         self.prune_mentions();
+    }
+
+    /// Whether the sessions of this computer that come back after a start are all there.
+    pub(super) fn is_back(&self) -> bool {
+        let app = self.clients.apps().next().is_some();
+        !self.here.restore.is_under_way(app)
     }
 
     /// What follows here from a new list of all sessions.

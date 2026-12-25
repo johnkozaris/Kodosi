@@ -1,7 +1,6 @@
 import KodosiBridge
 import KodosiDesign
 import SwiftUI
-import UIKit
 
 struct PeopleHome: View {
     @Environment(AppModel.self) private var model
@@ -219,7 +218,7 @@ private struct FriendListItem: View {
             }
         }
         .contextMenu {
-            Button { UIPasteboard.general.string = friend.handle } label: {
+            Button { Pasteboard.copy(friend.handle) } label: {
                 Label("Copy username", icon: .copy)
             }
             if friend.identityChanged, !friend.inviteNeeded {

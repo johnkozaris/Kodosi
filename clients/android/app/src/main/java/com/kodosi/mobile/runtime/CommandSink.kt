@@ -1,5 +1,7 @@
 package com.kodosi.mobile.runtime
 
+import com.kodosi.mobile.BuildConfig.KODOSI_FFI_OK
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Job
@@ -42,7 +44,10 @@ class CommandSink(private val words: Words) {
     }
 
     @Volatile
-    var transport: ((ByteArray) -> Int?)? = null
+    var transport: ((command: ByteArray) -> Int?)? = null
+
+    @Volatile
+    var frames: ((pipe: String, frame: ByteArray) -> Int?)? = null
     var onFailure: (String) -> Unit = {}
 
     @Volatile
@@ -52,14 +57,12 @@ class CommandSink(private val words: Words) {
     @Volatile
     var accountEpoch: Long = 0
         private set
-    private val pending = HashMap<String, Pending>()
-
-    /** The requests whose callers no longer wait. */
-    private val abandoned = ArrayDeque<String>()
+    private val pending = ConcurrentHashMap<String, Pending>()
 
     fun setAccount(userId: String?, epoch: Long) {
         if (epoch == accountEpoch && userId == accountUserId) return
-        cancelPending(RuntimeFailure(words.accountChanged))
+        // The questions stay, because their answers still come and are no news.
+        for (question in pending.values) question.answer.completeExceptionally(RuntimeFailure(words.accountChanged))
         accountUserId = userId
         accountEpoch = epoch
     }
@@ -76,9 +79,12 @@ class CommandSink(private val words: Words) {
         return transport(command.toString().encodeToByteArray())
     }
 
+    /** Hands a whole frame for a pipe to the runtime. */
+    fun sendFrame(pipe: String, frame: ByteArray): Int? = frames?.invoke(pipe, frame)
+
     fun perform(type: String, fields: Map<String, JsonElement> = emptyMap(), accepted: () -> Unit = {}) {
         val result = send(type, fields)
-        if (result == Ffi.OK) accepted() else onFailure(failure(result).message.orEmpty())
+        if (result == KODOSI_FFI_OK) accepted() else onFailure(failure(result).message.orEmpty())
     }
 
     /** Sends a command and waits for its end. [answered] runs before the app reads the event after the answer. */
@@ -89,29 +95,21 @@ class CommandSink(private val words: Words) {
     ): RuntimeEvent {
         val requestId = (fields["requestId"] as? JsonPrimitive)?.content ?: UuidV7.generate()
         val waiting = Pending(currentCoroutineContext().job, answered)
-        synchronized(pending) {
-            if (pending.size >= MAX_PENDING) throw NotSent(words.rejected(Ffi.BUSY))
-            pending[requestId] = waiting
+        pending[requestId] = waiting
+        val result = send(type, fields + ("requestId" to JsonPrimitive(requestId)))
+        if (result != KODOSI_FFI_OK) {
+            pending.remove(requestId)
+            throw failure(result)
         }
-        try {
-            val result = send(type, fields + ("requestId" to JsonPrimitive(requestId)))
-            if (result != Ffi.OK) throw failure(result)
-            // The library answers whatever it took. When its time for a command is over, it says so itself.
-            return waiting.answer.await()
-        } catch (cancelled: CancellationException) {
-            synchronized(pending) { if (pending.remove(requestId) != null) abandon(requestId) }
-            throw cancelled
-        } finally {
-            synchronized(pending) { pending.remove(requestId) }
-        }
+        // The library answers whatever it took, also when its time for a command is over. Until then the question stays,
+        // even if its caller gives up.
+        return waiting.answer.await()
     }
 
     /** Gives the end of a command to whoever waits for it. False when nobody ever did. */
     fun receive(event: RuntimeEvent): Boolean {
-        val requestId = event.string("requestId") ?: return false
-        val waiting = synchronized(pending) {
-            pending.remove(requestId) ?: return abandoned.remove(requestId)
-        }
+        val waiting = event.string("requestId")?.let(pending::remove) ?: return false
+        if (waiting.answer.isCompleted) return true
         if (event.type != "command.error") {
             // A caller that gave up runs its own end only after this event.
             if (waiting.caller.isActive) waiting.answered(event)
@@ -129,26 +127,11 @@ class CommandSink(private val words: Words) {
         return true
     }
 
-    /** Ends every request. An answer that still comes reaches nobody. */
-    fun cancelPending(error: Throwable = RuntimeFailure(words.unavailable)) {
-        val waiting = synchronized(pending) {
-            pending.keys.forEach(::abandon)
-            pending.values.toList().also { pending.clear() }
-        }
-        for (request in waiting) request.answer.completeExceptionally(error)
-    }
-
-    /** The app missed events, and answers may be among them. */
-    fun abandonPending() = cancelPending(RuntimeFailure(words.outcomeUnknown))
-
-    private fun abandon(requestId: String) {
-        abandoned.addLast(requestId)
-        if (abandoned.size > MAX_PENDING) abandoned.removeFirst()
+    /** The runtime stopped, so no answer comes any more. */
+    fun cancelPending() {
+        val error = RuntimeFailure(words.unavailable)
+        for (request in pending.keys) pending.remove(request)?.answer?.completeExceptionally(error)
     }
 
     private fun failure(result: Int?) = NotSent(result?.let(words::rejected) ?: words.unavailable)
-
-    private companion object {
-        const val MAX_PENDING = 64
-    }
 }

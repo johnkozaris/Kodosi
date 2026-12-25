@@ -1,6 +1,6 @@
 package com.kodosi.mobile.runtime
 
-import java.util.Base64
+import com.kodosi.mobile.BuildConfig.KODOSI_FFI_BUSY
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.TestScope
@@ -13,69 +13,55 @@ import org.junit.Test
 class PipeLinkTest {
     private val sent = SentCommands()
     private val scope = TestScope()
-    private val link = PipeLink(sent.sink, scope, "terminal", "file", onClose = {})
 
     @Test
-    fun deliversACompleteFrameOnceThePipeOpensAndIgnoresTheOldPipeAfterAnotherOpen() = scope.runTest {
+    fun aFrameOfAnOldPipeGoesToNobodyOnceAnotherIsOpen() = scope.runTest {
+        val links = PipeLinks(sent.sink, scope)
+        val link = links.link("terminal", "file")
         val frames = mutableListOf<String>()
         link.onFrame = { frames += it.decodeToString() }
-        val old = open()
-        frame(old, 0, false, "early")
-        opened(old)
-        frame(old, 0, true, "a")
-        assertEquals(emptyList<String>(), frames)
-        frame(old, 1, false, "b")
-        assertEquals(listOf("ab"), frames)
+        fun frame(pipe: String, text: String) = links.receive(pipe, text.encodeToByteArray())
+        val old = open(link)
+        opened(link, old)
+        frame(old, "first")
 
-        val current = open()
-        opened(current)
-        frame(old, 2, false, "old")
-        frame(current, 0, false, "new")
-        assertEquals(listOf("ab", "new"), frames)
+        val current = open(link)
+        opened(link, current)
+        frame(old, "old")
+        frame(current, "new")
+        assertEquals(listOf("first", "new"), frames)
     }
 
     @Test
-    fun aSequenceGapOpensThePipeAgainAndThePartsOnTheirWayGoNowhere() = scope.runTest {
+    fun aFrameThatTheRuntimeDidNotTakeOpensThePipeAgain() = scope.runTest {
+        val link = PipeLinks(sent.sink, scope).link("terminal", "file")
         val news = mutableListOf<PipeLink.News>()
-        val frames = mutableListOf<String>()
-        link.onNews = { news += it }
-        link.onFrame = { frames += it.decodeToString() }
-        val pipe = open()
-        opened(pipe)
-        frame(pipe, 0, true, "a")
-        frame(pipe, 2, false, "b")
-        assertEquals(listOf("pipe.close", "pipe.open"), sent.types.takeLast(2))
-        assertEquals(pipe, sent.last("pipe.close").string("pipe"))
-        val fresh = sent.last("pipe.open").string("pipe")
-        frame(pipe, 3, false, "late")
-        sent.reply("pipe.open")
-        opened(fresh)
-        frame(pipe, 0, false, "stale snapshot")
-        link.receive(event("pipe.closed", """"pipe":"$pipe""""))
-        frame(fresh, 0, false, "again")
-        assertEquals(listOf("again"), frames)
-        assertEquals(listOf(PipeLink.News.Open, PipeLink.News.Lost(null), PipeLink.News.Open), news)
-    }
-
-    @Test
-    fun onlyReportsSuccessForAnOpenPipeThatAcceptedEveryPart() = scope.runTest {
         val reply = "reply".encodeToByteArray()
         assertFalse(link.send(reply))
-        val pipe = open()
+        val pipe = open(link)
         assertFalse(link.send(reply))
-        opened(pipe)
-        assertTrue(link.send(ByteArray(256 * 1024 + 1)))
-        assertEquals(2, sent.types.count { it == "pipe.send" })
-        val news = mutableListOf<PipeLink.News>()
+        opened(link, pipe)
+        assertTrue(link.send(reply))
+        assertEquals("reply", sent.last("frame").string("data"))
         link.onNews = { news += it }
-        sent.result = Ffi.BUSY
+        val taken = sent.sink.frames
+        sent.sink.frames = { _, _ -> KODOSI_FFI_BUSY }
+        assertFalse(link.send(reply, motion = true))
+        assertEquals(emptyList<PipeLink.News>(), news)
         assertFalse(link.send(reply))
-        assertEquals(PipeLink.News.Closed(failed = true), news.last())
+        sent.sink.frames = taken
+        assertEquals(listOf("pipe.close", "pipe.open"), sent.types.takeLast(2))
+        assertEquals(pipe, sent.last("pipe.close").string("pipe"))
         assertFalse(link.send(reply))
-        assertEquals(3, sent.types.count { it == "pipe.send" })
+        val fresh = sent.last("pipe.open").string("pipe")
+        sent.reply("pipe.open")
+        opened(link, fresh)
+        assertTrue(link.send(reply))
+        assertEquals(listOf(PipeLink.News.Lost(null), PipeLink.News.Open), news)
+        assertEquals(fresh, sent.last("frame").string("pipe"))
     }
 
-    private suspend fun TestScope.open(): String {
+    private suspend fun TestScope.open(link: PipeLink): String {
         val opening = async(start = CoroutineStart.UNDISPATCHED) { link.open() }
         val pipe = sent.last("pipe.open").string("pipe")
         sent.reply("pipe.open")
@@ -83,14 +69,7 @@ class PipeLinkTest {
         return pipe
     }
 
-    private fun opened(pipe: String) {
+    private fun opened(link: PipeLink, pipe: String) {
         link.receive(event("pipe.opened", """"pipe":"$pipe""""))
-    }
-
-    private fun frame(pipe: String, sequence: Int, more: Boolean, text: String) {
-        val data = Base64.getEncoder().encodeToString(text.encodeToByteArray())
-        link.receive(
-            event("pipe.frame", """"pipe":"$pipe","sequence":$sequence,"more":$more,"data":"$data"""")
-        )
     }
 }

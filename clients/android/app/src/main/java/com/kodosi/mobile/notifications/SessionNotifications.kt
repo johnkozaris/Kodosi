@@ -1,0 +1,273 @@
+package com.kodosi.mobile.notifications
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Bundle
+import androidx.core.content.edit
+import androidx.core.net.toUri
+import com.kodosi.mobile.AppPreferences
+import com.kodosi.mobile.MainActivity
+import com.kodosi.mobile.R
+import com.kodosi.mobile.account.AccountState
+import com.kodosi.mobile.runtime.RuntimeJson
+import com.kodosi.mobile.sessions.AgentKind
+import com.kodosi.mobile.sessions.RuntimeSession
+import com.kodosi.mobile.sessions.SessionSign
+import com.kodosi.mobile.sessions.SessionsState
+import com.kodosi.mobile.ui.labelResource
+import com.kodosi.mobile.ui.words
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+
+class SessionNotifications(private val application: Context, private val preferences: AppPreferences) {
+    @Serializable
+    private data class NotifiedSession(
+        val id: String,
+        val name: String,
+        val computer: String?,
+        val computerName: String?,
+        val hidden: Boolean
+    )
+
+    @Serializable
+    private data class Cache(val user: String? = null, val terminals: List<NotifiedSession> = emptyList())
+
+    private class Post(val id: String, val sign: SessionSign, val notification: Notification)
+
+    private val manager = application.getSystemService(NotificationManager::class.java)
+    private val saved = application.getSharedPreferences("terminal-notifications", Context.MODE_PRIVATE)
+
+    @Volatile
+    private var cache = read<Cache>("cache") ?: Cache()
+    private var posted = read<Map<String, SessionSign>>("posted") ?: emptyMap()
+    private var attention: Map<String, Boolean>? = null
+    private var observed: List<RuntimeSession>? = null
+
+    @Volatile
+    var foreground: Boolean = false
+    val hasAccount: Boolean get() = cache.user != null
+    val notificationsEnabled: Boolean get() = manager.areNotificationsEnabled()
+    val waitingChannelEnabled: Boolean
+        get() = manager.getNotificationChannel(WAITING)?.importance != NotificationManager.IMPORTANCE_NONE
+    val anyChannelEnabled: Boolean
+        get() = waitingChannelEnabled ||
+            manager.getNotificationChannel(ENDED)?.importance != NotificationManager.IMPORTANCE_NONE
+    val allowed: Boolean
+        get() = preferences.state.value.notifications && manager.areNotificationsEnabled() &&
+            application.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    fun ensureChannels() {
+        channels()
+    }
+
+    @Synchronized
+    fun showing(id: String?) {
+        id?.let { withdraw(setOf(it)) }
+    }
+
+    @Synchronized
+    fun dismiss() {
+        manager.cancelAll()
+        record(emptyMap())
+    }
+
+    @Synchronized
+    fun reset() {
+        attention = null
+        observed = null
+        remember(Cache())
+        dismiss()
+    }
+
+    @Synchronized
+    fun account(user: String?) {
+        if (cache.user == user) return
+        reset()
+        remember(Cache(user))
+    }
+
+    /** Follows the sessions, to take back what no longer needs an answer. Call it on the thread that changes both. */
+    suspend fun follow(sessions: Flow<SessionsState>, account: StateFlow<AccountState>) {
+        // A session that is only missing in the list still calls for its notification.
+        sessions.filter { it.complete }.map { it.sessions }.distinctUntilChanged().collect { list ->
+            val user = account.value.userId.takeIf { account.value.isReady }
+            withContext(Dispatchers.IO) { observe(list, user) }
+        }
+    }
+
+    @Synchronized
+    fun observe(sessions: List<RuntimeSession>, user: String?) {
+        if (user == null || cache.user != user || sessions == observed) return
+        observed = sessions
+        remember(
+            Cache(
+                user,
+                sessions.asSequence().filter { it.isOwner }.take(512).map {
+                    NotifiedSession(it.id, plain(it.name), it.hostDeviceId, it.hostName?.let(::plain), it.hidden)
+                }.toList()
+            )
+        )
+        val before = attention
+        val now = sessions.associate { it.id to it.attention }
+        attention = now
+        if (before == null) return
+        withdraw(before.keys - now.keys + before.filter { (id, marked) -> marked && now[id] == false }.keys)
+    }
+
+    @Synchronized
+    fun receive(pushed: List<PushedSession>) {
+        if (!hasAccount) return
+        val listed = pushed.mapTo(HashSet()) { it.session }
+        val posts = if (foreground || !allowed) {
+            emptyList()
+        } else {
+            pushed.filter { posted[it.session] != it.sign }.mapNotNull { entry ->
+                notification(entry)?.let { Post(entry.session, entry.sign, it) }
+            }
+        }
+        if (posts.isNotEmpty()) channels()
+        settle({ it in listed }, posts)
+    }
+
+    private fun withdraw(ids: Set<String>) {
+        if (ids.isNotEmpty()) settle({ it !in ids })
+    }
+
+    @SuppressLint("MissingPermission")
+    private fun settle(stays: (String) -> Boolean, posts: List<Post> = emptyList()) {
+        val active = manager.activeNotifications
+        val before = active.filter { it.id == SHOWN }.associate { it.tag to it.notification }
+        val gone = (before.keys + posted.keys).filterNot(stays).toSet()
+        gone.forEach { manager.cancel(it, SHOWN) }
+        posts.forEach { manager.notify(it.id, SHOWN, it.notification) }
+        record(posted.filterKeys(stays) + posts.associate { it.id to it.sign })
+        val shown = before.filterKeys(stays) + posts.associate { it.id to it.notification }
+        val groups = shown.values.mapNotNull { it.group?.takeIf { group -> group.startsWith(COMPUTER) } }.toSet()
+        active.filter { it.id == SUMMARY && it.tag !in groups }.forEach { manager.cancel(it.tag, SUMMARY) }
+        val touched = gone.mapNotNull { before[it]?.group } + posts.mapNotNull { it.notification.group }
+        for (group in groups.intersect(touched.toSet())) {
+            manager.notify(group, SUMMARY, summary(group, shown.values.filter { it.group == group }))
+        }
+    }
+
+    internal fun notification(entry: PushedSession): Notification? {
+        val current = cache
+        val user = current.user ?: return null
+        val session = current.terminals.firstOrNull { it.id == entry.session }
+        if (session?.hidden == true) return null
+        val context = application
+        val waiting = entry.sign != SessionSign.DONE && entry.sign != SessionSign.FAILED
+        val provider = entry.agent.takeUnless { it == AgentKind.SHELL }?.let { context.getString(it.labelResource) }
+        val computer = session?.computerName
+        val group = session?.computer?.takeIf { computer != null }?.let { COMPUTER + it }
+        val message = listOfNotNull(provider, context.getString(entry.sign.words), computer).joinToString(" \u00B7 ")
+        val open = Intent(context, MainActivity::class.java)
+            .setData("kodosi://session/$user/${entry.session}".toUri())
+            .putExtra(SESSION, entry.session)
+            .putExtra(ACCOUNT, user)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        return Notification.Builder(context, if (waiting) WAITING else ENDED)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(session?.name ?: context.getString(R.string.session_notification_title))
+            .setContentText(message)
+            .setStyle(Notification.BigTextStyle().bigText(message))
+            .setContentIntent(pending(open))
+            .setAutoCancel(true)
+            .setVisibility(visibility())
+            .addExtras(Bundle().apply { putString(COMPUTER_NAME, computer) })
+            .setGroup(group ?: QUIET.takeUnless { entry.sound })
+            .setGroupAlertBehavior(if (entry.sound) Notification.GROUP_ALERT_ALL else Notification.GROUP_ALERT_SUMMARY)
+            .build()
+    }
+
+    private fun summary(group: String, children: List<Notification>): Notification {
+        val computer = children.firstNotNullOfOrNull { it.extras.getString(COMPUTER_NAME) }
+        val open = Intent(application, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        return Notification.Builder(application, if (children.any { it.channelId == WAITING }) WAITING else ENDED)
+            .setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle(computer)
+            .setSubText(computer)
+            .setContentIntent(pending(open))
+            .setVisibility(visibility())
+            .setGroup(group)
+            .setGroupSummary(true)
+            .setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
+            .build()
+    }
+
+    private fun pending(intent: Intent) = PendingIntent.getActivity(
+        application,
+        0,
+        intent,
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
+    )
+
+    private fun visibility() = if (preferences.state.value.lock) {
+        Notification.VISIBILITY_SECRET
+    } else {
+        Notification.VISIBILITY_PRIVATE
+    }
+
+    private fun channels() {
+        manager.createNotificationChannels(
+            listOf(
+                NotificationChannel(
+                    WAITING,
+                    application.getString(R.string.notifications_waiting),
+                    NotificationManager.IMPORTANCE_HIGH
+                ).apply { description = application.getString(R.string.notifications_waiting_description) },
+                NotificationChannel(
+                    ENDED,
+                    application.getString(R.string.notifications_ended),
+                    NotificationManager.IMPORTANCE_LOW
+                ).apply { description = application.getString(R.string.notifications_ended_description) }
+            )
+        )
+    }
+
+    private fun record(next: Map<String, SessionSign>) {
+        if (posted == next) return
+        posted = next
+        saved.edit { putString("posted", RuntimeJson.encodeToString(next)) }
+    }
+
+    private fun remember(next: Cache) {
+        if (cache == next) return
+        cache = next
+        saved.edit { putString("cache", RuntimeJson.encodeToString(next)) }
+    }
+
+    private inline fun <reified T> read(key: String): T? = runCatching {
+        saved.getString(key, null)?.let { RuntimeJson.decodeFromString<T>(it) }
+    }.getOrNull()
+
+    private fun plain(text: String): String = text.filterNot {
+        it.isISOControl() || Character.getType(it) == Character.FORMAT.toInt()
+    }.take(512)
+
+    companion object {
+        internal const val WAITING = "terminal-waiting"
+        private const val ENDED = "terminal-ended"
+        private const val SHOWN = 0
+        private const val SUMMARY = 1
+        private const val COMPUTER = "computer:"
+        private const val QUIET = "quiet"
+        private const val COMPUTER_NAME = "com.kodosi.mobile.COMPUTER_NAME"
+        const val SESSION = "com.kodosi.mobile.SESSION"
+        const val ACCOUNT = "com.kodosi.mobile.ACCOUNT"
+    }
+}

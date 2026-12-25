@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use serde_json::json;
+use tokio::{sync::broadcast::error::RecvError, time::Instant};
 
 use super::{output, print_json};
 use crate::{Config, EventBody, HostKind, Result, local_host, protocol::SessionKind};
@@ -12,7 +13,7 @@ struct IdleWatch {
     enabled: bool,
     has_sessions: bool,
     dosi_working: bool,
-    since: Option<tokio::time::Instant>,
+    since: Option<Instant>,
 }
 
 impl IdleWatch {
@@ -45,16 +46,19 @@ impl IdleWatch {
         }
     }
 
-    fn deadline(
-        &mut self,
-        clients: usize,
-        now: tokio::time::Instant,
-    ) -> Option<tokio::time::Instant> {
+    fn deadline(&mut self, clients: usize, now: Instant) -> Option<Instant> {
         if !self.enabled || self.has_sessions || self.dosi_working || clients > 0 {
             self.since = None;
             return None;
         }
         Some(*self.since.get_or_insert(now) + Self::GRACE)
+    }
+}
+
+async fn passed(deadline: Option<Instant>) {
+    match deadline {
+        Some(at) => tokio::time::sleep_until(at).await,
+        None => std::future::pending().await,
     }
 }
 
@@ -68,27 +72,36 @@ pub(super) async fn run(config: Config, json: bool) -> Result<()> {
         let mut clients = runtime.local_clients();
         idle.refresh(&runtime.snapshot().await?);
         loop {
-            let deadline = idle.deadline(*clients.borrow(), tokio::time::Instant::now());
+            let deadline = idle.deadline(*clients.borrow(), Instant::now());
             tokio::select! {
-                result=tokio::signal::ctrl_c()=>{result?;break;}
-                ()=end.received()=>break,
-                ()=runtime.stopped()=>break,
-                ()=async{match deadline{Some(at)=>tokio::time::sleep_until(at).await,None=>std::future::pending().await}}=>{
+                interrupted = tokio::signal::ctrl_c() => {
+                    interrupted?;
+                    break;
+                }
+                () = end.received() => break,
+                () = runtime.stopped() => break,
+                () = passed(deadline) => {
                     idle.refresh(&runtime.snapshot().await?);
-                    let now = tokio::time::Instant::now();
-                    if idle.deadline(*clients.borrow(), now).is_some_and(|at| at <= now) { break; }
+                    let now = Instant::now();
+                    if idle.deadline(*clients.borrow(), now).is_some_and(|at| at <= now) {
+                        break;
+                    }
                 }
-                changed=clients.changed()=>{if changed.is_err(){break;}}
-                event=events.recv()=>match event{
-                    Ok(event)=>{
+                changed = clients.changed() => {
+                    if changed.is_err() {
+                        break;
+                    }
+                }
+                event = events.recv() => match event {
+                    Ok(event) => {
                         idle.observe(&event.event);
-                        if json && event.recipient.is_none(){print_json(&event)?;}
+                        if json && event.recipient.is_none() {
+                            print_json(&event)?;
+                        }
                     }
-                    Err(tokio::sync::broadcast::error::RecvError::Lagged(_))=>{
-                        idle.refresh(&runtime.snapshot().await?);
-                    }
-                    Err(tokio::sync::broadcast::error::RecvError::Closed)=>break,
-                }
+                    Err(RecvError::Lagged(_)) => idle.refresh(&runtime.snapshot().await?),
+                    Err(RecvError::Closed) => break,
+                },
             }
         }
         Ok(())

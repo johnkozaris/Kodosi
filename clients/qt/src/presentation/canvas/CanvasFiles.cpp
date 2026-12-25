@@ -14,7 +14,6 @@ namespace {
 constexpr qsizetype mostBytes = 64 * 1024 * 1024;
 constexpr qsizetype mostStored = 64;
 constexpr qsizetype mostPublished = 16;
-constexpr qint64 mostItemBytes = 32 * 1024 * 1024;
 constexpr int mostRounds = 4;
 const auto pageScheme = u"kodosi-canvas"_s;
 
@@ -94,7 +93,7 @@ bool CanvasFiles::read(const QString& sessionId, const QString& key, bool copy)
     auto& reading = m_readings[file];
     const bool begins = !reading;
     if (begins)
-        reading = std::make_shared<Reading>(Reading { .revision = revision, .data = {}, .total = {} });
+        reading = std::make_shared<Reading>(Reading { .revision = revision, .data = {} });
     reading->copy |= copy;
     reading->display |= !copy;
     if (begins)
@@ -130,21 +129,16 @@ void CanvasFiles::receivePart(const File& file, const std::shared_ptr<Reading>& 
         }
         reading->revision = std::max(listed, newer);
         reading->data.clear();
-        reading->total.reset();
         askPart(file, reading);
         return;
     }
     const auto total = answer["total"_L1].toInteger(-1);
     const auto part = QByteArray::fromBase64Encoding(answer["data"_L1].toString().toLatin1(), QByteArray::AbortOnBase64DecodingErrors);
-    if (kind != "part"_L1 || answer["key"_L1] != file.key || answer["revision"_L1].toInteger(-1) != reading->revision
-        || answer["offset"_L1].toInteger(-1) != reading->data.size() || total < 0 || total > mostItemBytes
-        || reading->total.value_or(total) != total || !part || reading->data.size() + (*part).size() > total
-        || ((*part).isEmpty() && total != reading->data.size())) {
+    if (kind != "part"_L1 || !part || ((*part).isEmpty() && total != 0)) {
         endReading(file, tr("Kodosi got a canvas answer it cannot read."));
         return;
     }
     reading->data += *part;
-    reading->total = total;
     if (reading->data.size() < total) {
         askPart(file, reading);
         return;

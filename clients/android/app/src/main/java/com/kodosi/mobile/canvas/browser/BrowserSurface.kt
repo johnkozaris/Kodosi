@@ -14,7 +14,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.IntSize
 import com.kodosi.mobile.canvas.video.StreamInput
 import com.kodosi.mobile.canvas.video.VideoZoom
-import com.kodosi.mobile.chat.shows
 
 @SuppressLint("ViewConstructor")
 internal class BrowserSurface(context: Context, private val feed: BrowserFeed) :

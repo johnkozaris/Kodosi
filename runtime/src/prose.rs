@@ -153,7 +153,7 @@ fn read_blocks(
     settle_before: usize,
 ) -> (Vec<Block>, Last) {
     let shown = shown.iter().filter_map(|path| {
-        let name = path.rsplit(['/', '\\']).next()?;
+        let name = crate::paths::name(path);
         has_extension(name).then_some((name, *path))
     });
     let shown = shown.collect();

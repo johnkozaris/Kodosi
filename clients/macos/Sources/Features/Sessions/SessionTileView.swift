@@ -77,7 +77,7 @@ struct SessionTileView: View, Equatable {
             }
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { inTitleBar = $0 < Metrics.titleBarHeight }
             terminal.frame(maxWidth: .infinity, maxHeight: .infinity).padding(Self.terminalInsets)
-            if session.hasDesktopRun {
+            if session.window != nil {
                 DesktopStrip(DesktopTools(session, store: deps.canvas)).padding(.horizontal, 5)
             }
         }
@@ -144,7 +144,7 @@ struct SessionTileView: View, Equatable {
                                keys: chatKeys, canChangeModel: session.changesAgent,
                                openSession: openSession, selectChat: selectChat, finding: $finding)
         {
-            deps.sessions.pick(.terminal, of: session.id)
+            deps.pick(.terminal, of: session)
         } modelKey: { facts, open in
             ChatModelKey(session: session, facts: facts, open: open)
         } barKey: { named in
@@ -224,7 +224,7 @@ struct SessionTileView: View, Equatable {
                     live.unfocus(by: surfaceId)
                 }
             }
-            .id(live.connection.subscription)
+            .id(live.connection.view)
             .onChange(of: takesKeys) { _, takes in
                 if !takes { deps.keys.lose(at: session.id) }
             }

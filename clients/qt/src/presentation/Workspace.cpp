@@ -176,7 +176,7 @@ QString Workspace::frontSessionId() const
     const auto staged = m_stage.staged();
     QString front;
     if (m_workbench.page() == WorkbenchModel::Sessions) {
-        front = m_stage.selected();
+        front = m_stage.front();
         if (!staged.contains(front) && m_stage.mode() == StageModel::Grid && staged.size() == 1)
             front = staged.first();
     } else if (m_workbench.page() == WorkbenchModel::Projects) {

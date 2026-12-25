@@ -39,8 +39,8 @@ final nonisolated class DosiTalkSound: TalkSpeaker, @unchecked Sendable {
         audio: TalkAudio, runtime: RuntimeHandle, words: AVAudioFormat?,
         hearWords: @escaping @Sendable (AVAudioPCMBuffer) -> Void, loudness: @escaping @Sendable (Double) -> Void,
     ) throws {
-        guard let voice = AVAudioFormat(standardFormatWithSampleRate: RuntimeHandle.talkVoiceRate, channels: 1),
-              let ears = AVAudioFormat(standardFormatWithSampleRate: RuntimeHandle.talkMicrophoneRate, channels: 1)
+        guard let voice = AVAudioFormat(standardFormatWithSampleRate: SoundRate.voice, channels: 1),
+              let ears = AVAudioFormat(standardFormatWithSampleRate: SoundRate.microphone, channels: 1)
         else { throw Failure.noFormat }
         self.audio = audio
         self.runtime = runtime

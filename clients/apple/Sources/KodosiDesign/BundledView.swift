@@ -8,7 +8,10 @@ struct ViewBundleHandler: URLSchemeHandler {
     ]
 
     let folder: String
-    var policy: String?
+    /// For a page that shows files of others. Its folder says what it may load, and without that rule nothing is served.
+    var isSealed = false
+
+    private var root: URL? { Bundle.main.url(forResource: folder, withExtension: nil) }
 
     private func resource(_ url: URL) -> URL? {
         let path = url.path()
@@ -16,19 +19,28 @@ struct ViewBundleHandler: URLSchemeHandler {
         if path == "/fonts/\(name).otf", let face = KodosiFont.Face(rawValue: "KodosiNF-\(name)") {
             return Bundle.module.url(forResource: face.rawValue, withExtension: "otf")
         }
-        guard let root = Bundle.main.url(forResource: folder, withExtension: nil) else { return nil }
+        guard let root else { return nil }
         let file = root.appending(path: String(path.dropFirst())).standardizedFileURL
         return file.path().hasPrefix(root.standardizedFileURL.path()) ? file : nil
     }
 
+    private func headers(for file: URL) -> [String: String]? {
+        var headers = ["Content-Type": Self.types[file.pathExtension] ?? "application/octet-stream"]
+        guard isSealed else { return headers }
+        guard let rule = root?.appending(path: "content-security-policy.txt"),
+              let policy = try? String(contentsOf: rule, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines),
+              !policy.isEmpty
+        else { return nil }
+        headers["Content-Security-Policy"] = policy
+        return headers
+    }
+
     func reply(for request: URLRequest) -> AsyncThrowingStream<URLSchemeTaskResult, any Error> {
         AsyncThrowingStream { continuation in
-            guard let url = request.url, let file = resource(url) else {
+            guard let url = request.url, let file = resource(url), let headers = headers(for: file) else {
                 continuation.finish(throwing: URLError(.resourceUnavailable))
                 return
             }
-            var headers = ["Content-Type": Self.types[file.pathExtension] ?? "application/octet-stream"]
-            headers["Content-Security-Policy"] = policy
             guard let content = try? Data(contentsOf: file),
                   let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: headers)
             else {

@@ -42,7 +42,7 @@ pub(crate) fn main_repository(directory: &Path) -> Option<PathBuf> {
     } else {
         root
     };
-    crate::terminal::is_valid_folder(&resolved.to_string_lossy()).then_some(resolved)
+    crate::paths::is_folder(&resolved.to_string_lossy()).then_some(resolved)
 }
 
 fn linked_main_repository(root: &Path, dot_git: &Path) -> Option<PathBuf> {

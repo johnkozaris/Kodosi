@@ -13,8 +13,9 @@ use super::page;
 use crate::{
     canvas::{
         CanvasAnswer, CanvasItem, CanvasKind, DocumentView, MOST_FILE_BYTES, MOST_ITEMS, MOST_KEY,
-        PART_BYTES, kind_of,
+        kind_of,
     },
+    pipe::PART_BYTES,
     text::Text,
 };
 
@@ -89,9 +90,9 @@ impl Item {
         self.listed.recovered_path = self.recovered().then(|| key_of(self.source()));
         if self.copy.is_some()
             && !self.recovered()
-            && let Ok((_, digest, _, _)) = self.load().await
+            && let Ok(loaded) = self.load().await
         {
-            self.digest.get_or_insert(digest);
+            self.digest.get_or_insert(loaded.digest);
         }
     }
 
@@ -140,19 +141,18 @@ impl Item {
         true
     }
 
-    async fn load(&mut self) -> Result<(Bytes, String, Seen, Option<DocumentView>), Text> {
-        let (bytes, digest, mut seen, view) =
-            load(self.source().to_owned(), self.listed.name.clone()).await?;
-        seen.recovered = self.recovered();
-        if !seen.recovered
+    async fn load(&mut self) -> Result<Loaded, Text> {
+        let mut loaded = load(self.source().to_owned(), self.listed.name.clone()).await?;
+        loaded.seen.recovered = self.recovered();
+        if !loaded.seen.recovered
             && let Some(copy) = &self.copy
-            && self.saved_digest.as_ref() != Some(&digest)
+            && self.saved_digest.as_ref() != Some(&loaded.digest)
         {
-            self.saved_digest = Self::save(copy.clone(), bytes.clone())
+            self.saved_digest = Self::save(copy.clone(), loaded.bytes.clone())
                 .await
-                .then(|| digest.clone());
+                .then(|| loaded.digest.clone());
         }
-        Ok((bytes, digest, seen, view))
+        Ok(loaded)
     }
 
     async fn forget(&self) {
@@ -195,6 +195,14 @@ impl Examined {
             .ok()
             .map(String::from)
     }
+}
+
+/// A file of the canvas as it was read.
+struct Loaded {
+    bytes: Bytes,
+    digest: String,
+    seen: Seen,
+    view: Option<DocumentView>,
 }
 
 struct Snapshot {
@@ -488,7 +496,12 @@ impl Files {
             .as_ref()
             .is_some_and(|snapshot| snapshot.key == key && snapshot.revision == revision);
         if item.listed.revision == revision && !fresh {
-            let (bytes, digest, seen, view) = item.load().await?;
+            let Loaded {
+                bytes,
+                digest,
+                seen,
+                view,
+            } = item.load().await?;
             if item
                 .digest
                 .as_ref()
@@ -510,7 +523,6 @@ impl Files {
         }
         if item.listed.revision != revision {
             return Ok(CanvasAnswer::Stale {
-                key: key.to_owned(),
                 revision: item.listed.revision,
             });
         }
@@ -532,13 +544,8 @@ impl Files {
         }
         let end = (start + PART_BYTES).min(total);
         Ok(CanvasAnswer::Part {
-            key: key.to_owned(),
-            name: item.listed.name.clone(),
-            kind: item.listed.kind,
-            revision,
-            offset,
             total: total as u64,
-            data: crate::canvas::BASE64.encode(&bytes[start..end]),
+            data: crate::pipe::BASE64.encode(&bytes[start..end]),
         })
     }
 }
@@ -599,10 +606,7 @@ async fn view_of(path: &Path, bytes: u64) -> Option<DocumentView> {
     FORMATS.opens(path, &file).then_some(view)
 }
 
-async fn load(
-    path: PathBuf,
-    name: String,
-) -> Result<(Bytes, String, Seen, Option<DocumentView>), Text> {
+async fn load(path: PathBuf, name: String) -> Result<Loaded, Text> {
     tokio::task::spawn_blocking(move || {
         let most = most_of(&path);
         let unreadable = |_| text!("{name} could not be read.", name = &name);
@@ -622,8 +626,12 @@ async fn load(
             *view != DocumentView::Text
                 || (source.len() as u64 <= MOST_PAGE_SOURCE && FORMATS.opens(&path, &source))
         });
-        let digest = crate::hex::sha256_hex(&source);
-        Ok((Bytes::from(source), digest, seen.into(), view))
+        Ok(Loaded {
+            digest: crate::hex::sha256_hex(&source),
+            bytes: source.into(),
+            seen: seen.into(),
+            view,
+        })
     })
     .await
     .map_err(|_| text!("The canvas could not read the file."))?

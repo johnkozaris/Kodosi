@@ -15,7 +15,7 @@ use crate::{
         pins::{Anchor, IdentityBundle, Pins, Root, VerifiedIdentity, root_of},
         signed_device_list::{DeviceListEntry, build_bootstrap_list, build_replacement_list},
     },
-    network::{Error, Result, crypto, http::Credentials, invalid, untrusted, wire},
+    network::{Error, Result, http::Credentials, invalid, proofs, untrusted, wire},
 };
 
 #[cfg(feature = "host")]
@@ -47,7 +47,7 @@ impl BackendClient {
                 "The server has no trusted devices for this account, but this device knows some."
             )));
         }
-        let now = identity::now_ms();
+        let now = crate::clock::now_ms();
         let cert = build_self_cert(
             &credentials.user_id,
             &credentials.keys.device_id,
@@ -93,7 +93,7 @@ impl BackendClient {
             .person()
             .ask(Method::POST, "api/me/devices/challenge", Value::Null)
             .await?;
-        let signature = crypto::sign_pop_challenge(
+        let signature = proofs::sign_challenge(
             credentials.keys.signing_key(),
             &wire::decode_b64(&challenge, "challengeBytes", 32)?,
         )?;
@@ -190,7 +190,7 @@ impl BackendClient {
             }
             Err(error) => return Err(error),
         };
-        let now = identity::now_ms();
+        let now = crate::clock::now_ms();
         let (credentials, replaced) = self.adopt_replaced_identity(credentials, &bundle).await?;
         let mut verified = self
             .check_with_pins(move |pins| match created {
@@ -275,7 +275,7 @@ impl BackendClient {
         let bundle = bundle.clone();
         self.check_with_pins(move |pins| {
             let anchor = root.as_ref().map_or(Anchor::Pinned, Anchor::Root);
-            pins.verify(&bundle, anchor, identity::now_ms())
+            pins.verify(&bundle, anchor, crate::clock::now_ms())
         })
         .await
     }
@@ -495,7 +495,7 @@ pub(super) fn sign_addition(
     signer_device_id: &str,
     signer: &aws_lc_rs::signature::PqdsaKeyPair,
 ) -> Result<Value> {
-    let issued = verified.list.successor_issued_at(identity::now_ms())?;
+    let issued = verified.list.successor_issued_at(crate::clock::now_ms())?;
     let cert = build_cert_for(
         &verified.list.user_id,
         device.device_id,
@@ -537,7 +537,7 @@ pub(super) struct KeptIdentity {
 impl Account {
     pub(super) fn kept_identity(&self, user_id: &str) -> Option<KeptIdentity> {
         let kept = self.state().identities.get(user_id).cloned()?;
-        let now = identity::now_ms();
+        let now = crate::clock::now_ms();
         let mut devices = kept.identity.devices.values();
         (!kept.identity.list.has_ended(now)
             && devices.all(|certificate| certificate.is_valid_at(now)))

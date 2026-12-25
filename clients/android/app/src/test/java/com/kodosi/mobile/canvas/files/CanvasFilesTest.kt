@@ -1,0 +1,46 @@
+package com.kodosi.mobile.canvas.files
+
+import com.kodosi.mobile.canvas.CanvasItem
+import com.kodosi.mobile.runtime.SentCommands
+import com.kodosi.mobile.runtime.TestWords
+import java.util.Base64
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.jsonObject
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class CanvasFilesTest {
+    private val sent = SentCommands()
+    private val files = CanvasFiles(sent.sink, TestWords)
+    private val item = CanvasItem("file", "report.txt", CanvasItem.Kind.DOCUMENT, revision = 1, bytes = 3, changed = 0)
+
+    @Test
+    fun restartsAStaleReadWithoutMixingRevisionsAndCachesTheResult() = runTest {
+        val reading = async(start = CoroutineStart.UNDISPATCHED) { files.content("terminal", item) }
+        part("ol")
+        runCurrent()
+        assertEquals("2", request()["offset"].toString())
+        sent.reply("canvas.request", """"answer":{"answer":"stale","revision":2}""")
+        runCurrent()
+        assertEquals(listOf("0", "2"), listOf("offset", "revision").map { request()[it].toString() })
+        part("n")
+        runCurrent()
+        part("ew")
+        assertEquals("new", reading.await().decodeToString())
+        val count = sent.commands.size
+        assertEquals("new", files.content("terminal", item.copy(revision = 2)).decodeToString())
+        assertEquals(count, sent.commands.size)
+    }
+
+    private fun request() = sent.last("canvas.request").getValue("request").jsonObject
+
+    private fun part(bytes: String) {
+        val encoded = Base64.getEncoder().encodeToString(bytes.encodeToByteArray())
+        sent.reply("canvas.request", """"answer":{"answer":"part","total":3,"data":"$encoded"}""")
+    }
+}

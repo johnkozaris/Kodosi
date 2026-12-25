@@ -1,6 +1,6 @@
 mod inherited;
 
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 use document::{Assets, Unreadable, hex};
 use inherited::{Inherited, inherited};
@@ -484,7 +484,7 @@ pub(crate) fn read(file: &[u8], assets: &mut Assets) -> Result<Model, Unreadable
             }
             behind.retain(|shape| shape.placeholder.is_none());
         }
-        model.slides.push(Slide {
+        model.slides.push(Arc::new(Slide {
             id: id.to_owned(),
             part: Some(part.clone()),
             position: f64::from(u32::try_from(index).unwrap_or(0)),
@@ -494,7 +494,7 @@ pub(crate) fn read(file: &[u8], assets: &mut Assets) -> Result<Model, Unreadable
             text_look: inherited.text_look(None, None),
             last_shape: last_shape(parsed.root_element()),
             sources,
-        });
+        }));
     }
     Ok(model)
 }

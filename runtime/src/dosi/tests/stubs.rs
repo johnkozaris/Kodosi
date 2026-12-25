@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use crate::{
     agents::{Agent, Runner},
     dosi::{
-        AGENTS, DosiAgent,
+        DosiAgent,
         engine::runners::{Answer, Runners},
     },
 };
@@ -136,7 +136,7 @@ impl Stub {
 impl Runners for Stub {
     fn installed(&self) -> Answer<Vec<DosiAgent>> {
         let here = self.agent;
-        let known = AGENTS.map(|agent| DosiAgent {
+        let known = Agent::FOR_DOSI.map(|agent| DosiAgent {
             agent,
             installed: agent == here,
         });

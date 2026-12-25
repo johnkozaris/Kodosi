@@ -10,8 +10,9 @@ private func testApp(prefix: String) throws -> AppDependencies {
     let bootstrap = RuntimeStorageBootstrap(dataRoot: URL.temporaryDirectory.appending(path: prefix), defaultWorkingDirectory: nil, defaults: defaults)
     let app = AppDependencies(defaults: defaults, storageBootstrap: bootstrap)
     app.canvas.viewStep = { _, _ in nil }
+    app.sessions.live.style = { _ in .ofTests }
     app.workbench.stage.decide = { before, action in
-        let empty: [String: Any] = ["staged": [], "layout": "single", "unreads": [], "pins": []]
+        let empty: [String: Any] = ["staged": [], "waiting": [], "layout": "single", "unreads": [], "pins": []]
         var state = empty.merging((try? JSONSerialization.jsonObject(with: before) as? [String: Any]) ?? [:]) { _, kept in kept }
         guard let asked = try? JSONSerialization.jsonObject(with: action) as? [String: Any],
               let type = asked["type"] as? String

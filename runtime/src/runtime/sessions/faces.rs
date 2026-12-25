@@ -5,10 +5,11 @@ use std::{collections::BTreeMap, path::Path, time::Duration};
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 
-use crate::runtime::saver::Saver;
 use crate::{
+    agents::SessionFace,
     protocol::{ConnectionState, SessionEntry, SessionStatus},
-    terminal::{ProgramState, TerminalFace},
+    saver::Saver,
+    terminal::ProgramState,
 };
 
 const MOST_PICKS: usize = 64;
@@ -16,9 +17,9 @@ const MOST_PICKS: usize = 64;
 #[derive(Serialize, Deserialize)]
 struct Pick {
     id: String,
-    face: TerminalFace,
+    face: SessionFace,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    over: Option<TerminalFace>,
+    over: Option<SessionFace>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     owner: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -102,7 +103,7 @@ impl Faces {
         &mut self,
         user: Option<&str>,
         id: &str,
-        face: TerminalFace,
+        face: SessionFace,
         entry: Option<&SessionEntry>,
     ) {
         let starting = self.transitions.get(id).is_some_and(|step| !step.closing);
@@ -119,7 +120,7 @@ impl Faces {
             face,
             over: entry
                 .and_then(|entry| entry.face)
-                .or(starting.then_some(TerminalFace::Chat)),
+                .or(starting.then_some(SessionFace::Chat)),
             owner: entry.and_then(|entry| entry.owner_user_id.clone()),
             host: entry.and_then(|entry| entry.host_device_id.clone()),
         });
@@ -187,9 +188,9 @@ impl Faces {
         &self,
         user: Option<&str>,
         entry: &SessionEntry,
-    ) -> TerminalFace {
+    ) -> SessionFace {
         if self.transitions.contains_key(&entry.id) {
-            return TerminalFace::Chat;
+            return SessionFace::Chat;
         }
         if entry.face.is_none()
             && entry.program.is_some()
@@ -199,14 +200,14 @@ impl Faces {
                 ConnectionState::Local | ConnectionState::Connected
             )
         {
-            return TerminalFace::Terminal;
+            return SessionFace::Terminal;
         }
         self.accounts
             .get(user.unwrap_or_default())
             .and_then(|picks| picks.iter().rev().find(|pick| pick.of(entry)))
             .map(|pick| pick.face)
             .or(entry.face)
-            .unwrap_or(TerminalFace::Terminal)
+            .unwrap_or(SessionFace::Terminal)
     }
 
     pub(in crate::runtime) fn present(&self, user: Option<&str>, entry: &mut SessionEntry) {

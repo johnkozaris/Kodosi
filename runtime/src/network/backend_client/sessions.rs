@@ -64,7 +64,7 @@ impl BackendClient {
                     .unwrap_or(shown);
                 let same = crate::protocol::same_participants(&shown.1, expected_user_ids);
                 if shown.0 != place || !same {
-                    return Err(Error::Text(crate::runtime::sharing_changed()));
+                    return Err(Error::Text(crate::network::sharing_changed()));
                 }
                 body["projectId"] = json!(project);
                 body["choice"] = self.project_choice(&credentials, &current, project).await?;

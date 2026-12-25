@@ -21,11 +21,13 @@ public final class PipeLinks {
     }
 
     public func receive(_ event: RuntimeEvent) {
-        if case let .part(part) = event.frequent {
-            link(of: part.pipe)?.receive(part)
-        } else if let pipe = event.string("pipe") {
+        if let pipe = event.string("pipe") {
             link(of: pipe)?.receive(event, of: pipe)
         }
+    }
+
+    public func receive(_ frame: Data, of pipe: String) {
+        link(of: pipe)?.onFrame(frame)
     }
 
     private func link(of pipe: String) -> PipeLink? {

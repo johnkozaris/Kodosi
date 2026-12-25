@@ -37,7 +37,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -51,8 +50,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.R
 import com.kodosi.mobile.account.ComputerPower
 import com.kodosi.mobile.launcher.NewSessionRequest
-import com.kodosi.mobile.launcher.detail
-import com.kodosi.mobile.machines.computerSymbol
 import com.kodosi.mobile.people.Person
 import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AgentMark
@@ -76,6 +73,8 @@ import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.StatusSign
 import com.kodosi.mobile.ui.Still
 import com.kodosi.mobile.ui.UnreadMarkCard
+import com.kodosi.mobile.ui.agentLabel
+import com.kodosi.mobile.ui.computerSymbol
 import com.kodosi.mobile.ui.moving
 import com.kodosi.mobile.ui.raised
 
@@ -341,41 +340,18 @@ internal fun RuntimeSession.cardLines(summaryFirst: Boolean): Pair<String, Strin
     return if (first != null) first to name else name to activity
 }
 
-@Composable
-fun SessionCaption(session: RuntimeSession, detail: String? = session.activity, showsFolder: Boolean = true) {
-    val (words, color) = captionOf(session, detail, showsFolder)
-    OneLine(words, KodosiType.footnote, color)
-}
-
 /** What stands below the name: why a person cannot use the session as usual, or what its agent does. */
 @Composable
-fun captionOf(
-    session: RuntimeSession,
-    detail: String? = session.activity,
-    showsFolder: Boolean = true
-): Pair<String, Color> {
+private fun SessionCaption(session: RuntimeSession, detail: String?, showsFolder: Boolean) {
     val colors = KodosiTheme.colors
     val condition = session.condition
-    return when {
+    val (words, color) = when {
         condition != null -> condition.words to if (condition.wrong) colors.caution else colors.inkFaint
         detail != null -> detail to colors.inkMuted
         else -> (session.folderName.takeIf { showsFolder } ?: agentLabel(session.agent)) to colors.inkFaint
     }
+    OneLine(words, KodosiType.footnote, color)
 }
-
-@Composable
-fun agentLabel(kind: AgentKind): String = stringResource(kind.labelResource)
-
-internal val AgentKind.labelResource: Int
-    get() = when (this) {
-        AgentKind.CLAUDE -> R.string.agent_claude
-        AgentKind.CODEX -> R.string.agent_codex
-        AgentKind.COPILOT -> R.string.agent_copilot
-        AgentKind.CURSOR -> R.string.agent_cursor
-        AgentKind.OPENCODE -> R.string.agent_opencode
-        AgentKind.ANTIGRAVITY -> R.string.agent_antigravity
-        AgentKind.SHELL -> R.string.agent_shell
-    }
 
 @Composable
 private fun EmptySessions() {

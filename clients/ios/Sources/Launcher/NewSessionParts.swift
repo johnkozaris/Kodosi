@@ -110,7 +110,7 @@ extension SheetRow where Trailing == EmptyView {
 struct ChoiceAction: Identifiable {
     let id: String
     let title: String
-    var disabled = false
+    let disabled: Bool
     let perform: () -> Void
 }
 

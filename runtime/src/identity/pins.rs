@@ -6,11 +6,11 @@ use std::{
 };
 
 use aws_lc_rs::digest::{Context, SHA256};
-use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use super::{
+    crypto::decode,
     device_cert::{DeviceCertificate, verify_certificate},
     signed_device_list::{SignedDeviceList, verify_signed_device_list},
     storage::kept,
@@ -18,7 +18,7 @@ use super::{
         MAX_DEVICE_CERTIFICATE_BODY_LEN, MAX_SIGNED_DEVICE_LIST_BODY_LEN, ML_DSA_65_SIGNATURE_LEN,
     },
 };
-use crate::network::{Error, Result, invalid, untrusted};
+use crate::error::network::{Error, Result, invalid, untrusted};
 use kodosi_os::fs::write_private;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -232,7 +232,7 @@ impl Pins {
     }
 
     pub(crate) fn without_time(bundle: &IdentityBundle, root: &Root) -> Result<VerifiedIdentity> {
-        Self::last_known(bundle, root, super::now_ms())
+        Self::last_known(bundle, root, crate::clock::now_ms())
     }
 
     /// The pin that a bundle has to continue. A bundle that names another identity than the approved
@@ -601,16 +601,3 @@ fn validate_bootstrap_chain(
 
 #[cfg(test)]
 pub(crate) mod tests;
-
-pub(crate) fn decode(value: &str, limit: usize) -> Result<Vec<u8>> {
-    if value.len() > limit.div_ceil(3).saturating_mul(4) {
-        return Err(invalid("Encoded data exceeds its limit."));
-    }
-    let bytes = BASE64
-        .decode(value)
-        .map_err(|_| invalid("Data is not base64."))?;
-    if bytes.len() > limit {
-        return Err(invalid("Decoded data exceeds its limit."));
-    }
-    Ok(bytes)
-}

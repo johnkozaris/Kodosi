@@ -210,7 +210,7 @@ Item {
         }
         Loader {
             Layout.fillWidth: true
-            active: root.session.hasDesktopRun === true
+            active: root.session.usesWindow === true
             visible: active
             sourceComponent: WindowControl {
                 sessionId: root.sessionId

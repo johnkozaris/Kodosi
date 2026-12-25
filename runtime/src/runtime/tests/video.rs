@@ -1,8 +1,8 @@
 use super::*;
 
-async fn watched(runtime: &mut Runtime, document: &OpenDocument) -> crate::video::VideoWatch {
+async fn watched(runtime: &mut Runtime, open: &OpenPipe) -> crate::video::VideoWatch {
     let (reply, watch) = oneshot::channel();
-    runtime.watch_video(document.pipe, reply);
+    runtime.watch_video(open.pipe, reply);
     watch.await.unwrap().unwrap()
 }
 
@@ -70,7 +70,6 @@ async fn a_viewer_after_unwatch_cannot_decode_against_the_previous_picture() {
 async fn a_watched_video_acknowledges_each_frame_in_order_and_one_that_the_app_has_once_it_took_it()
 {
     use crate::video::{Shown, Took};
-    use base64::Engine as _;
     use stream::FrameKind::{Anchor, Delta, Key};
     let (mut runtime, _root) = registry_fixture();
     let remote = remote_session(Uuid::now_v7(), Uuid::now_v7());
@@ -105,12 +104,7 @@ async fn a_watched_video_acknowledges_each_frame_in_order_and_one_that_the_app_h
     // The sound follows the frame. A marker on the same outbound pipe must
     // reach the host before any acknowledgement for the still-held frame.
     let marker = json!({"type":"marker"});
-    let marker_frame =
-        base64::engine::general_purpose::STANDARD.encode(stream::viewer::json(&marker));
-    runtime
-        .pipes
-        .send(video.pipe, false, &marker_frame, &runtime.scope)
-        .unwrap();
+    runtime.send_frame(video.client.id, video.pipe, stream::viewer::json(&marker));
     assert_eq!(said(&mut requests).await, marker);
     watch.took.send(Took::Taken).await.unwrap();
     assert_eq!(said(&mut requests).await, acknowledged(1));

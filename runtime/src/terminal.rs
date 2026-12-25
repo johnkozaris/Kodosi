@@ -1,11 +1,12 @@
 //! A session's terminal, on this computer or on another one, behind one interface.
 
+#[cfg(feature = "host")]
+mod canvas_only;
+mod colors;
 mod context;
 #[cfg(feature = "host")]
 mod emulator;
-mod files;
 mod mailbox;
-mod picture;
 mod remote;
 #[cfg(feature = "host")]
 mod session;
@@ -21,6 +22,8 @@ use std::{path::PathBuf, time::Duration};
 use bytes::Bytes;
 use uuid::Uuid;
 
+use crate::files::SentFile;
+
 pub(crate) const TYPING: Duration = Duration::from_secs(3);
 pub(crate) fn someone_typing() -> crate::text::Text {
     text!("Someone is typing in this terminal. Try again in a moment.")
@@ -34,46 +37,31 @@ pub(crate) fn agent_asks() -> crate::text::Text {
 #[cfg(feature = "host")]
 pub(crate) const NO_AGENT: &str = "No agent in this session reports its state, so it gets no messages. Type into it with kodosi session input.";
 
+pub use colors::{TerminalColors, scrollback_bytes};
 pub use context::{ContextPlace, PlaceKind, TerminalContext};
-pub(crate) use files::{Attached, MOST_PASTED_TEXT, is_file_name, too_many_files};
-pub use files::{
-    MOST_FILE_BYTES, MOST_MESSAGE_BYTES, MOST_MESSAGE_FILES, MOST_PASTED_FILES, MOST_PASTED_PATHS,
-    SentFile,
-};
-#[cfg(feature = "host")]
-pub(crate) use files::{all_there, name_of, numbered, numbers, verified_size};
-#[cfg(feature = "host")]
-pub(crate) use files::{files_root, keep as keep_file, kept as kept_file, paste_text};
 pub(crate) use mailbox::{Answer, MOST_WAITING_INPUT, reserve};
-#[cfg(test)]
-pub(crate) use picture::fixtures as picture_fixtures;
-pub use picture::{
-    MOST_KEPT_PICTURE_BYTES, MOST_PICTURE_SIDE, PICTURE_HEAD_BYTES, PICTURE_QUALITY, Picture,
-    picture_side,
-};
-pub(crate) use picture::{PictureFormat, is_picture_name, keep_within, mark_used};
-#[cfg(feature = "host")]
-pub(crate) use picture::{picture_part, pictures_root, read_picture, save as save_picture};
 pub(crate) use remote::RemoteTerminal;
-#[cfg(feature = "host")]
-pub(crate) use session::{NewSession, TerminalSession};
 pub use status::{BlockedKind, ProgramState, ProgramStatus, Waiting};
-pub(crate) use status::{display_text, is_display_text};
 pub use subscribers::{ControlFrame, DataFrame, Frame, Subscription};
 pub(crate) use title::{title_spins, title_words};
 pub use types::{
     CellPixels, Checkpoint, Resize, TERMINAL_CHECKPOINT_SCHEMA_VERSION,
     TERMINAL_IMAGE_STORAGE_MAX_BYTES, TERMINAL_INPUT_MAX_BYTES,
     TERMINAL_REMOTE_IMAGE_DATA_MAX_BYTES, TERMINAL_REMOTE_IMAGE_DATA_MIN_BYTES,
-    TERMINAL_SNAPSHOT_MAX_BYTES, TERMINAL_SNAPSHOT_TEXT_MAX_BYTES, TerminalFace, TerminalLook,
-    TerminalMetadata, TerminalSize,
+    TERMINAL_SNAPSHOT_MAX_BYTES, TERMINAL_SNAPSHOT_TEXT_MAX_BYTES, TerminalLook, TerminalMetadata,
+    TerminalSize,
+};
+#[cfg(feature = "host")]
+pub(crate) use {
+    canvas_only::CanvasOnly,
+    session::{NewSession, TerminalSession},
 };
 
+#[cfg(feature = "host")]
+pub(crate) use types::TERMINAL_TITLE_MAX_BYTES;
 #[cfg(test)]
 pub(crate) use types::snapshot_limits;
-#[cfg(feature = "host")]
-pub(crate) use types::{AgentRuns, ChatAgent, TERMINAL_TITLE_MAX_BYTES};
-pub(crate) use types::{SessionView, ViewSize, folder_name, is_valid_folder, no_helpers};
+pub(crate) use types::{SessionView, ViewSize, no_helpers};
 
 /// A session as something to reach, here or on another computer.
 pub(crate) trait Terminal: Send + Sync {
@@ -103,7 +91,7 @@ pub(crate) trait Board: Send + Sync {
         view: Uuid,
         key: String,
         name: String,
-    ) -> Answer<crate::canvas::PipeEnds>;
+    ) -> Answer<crate::pipe::PipeEnds>;
 }
 
 pub(crate) enum SessionChange {
@@ -134,7 +122,7 @@ pub(crate) enum SessionChange {
     ChatNamed {
         pipe: Uuid,
         key: String,
-        reply: tokio::sync::oneshot::Sender<crate::protocol::ChatDraft>,
+        reply: tokio::sync::oneshot::Sender<crate::chat::ChatDraft>,
     },
 }
 
@@ -146,7 +134,7 @@ pub(crate) enum Told {
     Direct(bool),
     File {
         name: String,
-        state: crate::protocol::FileState,
+        state: crate::files::FileState,
         sent: u64,
         total: u64,
         message: Option<crate::text::Text>,

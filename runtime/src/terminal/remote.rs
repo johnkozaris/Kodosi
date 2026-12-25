@@ -14,10 +14,11 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::mailbox::{Answer, MOST_WAITING_INPUT, Mailbox, Reply, refused, reserve};
-use super::{Board, SentFile, SessionChange, Subscription, Terminal, Told, ViewSize};
-use crate::protocol::check::Checked as _;
+use super::{Board, SessionChange, Subscription, Terminal, Told, ViewSize};
+use crate::check::Checked as _;
 use crate::{
     Error, Result,
+    files::SentFile,
     network::{
         CONTROL_TIMEOUT, FileUse, Moment, RECONNECT_WAIT, RemoteConnection, RemoteControl,
         RemoteUpdate, TerminalControl, TerminalEnd, is_too_old,
@@ -266,7 +267,7 @@ impl Terminal for RemoteTerminal {
             } else if let Some(message) = result.get("refused") {
                 Err(Error::Refused(serde_json::from_value(message.clone())?))
             } else {
-                Err(Error::Text(crate::protocol::other_version()))
+                Err(Error::Text(crate::error::other_version()))
             }
         })
     }
@@ -298,7 +299,7 @@ impl Board for RemoteTerminal {
             serde_json::from_value(answer.await?)
                 .ok()
                 .filter(crate::canvas::CanvasAnswer::is_valid)
-                .ok_or_else(|| Error::Text(crate::protocol::other_version()))
+                .ok_or_else(|| Error::Text(crate::error::other_version()))
         })
     }
 
@@ -308,7 +309,7 @@ impl Board for RemoteTerminal {
         _view: Uuid,
         key: String,
         name: String,
-    ) -> Answer<crate::canvas::PipeEnds> {
+    ) -> Answer<crate::pipe::PipeEnds> {
         self.when_connected(move |actor, reply| {
             let opened = actor.host.open_pipe(pipe, key, name);
             let ends = opened.map(|(ends, carrying)| {
@@ -437,7 +438,7 @@ impl RemoteActor {
         file: Outgoing,
         result: std::result::Result<Option<String>, Text>,
     ) {
-        let result = result.and_then(|key| key.ok_or_else(crate::protocol::other_version));
+        let result = result.and_then(|key| key.ok_or_else(crate::error::other_version));
         self.tell(file.ended(&result)).await;
         file.answer(result);
     }
@@ -541,7 +542,7 @@ impl RemoteActor {
     /// Asks the other computer for a snapshot, if a view needs one.
     async fn ask_for_screen(&mut self) -> Result<()> {
         if self.link == Link::Open && self.screen.needs_snapshot() {
-            self.host.request_checkpoint().await?;
+            self.host.request_checkpoint()?;
             self.screen.asked();
         }
         Ok(())

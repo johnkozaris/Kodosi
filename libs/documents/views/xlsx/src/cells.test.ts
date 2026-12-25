@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { type CellUpdate, cellPatch, cellValue } from "./cells";
+import { type CellUpdate, cellPatch, cellValue, keepsResult } from "./cells";
 import { type Change, moveChange, SheetFitting, typedIn } from "./change";
 
 test("typing that arrived in the rich text body survives submission and can be cleared", () => {
@@ -36,6 +36,16 @@ test("a local edit only masks matching fields of an incoming range", () => {
   });
   const both: CellUpdate = { kind: "cells", sheet: "s", cells: [{ ...cell, value: 3, style: 2 }] };
   expect(cellPatch(both, [typing, painting], data, null)).toEqual({});
+});
+
+test("a formula stays when another program saves only another result of it, or none", () => {
+  const data = { 0: { 0: { v: 3, f: "=B2*3" }, 1: { v: 3, si: "shared" }, 2: { v: 3 } } };
+  const saved = (column: number) => keepsResult({ row: 0, column, value: 6 }, data);
+  expect([saved(0), saved(1), saved(2)]).toEqual([true, true, false]);
+  const cells = [0, 1].map((column) => ({ row: 0, column, value: null }));
+  expect(cellPatch({ kind: "cells", sheet: "s", cells }, [], data, null)).toEqual({
+    0: { 0: { v: null, t: null, f: "=B2*3" }, 1: { v: null, t: null, si: "shared" } },
+  });
 });
 
 test("an unsent edit keeps the old formatting when a workbook reuses a style number", () => {

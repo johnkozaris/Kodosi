@@ -20,11 +20,7 @@ use tokio_tungstenite::{
 };
 use zeroize::Zeroize as _;
 
-use crate::{
-    Error, Result,
-    protocol::{ListenSide, ListenWord},
-    text::Text,
-};
+use crate::{Error, Result, text::Text};
 
 #[cfg(feature = "phone")]
 pub(crate) use language::cjk;
@@ -32,12 +28,18 @@ use language::language;
 pub(crate) use listen::{Input, Recognition, hints, listen};
 pub(crate) use speak::{Synthesis, speak};
 
+/// How many samples a second the apps give of what a person says.
+pub const MICROPHONE_RATE: u32 = 16_000;
+/// How many samples a second the apps get of what Kodosi says.
+pub const VOICE_RATE: u32 = 24_000;
 const CONNECT: Duration = Duration::from_secs(8);
 #[cfg(feature = "phone")]
 pub(crate) const ENDPOINT_DELAY: Duration = Duration::from_millis(1500);
 const STT: &str = "stt-rt-v6";
 const TTS: &str = "tts-rt-v2";
 const MAX_RESPONSE: usize = 1024 * 1024;
+/// A recording ends after a day.
+pub(crate) const MAX_LISTEN_TIME: u32 = 24 * 60 * 60 * 1000;
 type Socket = WebSocketStream<MaybeTlsStream<tokio::net::TcpStream>>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
@@ -201,7 +203,7 @@ impl Client {
                 if !response.status().is_success() {
                     return Err(failure(response.status().as_u16(), ""));
                 }
-                let bytes = crate::identity::oidc::read_bounded(response, MAX_RESPONSE).await;
+                let bytes = crate::web::read_bounded(response, MAX_RESPONSE).await;
                 let bytes = bytes.map_err(|_| unavailable())?;
                 serde_json::from_slice::<Models>(&bytes).map_err(|_| unavailable())
             }
@@ -328,6 +330,23 @@ fn failure(code: u16, kind: &str) -> Error {
         }
         _ => unavailable(),
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ListenSide {
+    You,
+    Others,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ListenWord {
+    pub text: String,
+    pub start: u32,
+    pub end: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speaker: Option<u8>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]

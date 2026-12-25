@@ -14,10 +14,8 @@ use super::{
     restore::{Saved, Unfinished},
 };
 use crate::{
-    Command, Error, EventBody, Result,
-    agents::RunningAgent,
-    canvas::SavedCanvas,
-    protocol::{Reply, parse_id},
+    Command, Error, EventBody, Result, agents::RunningAgent, canvas::SavedCanvas, ids::parse_id,
+    protocol::Reply,
 };
 
 mod start;
@@ -100,8 +98,7 @@ impl Runtime {
         self.room_for_terminal()?;
         let id = Uuid::now_v7();
         let files = restored.files.unwrap_or(id);
-        let folder =
-            crate::terminal::files_root(&self.here.config.data_root).join(files.to_string());
+        let folder = crate::files::files_root(&self.here.config.data_root).join(files.to_string());
         self.postpone_restart();
         self.here.creating.insert(id, command.clone());
         let start = Start {

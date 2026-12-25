@@ -49,7 +49,7 @@ private struct NewAccountForm: View {
                 AccountMark(initial: slug.isEmpty ? "+" : String(slug.prefix(1)), key: "\(folder)-\(slug)", signedIn: false, size: 30)
                     .animation(theme.motion.snappy, value: slug.prefix(1))
                 TextField("Name", text: $name, prompt: Text("work, personal…"))
-                    .focused($focused)
+                    .startsFocused($focused)
                     .onSubmit(submit)
                     .shimmer(attempt.running)
                     .accessibilityLabel(Text("Account name"))
@@ -76,7 +76,6 @@ private struct NewAccountForm: View {
         .frame(width: 340)
         .textFieldStyle(WellTextFieldStyle())
         .animation(theme.motion.fade, value: attempt.failure)
-        .onAppear { focused = true }
     }
 
     private func submit() {

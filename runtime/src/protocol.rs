@@ -1,12 +1,12 @@
 //! The contract between the engine and its apps: commands, events and what they are made of.
 
-use crate::{Error, Result, text::Text};
 use kodosi_protocol_derive::Checked;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use uuid::Uuid;
 
-pub(crate) mod check;
+use crate::{ids::parse_id, text::Text};
+
 mod command;
 mod event;
 mod meetings;
@@ -23,9 +23,8 @@ pub use event::{Event, EventBody, control_answer};
 pub use meetings::*;
 pub use people::*;
 pub use power::*;
-pub use reply::{ErrorCause, Reply, SharedScreen};
+pub use reply::{ErrorCause, Reply};
 pub use session::*;
-pub(crate) use validate::MAX_LISTEN_TIME;
 
 // Membership is a set. Reordering it during a refresh must not invalidate an owner's review.
 pub(crate) fn same_participants(current: &[String], expected: &[String]) -> bool {
@@ -33,25 +32,9 @@ pub(crate) fn same_participants(current: &[String], expected: &[String]) -> bool
 }
 
 pub const VERSION: u32 = 174;
-include!(concat!(env!("OUT_DIR"), "/protocol_contract.rs"));
-pub const MAX_COMMAND_BYTES: usize = 2 * 1024 * 1024;
 pub const APPROVAL_WAIT: std::time::Duration = std::time::Duration::from_mins(5);
 pub const APPROVAL_READ: std::time::Duration = std::time::Duration::from_secs(5);
-pub(crate) const MESSAGE_MAX_BYTES: usize = 1500;
 pub(crate) const REPORT_NOTE_BYTES: usize = 1000;
-pub(crate) fn other_version() -> Text {
-    text!("Update Kodosi on both computers.")
-}
-
-#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ChatDraft {
-    pub text: String,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub literal: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub quote: Option<String>,
-}
 
 /// Where a person writes words that are not sent yet.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type, Checked)]
@@ -107,42 +90,6 @@ pub enum PushPlatform {
 pub enum PushEnvironment {
     Development,
     Production,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub enum BrowserCopyScope {
-    Site(String),
-    All,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct BrowserSource {
-    pub name: String,
-    pub browser: String,
-    pub protected: bool,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type, Checked)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ResizeIdentity {
-    #[check(id)]
-    pub request_id: String,
-    #[check(id)]
-    pub expected_runtime_incarnation_id: String,
-    #[check(id)]
-    pub subscription_id: String,
-    #[check(not_zero)]
-    pub subscription_generation: u64,
-    #[check(not_zero)]
-    pub surface_generation: u64,
-    pub cols: u16,
-    pub rows: u16,
-    pub width_pixels: u32,
-    pub height_pixels: u32,
-    pub cell_width_pixels: u32,
-    pub cell_height_pixels: u32,
 }
 
 #[derive(
@@ -202,14 +149,6 @@ pub enum Cue {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub enum FileState {
-    Sending,
-    Sent,
-    Failed,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
 pub enum ClientKind {
     App,
@@ -255,14 +194,14 @@ impl SessionDetail {
     pub(crate) fn of(entry: &SessionEntry) -> Self {
         let folder = |folder: &Option<String>| {
             let folder = folder.clone();
-            folder.filter(|folder| crate::terminal::is_valid_folder(folder))
+            folder.filter(|folder| crate::paths::is_folder(folder))
         };
         let words = entry.activity.as_deref();
         Self {
             session_id: entry.id.clone(),
             working_dir: folder(&entry.working_dir),
             repository_dir: folder(&entry.repository_dir),
-            summary: words.and_then(|words| crate::terminal::display_text(words, Self::MOST_CHARS)),
+            summary: words.and_then(|words| crate::text::display_text(words, Self::MOST_CHARS)),
             program: entry.program.clone(),
         }
     }
@@ -272,56 +211,20 @@ impl SessionDetail {
             && self
                 .working_dir
                 .as_deref()
-                .is_none_or(crate::terminal::is_valid_folder)
+                .is_none_or(crate::paths::is_folder)
             && self
                 .repository_dir
                 .as_deref()
-                .is_none_or(crate::terminal::is_valid_folder)
+                .is_none_or(crate::paths::is_folder)
             && self
                 .summary
                 .as_deref()
-                .is_none_or(|summary| crate::terminal::is_display_text(summary, Self::MOST_CHARS))
+                .is_none_or(|summary| crate::text::is_display_text(summary, Self::MOST_CHARS))
             && self
                 .program
                 .as_deref()
                 .is_none_or(crate::agents::is_agent_name)
     }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase")]
-pub enum GitHubState {
-    Ready,
-    SignedOut,
-    Missing,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct RepositoryChoice {
-    pub name: String,
-    pub url: String,
-    pub provider: String,
-    pub folder: Option<String>,
-    pub private: bool,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct RepositoryList {
-    pub github: GitHubState,
-    pub repositories: Vec<RepositoryChoice>,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct ResizeResult {
-    pub session_id: String,
-    pub runtime_incarnation_id: String,
-    #[serde(flatten)]
-    pub identity: ResizeIdentity,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub reason: Option<String>,
 }
 
 pub fn answer_time(operation: &str) -> std::time::Duration {
@@ -333,20 +236,19 @@ pub fn answer_time(operation: &str) -> std::time::Duration {
             std::time::Duration::from_mins(3)
         }
         "canvas.attach" | "dosi.send" => {
-            message_wait(crate::terminal::MOST_FILE_BYTES) + std::time::Duration::from_mins(1)
+            message_wait(crate::files::MOST_FILE_BYTES) + std::time::Duration::from_mins(1)
         }
         "session.paste" => {
-            message_wait(crate::terminal::MOST_PASTED_FILES * crate::terminal::MOST_FILE_BYTES)
+            message_wait(crate::files::MOST_PASTED_FILES * crate::files::MOST_FILE_BYTES)
                 + std::time::Duration::from_mins(1)
         }
         "chat.send" => {
-            message_wait(2 * crate::terminal::MOST_MESSAGE_BYTES)
-                + std::time::Duration::from_mins(1)
+            message_wait(2 * crate::files::MOST_MESSAGE_BYTES) + std::time::Duration::from_mins(1)
         }
         "chat.prompt" => {
             message_wait(crate::chat::MOST_MESSAGE) + std::time::Duration::from_mins(1)
         }
-        "chat.picture" => message_wait(crate::terminal::MOST_FILE_BYTES),
+        "chat.picture" => message_wait(crate::files::MOST_FILE_BYTES),
         _ => std::time::Duration::from_secs(30),
     }
 }
@@ -360,7 +262,15 @@ pub fn message_wait(bytes: usize) -> std::time::Duration {
 pub fn answers(operation: &str) -> bool {
     !matches!(
         operation,
-        "pipe.send" | "pipe.close" | "notes.send" | "speech.feed" | "draft.save" | "draft.append"
+        "pipe.close" | "notes.send" | "speech.feed" | "draft.save" | "draft.append"
+    )
+}
+
+/// Whether an operation only renews what is shown. Kodosi tries again by itself when it fails.
+pub fn only_renews(operation: &str) -> bool {
+    matches!(
+        operation,
+        "session.list" | "project.list" | "devices.refresh" | "friends.refresh" | "chat.picture"
     )
 }
 
@@ -389,46 +299,5 @@ pub fn answer(event: &Value, request: &str) -> Option<std::result::Result<Value,
             |text| text.to_string(),
         ))),
         _ => None,
-    }
-}
-
-pub fn parse_id(value: &str) -> Result<Uuid> {
-    let id = Uuid::parse_str(value).map_err(|_| Error::Invalid("expected a UUID".to_owned()))?;
-    if id.is_nil() || id.hyphenated().to_string() != value {
-        return Err(Error::Invalid(
-            "expected a canonical lowercase nonzero UUID".to_owned(),
-        ));
-    }
-    Ok(id)
-}
-
-pub fn short_id(id: &str) -> &str {
-    id.get(id.len().saturating_sub(6)..).unwrap_or(id)
-}
-
-pub fn refers_to(reference: &str, id: &str, name: &str) -> bool {
-    !reference.is_empty()
-        && (id == reference
-            || (reference.len() >= 4 && id.ends_with(reference))
-            || name.to_lowercase() == reference.to_lowercase())
-}
-
-pub fn referred<'a>(
-    reference: &str,
-    entries: impl IntoIterator<Item = (&'a str, &'a str)>,
-) -> Vec<&'a str> {
-    let matching = entries
-        .into_iter()
-        .filter(|(id, name)| refers_to(reference, id, name))
-        .collect::<Vec<_>>();
-    let exact = matching
-        .iter()
-        .filter(|(id, name)| *id == reference || *name == reference)
-        .map(|(id, _)| *id)
-        .collect::<Vec<_>>();
-    if exact.len() == 1 {
-        exact
-    } else {
-        matching.into_iter().map(|(id, _)| id).collect()
     }
 }

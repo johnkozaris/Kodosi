@@ -26,8 +26,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.kodosi.mobile.account.DeviceCode
 import com.kodosi.mobile.account.SignIn
+import com.kodosi.mobile.notifications.SessionNotifications
 import com.kodosi.mobile.people.PeopleStore
-import com.kodosi.mobile.sessions.SessionNotifications
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.LocalEpaper
@@ -65,9 +65,9 @@ class MainActivity : ComponentActivity() {
             val preferences by model.preferences.state.collectAsStateWithLifecycle()
             LaunchedEffect(preferences.appFont) { KodosiType.family = appFamily(preferences.appFont) }
             val dark = when (preferences.appearance) {
-                "dark" -> true
-                "light" -> false
-                else -> !epaper && isSystemInDarkTheme()
+                Appearance.DARK -> true
+                Appearance.LIGHT -> false
+                Appearance.SYSTEM -> !epaper && isSystemInDarkTheme()
             }
             SideEffect(dark) {
                 val light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or

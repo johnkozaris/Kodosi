@@ -2,8 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{Chat, DosiAction, DosiBody, DosiItem, DosiTone, conversation::Conversation};
-use crate::text::Text;
+use super::{Chat, DosiBody, DosiItem, DosiTone, conversation::Conversation};
+use crate::{deeds::Deed, text::Text};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -70,14 +70,10 @@ pub(super) struct Work<'a> {
 }
 
 /// Whether Dosi only looks at something.
-const fn reads(action: DosiAction) -> bool {
+const fn reads(action: Deed) -> bool {
     matches!(
         action,
-        DosiAction::Look
-            | DosiAction::Read
-            | DosiAction::Wait
-            | DosiAction::Search
-            | DosiAction::Fetch
+        Deed::Look | Deed::Read | Deed::Wait | Deed::Search | Deed::Fetch
     )
 }
 

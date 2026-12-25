@@ -3,6 +3,10 @@
 use serde::{Deserialize, Serialize};
 
 #[cfg(feature = "host")]
+use crate::text::display_text;
+use crate::text::is_display_text;
+
+#[cfg(feature = "host")]
 const MAX_RECORDS: usize = 64;
 #[cfg(feature = "host")]
 const MAX_APP_BYTES: usize = 32;
@@ -276,22 +280,6 @@ fn is_app_name(app: &str) -> bool {
         && app
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'+' | b'-'))
-}
-
-pub(crate) fn is_display_text(text: &str, max_chars: usize) -> bool {
-    !text.is_empty()
-        && text.chars().count() <= max_chars
-        && !text.chars().any(crate::links::is_hidden)
-}
-
-pub(crate) fn display_text(text: &str, max_chars: usize) -> Option<String> {
-    let text = text
-        .chars()
-        .filter(|character| !crate::links::is_hidden(*character))
-        .take(max_chars)
-        .collect::<String>();
-    let text = text.trim();
-    (!text.is_empty()).then(|| text.to_owned())
 }
 
 #[cfg(all(test, feature = "host"))]

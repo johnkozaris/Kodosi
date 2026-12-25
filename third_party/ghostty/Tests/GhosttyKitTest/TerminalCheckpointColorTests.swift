@@ -21,7 +21,7 @@ struct TerminalCheckpointColorTests {
         let dark = SurfaceColors(background: 0x20, foreground: 0xB0, paletteEntry: 0x60)
         let surface = try #require(controller.createSurface(
             bridge: bridge,
-            configuration: light.options(for: session),
+            options: TerminalSurfaceOptions(session: session, configuration: light.configuration),
             platformSetup: { config in
                 config.platform_tag = GHOSTTY_PLATFORM_MACOS
                 config.platform = ghostty_platform_u(macos: ghostty_platform_macos_s(
@@ -39,7 +39,7 @@ struct TerminalCheckpointColorTests {
         ghostty_surface_set_size(surface, 320, 160)
 
         for colors in [light, dark] {
-            #expect(controller.updateSurface(surface, bridge: bridge, configuration: colors.options(for: session)))
+            #expect(controller.updateSurface(surface, bridge: bridge, configuration: colors.configuration))
             for restore in [false, true] {
                 if restore {
                     #expect(await session.restoreCheckpoint(checkpoint))
@@ -102,17 +102,14 @@ private struct SurfaceColors: Equatable, CustomStringConvertible {
         "background=\(Self.hex(background)) foreground=\(Self.hex(foreground)) palette=\(Self.hex(paletteEntry))"
     }
 
-    func options(for session: InMemoryTerminalSession) -> TerminalSurfaceOptions {
-        TerminalSurfaceOptions(
-            session: session,
-            terminalConfiguration: .init {
-                $0.withBackground(Self.hex(background))
-                $0.withForeground(Self.hex(foreground))
-                $0.withPalette(1, color: Self.hex(paletteEntry))
-                $0.withWindowPaddingX(0)
-                $0.withWindowPaddingY(0)
-            }
-        )
+    var configuration: TerminalConfiguration {
+        TerminalConfiguration {
+            $0.set("background", Self.hex(background))
+            $0.set("foreground", Self.hex(foreground))
+            $0.set("palette", "1=\(Self.hex(paletteEntry))")
+            $0.set("window-padding-x", 0)
+            $0.set("window-padding-y", 0)
+        }
     }
 
     private static func hex(_ gray: UInt8) -> String {

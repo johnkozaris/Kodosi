@@ -26,7 +26,7 @@ public:
     void setTransientParent(QWindow* window);
     void setNotesWindow(QWindow* window);
 
-    Q_INVOKABLE bool requestDirectory(const QString& purpose, const QString& initialDirectory = {});
+    Q_INVOKABLE bool requestDirectory(const QString& purpose, const QString& initialDirectory);
     Q_INVOKABLE void cancelDirectory(const QString& purpose);
     Q_INVOKABLE bool requestFiles(const QString& sessionId);
     Q_INVOKABLE bool requestDosiFiles(quint64 draftVersion);

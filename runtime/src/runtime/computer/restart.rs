@@ -134,10 +134,7 @@ pub(super) fn busy(entry: &SessionEntry) -> bool {
     entry.working
         || entry.helpers > 0
         || entry.waiting == Some(Waiting::Blocked)
-        || entry
-            .canvas
-            .as_ref()
-            .is_some_and(|c| c.desktop_revision.is_some())
+        || entry.window.is_some()
 }
 
 fn joined(entry: &SessionEntry, me: Option<&str>) -> bool {

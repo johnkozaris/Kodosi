@@ -1,9 +1,3 @@
-#if canImport(AppKit)
-    import AppKit
-#else
-    import UIKit
-    import UniformTypeIdentifiers
-#endif
 import SwiftUI
 
 public struct RecoveryKeySheet: View {
@@ -61,16 +55,9 @@ public struct RecoveryKeySheet: View {
             }
             keyGrid
             VStack(spacing: 10) {
-                Button(action: copy) {
-                    Label(
-                        copied ? String(localized: "Copied", bundle: .module) : String(localized: "Copy", bundle: .module),
-                        icon: copied ? .check : .copy,
-                    )
-                    .contentTransition(.symbolEffect(.replace))
-                    .frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.kodosi(copied ? .tinted : .secondary, size: .large))
-                .accessibilityIdentifier("recoveryKey.copy")
+                Button(action: copy) { CopyLabel(copied: copied).frame(maxWidth: .infinity) }
+                    .buttonStyle(.kodosi(copied ? .tinted : .secondary, size: .large))
+                    .accessibilityIdentifier("recoveryKey.copy")
                 Button(action: done) {
                     Text("I saved it", bundle: .module).frame(maxWidth: .infinity)
                 }
@@ -112,16 +99,7 @@ public struct RecoveryKeySheet: View {
     }
 
     private func copy() {
-        #if canImport(AppKit)
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(key, forType: .string)
-            NSPasteboard.general.setData(Data(), forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
-        #else
-            UIPasteboard.general.setItems(
-                [[UTType.utf8PlainText.identifier: key]],
-                options: [.localOnly: true, .expirationDate: Date.now.addingTimeInterval(180)],
-            )
-        #endif
+        Pasteboard.copySecret(key)
         copied = true
         AccessibilityNotification.Announcement(String(localized: "Recovery key copied", bundle: .module)).post()
     }

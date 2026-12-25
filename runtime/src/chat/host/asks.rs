@@ -6,7 +6,7 @@ use tokio::sync::oneshot;
 
 use super::{
     MOST_ASKS, MOST_OUTPUT,
-    agent::{ask_name, person, refusal_words},
+    agent::{ask_name, called_with, person, refusal_words},
     state::Chat,
 };
 use crate::chat::{
@@ -260,7 +260,7 @@ impl Chat {
         }
         self.asks.reply(open, meaning.hears);
         if let Some(words) = meaning.said {
-            self.push(crate::identity::now_ms(), person(words, Some(by.clone())));
+            self.push(crate::clock::now_ms(), person(words, Some(by.clone())));
         }
         Some(true)
     }
@@ -318,9 +318,11 @@ impl Chat {
 impl AskBody {
     // Permission cards show a command once, in the scrollable detail. A tool's
     // short display target is never the action a person is asked to approve.
+    // Any other tool shows there what it is called with.
     pub(super) fn permission(
         mut tool: ChatTool,
         command: Option<&str>,
+        arguments: &Value,
         always: Option<AskAlways>,
         helper: String,
     ) -> Option<Self> {
@@ -347,6 +349,17 @@ impl AskBody {
             tool.kind = ToolKind::Command;
             tool.target.clear();
             tool.detail = Some(ToolDetail::command(command));
+        } else if tool.kind == ToolKind::Other {
+            if let Some(ToolDetail::Mcp {
+                server, tool: name, ..
+            }) = &tool.detail
+            {
+                tool.target = format!("{server} · {name}");
+            }
+            let given = called_with(arguments);
+            if !given.is_empty() {
+                tool.detail = Some(ToolDetail::command(&given));
+            }
         }
         tool.state = ToolState::Asking;
         Some(Self::Permission {

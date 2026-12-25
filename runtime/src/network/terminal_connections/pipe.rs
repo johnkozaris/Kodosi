@@ -1,4 +1,4 @@
-//! A pipe inside a connection, such as one document: its frames go in parts and come together
+//! A pipe inside a connection, such as a chat or a file: its frames go in parts and come together
 //! again.
 
 use bytes::Bytes;
@@ -7,26 +7,29 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{RemoteRequest, Result, invalid, wire};
-use crate::canvas::{MOST_PIPE_FRAME, PIPE_QUEUE, PipeEnds};
+use crate::pipe::{MOST_PIPE_FRAME, PIPE_QUEUE, PipeEnds};
 
 /// Opens a pipe to a session on another computer, and carries its frames until one side ends it.
 pub(in crate::network) fn open_pipe(
     commands: mpsc::Sender<RemoteRequest>,
-    cancel: CancellationToken,
-    (id, key, name): (Uuid, String, String),
+    cancel: &CancellationToken,
+    pipe: Uuid,
+    key: String,
+    name: String,
 ) -> (PipeEnds, JoinHandle<()>) {
-    let (to_view, receiver) = mpsc::channel(PIPE_QUEUE);
+    let (frames, receiver) = mpsc::channel(PIPE_QUEUE);
     let (sender, from_view) = mpsc::channel(PIPE_QUEUE);
+    let lifetime = cancel.child_token();
+    let opens = RemoteRequest::PipeOpen {
+        pipe,
+        key,
+        name,
+        frames,
+        lifetime: lifetime.clone(),
+    };
     let carrying = tokio::spawn(async move {
-        let lifetime = cancel.child_token();
         lifetime
-            .run_until_cancelled(carry_pipe(
-                commands,
-                (id, key, name),
-                to_view,
-                from_view,
-                lifetime.clone(),
-            ))
+            .run_until_cancelled(carry_pipe(commands, opens, pipe, from_view))
             .await;
     });
     (PipeEnds { sender, receiver }, carrying)
@@ -34,19 +37,11 @@ pub(in crate::network) fn open_pipe(
 
 async fn carry_pipe(
     commands: mpsc::Sender<RemoteRequest>,
-    (pipe, key, name): (Uuid, String, String),
-    frames: mpsc::Sender<Vec<u8>>,
+    opens: RemoteRequest,
+    pipe: Uuid,
     mut from_view: mpsc::Receiver<Vec<u8>>,
-    lifetime: CancellationToken,
 ) {
-    let opened = RemoteRequest::PipeOpen {
-        pipe,
-        key,
-        name,
-        frames,
-        lifetime,
-    };
-    if commands.send(opened).await.is_err() {
+    if commands.send(opens).await.is_err() {
         return;
     }
     while let Some(frame) = from_view.recv().await {
@@ -88,7 +83,7 @@ impl Incoming {
 
     pub(super) fn accept(&mut self, part: Bytes, more: bool) -> Result<bool> {
         if part.len() > MOST_PIPE_FRAME - self.filling.len() {
-            return Err(invalid("A document frame exceeds its bound."));
+            return Err(invalid("A pipe frame exceeds its bound."));
         }
         if more && self.frames.is_closed() {
             return Ok(false);

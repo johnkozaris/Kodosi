@@ -40,20 +40,36 @@ data class ComputerPower(
     val canSleep: Boolean = false,
     /** What it is and whether it is away, in a few words. */
     val kind: String? = null,
-    val system: String? = null,
-    val away: String? = null,
-    val wakes: String? = null,
+    val system: System? = null,
+    val away: Away? = null,
+    val wakes: Wakes? = null,
     val note: String? = null,
     val problem: String? = null,
     val checkLocalNetwork: Boolean = false,
     val sleepWarning: String? = null,
     val canWake: Boolean = false,
     val canTest: Boolean = false,
-    val busy: String? = null,
-    val keepAwake: String? = null
+    val busy: Busy? = null,
+    val keepAwake: KeepAwake? = null
 ) {
-    val waking: Boolean get() = busy == "waking"
+    @Serializable
+    enum class System { MAC, WINDOWS, LINUX }
+
+    @Serializable
+    enum class Away { ASLEEP, OFFLINE }
+
+    @Serializable
+    enum class Wakes { TESTED, UNTESTED, BLOCKED }
+
+    @Serializable
+    enum class Busy { WAKING, TESTING }
+
+    val waking: Boolean get() = busy == Busy.WAKING
 }
+
+/** When a computer stays awake. */
+@Serializable
+enum class KeepAwake { AGENTS, ALWAYS, NEVER }
 
 /** A device wants to start fresh. The other devices can stop it until then. */
 @Serializable
@@ -92,7 +108,7 @@ data class AccountState(
     val computers: List<ComputerPower> get() = power.values.filter { it.canStart }
 
     val machines: List<ComputerPower> get() = power.values.toList()
-    val asleep: List<ComputerPower> get() = power.values.filter { it.away == "asleep" }
+    val asleep: List<ComputerPower> get() = power.values.filter { it.away == ComputerPower.Away.ASLEEP }
 
     fun isOnline(id: String?): Boolean = id != null && power[id]?.online == true
 }
@@ -226,7 +242,7 @@ class AccountStore(
         commands.perform("power.test", fields("deviceId" to confirmed.deviceId))
     }
 
-    fun keepAwake(deviceId: String, choice: String) {
+    fun keepAwake(deviceId: String, choice: KeepAwake) {
         commands.perform("power.keepAwake", fields("keepAwake" to choice, "computer" to deviceId))
     }
 

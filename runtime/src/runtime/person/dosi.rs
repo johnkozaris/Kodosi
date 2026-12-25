@@ -18,7 +18,7 @@ static SENDING_FILES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new
 
 /// Brings a file to the computer where Dosi runs.
 pub(in crate::runtime) type Keep = Box<
-    dyn Fn(crate::terminal::SentFile) -> BoxFuture<'static, Result<crate::dosi::DosiAttachment>>
+    dyn Fn(crate::files::SentFile) -> BoxFuture<'static, Result<crate::dosi::DosiAttachment>>
         + Send
         + Sync,
 >;
@@ -69,7 +69,7 @@ impl Runtime {
             .map(|remote| self.remote_entry(remote))
             .chain(self.own_dosi_canvas())
             .map(|mut entry| {
-                entry.shown = crate::runtime::sessions::entry::shown(&entry, self.online);
+                crate::runtime::sessions::entry::show(&mut entry, self.online);
                 entry
             })
             .collect::<Vec<_>>();
@@ -157,7 +157,7 @@ impl Runtime {
         let keeping = async move {
             let _permit = permit;
             let attached = tokio::task::spawn_blocking(move || {
-                crate::terminal::Attached::read(&pictures, &files)
+                crate::files::Attached::read(&pictures, &files)
             })
             .await
             .map_err(|error| Error::Other(format!("The message was not read: {error}")))??;
@@ -165,7 +165,7 @@ impl Runtime {
             for file in attached
                 .pictures
                 .into_iter()
-                .map(crate::terminal::Picture::into_file)
+                .map(crate::files::Picture::into_file)
                 .chain(attached.files)
             {
                 refs.push(keep(file).await?);
@@ -396,7 +396,7 @@ impl Runtime {
                     format!(
                         "the session \"{}\" ({})",
                         entry.name,
-                        crate::protocol::short_id(&entry.id)
+                        crate::ids::short_id(&entry.id)
                     )
                 })
         });
@@ -420,6 +420,6 @@ impl Runtime {
 fn live_of(reply: Option<Reply>) -> Result<(u64, Option<DosiLive>)> {
     match reply {
         Some(Reply::DosiLive { live_version, live }) => Ok((live_version, live)),
-        _ => Err(Error::Text(crate::protocol::other_version())),
+        _ => Err(Error::Text(crate::error::other_version())),
     }
 }

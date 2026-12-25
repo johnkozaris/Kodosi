@@ -5,8 +5,8 @@ use uuid::Uuid;
 use super::{Hidden, Item, PAGE_LIMIT, Payload, ProjectCache};
 use crate::{
     dosi::{DosiEntry, DosiFile, DosiLog, DosiRecord, PerFile, SharedText},
+    limits::{DOSI_MESSAGE_BYTES, PROJECT_ITEM_BYTES},
     network::{Error, Result, backend_client::BackendClient, http::Credentials},
-    protocol::{DOSI_MESSAGE_BYTES, PROJECT_ITEM_BYTES},
 };
 
 #[cfg(feature = "host")]

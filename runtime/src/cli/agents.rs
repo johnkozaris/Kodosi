@@ -188,7 +188,7 @@ fn models(result: &Value) -> String {
 }
 
 fn usage(result: &Value) -> String {
-    let now = crate::identity::now_ms();
+    let now = crate::clock::now_ms();
     let limit = |limit: &Value| {
         let level = match limit["level"].as_str() {
             Some("near") => Some("near the limit".to_owned()),

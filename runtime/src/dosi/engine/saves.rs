@@ -68,12 +68,10 @@ pub(in crate::dosi) struct PendingSave {
 impl PendingSave {
     pub(in crate::dosi) fn open(store: &Store, user: Uuid, file: DosiFile) -> Self {
         let path = store.pending_file(user, file);
-        let latest = crate::runtime::saver::read_json::<WorkspaceWrite>(
-            &path,
-            6 * MAX_INSTRUCTIONS_BYTES + 1024,
-        )
-        .ok()
-        .filter(|write| write.edit.file == file);
+        let latest =
+            crate::saver::read_json::<WorkspaceWrite>(&path, 6 * MAX_INSTRUCTIONS_BYTES + 1024)
+                .ok()
+                .filter(|write| write.edit.file == file);
         Self {
             path,
             base: WorkspaceWrite::fingerprint(store.text(Book::Shared(user), file).as_deref()),

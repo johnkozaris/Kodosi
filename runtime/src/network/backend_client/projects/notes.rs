@@ -3,8 +3,9 @@ use uuid::Uuid;
 
 use super::{Hidden, Item, PAGE_LIMIT, Payload, ProjectCache};
 use crate::{
-    network::{Error, Result, backend_client::BackendClient, crypto, http::Credentials},
-    protocol::NOTE_ITEM_BYTES,
+    identity::crypto,
+    limits::NOTE_ITEM_BYTES,
+    network::{Error, Result, backend_client::BackendClient, http::Credentials},
 };
 
 const UNIT_DOMAIN: &[u8] = b"kodosi-note-unit-v1";

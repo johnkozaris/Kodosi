@@ -50,8 +50,8 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
         return ChatCommandMatch.commands(chat.commands, for: chat.draft)
     }
 
-    private var peers: [ProjectMention] {
-        chat.peers.map(ProjectMention.init(peer:))
+    private var peers: [MentionTarget] {
+        chat.peers.map(MentionTarget.init(peer:))
     }
 
     private var inline: Bool {
@@ -62,7 +62,7 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
         #if os(iOS)
             if height == .compact || focus.isFocused { return 176 }
         #endif
-        return 320
+        return AskRoom.card(theme)
     }
 
     private var placeholder: String {
@@ -184,7 +184,7 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
                     ChatCommandList(commands: commands, picked: $picked, choose: choose)
                         .transition(AnyTransition.rise.animation(theme.motion.snappy))
                 } else if !found.isEmpty {
-                    ProjectMentionSuggestions(
+                    MentionSuggestions(
                         suggestions: found, highlighted: mentions.current(in: found), identifier: "chat.mention",
                         pick: mention, handOff: handOff,
                     )
@@ -234,10 +234,8 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
         .composerField(focused: focus.isFocused)
         .animation(theme.motion.hover, value: focus.isFocused)
         #if os(macOS)
-            .dropDestination(for: String.self, isEnabled: chat.canWriteMessage && !focus.isFocused) { words, _ in
-                guard chat.canWriteMessage, words.count == 1, let text = words.first, !text.isEmpty else { return }
-                chat.write(text)
-            }
+            // The field with the keyboard takes words itself. A selection that a person moves in it must not be added again.
+            .takesFiles(chat.attachments, words: focus.isFocused ? nil : chat.messageDraft, enabled: chat.canWriteMessage)
         #endif
     }
 
@@ -362,12 +360,12 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
         if width == .compact { focus.leave() }
     }
 
-    private func mention(_ target: ProjectMention) {
+    private func mention(_ target: MentionTarget) {
         mentions.pick(target, in: &chat.draft)
         takeKeys()
     }
 
-    private func handOff(_ target: ProjectMention) {
+    private func handOff(_ target: MentionTarget) {
         guard let peer = chat.peers.first(where: { $0.terminal == target.id }), chat.handOff(peer) else { return }
         mentions.remove(from: &chat.draft)
         didSend()

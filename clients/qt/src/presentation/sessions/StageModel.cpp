@@ -68,11 +68,6 @@ StageModel::StageModel(QSettings& settings, SessionCatalogModel& sessions, Canva
         if (m_groupsUnreads)
             updateUnreads();
     });
-    // Someone who types uses what the stage shows, so it no longer waits for the sessions of the last time.
-    connect(&windows, &AppWindows::typed, this, [this] {
-        if (!m_kept)
-            step(act(u"keepShown"_s));
-    });
 }
 
 bool StageModel::show(const QString& id)
@@ -220,7 +215,6 @@ QJsonArray StageModel::step(const QJsonObject& action)
     const auto next = taken["stage"_L1].toObject();
     if (next.isEmpty())
         return {};
-    m_kept = action["type"_L1] == "keepShown"_L1;
     const auto effects = taken["effects"_L1].toArray();
     save(taken["saved"_L1].toObject());
     take(next);
@@ -236,14 +230,19 @@ void StageModel::take(const QJsonObject& next)
         m_settings.setValue(u"window/stageLayout"_s, layout == "grid"_L1 ? layout : u"focus"_s);
     m_stage = next;
     const auto staged = strings(next["staged"_L1]);
+    const bool awaits = !next["waiting"_L1].toArray().isEmpty();
     const auto selected = next["selected"_L1].toString();
+    const auto focused = next["focused"_L1].toString();
+    const auto front = focused.isEmpty() ? selected : focused;
     const auto canvas = next["canvas"_L1].toString();
     const auto pins = strings(next["pins"_L1]);
     const auto unreads = strings(next["unreads"_L1]);
-    const auto mode = layout == "grid"_L1 && next["focused"_L1].isNull() ? Grid : Focus;
+    const auto mode = layout == "grid"_L1 && focused.isEmpty() ? Grid : Focus;
     const auto before = std::exchange(m_staged, staged);
     const bool stagedMoved = before != staged;
+    const bool awaitsMoved = std::exchange(m_awaits, awaits) != awaits;
     const bool selectedMoved = std::exchange(m_selected, selected) != selected;
+    const bool frontMoved = std::exchange(m_front, front) != front;
     const bool canvasMoved = std::exchange(m_canvas, canvas) != canvas;
     const bool wideEnded = canvas.isEmpty() && std::exchange(m_canvasWide, false);
     const bool modeMoved = std::exchange(m_mode, mode) != mode;
@@ -251,10 +250,12 @@ void StageModel::take(const QJsonObject& next)
     const bool unreadsMoved = std::exchange(m_unreads, unreads) != unreads;
     if (canvasMoved || wideEnded)
         emit canvasChanged();
-    if (stagedMoved || selectedMoved || modeMoved)
+    if (stagedMoved || frontMoved || modeMoved)
         emit changed();
     if (stagedMoved)
         emit stagedChanged();
+    if (awaitsMoved)
+        emit awaitsChanged();
     if (selectedMoved)
         emit selectedChanged();
     if (pinsMoved)

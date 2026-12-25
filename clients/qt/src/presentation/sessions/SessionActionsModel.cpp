@@ -237,8 +237,10 @@ bool SessionActionsModel::pasteFiles(const QString& id, const QStringList& paths
     return !paths.isEmpty() && paste(id, { { u"files"_s, QJsonArray::fromStringList(paths) } });
 }
 
+// What the person types from now on waits for the view that comes.
 void SessionActionsModel::pickFace(const QString& id, const QString& face)
 {
+    m_opener.holdKeys(id);
     m_commands.perform("session.face"_L1, { { u"sessionId"_s, id }, { u"face"_s, face } });
 }
 

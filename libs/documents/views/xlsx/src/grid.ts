@@ -2,6 +2,7 @@ import {
   AddWorksheetMergeMutation,
   DISABLE_AUTO_FOCUS_KEY,
   HeaderMoveRenderController,
+  IDefinedNamesService,
   InsertColCommand,
   InsertColMutation,
   InsertRowCommand,
@@ -62,6 +63,7 @@ import {
 import { SheetControl } from "./control";
 import { LOCALE, WORDS } from "./locale";
 import { fromUniver, type Look, toUniver } from "./look";
+import { type DefinedName, nameMutations, namesOf } from "./names";
 import { moveTables, nameColumns, type Table, tableMutations } from "./tables";
 import {
   frozenOf,
@@ -135,6 +137,8 @@ export class Grid {
   private readonly history: IUndoRedoService;
   private readonly looks: (Look | undefined)[];
   private readonly steady: Promise<void>;
+  private readonly names: IDefinedNamesService;
+  private readonly numbers: { id: string; number: number }[];
   private tables: readonly Table[] = [];
   private showing = false;
 
@@ -145,6 +149,7 @@ export class Grid {
     hand: Hand,
   ) {
     this.looks = [...snapshot.looks];
+    this.numbers = snapshot.sheets.map(({ id, number }) => ({ id, number }));
     this.made = createUniver({
       darkMode: dark,
       locale: LOCALE,
@@ -168,6 +173,7 @@ export class Grid {
     this.context = injector.get(IContextService);
     this.interceptor = injector.get(SheetInterceptorService);
     this.history = injector.get(IUndoRedoService);
+    this.names = injector.get(IDefinedNamesService);
     this.control = new SheetControl(api, this.commands, this.history, snapshot.defaultFont);
     this.commands.onMutationExecutedForCollab(({ id, params }, options) => {
       if (this.showing || options?.onlyLocal || options?.fromCollab) return;
@@ -214,6 +220,12 @@ export class Grid {
     if (tables === old || !book || tables.length + old.length === 0) return;
     this.tables = tables;
     this.run(tableMutations(book, old, tables));
+  }
+
+  /** Lets the library know what the names mean now. With lines and sheets it lets them go along itself. */
+  learnNames(names: readonly DefinedName[]): void {
+    const known = this.names.getDefinedNameMap(WORKBOOK) ?? {};
+    this.run(nameMutations(known, namesOf(names, this.numbers)));
   }
 
   /** The tables go along with lines that come or go. */
@@ -332,14 +344,16 @@ export class Grid {
   show(change: Change, waiting: readonly Change[] = [], together: readonly Change[] = []): void {
     if ("sheet" in change && !this.sheet(change.sheet)) return;
     switch (change.kind) {
-      case "cells":
+      case "cells": {
+        const matrix = this.sheet(change.sheet)?.getSheet().getCellMatrix().getMatrix() ?? {};
         for (const keeps of [false, true]) {
-          const cells = change.cells.filter((cell) => keepsResult(cell) === keeps);
+          const cells = change.cells.filter((cell) => keepsResult(cell, matrix) === keeps);
           // Told that this is only a look, the library works nothing out.
           const trigger = keeps ? SetStyleCommand.id : undefined;
           if (cells.length > 0) this.showCells({ ...change, cells }, waiting, trigger);
         }
         break;
+      }
       case "clear":
       case "columnStyle":
       case "format":

@@ -21,7 +21,7 @@ target_compile_definitions(kodosi-workspace-tests PRIVATE
     KODOSI_CONTRACT="${CMAKE_CURRENT_SOURCE_DIR}/../../../protocol/desktop-runtime.json")
 kodosi_test(kodosi-canvas-model-tests tst_canvas_model.cpp)
 target_link_libraries(kodosi-canvas-model-tests PRIVATE kodosi-canvas-web Kodosi::RustRuntime)
-set(KODOSI_PICTURE_FIXTURES "${CMAKE_CURRENT_SOURCE_DIR}/../../../runtime/src/terminal/fixtures")
+set(KODOSI_PICTURE_FIXTURES "${CMAKE_CURRENT_SOURCE_DIR}/../../../runtime/src/files/fixtures")
 kodosi_test(kodosi-terminal-chat-tests tst_terminal_chat.cpp)
 target_link_libraries(kodosi-terminal-chat-tests PRIVATE Kodosi::RustRuntime)
 target_compile_definitions(kodosi-terminal-chat-tests PRIVATE

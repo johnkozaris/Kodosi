@@ -75,7 +75,7 @@ struct ProjectsHome: View {
     private var invitationsSection: some View {
         if query.isEmpty, !projects.invitations.isEmpty {
             ForEach(projects.invitations) { invitation in
-                ProjectInvitationRow(invitation: invitation) { opened = ProjectRoute(projectId: $0) }
+                InvitationCard(invitation: invitation) { opened = ProjectRoute(projectId: $0) }
                     .cardRow(top: 6, bottom: 6)
             }
         }
@@ -106,7 +106,7 @@ struct ProjectsHome: View {
 
     private func projectCard(_ project: ProjectEntry) -> some View {
         let owner = projects.isOwner(of: project.id)
-        return ProjectListCard(project: project) { openRoute(ProjectRoute(projectId: project.id)) }
+        return ProjectCard(project: project) { openRoute(ProjectRoute(projectId: project.id)) }
             .cardRow(top: 6, bottom: 6)
             .swipeKeys(edge: .trailing, allowsFullSwipe: false) {
                 Button(role: .destructive) { confirming = project } label: {

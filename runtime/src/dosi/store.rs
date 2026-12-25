@@ -63,7 +63,8 @@ impl Done {
             let Some(oldest) = self.kept.pop_front() else {
                 break;
             };
-            let past = conversation::time_of(&oldest).is_some_and(|at| at <= conversation::now());
+            let past = conversation::time_of(&oldest)
+                .is_some_and(|at| at <= crate::clock::now_signed_ms());
             if past
                 && !held(&oldest)
                 && self

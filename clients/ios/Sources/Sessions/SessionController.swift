@@ -15,10 +15,6 @@ enum TerminalMessage {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         return text
     }
-
-    static func fits(_ text: String) -> Bool {
-        text.utf8.count <= TerminalConnection.chunkBytes
-    }
 }
 
 /// One session on the screen of the phone: whether the person sees it, what lies over it, and where their keys go.
@@ -40,7 +36,6 @@ final class SessionController {
     private(set) var active = false
     private(set) var opening = false
     private(set) var openFailure: String?
-    private(set) var inputNote: String?
     private(set) var ending = false
     private(set) var sent = 0
     private(set) var presses = 0
@@ -205,15 +200,9 @@ final class SessionController {
     }
 
     func send() -> Bool {
-        guard let text = TerminalMessage.text(from: draft) else { return false }
-        guard TerminalMessage.fits(text) else {
-            inputNote = String(localized: "This message is too long to send at once.")
-            return false
-        }
-        guard canType, let renderer = terminal?.renderer, renderer.pasteText(text) else { return false }
+        guard let text = TerminalMessage.text(from: draft), canType, let renderer = terminal?.renderer, renderer.pasteText(text) else { return false }
         renderer.sendKeyPress(.keyboardReturnOrEnter)
         draft = ""
-        inputNote = nil
         sent += 1
         return true
     }
@@ -271,8 +260,7 @@ final class SessionController {
         store.showChanges(session)
     }
 
-    func dismissInputNotes() {
-        inputNote = nil
+    func dismissInputNote() {
         live?.inputError = nil
     }
 

@@ -15,45 +15,23 @@ public final class TerminalSurface {
 
     @discardableResult
     func sendKeyEvent(_ event: ghostty_input_key_s) -> Bool {
-        guard let s = surface else {
-            TerminalDebugLog.log(.input, "surface key ignored: missing surface")
-            return false
-        }
-        let result = ghostty_surface_key(s, event)
-        TerminalDebugLog.log(
-            .input,
-            "surface key action=\(TerminalDebugLog.describe(event.action)) keycode=\(event.keycode) mods=0x\(String(event.mods.rawValue, radix: 16)) consumed=0x\(String(event.consumed_mods.rawValue, radix: 16)) text=\(terminalKeyText(event)) composing=\(event.composing) result=\(result)"
-        )
-        return result
+        guard let surface else { return false }
+        return ghostty_surface_key(surface, event)
     }
 
     @discardableResult
     func sendText(_ text: String) -> Bool {
-        guard let s = surface else {
-            TerminalDebugLog.log(.input, "surface text ignored: missing surface")
-            return false
-        }
-        TerminalDebugLog.log(
-            .input,
-            "surface text=\(TerminalDebugLog.describe(text))"
-        )
+        guard let surface else { return false }
         text.withCString { cStr in
-            ghostty_surface_text(s, cStr, UInt(text.utf8.count))
+            ghostty_surface_text(surface, cStr, UInt(text.utf8.count))
         }
         return true
     }
 
     func pasteText(_ text: String) {
-        guard let s = surface else {
-            TerminalDebugLog.log(.input, "surface paste text ignored: missing surface")
-            return
-        }
-        TerminalDebugLog.log(
-            .input,
-            "surface paste text bytes=\(text.utf8.count) lines=\(TerminalInputText.lineCount(in: text))"
-        )
+        guard let surface else { return }
         text.withCString { cStr in
-            ghostty_surface_paste_text(s, cStr, UInt(text.utf8.count))
+            ghostty_surface_paste_text(surface, cStr, UInt(text.utf8.count))
         }
     }
 
@@ -63,80 +41,46 @@ public final class TerminalSurface {
         button: ghostty_input_mouse_button_e,
         mods: ghostty_input_mods_e
     ) -> Bool {
-        guard let s = surface else {
-            TerminalDebugLog.log(.input, "surface mouse button ignored: missing surface")
-            return false
-        }
-        let result = ghostty_surface_mouse_button(s, state, button, mods)
-        TerminalDebugLog.log(
-            .input,
-            "surface mouseButton state=\(TerminalDebugLog.describe(state)) button=\(button.rawValue) mods=0x\(String(mods.rawValue, radix: 16)) result=\(result)"
-        )
-        return result
+        guard let surface else { return false }
+        return ghostty_surface_mouse_button(surface, state, button, mods)
     }
 
     func sendMousePos(x: Double, y: Double, mods: ghostty_input_mods_e) {
-        guard let s = surface else {
-            TerminalDebugLog.log(.input, "surface mouse position ignored: missing surface")
-            return
-        }
-        TerminalDebugLog.log(
-            .input,
-            "surface mousePos x=\(String(format: "%.2f", x)) y=\(String(format: "%.2f", y)) mods=0x\(String(mods.rawValue, radix: 16))"
-        )
-        ghostty_surface_mouse_pos(s, x, y, mods)
+        guard let surface else { return }
+        ghostty_surface_mouse_pos(surface, x, y, mods)
     }
 
     func sendMouseScroll(x: Double, y: Double, mods: ghostty_input_scroll_mods_t) {
-        guard let s = surface else {
-            TerminalDebugLog.log(.input, "surface scroll ignored: missing surface")
-            return
-        }
-        TerminalDebugLog.log(
-            .input,
-            "surface scroll x=\(String(format: "%.2f", x)) y=\(String(format: "%.2f", y)) mods=0x\(String(mods, radix: 16))"
-        )
-        ghostty_surface_mouse_scroll(s, x, y, mods)
+        guard let surface else { return }
+        ghostty_surface_mouse_scroll(surface, x, y, mods)
     }
 
     func preedit(_ text: String) {
-        guard let s = surface else {
-            TerminalDebugLog.log(.ime, "surface preedit ignored: missing surface")
-            return
-        }
-        TerminalDebugLog.log(.ime, "surface preedit=\(TerminalDebugLog.describe(text))")
+        guard let surface else { return }
         text.withCString { cStr in
-            ghostty_surface_preedit(s, cStr, UInt(text.utf8.count))
+            ghostty_surface_preedit(surface, cStr, UInt(text.utf8.count))
         }
     }
 
     @discardableResult
     func performBindingAction(_ action: String) -> Bool {
-        guard let s = surface else {
-            TerminalDebugLog.log(.actions, "binding action ignored: missing surface")
-            return false
+        guard let surface else { return false }
+        return action.withCString { cStr in
+            ghostty_surface_binding_action(surface, cStr, UInt(action.utf8.count))
         }
-        let result = action.withCString { cStr in
-            ghostty_surface_binding_action(s, cStr, UInt(action.utf8.count))
-        }
-        TerminalDebugLog.log(
-            .actions,
-            "binding action=\(TerminalDebugLog.describe(action)) result=\(result)"
-        )
-        return result
     }
 
     func setSize(width: UInt32, height: UInt32) {
-        guard let s = surface else {
+        guard let surface else {
             TerminalDebugLog.log(.metrics, "surface setSize ignored: missing surface")
             return
         }
         TerminalDebugLog.log(.metrics, "surface setSize \(width)x\(height)")
-        ghostty_surface_set_size(s, width, height)
+        ghostty_surface_set_size(surface, width, height)
     }
 
     func setContentScale(x: Double, y: Double) {
-        guard let s = surface else {
+        guard let surface else {
             TerminalDebugLog.log(.metrics, "surface contentScale ignored: missing surface")
             return
         }
@@ -144,7 +88,7 @@ public final class TerminalSurface {
             .metrics,
             "surface contentScale x=\(String(format: "%.2f", x)) y=\(String(format: "%.2f", y))"
         )
-        ghostty_surface_set_content_scale(s, x, y)
+        ghostty_surface_set_content_scale(surface, x, y)
     }
 
     func setDisplayID(_ displayID: UInt32) {
@@ -161,41 +105,36 @@ public final class TerminalSurface {
     }
 
     func setFocus(_ focused: Bool) {
-        guard let s = surface else { return }
+        guard let surface else { return }
         TerminalDebugLog.log(.lifecycle, "surface focus=\(focused)")
-        ghostty_surface_set_focus(s, focused)
+        ghostty_surface_set_focus(surface, focused)
     }
 
     func setColorScheme(_ scheme: ghostty_color_scheme_e) {
-        guard let s = surface else { return }
+        guard let surface else { return }
         TerminalDebugLog.log(.lifecycle, "surface colorScheme=\(scheme.rawValue)")
-        ghostty_surface_set_color_scheme(s, scheme)
+        ghostty_surface_set_color_scheme(surface, scheme)
     }
 
     func setOcclusion(_ visible: Bool) {
-        guard let s = surface else { return }
+        guard let surface else { return }
         TerminalDebugLog.log(.lifecycle, "surface occlusion visible=\(visible)")
-        ghostty_surface_set_occlusion(s, visible)
+        ghostty_surface_set_occlusion(surface, visible)
     }
 
     func size() -> TerminalGridMetrics? {
-        guard let s = surface else {
+        guard let surface else {
             TerminalDebugLog.log(.metrics, "surface size query ignored: missing surface")
             return nil
         }
-        let metrics = TerminalGridMetrics(ghostty_surface_size(s))
+        let metrics = TerminalGridMetrics(ghostty_surface_size(surface))
         TerminalDebugLog.log(.metrics, "surface size \(metrics.debugSummary)")
         return metrics
     }
 
     func hasSelection() -> Bool {
-        guard let s = surface else {
-            TerminalDebugLog.log(.input, "surface selection query ignored: missing surface")
-            return false
-        }
-        let result = ghostty_surface_has_selection(s)
-        TerminalDebugLog.log(.input, "surface hasSelection=\(result)")
-        return result
+        guard let surface else { return false }
+        return ghostty_surface_has_selection(surface)
     }
 
     func imePoint() -> (x: Double, y: Double, width: Double, height: Double) {
@@ -203,27 +142,18 @@ public final class TerminalSurface {
         var y: Double = 0
         var w: Double = 0
         var h: Double = 0
-        if let s = surface {
-            ghostty_surface_ime_point(s, &x, &y, &w, &h)
+        if let surface {
+            ghostty_surface_ime_point(surface, &x, &y, &w, &h)
         }
-        TerminalDebugLog.log(
-            .ime,
-            "surface imePoint x=\(String(format: "%.2f", x)) y=\(String(format: "%.2f", y)) width=\(String(format: "%.2f", w)) height=\(String(format: "%.2f", h))"
-        )
         return (x, y, w, h)
     }
 
     var isMouseCaptured: Bool {
-        guard let s = surface else { return false }
-        return ghostty_surface_mouse_captured(s)
+        guard let surface else { return false }
+        return ghostty_surface_mouse_captured(surface)
     }
 
     func detach() {
         surface = nil
     }
-}
-
-private func terminalKeyText(_ event: ghostty_input_key_s) -> String {
-    guard let text = event.text else { return "nil" }
-    return TerminalDebugLog.describe(String(cString: text))
 }

@@ -16,6 +16,7 @@ async fn a_busy_restore_waits_for_capacity_and_a_failed_start_keeps_the_session(
     }
 
     runtime.restore_saved();
+    assert!(!runtime.is_back());
     runtime.save_terminals(HashMap::new());
     runtime.here.restore.keep_screens(Vec::new());
     runtime.here.restore.finish(false).await;
@@ -40,7 +41,7 @@ async fn a_busy_restore_waits_for_capacity_and_a_failed_start_keeps_the_session(
     assert_eq!(runtime.here.creating.len(), 1);
     complete_next_job(&mut runtime).await;
     runtime.catch_up();
-    assert!(runtime.here.creating.is_empty() && runtime.here.local.is_empty());
+    assert!(runtime.here.creating.is_empty() && runtime.here.local.is_empty() && runtime.is_back());
     assert!(heard_by(&mut events).iter().any(|(recipient, event)| {
         *recipient == Some(app.id) && event["type"] == "session.notice"
     }));
@@ -62,7 +63,7 @@ async fn a_busy_restore_waits_for_capacity_and_a_failed_start_keeps_the_session(
 async fn an_unreadable_session_list_cannot_discard_the_files_and_screen_of_a_session() {
     let root = tempfile::tempdir().unwrap();
     let id = Uuid::now_v7();
-    let folder = crate::terminal::files_root(root.path()).join(id.to_string());
+    let folder = crate::files::files_root(root.path()).join(id.to_string());
     std::fs::create_dir_all(&folder).unwrap();
     restore::Restore::load(root.path())
         .keep_returning(root.path())
@@ -88,7 +89,7 @@ async fn an_unreadable_session_list_cannot_discard_the_files_and_screen_of_a_ses
 #[tokio::test]
 async fn the_files_sent_to_a_session_stay_where_its_agent_read_them_while_it_comes_back() {
     let root = tempfile::tempdir().unwrap();
-    let files = crate::terminal::files_root(root.path());
+    let files = crate::files::files_root(root.path());
     let (first, again, closed) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
     for folder in [first, closed] {
         std::fs::create_dir_all(files.join(folder.to_string())).unwrap();
@@ -152,7 +153,10 @@ async fn a_restored_terminal_rejoins_its_project_for_its_account_and_leaves_a_re
         people: Vec::new(),
     });
     assert_eq!(
-        runtime.here.local[&id].publication(id).0.restored_from,
+        runtime.here.local[&id]
+            .publication(id)
+            .session
+            .restored_from,
         Some(replaced)
     );
     let project_of = |runtime: &Runtime| runtime.here.local[&id].access.project.clone();

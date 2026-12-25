@@ -23,7 +23,7 @@ pub(super) fn file_not_confirmed() -> Text {
 
 pub(super) struct Upload {
     pub(super) id: Uuid,
-    file: crate::terminal::SentFile,
+    file: crate::files::SentFile,
     pub(super) reply: oneshot::Sender<Result<Option<String>>>,
     asked: bool,
     sent: u64,
@@ -39,7 +39,7 @@ pub(super) struct Upload {
 impl Upload {
     pub(super) fn new(
         id: Uuid,
-        file: crate::terminal::SentFile,
+        file: crate::files::SentFile,
         reply: oneshot::Sender<Result<Option<String>>>,
         now: Instant,
     ) -> Self {

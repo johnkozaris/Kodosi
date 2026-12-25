@@ -1,7 +1,7 @@
 //! Files as a person knows them: by their name in the folder of the session, or from the home.
 
 use super::state::Chat;
-use crate::links::Place;
+use crate::paths::Place;
 
 pub(super) struct Places {
     folder: Option<String>,

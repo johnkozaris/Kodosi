@@ -2,28 +2,26 @@
 
 use std::collections::BTreeSet;
 
-use super::{
-    Command, MESSAGE_MAX_BYTES, PushEnvironment, PushPlatform, REPORT_NOTE_BYTES, ResizeIdentity,
-    StartSize,
+use super::{Command, PushEnvironment, PushPlatform, REPORT_NOTE_BYTES, StartSize};
+use crate::{
+    Error, Result,
+    agents::{AgentChoiceChange, AgentStart},
+    canvas::{MOST_PATHS, is_address},
+    chat::MOST_RELAYED,
     check::{self, Checked, id, invalid, text, writing},
-    parse_id,
+    dosi::{DosiFile, MAX_INSTRUCTIONS_BYTES, MAX_MESSAGE_BYTES, MAX_OPTION_BYTES, MAX_OPTIONS},
+    files::{MOST_MESSAGE_FILES, MOST_PASTED_FILES, MOST_PASTED_PATHS, MOST_PASTED_TEXT},
+    identity::friends::parse_invite,
+    ids::parse_id,
+    shared_screen::ScreenShown,
+    speech::{Feed, MAX_LISTEN_TIME, ProjectKey, Source},
 };
-use crate::agents::{AgentChoiceChange, AgentStart};
-use crate::canvas::{MOST_PATHS, ScreenShown, is_address};
-use crate::dosi::{
-    DosiFile, MAX_INSTRUCTIONS_BYTES, MAX_MESSAGE_BYTES, MAX_OPTION_BYTES, MAX_OPTIONS,
-};
-use crate::identity::friends::parse_invite;
-use crate::speech::{Feed, ProjectKey, Source};
-use crate::terminal::{MOST_MESSAGE_FILES, MOST_PASTED_FILES, MOST_PASTED_PATHS, MOST_PASTED_TEXT};
-use crate::{Error, Result};
 
 const MOST_WINDOW_WORDS: usize = 512;
 const MOST_SPOKEN_BYTES: usize = 256 * 1024;
 const MOST_AUDIO_BYTES: usize = 44_000;
 const MOST_LISTEN_WORDS: usize = 400;
 const MOST_LISTEN_WORD_BYTES: usize = 400;
-pub(crate) const MAX_LISTEN_TIME: u32 = 24 * 60 * 60 * 1000;
 
 impl Command {
     pub fn validate(&self) -> Result<()> {
@@ -43,11 +41,9 @@ impl Command {
     fn check_together(&self) -> Result<()> {
         match self {
             Self::CreateSession { .. } => self.check_start()?,
-            Self::Message { text, .. }
-                if text.trim().is_empty() || text.len() > MESSAGE_MAX_BYTES =>
-            {
+            Self::Message { text, .. } if text.trim().is_empty() || text.len() > MOST_RELAYED => {
                 return invalid(format!(
-                    "A message has 1 to {MESSAGE_MAX_BYTES} bytes. Put longer text in a file and name the file."
+                    "A message has 1 to {MOST_RELAYED} bytes. Put longer text in a file and name the file."
                 ));
             }
             Self::Paste {
@@ -137,7 +133,6 @@ impl Command {
                     );
                 }
             }
-            Self::Resize { identity, .. } => drop(identity.size()?),
             _ => {}
         }
         Ok(())
@@ -233,7 +228,7 @@ fn shown(
 
 fn message_files(pictures: &[String], files: &[String]) -> Result<()> {
     if pictures.len() + files.len() > MOST_MESSAGE_FILES {
-        return Err(Error::Text(crate::terminal::too_many_files()));
+        return Err(Error::Text(crate::files::too_many_files()));
     }
     Ok(())
 }
@@ -388,20 +383,5 @@ impl StartSize {
             height: self.cell_height_pixels,
         };
         Ok((size, cell))
-    }
-}
-
-impl ResizeIdentity {
-    pub(crate) fn size(&self) -> Result<crate::terminal::ViewSize> {
-        crate::terminal::ViewSize::new(
-            self.rows,
-            self.cols,
-            [
-                self.width_pixels,
-                self.height_pixels,
-                self.cell_width_pixels,
-                self.cell_height_pixels,
-            ],
-        )
     }
 }

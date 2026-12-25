@@ -24,9 +24,6 @@ pub(super) use facts::read_facts;
 pub(super) use facts::{Friends, Members, Membership, Named, account_of};
 pub(super) use gates::Gate;
 use lane::Lane;
-pub(crate) use participants::sharing_changed;
-#[cfg(feature = "host")]
-pub(crate) use participants::{hosted_elsewhere, shared_with_project};
 
 const MOST_NAME: usize = 64;
 
@@ -305,5 +302,5 @@ fn computer_of(terminal: &SessionEntry) -> String {
 }
 
 fn shown(name: &str) -> String {
-    crate::terminal::display_text(name, MOST_NAME).unwrap_or_default()
+    crate::text::display_text(name, MOST_NAME).unwrap_or_default()
 }

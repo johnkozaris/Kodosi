@@ -10,10 +10,12 @@ use uuid::Uuid;
 use super::{super::Runtime, Kept, Pipes, State};
 use crate::{
     Command, Error, Result,
-    chat::{CHAT_PIPE, ChatRequest},
+    chat::ChatRequest,
+    files::Attached,
     hex::hex,
-    protocol::{DraftPlace, message_wait, parse_id},
-    terminal::Attached,
+    ids::parse_id,
+    pipe::CHAT_PIPE,
+    protocol::{DraftPlace, message_wait},
     text::Text,
 };
 

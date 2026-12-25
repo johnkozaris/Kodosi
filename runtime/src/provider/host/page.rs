@@ -1,6 +1,6 @@
 use super::storage;
 use crate::{
-    protocol::check,
+    check,
     provider::{ConversationListPage, ConversationRef, Provider},
 };
 

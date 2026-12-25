@@ -4,7 +4,8 @@ use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{BackendClient, Credentials, Result, SessionDto, crypto};
+use super::{BackendClient, Credentials, Result, SessionDto};
+use crate::{identity::crypto, network::proofs};
 
 impl BackendClient {
     /// The signed choice of the project that a session goes into, or of none.
@@ -22,9 +23,9 @@ impl BackendClient {
             }
             None => String::new(),
         };
-        let sequence = (current.project_sequence + 1).max(crate::identity::now_ms());
+        let sequence = (current.project_sequence + 1).max(crate::clock::now_ms());
         let device = &credentials.keys.device_id;
-        let preimage = crypto::terminal_project_preimage(
+        let preimage = proofs::terminal_project(
             &current.owner_user_id,
             current.id,
             current.incarnation_id,
@@ -100,7 +101,7 @@ fn signature_holds(dto: &SessionDto, public: &[u8]) -> bool {
     let Some(choice) = &dto.project_choice else {
         return false;
     };
-    crypto::terminal_project_preimage(
+    proofs::terminal_project(
         &dto.owner_user_id,
         dto.id,
         dto.incarnation_id,
@@ -129,7 +130,7 @@ mod tests {
 
     fn signed(keys: &DeviceKeys, mut dto: SessionDto) -> SessionDto {
         let history = "a".repeat(64);
-        let preimage = crypto::terminal_project_preimage(
+        let preimage = proofs::terminal_project(
             &dto.owner_user_id,
             dto.id,
             dto.incarnation_id,
