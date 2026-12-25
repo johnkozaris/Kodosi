@@ -75,7 +75,7 @@ Item {
             : root.file.missing === true ? missingView
             : root.documentView.length > 0 ? (root.visible ? documentPlace : null)
             : !root.loaded ? (root.failure.length > 0 ? failureView : loadingView)
-            : root.file.kind === "picture" ? pictureView
+            : root.file.kind === "picture" && !FileKinds.isPage(root.file) ? pictureView
             : FileKinds.isDocument(root.file.kind) || !Models.CanvasWeb.available ? fileView
             : pageView
     }

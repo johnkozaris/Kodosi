@@ -7,6 +7,10 @@ QtObject {
     function isDocument(kind: string): bool {
         return kind === "document" || kind === "sheet" || kind === "presentation";
     }
+    /// A file shows as a page: its own, or the one that its computer writes for it.
+    function isPage(file: var): bool {
+        return file.kind === "page" || file.hasPreview === true;
+    }
     function glyph(kind: string): string {
         return kind === "document" ? "live-doc" : kind === "picture" || isDocument(kind) ? kind : "doc";
     }
