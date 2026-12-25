@@ -78,6 +78,16 @@ GhosttyResult kodosi_vt_configure(GhosttyTerminal terminal, const KodosiVtSettin
     return result;
 }
 
+bool kodosi_vt_wheel_presses_arrows(GhosttyTerminal terminal) {
+    GhosttyTerminalScreen screen = GHOSTTY_TERMINAL_SCREEN_PRIMARY;
+    GhosttyTerminalModeConfig presses = {.mode = GHOSTTY_MODE_MOUSE_ALTERNATE_SCROLL, .value = false};
+    bool hears_mouse = false;
+    GhosttyResult result = ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &screen);
+    THEN(ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_MODE, &presses));
+    THEN(ghostty_terminal_get(terminal, GHOSTTY_TERMINAL_DATA_MOUSE_TRACKING, &hears_mouse));
+    return result == GHOSTTY_SUCCESS && screen == GHOSTTY_TERMINAL_SCREEN_ALTERNATE && presses.value && !hears_mouse;
+}
+
 bool kodosi_vt_is_text(GhosttyString mime) {
     static const char *const types[] = {"text/plain", "text/plain;charset=utf-8", "UTF8_STRING", "TEXT", "STRING"};
     for (size_t index = 0; index < sizeof(types) / sizeof(*types); index++) {

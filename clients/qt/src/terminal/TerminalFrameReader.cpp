@@ -212,6 +212,7 @@ FrameRead beginFrame(GhosttyTerminal terminal, GhosttyRenderState renderState, T
     }
     if (result != GHOSTTY_SUCCESS)
         return ghosttyFailed(u"terminal view", result);
+    frame->wheelPressesArrows = kodosi_vt_wheel_presses_arrows(terminal);
     frame->programPointer = programPointer(pointer);
     frame->images = images.capture(terminal, renderState);
     return frame;

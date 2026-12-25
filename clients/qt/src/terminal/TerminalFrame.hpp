@@ -85,6 +85,7 @@ struct TerminalFrame {
     std::optional<std::chrono::steady_clock::time_point> refreshAt;
     bool mouseTracking = false;
     bool mouseShiftCapture = false;
+    bool wheelPressesArrows = false;
     std::optional<Qt::CursorShape> programPointer;
 
     [[nodiscard]] const TerminalCell* cell(std::uint16_t column, std::uint16_t row) const noexcept

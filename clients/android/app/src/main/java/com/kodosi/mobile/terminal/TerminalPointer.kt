@@ -93,6 +93,10 @@ internal class TerminalPointer(
         if (rows == 0) return
         if (heard) {
             repeat(abs(rows.coerceIn(-32, 32))) { tell(0, event, if (rows < 0) 4 else 5) }
+        } else if (shown()?.wheelPressesArrows == true) {
+            host.typed()
+            val arrow = if (rows < 0) TerminalKernel.Key.UP else TerminalKernel.Key.DOWN
+            kernel.encodeKey(arrow)?.let { key -> repeat(abs(rows)) { connection.send(key) } }
         } else if (kernel.scroll(rows)) {
             host.changed()
         }

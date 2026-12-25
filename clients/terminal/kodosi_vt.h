@@ -32,6 +32,9 @@ GhosttyResult kodosi_vt_restore(const uint8_t *snapshot, size_t size, bool conso
 
 GhosttyResult kodosi_vt_configure(GhosttyTerminal terminal, const KodosiVtSettings *settings);
 
+// Whether the wheel, or a finger, presses the arrow keys: the program fills the screen and hears no mouse, as less does.
+bool kodosi_vt_wheel_presses_arrows(GhosttyTerminal terminal);
+
 // Whether a program puts plain text on the clipboard under this type.
 bool kodosi_vt_is_text(GhosttyString mime);
 
