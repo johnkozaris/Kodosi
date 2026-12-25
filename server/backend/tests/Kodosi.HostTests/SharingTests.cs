@@ -332,7 +332,12 @@ public sealed class SharingTests(PostgresFixture postgres)
         Assert.Equal(403, (await Assert.ThrowsAsync<ApiException>(() => Attach(project, owner.ProjectChoice(id, incarnation, project, 5, history) with { DeviceId = "other" }))).Status);
         Assert.Equal(409, (await Assert.ThrowsAsync<ApiException>(() => Attach(project, owner.ProjectChoice(id, incarnation, project, 5, new string('0', 64))))).Status);
         var moved = await Attach(project, owner.ProjectChoice(id, incarnation, project, 5, history));
-        Assert.Equal((project, 5L, owner.Device.Id, history), (moved.ProjectId, moved.ProjectSequence, moved.ProjectChoice?.DeviceId, moved.ProjectChoice?.History));
+        Assert.Equal((project, 5L), (moved.ProjectId, moved.ProjectSequence));
+        var choice = (await store.Sessions.ReadAsync(id, owner.User.Id, owner.Device.Id, ct)).ProjectChoice;
+        Assert.Equal((owner.Device.Id, history), (choice?.DeviceId, choice?.History));
+        Assert.Equal(choice, Assert.Single(await store.Sessions.ListAsync(owner.User.Id, owner.Device.Id, ct)).ProjectChoice);
+        Assert.Null((await store.Sessions.ReadAsync(id, owner.User.Id, "phone", ct)).ProjectChoice);
+        Assert.Null(Assert.Single(await store.Sessions.ListAsync(owner.User.Id, "phone", ct)).ProjectChoice);
         Assert.Equal(6, (await Attach(project, owner.ProjectChoice(id, incarnation, project, 6, history))).ProjectSequence);
         var newest = await store.KeyProjectAsync(project, 2);
         Assert.Equal(409, (await Assert.ThrowsAsync<ApiException>(() => Attach(project, owner.ProjectChoice(id, incarnation, project, 7, history)))).Status);
