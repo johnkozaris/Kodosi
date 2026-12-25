@@ -277,3 +277,19 @@ public struct ChatModelFace: View {
         .fontWeight(.medium)
     }
 }
+
+#if os(iOS)
+    public extension View {
+        func factSheet(
+            _ title: Text, isPresented: Binding<Bool>, detents: Set<PresentationDetent>, identifier: String,
+            @ContentBuilder content: @escaping () -> some View,
+        ) -> some View {
+            sheet(isPresented: isPresented) {
+                content()
+                    .lineLimit(nil)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .sheetPage(title, detents: detents, leave: .close("\(identifier).done"))
+            }
+        }
+    }
+#endif
