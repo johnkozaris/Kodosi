@@ -120,7 +120,9 @@ private fun LazyListScope.inviteFriends(
     items(invitable, key = { "friend-${it.userId}" }) { friend ->
         val sent = friend.userId in invited
         ListLine(friend.name, leading = { PersonAvatar(friend.name, friend.userId) }) {
-            KodosiTextButton(stringResource(if (sent) R.string.invited else R.string.invite), enabled = !sent) { invite(friend) }
+            KodosiTextButton(stringResource(if (sent) R.string.invited else R.string.invite), enabled = !sent) {
+                invite(friend)
+            }
         }
     }
 }
