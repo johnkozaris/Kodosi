@@ -520,8 +520,8 @@ pub enum Command {
         key: String,
         #[check(files)]
         picture: String,
+        /// The drawing can say all by itself.
         #[serde(default)]
-        #[check(writing(4096))]
         note: String,
     },
     #[serde(rename = "canvas.document")]

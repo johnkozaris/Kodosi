@@ -179,20 +179,24 @@ async fn a_marked_picture_goes_only_to_the_agent_and_only_in_the_chosen_run_of_a
     record.face = Some(crate::agents::SessionFace::Chat);
     let picture = root.path().join("marked.png");
     std::fs::write(&picture, crate::files::picture_fixtures::SCREENSHOT).unwrap();
-    let give = |incarnation: Uuid| Command::CanvasMark {
+    let give = |incarnation: Uuid, note: &str| Command::CanvasMark {
         request_id: Uuid::now_v7().to_string(),
         session_id: remote.id.to_string(),
         expected_runtime_incarnation_id: incarnation.to_string(),
         key: "/work/plan.png".into(),
         picture: picture.to_string_lossy().into_owned(),
-        note: " Make this red. ".into(),
+        note: note.into(),
     };
-    let other = runtime.mark_canvas(&give(Uuid::now_v7()));
+    for silent in ["", " "] {
+        give(remote.incarnation_id, silent).validate().unwrap();
+    }
+    let words = " Make this red. ";
+    let other = runtime.mark_canvas(&give(Uuid::now_v7(), words));
     assert!(matches!(other, Err(Error::Stale)));
     assert!(requests.try_recv().is_err());
 
     let mut events = runtime.clients.listen();
-    let prompt = give(remote.incarnation_id);
+    let prompt = give(remote.incarnation_id, words);
     runtime.command(
         &as_client(&runtime, prompt.clone()),
         Client::new(Origin::App),
