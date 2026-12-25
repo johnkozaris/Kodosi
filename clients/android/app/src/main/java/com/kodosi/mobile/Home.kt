@@ -110,9 +110,7 @@ internal fun Home(model: AppModel) {
     val dosi = model.dosi.state.collectAsStateWithLifecycle()
     val waiting by remember { derivedStateOf { sessions.value.waiting } }
     val dosiBadge by remember { derivedStateOf { dosi.value.status.run { questions + if (news) 1 else 0 } } }
-    val dosiCanvas by remember {
-        derivedStateOf { dosi.value.canvas(model.account.state.value, model.dosiTalk.computer)?.id }
-    }
+    val dosiCanvas by remember { derivedStateOf { dosi.value.canvas(account, model.dosiTalk.computer)?.id } }
     val top = pages.top
     val sessionInView = when (top) {
         is Page.OfSession -> top.id
