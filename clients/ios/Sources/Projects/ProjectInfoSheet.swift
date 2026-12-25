@@ -40,10 +40,13 @@ struct ProjectInfoSheet: View {
             .padding(.top, 6)
             ProjectMembersSection(projectId: projectId, owner: owner) { removing = $0 }
             if owner {
+                if let failure = inviting.failure {
+                    ErrorNote(message: failure).transition(AnyTransition.rise)
+                }
                 inviteSection
             }
             ProjectRepositoriesSection(projectId: projectId)
-            if let failure = changing.failure ?? inviting.failure {
+            if let failure = changing.failure {
                 ErrorNote(message: failure).transition(AnyTransition.rise)
             }
             ListGroup {
