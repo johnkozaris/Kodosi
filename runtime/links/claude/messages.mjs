@@ -6,6 +6,7 @@ import { claude, isOpen, pause, post, reason, tell } from './link.mjs'
 const COMMAND = /^\s*\/(\S+)\s*([\s\S]*)$/
 const SHOWN_MS = 1500
 const ENTER_MS = 3000
+const TYPED_MS = 3100
 const UNKNOWN_MS = 1000
 const MOST_WRITTEN = 64
 // The person chooses in the terminal what comes of this one.
@@ -33,7 +34,7 @@ export function send($, command) {
 }
 
 async function say($, { n, text }) {
-  if (await enter($, { n, text, kind: kindOf(text) })) return
+  if (await goesIn($, { n, text, kind: kindOf(text) })) return
   await optional(() => submit({ n, text }, () => $.prompt.submit({ text, asUser: true, wait: false })))
 }
 
@@ -41,7 +42,7 @@ async function say($, { n, text }) {
 async function runCommand($, { n, text }) {
   const sent = { n, text, kind: 'command' }
   const over = new Promise(resolve => { sent.over = resolve })
-  if (!await enter($, sent)) {
+  if (!await goesIn($, sent)) {
     const [, command, args] = COMMAND.exec(text)
     optional(() => runs(sent, () => $.command.run({ command, args })))
   }
@@ -58,6 +59,12 @@ async function covered($) {
   return filled?.refusal === 'dialog'
 }
 
+// Kodosi presses nothing between the keys of somebody who types in the terminal, or right after them. So the
+// Enter gets a second try when they rest.
+async function goesIn($, sent) {
+  return await enter($, sent) || Boolean(sent.held && await pause($, TYPED_MS) && await enter($, sent))
+}
+
 // Claude names whoever submits a prompt as its author. So what a person sends goes into Claude's own
 // prompt box, commands too, and Kodosi's terminal gives the Enter. Then the box has their draft again.
 async function enter($, sent) {
@@ -69,7 +76,8 @@ async function enter($, sent) {
   const taken = new Promise(resolve => { sent.taken = resolve })
   boxed.push(sent)
   const pressed = await optional(() => post($, '/v1/enter', {}))
-  const went = Boolean(pressed?.ok) && await within($, ENTER_MS, taken)
+  sent.held = !pressed?.ok
+  const went = !sent.held && await within($, ENTER_MS, taken)
   // A late Enter finds nothing, so the words cannot go in twice.
   if (!sent.left || draft.text) await optional(() => $.prompt.fill(draft))
   if (!went) leave(boxed, sent)
