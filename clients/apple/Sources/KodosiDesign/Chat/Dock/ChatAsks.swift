@@ -95,7 +95,7 @@ private struct ChatPermission: View {
         ViewThatFits(in: .vertical) {
             card(command: 140, lines: 14)
             card(command: 56, lines: 4)
-            SteadyScrollView { card(command: 140, lines: 14) }
+            SteadyScrollView { card(command: 140, lines: 14) }.hintsAtMore()
         }
     }
 
@@ -192,16 +192,16 @@ private struct ChatQuestions: View {
     var body: some View {
         if hasField {
             // The keyboard takes room from the card. In another shape the field would be a new one, and the keyboard would go again.
-            SteadyScrollView { complete }
+            SteadyScrollView { complete }.hintsAtMore()
         } else {
             ViewThatFits(in: .vertical) {
                 complete
                 VStack(alignment: .leading, spacing: AskRoom.gap) {
                     header
-                    SteadyScrollView(upTo: AskRoom.text) { VStack(alignment: .leading, spacing: 14) { list } }
+                    SteadyScrollView(upTo: AskRoom.text) { VStack(alignment: .leading, spacing: 14) { list } }.hintsAtMore()
                     sendKey
                 }
-                SteadyScrollView { complete }
+                SteadyScrollView { complete }.hintsAtMore()
             }
         }
     }
@@ -354,7 +354,7 @@ private struct ChatPlan: View {
             card(most: AskRoom.text)
             card(most: 120)
             card(most: 56)
-            SteadyScrollView { card(most: AskRoom.text) }
+            SteadyScrollView { card(most: AskRoom.text) }.hintsAtMore()
         }
     }
 
@@ -370,6 +370,7 @@ private struct ChatPlan: View {
                 SteadyScrollView(upTo: most) {
                     AgentProse(text: text, live: false).frame(maxWidth: .infinity, alignment: .leading).padding(12)
                 }
+                .hintsAtMore()
                 .background(theme.colors.surface, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
             }
             keys

@@ -135,6 +135,26 @@ public struct SteadyScrollView<Content: View>: View {
     #endif
 }
 
+extension View {
+    /// Shows the bar of a scroll view for a moment once it holds more than it shows. SwiftUI's own flash on appearing comes
+    /// before the view is on the screen, and nobody sees it.
+    func hintsAtMore() -> some View {
+        modifier(MoreHint())
+    }
+}
+
+private struct MoreHint: ViewModifier {
+    @State private var more = false
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollGeometryChange(for: Bool.self) { $0.contentSize.height > $0.containerSize.height + 1 } action: { _, now in
+                Task { more = now }
+            }
+            .scrollIndicatorsFlash(trigger: more)
+    }
+}
+
 #if os(macOS)
     /// The width that a scroll bar takes from the content. None where bars come only while a person scrolls: they lie over it.
     @MainActor @Observable

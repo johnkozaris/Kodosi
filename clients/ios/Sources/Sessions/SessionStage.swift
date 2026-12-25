@@ -175,10 +175,9 @@ private struct ChatModelMenu: View {
                 .buttonStyle(.factKey(open: open))
                 .loadsAgentModels(of: session)
                 .factSheet(Text("Model"), isPresented: $open, detents: [.medium, .large], identifier: "chat.model") {
-                    Form {
-                        AgentMenuSection(controls: controls)
+                    ScrollView {
+                        LiveAgentRows(controls: controls).padding(20)
                     }
-                    .scrollContentBackground(.hidden)
                 }
                 .accessibilityLabel(Text("Model"))
                 .accessibilityValue(Text(verbatim: face.title))

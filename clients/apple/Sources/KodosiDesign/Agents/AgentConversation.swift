@@ -269,7 +269,7 @@ struct PersonBubble: View {
     var body: some View {
         HStack(spacing: 0) {
             Spacer(minLength: 56)
-            let bubble = VStack(alignment: .trailing, spacing: 6) {
+            let bubble = VStack(alignment: .leading, spacing: 6) {
                 if !pictures.isEmpty {
                     MessagePictures(pictures: pictures).padding(.horizontal, -4)
                 }

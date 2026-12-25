@@ -63,7 +63,7 @@ struct ChoiceRow<Value: Hashable, Leading: View, Accessory: View>: View {
     var body: some View {
         if values.count > 1 || !actions.isEmpty {
             Menu {
-                Picker(selection: Binding { selection } set: { choose($0) }) {
+                Picker(selection: Binding { selection } set: { if $0 != selection { choose($0) } }) {
                     ForEach(values, id: \.self) { value in
                         Text(verbatim: label(value)).tag(value)
                     }

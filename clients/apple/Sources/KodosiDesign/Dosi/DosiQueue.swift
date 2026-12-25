@@ -22,7 +22,7 @@ public struct DosiQueue: View {
                 SteadyScrollView(upTo: 3 * rowHeight) {
                     VStack(spacing: 0) { rows }
                 }
-                .scrollIndicatorsFlash(onAppear: true)
+                .hintsAtMore()
                 .scrollBounceBehavior(.basedOnSize)
             }
             .onDisappear { expanded = false }
