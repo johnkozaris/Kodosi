@@ -612,9 +612,15 @@ has seen, so the editor can put its draft on top rather than applying a range to
 A person can ask Dosi or an agent from a note, and the notebook knows neither of them. The library
 passes a question on, and [the runtime](../runtime/src/runtime/person/notes/asks.rs) owns it from
 there. It tells the pages who can be asked, gives the words once to that agent in that run of its
-session, and waits for the end of the turn that read them, also over lost connections. Every open
-page hears how far each question is, so an answer finds its note after the page was closed. A new
-start of the runtime forgets the questions, and the chat still has the answers.
+session, and waits for the answer to them, also over lost connections. One turn can read several
+messages, so the chat says where the answer to each one ends. Words that cannot go out within half a
+minute never go out later. Every open page hears how far each question is, so an answer finds its note
+after the page was closed. A new start of the runtime forgets the questions, and the chat still has the
+answers.
+
+On a phone the runtime also decides which computer Dosi answers on: the one that the person picked,
+else where Dosi answered last, else the first that can start something. The apps show it and pass a
+pick on, and a question from a note goes to the same one.
 
 The pencil module produces a path-only `.ink.svg` preview. When the person picks a drawing from
 their own canvas, the runtime reads that revision and the editor copies its curves and fills into

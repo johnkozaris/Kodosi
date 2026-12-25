@@ -148,8 +148,9 @@ without leaving Notes while keeping **Draft in chat** as an option. An inline ba
 retry, and the reply strictly for that originating request and note so you can keep writing in
 place and never mix replies across chats or notes. **Append below** adds the answer (text and any
 `.ink.svg` sketch or picture) as a new section below all existing handwriting in one undoable edit
-without covering ink. **New chat** opens the launcher without passing it the draft; the new chat
-becomes a choice, not an automatic recipient. Picking a sketch or picture from the canvas inserts a
+without covering ink. An agent that waits for you shows **Needs your answer** there. When the agent you
+picked goes away, the question waits for your next pick instead of going to another one. **New session…**
+opens the launcher without passing it the draft; the new chat becomes a choice, not an automatic recipient. Picking a sketch or picture from the canvas inserts a
 separate block, and **Replace sketch** changes only the selected sketch's paths, never your ink.
 
 ### Dosi
