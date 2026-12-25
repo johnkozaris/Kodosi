@@ -32,11 +32,7 @@ impl AgentChanges {
     pub(super) fn add(&mut self, id: Uuid, lines: Vec<(String, AgentSettings)>) {
         let waiting = self.waiting.entry(id).or_default();
         for (line, part) in lines {
-            waiting.retain(|(_, earlier)| {
-                let replaced =
-                    overlaps(earlier, &part) || (part.model.is_some() && earlier.context.is_some());
-                !replaced
-            });
+            waiting.retain(|(_, earlier)| !replaces(&part, earlier));
             let efforts = if part.model.is_some() {
                 let (efforts, rest): (VecDeque<_>, VecDeque<_>) = waiting
                     .drain(..)
@@ -115,7 +111,7 @@ impl AgentChanges {
                 self.waiting.remove(&id);
             }
         } else if let Some(waiting) = self.waiting.get_mut(&id) {
-            if !waiting.iter().any(|(_, later)| overlaps(later, &line.1)) {
+            if !waiting.iter().any(|(_, later)| replaces(later, &line.1)) {
                 waiting.push_front(line);
             }
         } else {
@@ -132,6 +128,16 @@ pub(super) fn takes_commands(program: Option<&str>, status: Option<&ProgramStatu
                 ProgramState::Idle | ProgramState::Done | ProgramState::Error
             )
         })
+}
+
+/// Whether a later change makes an earlier one needless. Another model comes with its window, and what
+/// is chosen after a model goes in after it.
+fn replaces(later: &AgentSettings, earlier: &AgentSettings) -> bool {
+    match (&later.model, &earlier.model) {
+        (Some(_), _) => earlier.context.is_some() || overlaps(earlier, later),
+        (None, Some(_)) => false,
+        (None, None) => overlaps(earlier, later),
+    }
 }
 
 fn overlaps(earlier: &AgentSettings, later: &AgentSettings) -> bool {
@@ -153,13 +159,22 @@ impl Runtime {
         let agent = local
             .agent()
             .ok_or_else(|| Error::Invalid(crate::agents::NO_RUNNING_AGENT.to_owned()))?;
-        let settings = local.record.settings.as_ref();
+        let (face, settings) = (local.record.face, local.record.settings.as_ref());
+        let permissions = settings.and_then(|settings| settings.permissions);
+        let mut change = change.clone();
+        if let (Some(model), None) = (&change.model, &change.context)
+            && agent.live_in(face, permissions).context
+        {
+            // Who picks another model did not ask for a smaller window.
+            let waits = self.here.agent_changes.pending(id);
+            let window = waits
+                .and_then(|waits| waits.context)
+                .or_else(|| settings.and_then(|settings| settings.context.clone()));
+            change.context =
+                window.filter(|window| self.here.launcher.has_window(agent, model, window));
+        }
         let lines = agent
-            .live_lines(
-                change,
-                local.record.face,
-                settings.and_then(|settings| settings.permissions),
-            )
+            .live_lines(&change, face, permissions)
             .map_err(Error::Invalid)?;
         self.here.agent_changes.add(id, lines);
         self.show_pending(id);

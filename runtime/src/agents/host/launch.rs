@@ -228,6 +228,14 @@ impl Launcher {
         (agent != Agent::Antigravity || !said.models.is_empty()).then_some(said)
     }
 
+    /// Whether the agent said that this model has this context window.
+    pub(crate) fn has_window(&self, agent: Agent, model: &str, window: &str) -> bool {
+        self.said_models(agent).is_some_and(|said| {
+            let mut own = said.models.iter().filter(|own| own.id == model);
+            own.any(|own| own.contexts.iter().any(|own| own.id == window))
+        })
+    }
+
     pub(crate) fn choose(&self, change: &AgentChoiceChange) {
         self.change(|saved| saved.apply(change));
     }

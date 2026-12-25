@@ -143,10 +143,16 @@ async function change({ text }) {
   }
   const result = await model.switchTo({
     modelId: modelId ?? (await model.getCurrent())?.modelId,
-    ...(reasoningEffort ? { reasoningEffort } : modelId && { reasoningEffort: null }),
+    ...(reasoningEffort ? { reasoningEffort } : modelId && { reasoningEffort: await usualEffort(modelId) }),
     ...(contextTier && { contextTier }),
   })
   if (result?.status === 'confirmation_required') throw new Error(result.message || result.status)
+}
+
+// The effort that a model has when nobody chose one. Copilot's own `/model` names it too, and so the chat can say it.
+async function usualEffort(modelId) {
+  const policy = await optional(() => copilot.session.rpc.model.getSelectionPolicy())
+  return policy?.models?.find(model => model.modelId === modelId)?.defaultReasoningEffort ?? null
 }
 
 // Copilot's abort drops the messages that it has not read, so they are taken back first. Kodosi sends them again.
