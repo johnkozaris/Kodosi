@@ -472,7 +472,7 @@ impl RemoteActor {
     /// Waits for the connection to come back, unless nobody looks any more.
     async fn interrupt(&mut self, loss: Text) -> Option<Text> {
         self.screen.forget_left();
-        if self.screen.views().is_empty() {
+        if self.is_unseen() {
             return Some(loss);
         }
         let words = self.controls.words_since();
@@ -490,6 +490,12 @@ impl RemoteActor {
         self.files.refuse(Some(FileUse::Paste), &reconnecting());
         self.tell(Told::Interrupted(loss)).await;
         None
+    }
+
+    /// Whether nobody looks. An app that shows only the chat has no view of the screen open.
+    /// Nobody waits for a session that never came.
+    fn is_unseen(&self) -> bool {
+        self.screen.views().is_empty() && (*self.hidden.borrow() || self.screen.size().is_none())
     }
 
     fn is_idle(&self) -> bool {
@@ -691,9 +697,7 @@ impl RemoteActor {
         let timer = tokio::time::sleep_until(Instant::now());
         tokio::pin!(timer);
         let (reason, ended) = loop {
-            if self.cancellation.is_cancelled()
-                || self.link.is_lost() && self.screen.views().is_empty()
-            {
+            if self.cancellation.is_cancelled() || self.link.is_lost() && self.is_unseen() {
                 break (text!("Disconnected from the session."), None);
             }
             match self.turn(timer.as_mut()).await {
