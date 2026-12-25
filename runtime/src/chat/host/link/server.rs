@@ -16,7 +16,7 @@ use uuid::Uuid;
 
 use super::{MOST_EVENTS, Rooms, Variables};
 use crate::chat::host::{
-    LINK_VARIABLE, PIPE_VARIABLE, claude, codex_link, http,
+    LINK_VARIABLE, PIPE_VARIABLE, codex_link, http,
     pictures::{self, Cache},
     room::ChatHandle,
 };
@@ -144,9 +144,6 @@ impl Asked {
     /// Gives the status that says what is wrong with it otherwise.
     fn new(rooms: &Rooms, request: http::Request) -> Result<Self, u16> {
         let body = serde_json::from_slice::<Value>(&request.body).map_err(|_| 400u16)?;
-        if body["v"].as_u64() != Some(claude::VERSION) {
-            return Err(409);
-        }
         let rooms = rooms.lock().unwrap_or_else(PoisonError::into_inner);
         let session = name(&body, "terminal").and_then(|session| Uuid::parse_str(&session).ok());
         let room = session

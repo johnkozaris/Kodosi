@@ -1,7 +1,7 @@
 // The way from Copilot to Kodosi, and the conversation that Copilot shows now.
 import http from 'node:http'
 
-import { VERSION, eventQueue } from '../chat.mjs'
+import { eventQueue } from '../chat.mjs'
 
 let socket = process.env.KODOSI_AGENT_PIPE || process.env.KODOSI_AGENT_LINK || ''
 
@@ -19,7 +19,7 @@ export function isOpen() {
 
 export function post(path, body) {
   return new Promise(resolve => {
-    const data = JSON.stringify({ v: VERSION, terminal, link, ...body })
+    const data = JSON.stringify({ terminal, link, ...body })
     const request = http.request(
       { socketPath: socket, path, method: 'POST', headers: { 'content-type': 'application/json' } },
       response => {

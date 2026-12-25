@@ -33,7 +33,6 @@ use crate::{
 use asks::{Ways, mode};
 use settings::{setting, setting_value};
 
-pub(super) const VERSION: u64 = 1;
 const REFUSED_WITH_WORDS: &str = "The user doesn't want to proceed with this tool use. The tool \
     use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). To \
     tell you how to proceed, the user said:\n";

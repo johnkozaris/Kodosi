@@ -15,7 +15,7 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{
-    claude, codex_link, http,
+    codex_link, http,
     mention::{Peer, Peers},
     pictures::Cache,
     room::{ChatHandle, WeakChat},
@@ -171,7 +171,6 @@ pub(crate) async fn report_shown(session: &str, conversation: &str, status: &Val
         return;
     };
     let body = json!({
-        "v": claude::VERSION,
         "terminal": session,
         "link": "title",
         "conversation": conversation,

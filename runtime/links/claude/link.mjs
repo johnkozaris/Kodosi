@@ -1,5 +1,5 @@
 // The way from Claude to Kodosi, and what Claude does now.
-import { VERSION, eventQueue } from '../chat.mjs'
+import { eventQueue } from '../chat.mjs'
 
 let socket = ''
 let terminal = ''
@@ -24,7 +24,7 @@ export function post($, path, body) {
     method: 'POST',
     socketPath: socket,
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ v: VERSION, terminal, link, ...body }),
+    body: JSON.stringify({ terminal, link, ...body }),
   })
 }
 
