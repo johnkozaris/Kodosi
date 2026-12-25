@@ -2,7 +2,7 @@ import SwiftUI
 
 /// Some rows of a conversation that come and go together. What a person says begins a part, and a long turn has many.
 struct ConversationPart<Row: Identifiable<String>>: Identifiable {
-    private static var mostRows: Int { 30 }
+    private static var mostRows: Int { 12 }
 
     let id: String
     let rows: ArraySlice<Row>
@@ -38,7 +38,7 @@ struct ConversationPage<Row: Identifiable<String>, Content: View>: View {
         let newest = newest
         VStack(alignment: .leading, spacing: 0) {
             ForEach(parts.enumerated(), id: \.element.id) { index, part in
-                PartOrSpace(stays: index >= newest, estimate: CGFloat(part.rows.count) * 80, move: move) { content(part) }
+                PartOrSpace(stays: index >= newest, estimate: CGFloat(part.rows.count) * 50, move: move) { content(part) }
                     .id(part.id)
             }
         }
