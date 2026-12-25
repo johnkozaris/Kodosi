@@ -17,12 +17,13 @@ struct CanvasPanel: View {
     let hide: () -> Void
     @State private var hover = TileHover()
     @State private var revealed = false
+    @State private var marking = false
 
     var body: some View {
         let shown = revealed || theme.motion.reduced
         VStack(spacing: 0) {
             header(shown: shown)
-            CanvasContent(session: session, add: addFile, show: show, save: save, asked: asked, close: hide)
+            CanvasContent(session: session, marking: $marking, add: addFile, show: show, save: save, asked: asked, close: hide)
                 .dropDestination(for: URL.self) { urls, _ in
                     let files = urls.filter(\.isFileURL)
                     guard !files.isEmpty else { return false }
@@ -70,6 +71,7 @@ struct CanvasPanel: View {
             .animation(theme.motion.snappy, value: revealed)
             .layoutPriority(1)
             Color.clear.frame(minWidth: 6, maxWidth: .infinity).titleBarGap()
+            CanvasMarkupKey(session: session, marking: $marking, size: 26)
             if session.isDosi {
                 DosiCanvasHideButton(hover: hover, hide: hide)
             } else {

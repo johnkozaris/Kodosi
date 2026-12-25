@@ -95,6 +95,15 @@ public enum CanvasShown: Equatable, Identifiable, Sendable {
         }
     }
 
+    /// A person can draw on what it shows, and send that to the agent.
+    public var takesMarks: Bool {
+        switch self {
+        case let .item(item): !item.missing && (item.isPage || item.kind == .picture)
+        case let .browser(browser): browser.state == .awake
+        case .screen: false
+        }
+    }
+
     /// The start of a question about this thing, with the words a person selected. The runtime
     /// writes it, so that every app asks alike and nothing hidden reaches an agent's terminal.
     public func question(about words: String?) -> String {
@@ -129,6 +138,11 @@ public struct CanvasItem: Decodable, Equatable, Identifiable, Sendable {
 
     public var filePath: String {
         recoveredPath ?? key
+    }
+
+    /// An app shows it as a page: its own, or the one that its computer writes for it.
+    public var isPage: Bool {
+        kind == .page || hasPreview
     }
 }
 

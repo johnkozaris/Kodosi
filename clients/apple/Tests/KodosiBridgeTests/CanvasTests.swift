@@ -52,20 +52,6 @@ func canvasFile(_ name: String) throws -> CanvasItem {
     return try JSONDecoder().decode(CanvasItem.self, from: JSONEncoder().encode(fields))
 }
 
-@Test func `Notes rejects a stale chat recipient`() throws {
-    func chat(_ changes: [String: JSONValue]) throws -> RuntimeSession {
-        try canvasTerminal(canvas: nil, overrides: ["face": "chat", "shownFace": "chat"].merging(changes) { _, value in value })
-    }
-    let original = try chat([:])
-    let id = try #require(NotesTarget.list([original], dosiLine: nil, dosiWorking: false).first?.id)
-    #expect(NotesTarget.session(for: id, in: [original]) == original)
-    for change: [String: JSONValue] in [
-        ["incarnationId": "replacement"], ["program": "codex"], ["isOwner": false], ["hidden": true], ["shownFace": "terminal"],
-    ] {
-        #expect(try NotesTarget.session(for: id, in: [chat(change)]) == nil)
-    }
-}
-
 @Test func `editing an agent mention preserves the rest of the draft`() throws {
     let draft = "Ask 🧭 @Ma about @Other and café."
     let caret = try #require(draft.range(of: "@Ma")?.upperBound)

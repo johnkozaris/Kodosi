@@ -1,4 +1,5 @@
 import AppKit
+import KodosiApp
 import KodosiBridge
 import KodosiDesign
 import KodosiLinks
@@ -37,12 +38,7 @@ struct NotesWindowView: View {
                 if deps.notes.notebook != nil {
                     NotesView(
                         notes: deps.notes,
-                        targets: NotesTarget.list(
-                            deps.sessions.entries,
-                            dosiLine: deps.dosi.status.takesMessages ? deps.dosi.status.line : nil,
-                            dosiWorking: deps.dosi.status.state == .working,
-                        ),
-                        onSend: send,
+                        openChat: openChat,
                         onNewSession: {
                             guard deps.canPerform(.newTerminal), deps.notes.raised else { return }
                             deps.perform(.newTerminal)
@@ -80,38 +76,15 @@ struct NotesWindowView: View {
         }
     }
 
-    private func send(to targetId: String, text: String, immediate: Bool, picture: ChatDraftPicture?) async -> Bool {
-        guard deps.notes.raised else { return false }
-        if targetId == NotesTarget.dosi {
-            guard deps.dosi.status.takesMessages else { return false }
-            if immediate {
-                return await sends { try await deps.dosi.send(text, context: deps.dosiContext) }
-            }
-            if let picture, !deps.dosi.attachments.add(picture) { return false }
-            deps.askDosi(about: text)
-            deps.windows.showMain()
-            return true
+    private func openChat(of session: String?, draft: NotesDraft?) -> Bool {
+        guard deps.notes.raised, let chat = deps.begin(draft, in: session) else { return false }
+        switch chat {
+        case .dosi: deps.workbench.askDosi()
+        case let .session(session):
+            guard deps.opener.open(session.id, inProject: session.projectId) else { return false }
         }
-        guard let session = NotesTarget.session(for: targetId, in: deps.sessions.entries) else { return false }
-        if immediate {
-            return await sends { try await deps.chats.prompt(text, for: session.agent.rawValue, in: session) }
-        }
-        let chat = deps.chats.chat(session.id)
-        guard deps.opener.open(session.id, inProject: session.projectId) else { return false }
-        if let picture, !chat.attachments.add(picture) { return false }
-        chat.write(text)
         deps.windows.showMain()
         return true
-    }
-
-    private func sends(_ work: () async throws -> Void) async -> Bool {
-        do {
-            try await work()
-            return true
-        } catch {
-            deps.commands.report(error)
-            return false
-        }
     }
 
     private func shareNative(_ text: String) {

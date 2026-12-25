@@ -33,6 +33,7 @@ struct CanvasScreen: View {
     @Environment(\.theme) private var theme
     let sessionId: String
     @State private var typing = false
+    @State private var marking = false
     @State private var addingFile = false
     @State private var copy: CanvasCopy?
 
@@ -47,7 +48,7 @@ struct CanvasScreen: View {
         NavigationStack {
             Group {
                 if let session {
-                    CanvasContent(session: session, typing: typing && !model.locked, add: { addingFile = true },
+                    CanvasContent(session: session, marking: $marking, typing: typing && !model.locked, add: { addingFile = true },
                                   show: { model.show($0, of: session) }, save: { copy = CanvasCopy(name: $0, data: $1) },
                                   asked: { dismiss() }, close: { dismiss() })
                 } else {
@@ -72,6 +73,10 @@ struct CanvasScreen: View {
                         .frame(minHeight: 44)
                     }
                     .sharedBackgroundVisibility(.hidden)
+                }
+                if let session, store.takesMarks(session) {
+                    ToolbarItem(placement: .primaryAction) { CanvasMarkupKey(session: session, marking: $marking, size: 32) }
+                        .sharedBackgroundVisibility(.hidden)
                 }
                 if let session, let current, session.canControl, current.section != .files {
                     ToolbarItem(placement: .primaryAction) {

@@ -105,7 +105,16 @@ public final class CanvasDocumentPages {
     }
 
     public func selectedWords(of key: String, in session: String) async -> String? {
-        await pages.last { $0.session == session && $0.key == key && $0.closing == nil }?.page.selectedWords()
+        await shown(key, in: session)?.selectedWords()
+    }
+
+    /// What the document shows now.
+    public func picture(of key: String, in session: String) async -> CGImage? {
+        await shown(key, in: session)?.page.picture()
+    }
+
+    private func shown(_ key: String, in session: String) -> CanvasDocumentPage? {
+        pages.last { $0.session == session && $0.key == key && $0.closing == nil }?.page
     }
 
     public func keep(_ sessions: Set<String>) {

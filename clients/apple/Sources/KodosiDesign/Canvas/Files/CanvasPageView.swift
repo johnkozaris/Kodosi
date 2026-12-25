@@ -169,6 +169,12 @@ public final class CanvasFrames {
     public func selectedWords(of key: String) async -> String? {
         await frames[key]?.selectedWords()
     }
+
+    /// What the page shows now.
+    public func picture(of key: String) async -> CGImage? {
+        guard let frame = frames[key], frame.revision != nil else { return nil }
+        return await frame.page.picture()
+    }
 }
 
 @MainActor
@@ -272,6 +278,11 @@ final class CanvasFrame {
 }
 
 extension WebPage {
+    func picture() async -> CGImage? {
+        guard let data = try? await exported(as: .image(afterScreenUpdates: true)) else { return nil }
+        return await AgentPicture.image(of: data, side: AgentPicture.shownSide)
+    }
+
     func waitForCanvasDrawing() async throws {
         _ = try await exported(as: .image(region: .rect(CGRect(x: 0, y: 0, width: 1, height: 1)),
                                           snapshotWidth: 1, afterScreenUpdates: true))

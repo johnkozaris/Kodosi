@@ -361,13 +361,7 @@ enum CanvasPreview: Sendable {
     static func of(_ content: Data, kind: CanvasItem.Kind) async -> CanvasPreview? {
         switch kind {
         case .picture:
-            guard let source = CGImageSourceCreateWithData(content as CFData, nil),
-                  let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [
-                      kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 360,
-                      kCGImageSourceCreateThumbnailWithTransform: true,
-                  ] as CFDictionary)
-            else { return nil }
-            return .picture(image)
+            return await AgentPicture.image(of: content, side: 360).map(CanvasPreview.picture)
         case .pdf:
             guard let page = PDFDocument(data: content)?.page(at: 0) else { return nil }
             let bounds = page.bounds(for: .mediaBox)

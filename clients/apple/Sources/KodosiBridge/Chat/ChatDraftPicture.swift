@@ -1,6 +1,5 @@
 import CoreGraphics
 import Foundation
-import ImageIO
 
 public struct ChatDraftPicture: Identifiable, Equatable, Sendable {
     public let id = UUID()
@@ -15,9 +14,7 @@ public struct ChatDraftPicture: Identifiable, Equatable, Sendable {
 
     @concurrent
     public static func ready(_ data: Data?) async -> ChatDraftPicture? {
-        guard let data, let ready = await AgentPicture.ready(data),
-              let shown = CGImageSourceCreateWithData(ready as CFData, nil)
-        else { return nil }
-        return ChatDraftPicture(data: ready, thumbnail: AgentPicture.upright(shown, side: thumbnailPixels))
+        guard let data, let ready = await AgentPicture.ready(data) else { return nil }
+        return await ChatDraftPicture(data: ready, thumbnail: AgentPicture.image(of: ready, side: thumbnailPixels))
     }
 }

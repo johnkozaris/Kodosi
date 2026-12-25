@@ -53,11 +53,4 @@ public final class ChatStore {
     func link(of session: String) -> PipeLink {
         links.link(to: "chat", of: session)
     }
-
-    /// Gives these words to this agent, in this run of the session and nowhere else.
-    public func prompt(_ words: String, for agent: String, in session: RuntimeSession) async throws {
-        _ = try await commands.request("chat.prompt", [
-            "sessionId": .string(session.id), "incarnationId": .string(session.incarnationId), "agent": .string(agent), "text": .string(words),
-        ])
-    }
 }

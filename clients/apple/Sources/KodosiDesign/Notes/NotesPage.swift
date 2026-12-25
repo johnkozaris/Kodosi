@@ -21,7 +21,6 @@ final class NotesPage {
         case reopen
         case restyle([String: String])
         case rescale(Double)
-        case targets([NotesTarget])
     }
 
     #if os(macOS)
@@ -34,11 +33,10 @@ final class NotesPage {
     window.notesHost = window.notesView.hosted(
       {
         theme, language, scale,
-        targets: JSON.parse(targetsJson),
         ready: () => webkit.messageHandlers.ready.postMessage(true),
         close: desktop ? undefined : () => webkit.messageHandlers.close.postMessage(true),
         copy: (text) => webkit.messageHandlers.copy.postMessage(text),
-        send: (targetId, payload) => webkit.messageHandlers.send.postMessage(JSON.stringify({ targetId, payload })),
+        openChat: (session, draft) => webkit.messageHandlers.openChat.postMessage(JSON.stringify({ session, ...draft })),
         newSession: canStart ? () => webkit.messageHandlers.newSession.postMessage(true) : undefined,
         share: (payload) => webkit.messageHandlers.share.postMessage(JSON.stringify(payload)),
         pickFile: desktop ? () => webkit.messageHandlers.pickFile.postMessage(true).then(JSON.parse) : undefined,
@@ -58,7 +56,6 @@ final class NotesPage {
     @ObservationIgnored private let pause = ReloadPause()
     @ObservationIgnored private var look: [String: String]
     @ObservationIgnored private var scale: Double
-    @ObservationIgnored private var currentTargets: [NotesTarget]
     @ObservationIgnored private var calls: AsyncStream<Call>.Continuation?
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
     @ObservationIgnored private var booted = false
@@ -67,14 +64,12 @@ final class NotesPage {
     init(
         look: [String: String],
         scale: Double,
-        targets: [NotesTarget],
         post: @escaping (String) -> Void,
         close: @escaping () -> Void,
         actions: NotesActions,
     ) {
         self.look = look
         self.scale = scale
-        currentTargets = targets
         messages = NotesMessages(actions: actions)
         var configuration = WebPage.Configuration()
         configuration.websiteDataStore = .nonPersistent()
@@ -146,12 +141,6 @@ final class NotesPage {
         ask(.rescale(scale))
     }
 
-    func setTargets(_ targets: [NotesTarget]) {
-        guard targets != currentTargets else { return }
-        currentTargets = targets
-        ask(.targets(targets))
-    }
-
     func finish(_ done: @escaping () -> Void) {
         guard booted, calls != nil else {
             done()
@@ -182,11 +171,6 @@ final class NotesPage {
         }
     }
 
-    private func encodeJSON(_ value: some Encodable) -> String {
-        guard let data = try? JSONEncoder().encode(value) else { return "[]" }
-        return String(decoding: data, as: UTF8.self)
-    }
-
     private func make(_ call: Call) async {
         switch call {
         case let .deliver(frame):
@@ -208,13 +192,6 @@ final class NotesPage {
             _ = try? await page.callJavaScript("notesHost.restyle(look)", arguments: ["look": look], contentWorld: .page)
         case let .rescale(scale):
             _ = try? await page.callJavaScript("notesHost.rescale(scale)", arguments: ["scale": scale], contentWorld: .page)
-        case let .targets(targets):
-            let json = encodeJSON(targets)
-            _ = try? await page.callJavaScript(
-                "notesHost.setTargets(JSON.parse(targetsJson))",
-                arguments: ["targetsJson": json],
-                contentWorld: .page,
-            )
         }
     }
 
@@ -246,7 +223,6 @@ final class NotesPage {
                     "scale": scale,
                     "desktop": Self.desktop,
                     "canStart": messages.actions.newSession != nil,
-                    "targetsJson": encodeJSON(currentTargets),
                 ],
                 contentWorld: .page,
             )

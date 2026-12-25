@@ -8,7 +8,7 @@ import SwiftUI
 import WebKit
 
 struct NotesActions {
-    let send: @MainActor (String, String, Bool, ChatDraftPicture?) async -> Bool
+    let openChat: @MainActor (String?, NotesDraft?) -> Bool
     let newSession: (@MainActor () -> Void)?
     let share: @MainActor (String) -> Void
     let openUrl: @MainActor (URL) -> Void
@@ -25,22 +25,20 @@ public struct NotesView: View {
         @State private var resetTopScheduled = false
     #endif
     let notes: MyNotes
-    let targets: [NotesTarget]
     let actions: NotesActions
     @State private var page: NotesPage?
     @State private var slow = false
 
+    /// `openChat` shows the chat of a session, or of Dosi, and begins a message in it if there is one.
     public init(
         notes: MyNotes,
-        targets: [NotesTarget],
-        onSend: @escaping @MainActor (String, String, Bool, ChatDraftPicture?) async -> Bool,
+        openChat: @escaping @MainActor (_ session: String?, NotesDraft?) -> Bool,
         onNewSession: (@MainActor () -> Void)?,
         onShare: @escaping @MainActor (String) -> Void,
         onOpenUrl: @escaping @MainActor (URL) -> Void,
     ) {
         self.notes = notes
-        self.targets = targets
-        actions = NotesActions(send: onSend, newSession: onNewSession, share: onShare, openUrl: onOpenUrl)
+        actions = NotesActions(openChat: openChat, newSession: onNewSession, share: onShare, openUrl: onOpenUrl)
     }
 
     public var body: some View {
@@ -80,7 +78,7 @@ public struct NotesView: View {
             slow = true
         }
         .onChange(of: notes.notebook, initial: true) {
-            page = notes.enter(look: look, scale: scale, targets: targets, actions: actions)
+            page = notes.enter(look: look, scale: scale, actions: actions)
             page?.watch(onScreen && notes.raised)
         }
         .onDisappear {
@@ -93,7 +91,6 @@ public struct NotesView: View {
         .onChange(of: onScreen && notes.raised) { _, active in page?.watch(active) }
         .onChange(of: look) { _, look in page?.restyle(look) }
         .onChange(of: scale) { _, scale in page?.rescale(scale) }
-        .onChange(of: targets) { _, targets in page?.setTargets(targets) }
         #if os(iOS)
             .onChange(of: scenePhase) { _, phase in
                 if phase == .inactive { page?.cancelPen() }

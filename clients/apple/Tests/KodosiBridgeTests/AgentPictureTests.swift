@@ -2,7 +2,6 @@ import CoreGraphics
 import Foundation
 import ImageIO
 @testable import KodosiBridge
-@testable import KodosiDesign
 import Testing
 import UniformTypeIdentifiers
 
@@ -20,14 +19,8 @@ func `a photo is sent without the place where it was taken`(_ type: UTType) thro
 }
 
 @MainActor
-@Test func `Notes ink requires an explicit draft and cannot displace another attachment`() throws {
-    let png = try picture(.png)
-    let ink = png.base64EncodedString()
-    for immediate in [true, nil] {
-        #expect(NotesSharePayload(text: "Sketch", immediate: immediate, ink: ink).draftInk == nil)
-    }
-    let data = try #require(NotesSharePayload(text: "Sketch", immediate: false, ink: ink).draftInk)
-    #expect(data == png)
+@Test func `a picture that finds no room cannot displace another attachment`() throws {
+    let data = try picture(.png)
     let draft = DraftAttachments()
     for _ in 0 ..< draft.room {
         try #require(draft.add(ChatDraftPicture(data: data, thumbnail: nil)))

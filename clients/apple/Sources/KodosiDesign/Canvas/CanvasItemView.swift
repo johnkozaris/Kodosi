@@ -76,7 +76,7 @@ private struct CanvasFileItem: View {
                 CanvasMissing(item: item)
             } else if let failure, held == nil {
                 CanvasFailure(message: failure) { Task { await load() } }
-            } else if item.kind == .page {
+            } else if item.isPage {
                 let page = held
                 CanvasPageView(key: item.key, frames: frames, content: page?.data, revision: item.revision,
                                otherComputer: session.otherComputer, ask: ask)
@@ -102,7 +102,7 @@ private struct CanvasFileItem: View {
             return content
         }
         #if os(macOS)
-            guard item.kind != .picture else { return nil }
+            guard item.isPage || item.kind != .picture else { return nil }
         #endif
         return store.files.stored(item, in: session.id).map { Content(revision: item.revision, data: $0, picture: nil) }
     }
@@ -114,12 +114,12 @@ private struct CanvasFileItem: View {
             return
         }
         guard content?.revision != item.revision else { return }
-        let waited = item.kind != .page && store.files.stored(item, in: session.id) == nil
+        let waited = !item.isPage && store.files.stored(item, in: session.id) == nil
         do {
             let (revision, data) = try await store.files.content(of: item, in: session.id)
             guard !Task.isCancelled else { return }
             #if os(macOS)
-                let picture = item.kind == .picture ? await CanvasPicture.decoder.decode(data) : nil
+                let picture = item.kind == .picture && !item.isPage ? await CanvasPicture.decoder.decode(data) : nil
                 guard !Task.isCancelled else { return }
             #else
                 let picture: CGImage? = nil

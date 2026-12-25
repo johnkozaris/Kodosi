@@ -7,15 +7,14 @@ import KodosiBridge
 import UniformTypeIdentifiers
 import WebKit
 
-struct NotesSharePayload: Decodable {
-    let text: String
-    let immediate: Bool?
-    let ink: String?
+/// A message that begins in a note, for the box of a chat.
+public struct NotesDraft: Sendable {
+    public let text: String
+    public let picture: ChatDraftPicture?
+}
 
-    var draftInk: Data? {
-        guard immediate == false, let ink, ink.utf8.count <= 4 * 1024 * 1024, ink.hasPrefix("iVBORw0KGgo") else { return nil }
-        return Data(base64Encoded: ink)
-    }
+private struct NotesSharePayload: Decodable {
+    let text: String
 }
 
 struct NotesFilePayload: Decodable {
@@ -23,9 +22,11 @@ struct NotesFilePayload: Decodable {
     let data: String
 }
 
-private struct NotesSendEnvelope: Decodable {
-    let targetId: String
-    let payload: NotesSharePayload
+private struct NotesChatRequest: Decodable {
+    /// The one with the chat, unless it is Dosi's.
+    let session: String?
+    let text: String?
+    let ink: String?
 }
 
 private struct NotesPickedFile: Encodable, Sendable {
@@ -44,7 +45,7 @@ private struct NotesImportedDoc: Encodable, Sendable {
 @MainActor
 final class NotesMessages: NSObject, WKScriptMessageHandler, WKScriptMessageHandlerWithReply {
     static let names = ["notes", "finished", "ready", "close", "copy", "newSession", "share", "saveFile", "openUrl"]
-    static let requests = ["send", "pickFile", "readClipboardImage", "importMarkdown", "showFile"]
+    static let requests = ["openChat", "pickFile", "readClipboardImage", "importMarkdown", "showFile"]
 
     var frame: (String) -> Void = { _ in }
     var stopped = false
@@ -111,19 +112,16 @@ final class NotesMessages: NSObject, WKScriptMessageHandler, WKScriptMessageHand
     private func reply(to message: WKScriptMessage) async throws -> Any? {
         guard !stopped, finished == nil, message.frameInfo.isMainFrame else { return nil }
         switch message.name {
-        case "send":
+        case "openChat":
             guard let text = message.body as? String,
-                  let envelope = try? JSONDecoder().decode(NotesSendEnvelope.self, from: Data(text.utf8))
+                  let request = try? JSONDecoder().decode(NotesChatRequest.self, from: Data(text.utf8))
             else { return false }
-            let words = envelope.payload.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !words.isEmpty, let immediate = envelope.payload.immediate else { return false }
             var picture: ChatDraftPicture?
-            if envelope.payload.ink != nil {
-                guard let data = envelope.payload.draftInk, let ready = await ChatDraftPicture.ready(data),
-                      !stopped, finished == nil else { return false }
-                picture = ready
+            if let ink = request.ink {
+                picture = await ChatDraftPicture.ready(Data(base64Encoded: ink))
+                guard picture != nil, !stopped, finished == nil else { return false }
             }
-            return await actions.send(envelope.targetId, words, immediate, picture)
+            return actions.openChat(request.session, request.text.map { NotesDraft(text: $0, picture: picture) })
         #if os(macOS)
             case "pickFile", "importMarkdown":
                 let markdown = message.name == "importMarkdown"

@@ -95,18 +95,12 @@ public final class MyNotes {
         }
     }
 
-    func enter(
-        look: [String: String],
-        scale: Double,
-        targets: [NotesTarget],
-        actions: NotesActions,
-    ) -> NotesPage? {
+    func enter(look: [String: String], scale: Double, actions: NotesActions) -> NotesPage? {
         guard let notebook else { return nil }
         let entered: NotesPage
         if let page, !held {
             page.restyle(look)
             page.rescale(scale)
-            page.setTargets(targets)
             page.updateHandlers(actions)
             entered = page
         } else {
@@ -114,7 +108,6 @@ public final class MyNotes {
             entered = NotesPage(
                 look: look,
                 scale: scale,
-                targets: targets,
                 post: { [link] in link.send($0, to: notebook) },
                 close: { [weak self] in self?.lower() },
                 actions: actions,

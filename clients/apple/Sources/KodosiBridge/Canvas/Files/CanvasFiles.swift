@@ -77,6 +77,12 @@ public final class CanvasFiles {
         try await fetch(File(session: session, key: item.key, preview: item.hasPreview, revision: item.revision))
     }
 
+    /// What the browser shows now, as a picture that the browser takes itself.
+    public func browser(in session: String) async throws -> Data {
+        let now = UInt64(Date.now.timeIntervalSince1970 * 1000)
+        return try await read(File(session: session, key: CanvasShown.browserKey, preview: false, revision: now)).1
+    }
+
     private func fetch(_ file: File) async throws -> (revision: UInt64, data: Data) {
         try Task.checkCancellation()
         if let index = stored.lastIndex(where: { $0.file == file }) {

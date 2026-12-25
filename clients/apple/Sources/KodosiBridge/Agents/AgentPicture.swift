@@ -5,6 +5,9 @@ import KodosiKit
 import UniformTypeIdentifiers
 
 public enum AgentPicture {
+    /// Larger than any window shows.
+    public static let shownSide = 4096
+
     @concurrent
     public static func ready(_ data: Data) async -> Data? {
         guard data.count <= Int(KODOSI_FILE_MAX_BYTES), let source = CGImageSourceCreateWithData(data as CFData, nil),
@@ -16,6 +19,18 @@ public enum AgentPicture {
         let side = kodosi_picture_side(head, UInt(head.count), UInt32(clamping: width), UInt32(clamping: height), UInt64(data.count))
         let alpha = properties[kCGImagePropertyHasAlpha] as? Bool == true
         return side == 0 ? data : encoded(source, side: Int(side), alpha: alpha)
+    }
+
+    @concurrent
+    public static func ready(_ image: CGImage) async -> Data? {
+        guard let data = encoded(image, png: true) else { return nil }
+        return await ready(data)
+    }
+
+    /// The picture upright, and at most this large.
+    @concurrent
+    public static func image(of data: Data, side: Int) async -> CGImage? {
+        CGImageSourceCreateWithData(data as CFData, nil).flatMap { upright($0, side: side) }
     }
 
     @concurrent
