@@ -6,7 +6,7 @@ public struct MessageText: View {
     @Environment(\.findQuery) private var query
     let text: String
     let targets: [MentionTarget]
-    @State private var expanded = false
+    @RowState("expanded") private var expanded = false
 
     private static let maxInlineBytes = 1800
     private static let maxInlineLines = 24

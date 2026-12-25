@@ -65,6 +65,7 @@ public struct DosiThread: View {
                 }
                 .environment(\.findHit, hit)
                 .environment(\.lastDosiReply, items.last(where: \.isReply)?.id)
+                .showsMessageWords()
                 .environment(\.messageBox, place.dosi)
                 .followsEnd($following, position: $position, holding: $finding, marker: proxy) {
                     if restoringEarlier { restoringEarlier = false }
