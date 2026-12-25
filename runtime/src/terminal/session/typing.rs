@@ -223,11 +223,12 @@ impl Typing {
         Ok(())
     }
 
-    /// What a paste of these files and this text types, with the files as the shell names them.
+    /// What a paste of these files and this text types, with the files as the shell names them. A
+    /// space follows them, so that what a person types next does not stick to a name.
     pub(super) fn pasted(&self, paths: &[PathBuf], text: &str) -> String {
         let paths = paths.iter().map(PathBuf::as_path);
         let mut paste = super::paste::paste_text(&self.shell, paths);
-        if !paste.is_empty() && !text.is_empty() {
+        if !paste.is_empty() {
             paste.push(' ');
         }
         paste.push_str(text);
