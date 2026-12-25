@@ -74,9 +74,11 @@ Item {
 
             required property var modelData
             required property int index
+            /// For the name and what it takes, beside the sign of a command that needs the terminal.
+            readonly property real wordsRoom: (width - 20) * (modelData.terminal ? 0.6 : 1)
 
             width: ListView.view.width
-            implicitHeight: root.rowHeight
+            implicitHeight: detail.visible ? root.rowHeight : KodosiTheme.scaled(30)
             focusPolicy: Qt.NoFocus
             Accessible.name: "/" + modelData.name
             Accessible.description: [modelData.hint, modelData.origin, modelData.description,
@@ -100,20 +102,30 @@ Item {
 
                     Row {
                         width: parent.width
-                        spacing: 10
+                        spacing: 8
 
                         Footnote {
                             id: words
 
-                            width: Math.min(implicitWidth, parent.width * (row.modelData.terminal ? 0.6 : 1))
-                            text: "/" + row.modelData.name + (row.modelData.hint ? " " + row.modelData.hint : "")
+                            width: Math.min(implicitWidth, row.wordsRoom)
+                            text: "/" + row.modelData.name
                             color: root.look.ink
+                            font.family: "monospace"
+                        }
+                        Footnote {
+                            id: hint
+
+                            visible: text.length > 0
+                            width: Math.min(implicitWidth, Math.max(0, row.wordsRoom - words.width - 8))
+                            text: row.modelData.hint || ""
+                            color: root.look.inkFaint
                             font.family: "monospace"
                         }
                         Rectangle {
                             anchors.verticalCenter: words.verticalCenter
                             visible: row.modelData.terminal === true
-                            width: Math.min(needsTerminal.implicitWidth + 16, Math.max(0, parent.width - words.width - 10))
+                            width: Math.min(needsTerminal.implicitWidth + 16,
+                                Math.max(0, parent.width - words.width - 8 - (hint.visible ? hint.width + 8 : 0)))
                             height: KodosiTheme.scaled(20)
                             radius: height / 2
                             color: root.look.accentSoft
@@ -141,7 +153,10 @@ Item {
                         }
                     }
                     Caption {
+                        id: detail
+
                         width: parent.width
+                        visible: text.length > 0
                         text: [row.modelData.origin, row.modelData.description].filter(Boolean).join("  ")
                         color: root.look.inkMuted
                     }

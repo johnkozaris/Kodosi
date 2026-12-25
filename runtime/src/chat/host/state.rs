@@ -514,12 +514,15 @@ impl Chat {
 }
 
 impl ChatCommand {
+    /// By name, and those that need the terminal after the others.
     pub(super) fn catalog(commands: impl IntoIterator<Item = Self>) -> Vec<Self> {
         let mut names = HashSet::new();
-        commands
+        let mut commands = commands
             .into_iter()
             .filter(|command| !command.name.is_empty() && names.insert(command.name.clone()))
             .take(MOST_COMMANDS)
-            .collect()
+            .collect::<Vec<_>>();
+        commands.sort_by(|a, b| (a.terminal, &a.name).cmp(&(b.terminal, &b.name)));
+        commands
     }
 }

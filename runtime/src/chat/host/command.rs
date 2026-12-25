@@ -26,11 +26,12 @@ pub(super) fn plan_command(text: &str) -> Option<&str> {
     Some(args)
 }
 
+/// A command of the agent itself. Any other one says where it comes from.
 pub(super) fn native_command(name: &str) -> ChatCommand {
     ChatCommand {
         name: name.to_owned(),
         description: String::new(),
-        origin: "builtin".to_owned(),
+        origin: String::new(),
         hint: String::new(),
         opens: None,
         terminal: false,
@@ -47,7 +48,9 @@ pub(super) fn offered(command: &Value) -> Option<ChatCommand> {
             _ => None,
         },
         description: start_of(text(command, "description"), MOST_TARGET).to_owned(),
-        origin: words(command, "origin").unwrap_or_default(),
+        origin: words(command, "origin")
+            .filter(|origin| origin != "builtin")
+            .unwrap_or_default(),
         hint: words(command, "hint").unwrap_or_default(),
         ..native_command(&name)
     })
