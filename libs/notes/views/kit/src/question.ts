@@ -154,7 +154,7 @@ export class QuestionForm {
     const { newSession } = this.hooks;
     if (newSession) {
       const key = button("pill");
-      key.append(icon("plus"), make("span", "", say("New chat")));
+      key.append(icon("plus"), make("span", "", say("New session…")));
       key.addEventListener("click", newSession);
       targets.push(key);
     }

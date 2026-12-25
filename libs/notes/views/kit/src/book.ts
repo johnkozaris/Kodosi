@@ -24,7 +24,9 @@ const QUIET = 250;
 const SAVE_WITHIN = 2000;
 const PATIENCE = 4000;
 const TIMES_WITHIN = 30_000;
-const PICTURE_PATIENCE = 8000;
+const LIST_PATIENCE = 8000;
+/** The app says when it cannot bring one. A large one takes a while on a slow line. */
+const PICTURE_PATIENCE = 60_000;
 
 type FromCanvas = Extract<ToView, { type: "gallery" | "artwork" }>;
 
@@ -216,7 +218,7 @@ export class Book {
 
   private fromCanvas(id?: string): Promise<FromCanvas | undefined> {
     const request = ++this.requests;
-    const answer = this.canvases.for(String(request), PICTURE_PATIENCE);
+    const answer = this.canvases.for(String(request), id ? PICTURE_PATIENCE : LIST_PATIENCE);
     if (this.ready) this.post({ type: "artwork", view: this.view, request, ...(id && { id }) });
     return answer;
   }

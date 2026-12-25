@@ -74,10 +74,9 @@ pub struct Target {
     pub doing: Doing,
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum Doing {
-    #[default]
     Nothing,
     Works,
     /// It waits for the person.
@@ -123,10 +122,9 @@ pub struct Asked {
     pub state: Outcome,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "state", rename_all = "camelCase")]
 pub enum Outcome {
-    #[default]
     Working,
     /// It has the words, and the page waits for no answer.
     Sent,

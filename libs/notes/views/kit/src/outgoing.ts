@@ -100,7 +100,12 @@ export class Outgoing {
     if (!text.trim()) this.tell(say("Nothing to send"));
     else if (immediate)
       this.book.askAgent({ leaf: this.editor.leaf, target: id, text, waits: false });
-    else if (!(await this.openChat(session, { text })))
+    else await this.showChat(session, name, { text });
+  }
+
+  /** Opens a chat. The person hears when that did not work. */
+  async showChat(session: string | undefined, name: string, draft?: Draft): Promise<void> {
+    if (!(await this.openChat(session, draft)))
       this.tell(say("Could not open the chat with {name}.", { name }));
   }
 

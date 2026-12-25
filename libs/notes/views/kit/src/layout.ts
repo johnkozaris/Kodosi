@@ -148,6 +148,7 @@ export class Layout {
     }
     if (open && this.penFirst) editor.focusEnd();
     if (open) chrome.setActiveKind(editor.activeKind());
+    this.sync();
   }
 
   /** Where the pen writes first, the keyboard stays for one page only. */
@@ -170,7 +171,7 @@ export class Layout {
     } else if (!this.stylusSeen) {
       toolbox.hide();
     }
-    this.parts.changed();
+    this.sync();
   }
 
   private syncInput(): void {

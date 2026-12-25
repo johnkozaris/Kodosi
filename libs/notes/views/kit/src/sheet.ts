@@ -287,7 +287,7 @@ export class Sheet {
           : undefined,
       again: (id) => this.book.askAgentAgain(id),
       done: (id) => this.book.forgetAnswer(id),
-      open: host.openChat && ((session) => void this.outgoing.openChat(session)),
+      open: host.openChat && ((session, name) => void this.outgoing.showChat(session, name)),
       tell: (words) => this.said.tell(words),
       changed: () => this.pen?.update(),
     });

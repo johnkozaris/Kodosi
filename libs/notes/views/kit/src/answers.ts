@@ -1,4 +1,4 @@
-import type { Asked } from "@notes/contract";
+import type { Artwork, Asked } from "@notes/contract";
 import { say } from "@notes/words";
 import { base64ToBytes } from "./attachments";
 import { button, icon, iconButton, make } from "./dom";
@@ -27,7 +27,7 @@ interface Hooks {
   replaces(sketch: string): ((drawn: Sketch) => void) | undefined;
   again(id: string): void;
   done(id: string): void;
-  open?: ((session: string | undefined) => void) | undefined;
+  open?: ((session: string | undefined, name: string) => void) | undefined;
   tell(words: string): void;
   changed(): void;
 }
@@ -39,6 +39,9 @@ export class Answers {
   private asks: readonly Asked[] = [];
   private leaf = "";
   private drawn: (Drawn & { readonly of: string }) | undefined;
+  /** The answer whose picture is on its way, and the one whose picture did not come. */
+  private loading = "";
+  private lost = "";
 
   constructor(hooks: Hooks) {
     this.hooks = hooks;
@@ -95,7 +98,7 @@ export class Answers {
           this.hooks.again(ask.id),
         );
       const { open } = this.hooks;
-      if (open) this.key(keys, "", say("Open chat"), () => open(ask.session));
+      if (open) this.key(keys, "", say("Open chat"), () => open(ask.session, ask.name));
       if (ask.state === "working") this.key(keys, "", say("Cancel"), () => this.hooks.done(ask.id));
       else {
         const close = iconButton("tool", "close", say("Dismiss"));
@@ -121,7 +124,8 @@ export class Answers {
       if (await this.hooks.append({ by: name, text, drawn })) this.hooks.done(id);
       append.disabled = false;
     });
-    append.disabled = !!artwork && !drawn;
+    const waits = !!artwork && !drawn && this.lost !== id;
+    append.disabled = waits || !(text || drawn);
     const replace = sketch && drawn?.sketch && this.hooks.replaces(sketch);
     if (replace && drawn.sketch) {
       const next = drawn.sketch;
@@ -139,13 +143,21 @@ export class Answers {
       body.append(picture);
     }
     this.root.append(body);
-    if (artwork && !drawn) void this.load(id, artwork.id, artwork.name);
+    if (artwork && waits) void this.load(id, artwork);
   }
 
-  private async load(of: string, picture: string, name: string): Promise<void> {
-    const data = (await this.hooks.picture(picture)) ?? "";
-    const source = isSketch(name) && new TextDecoder().decode(base64ToBytes(data));
-    this.drawn = { of, name, data, sketch: source ? readSketch(source) : undefined };
+  private async load(of: string, { id, name }: Artwork): Promise<void> {
+    if (this.loading === of) return;
+    this.loading = of;
+    const data = await this.hooks.picture(id);
+    if (this.loading === of) this.loading = "";
+    if (data) {
+      const source = isSketch(name) && new TextDecoder().decode(base64ToBytes(data));
+      this.drawn = { of, name, data, sketch: source ? readSketch(source) : undefined };
+    } else {
+      this.lost = of;
+      this.hooks.tell(say("Could not import {name}", { name }));
+    }
     if (this.shown?.id === of) this.draw();
   }
 }
