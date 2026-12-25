@@ -84,6 +84,17 @@ impl Config {
         home.starts_with(&root)
     }
 
+    /// Where Dosi's agent works. A host with data of its own leaves the one in the person's home alone.
+    #[cfg(feature = "host")]
+    pub(crate) fn dosi_folder(&self) -> PathBuf {
+        let root = if self.manages_home() {
+            &self.home
+        } else {
+            &self.data_root
+        };
+        root.join(".kodosi").join("dosi")
+    }
+
     #[cfg(test)]
     pub(crate) fn isolated(root: &Path) -> Result<Self> {
         secure_directory(root)?;

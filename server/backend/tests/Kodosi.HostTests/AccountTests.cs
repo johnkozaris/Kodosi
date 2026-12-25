@@ -63,6 +63,12 @@ public sealed class AccountTests(PostgresFixture postgres)
         Assert.Equal("Ada Byron", await NameAsync("Ada Byron", 2));
         Assert.Equal("Ada Byron", await NameAsync("Ada", 1));
         Assert.Equal("ada", await NameAsync(null, 3));
+
+        using var device = await app.EnrollAsync("grace");
+        using var renewed = app.CreateClient();
+        renewed.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", app.Token("grace", name: "Grace Hopper", issued: DateTimeOffset.UtcNow.AddMinutes(1)));
+        await BackendApplication.CallAsync(device with { Client = renewed }, HttpMethod.Post, "/api/me/connections/renew");
+        Assert.Equal("Grace Hopper", (await device.Client.GetFromJsonAsync<JsonElement>("/api/me", ct)).GetProperty("displayName").GetString());
     }
 
     [Fact]

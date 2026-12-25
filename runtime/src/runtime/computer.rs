@@ -175,7 +175,7 @@ fn launcher(config: &Config) -> Arc<crate::agents::Launcher> {
 fn dosi_engine(config: &Config, launcher: &Arc<crate::agents::Launcher>) -> Dosi {
     crate::dosi::Engine::load(
         &config.data_root,
-        &config.home,
+        config.dosi_folder(),
         Arc::new(crate::dosi::Installed {
             launcher: Arc::clone(launcher),
             shell: creation::shell(config),

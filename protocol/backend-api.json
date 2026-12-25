@@ -18,7 +18,7 @@
   },
   "displayName": {
     "source": "the name claim of the access token without control and invisible characters, cut to 128 bytes, or the user name when the token has no name",
-    "change": "GET /api/me takes the name of a token that was issued (iat) after the one that gave the last name; the server then tells the friends (surfaces friends and sessions) and the members of the person's projects; a token without preferred_username changes nothing"
+    "change": "GET /api/me and POST /api/me/connections/renew take the name of a token that was issued (iat) after the one that gave the last name; the server then tells the friends (surfaces friends and sessions) and the members of the person's projects; a token without preferred_username changes nothing"
   },
   "accountDeletion": {
     "signInService": "with Auth:AccountDeletion set, GET /api/me gives deletionUri: the Keycloak action delete_account through the issuer's account-console client with a fresh PKCE challenge that nobody redeems; the person confirms there and Keycloak deletes the sign-in account",

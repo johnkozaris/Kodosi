@@ -2,7 +2,7 @@
 
 use std::{
     io::{BufRead as _, BufReader, Read as _},
-    path::{Path, PathBuf},
+    path::Path,
 };
 
 use crate::dosi::{DosiFile, PerFile, conversation::clip};
@@ -63,10 +63,6 @@ impl DosiFile {
             Self::Memory => DEFAULT_MEMORY,
         }
     }
-}
-
-pub(in crate::dosi) fn path(home: &Path) -> PathBuf {
-    home.join(".kodosi").join("dosi")
 }
 
 pub(in crate::dosi) fn has_memory_content(text: &str) -> bool {

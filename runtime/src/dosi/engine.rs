@@ -94,11 +94,11 @@ pub(crate) struct Engine {
 }
 
 impl Engine {
-    pub(crate) fn load(data_root: &Path, home: &Path, runners: Arc<dyn Runners>) -> Self {
+    pub(crate) fn load(data_root: &Path, folder: PathBuf, runners: Arc<dyn Runners>) -> Self {
         let chat = Chat::load(data_root);
         let mut engine = Self {
             runners,
-            folder: folder::path(home),
+            folder,
             saved: chat.store.load(),
             agents: Vec::new(),
             queue: VecDeque::new(),
