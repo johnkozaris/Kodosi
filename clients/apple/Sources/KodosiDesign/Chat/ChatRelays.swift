@@ -137,12 +137,12 @@ struct ChatRelayMessage: View {
                     Text(verbatim: relay.person).appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
                 }
             } else if !said.text.isEmpty {
-                ProjectMessageText(text: said.text, targets: targets)
+                MessageText(text: said.text, targets: targets)
                     .appTextStyle(.body).lineSpacing(2).foregroundStyle(theme.colors.ink).messageTextSelection()
             }
         }
         .padding(.leading, 12).padding(.trailing, 15).padding(.vertical, 8)
-        .background { RaisedBackground(shape: ProjectBubble(), fill: theme.colors.raised, elevation: .resting) }
+        .background { RaisedBackground(shape: BubbleShape(), fill: theme.colors.raised, elevation: .resting) }
         .overlay(alignment: .trailing) {
             RoundedRectangle(cornerRadius: 1.5, style: .continuous)
                 .fill(stripeColor)
@@ -179,12 +179,12 @@ struct ChatOtherPerson: View {
                 if let handoff = said.handoff {
                     ChatHandOffLine(handoff: handoff)
                         .padding(.horizontal, 12).padding(.vertical, 8)
-                        .background { RaisedBackground(shape: ProjectBubble(), fill: theme.colors.raised, elevation: .resting) }
+                        .background { RaisedBackground(shape: BubbleShape(), fill: theme.colors.raised, elevation: .resting) }
                 } else if !said.text.isEmpty {
-                    ProjectMessageText(text: said.text, targets: targets)
+                    MessageText(text: said.text, targets: targets)
                         .appTextStyle(.body).lineSpacing(2).foregroundStyle(theme.colors.ink).messageTextSelection()
                         .padding(.horizontal, 12).padding(.vertical, 8)
-                        .background { RaisedBackground(shape: ProjectBubble(), fill: theme.colors.raised, elevation: .resting) }
+                        .background { RaisedBackground(shape: BubbleShape(), fill: theme.colors.raised, elevation: .resting) }
                 }
                 if !said.files.isEmpty {
                     MessageFiles(files: said.files.map(\.name))

@@ -341,7 +341,7 @@ private struct ProjectTaskDetail: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if !task.description.isEmpty {
-                ProjectMessageText(text: task.description, targets: [])
+                MessageText(text: task.description, targets: [])
                     .appTextStyle(.body)
                     .lineSpacing(2)
                     .foregroundStyle(theme.colors.inkMuted)

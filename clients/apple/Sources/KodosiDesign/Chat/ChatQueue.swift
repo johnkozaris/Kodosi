@@ -44,10 +44,10 @@ struct ChatQueuedRow: View {
                         }
                     }
                 }
-                .projectBubble()
+                .bubble()
                 .help(status)
                 if queued.said.handoff == nil, !queued.said.text.isEmpty {
-                    bubble.copiesMessage(queued.said.text, preview: ProjectBubble())
+                    bubble.copiesMessage(queued.said.text, preview: BubbleShape())
                 } else {
                     bubble
                 }

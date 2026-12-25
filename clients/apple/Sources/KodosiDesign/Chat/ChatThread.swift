@@ -213,7 +213,7 @@ private struct ChatTranscript: View {
     private func lineView(_ line: ChatLine, waiting: Bool, latest: Bool) -> some View {
         switch line.kind {
         case let .day(date):
-            ProjectDayDivider(date: date)
+            DayDivider(date: date)
         case let .row(row, lead):
             let content = ChatRowView(row: row, me: me, peers: chat.peers, latest: latest, hold: hold,
                                       openedThought: $openedThought).equatable()

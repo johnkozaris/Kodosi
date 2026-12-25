@@ -1,7 +1,7 @@
 import KodosiBridge
 import SwiftUI
 
-public struct ProjectMessageText: View {
+public struct MessageText: View {
     @Environment(\.theme) private var theme
     @Environment(\.chatFindQuery) private var query
     let text: String
