@@ -16,6 +16,7 @@ async fn a_busy_restore_waits_for_capacity_and_a_failed_start_keeps_the_session(
     }
 
     runtime.restore_saved();
+    assert!(!runtime.is_back());
     runtime.save_terminals(HashMap::new());
     runtime.here.restore.keep_screens(Vec::new());
     runtime.here.restore.finish(false).await;
@@ -40,7 +41,7 @@ async fn a_busy_restore_waits_for_capacity_and_a_failed_start_keeps_the_session(
     assert_eq!(runtime.here.creating.len(), 1);
     complete_next_job(&mut runtime).await;
     runtime.catch_up();
-    assert!(runtime.here.creating.is_empty() && runtime.here.local.is_empty());
+    assert!(runtime.here.creating.is_empty() && runtime.here.local.is_empty() && runtime.is_back());
     assert!(heard_by(&mut events).iter().any(|(recipient, event)| {
         *recipient == Some(app.id) && event["type"] == "session.notice"
     }));

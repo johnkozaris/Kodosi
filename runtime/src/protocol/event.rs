@@ -97,7 +97,8 @@ pub enum EventBody {
         sessions: Vec<SessionEntry>,
         /// The list as a person sees it.
         computers: Vec<SessionComputer>,
-        /// No session is missing: the server named them since this computer connected to it.
+        /// No session is missing: those of this computer are back after a start, and the server named the
+        /// others since this computer connected to it.
         complete: bool,
     },
     #[serde(rename = "session.show")]

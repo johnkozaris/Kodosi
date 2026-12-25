@@ -245,29 +245,64 @@ struct ChatFindLine: PreferenceKey {
     }
 }
 
-private struct ChatLineScroller: ViewModifier {
-    let position: Binding<ScrollPosition>
+/// Keeps the found line in the middle until the person scrolls. What is folded around it opens only after the first step.
+///
+/// A lazy list guesses the heights of the parts that it has not made, and guesses again after each step. So a place in points
+/// does not hold there. A place inside a part does.
+private struct ChatLineKeeper<Part: Hashable & Sendable>: ViewModifier {
+    private struct Goal: Equatable {
+        let token: String
+        let anchor: CGFloat
+    }
+
+    let part: Part
     let token: String?
-    @State private var revealed: String?
+    @Binding var reached: String?
+    @Binding var position: ScrollPosition
 
     func body(content: Content) -> some View {
         content.overlayPreferenceValue(ChatFindLine.self) { point in
             if let point, let token {
                 GeometryReader { proxy in
                     if let viewport = proxy.bounds(of: .scrollView(axis: .vertical)) {
-                        let end = max(0, proxy.size.height - viewport.height)
-                        let offset = min(end, max(0, proxy[point].y - viewport.height / 2))
-                        Color.clear.onChange(of: token, initial: true) {
-                            guard revealed != token else { return }
-                            revealed = token
-                            position.wrappedValue.scrollTo(y: offset)
+                        let more = proxy.size.height - viewport.height
+                        let anchor = abs(more) < 1 ? 0 : (proxy[point].y - viewport.height / 2) / more
+                        Color.clear.onChange(of: Goal(token: token, anchor: anchor), initial: true) {
+                            guard reached != token || !position.isPositionedByUser else { return }
+                            reached = token
+                            position.scrollTo(id: part, anchor: UnitPoint(x: 0.5, y: anchor))
                         }
                     }
                 }
                 .allowsHitTesting(false)
             }
         }
-        .onChange(of: token) { if token == nil { revealed = nil } }
+    }
+}
+
+/// Goes to the part with the found line, which a lazy list may not have made yet. From where the list stands it does not
+/// always get there. From its top it does.
+private struct ChatPartFinder<Part: Hashable & Sendable>: ViewModifier {
+    let part: Part?
+    let token: String?
+    @Binding var reached: String?
+    @Binding var position: ScrollPosition
+
+    func body(content: Content) -> some View {
+        content.task(id: token) {
+            guard let part, let token else {
+                reached = nil
+                return
+            }
+            for fromTop in [false, true] where reached != token {
+                if fromTop {
+                    position.scrollTo(edge: .top)
+                    guard await (try? Task.sleep(for: .milliseconds(30))) != nil else { return }
+                }
+                position.scrollTo(id: part, anchor: .top)
+                guard await (try? Task.sleep(for: .milliseconds(80))) != nil else { return }
+            }
+        }
     }
 }
 
@@ -289,8 +324,18 @@ extension View {
         }
     }
 
-    func scrollToChatLine(_ position: Binding<ScrollPosition>, token: String?) -> some View {
-        modifier(ChatLineScroller(position: position, token: token))
+    /// On the part of a lazy list with this ID. `token` names the search while the found line is in there.
+    func keepsFoundLine(
+        in part: some Hashable & Sendable, token: String?, reached: Binding<String?>, position: Binding<ScrollPosition>,
+    ) -> some View {
+        modifier(ChatLineKeeper(part: part, token: token, reached: reached, position: position))
+    }
+
+    /// On the list itself.
+    func goesToFoundPart(
+        _ part: (some Hashable & Sendable)?, token: String?, reached: Binding<String?>, position: Binding<ScrollPosition>,
+    ) -> some View {
+        modifier(ChatPartFinder(part: part, token: token, reached: reached, position: position))
     }
 }
 
@@ -346,7 +391,7 @@ struct ChatFindBar: View {
         HStack(spacing: 5) {
             Image(icon: .search).foregroundStyle(theme.colors.inkMuted)
             TextField(text: $query) { Text("Find in chat", bundle: .module) }
-                .textFieldStyle(.plain).focused($focused)
+                .textFieldStyle(.plain).startsFocused($focused)
                 .onSubmit { move(1) }.accessibilityIdentifier("chat.find.query")
             if !query.isEmpty {
                 Text(verbatim: "\((current?.index ?? -1) + 1)/\(hits.count)").appTextStyle(.monoCaption)
@@ -364,6 +409,5 @@ struct ChatFindBar: View {
             }
         }
         .onKeyPress(.escape) { close(); return .handled }
-        .task { focused = true }
     }
 }

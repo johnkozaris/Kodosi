@@ -81,7 +81,6 @@ fn a_session_follows_no_restart_on_another_computer_of_another_person_or_after_a
     app.does("closing", "kept");
     app.does("notClosing", "kept");
     app.list(&[on_mini("ended")]);
-    assert_eq!(app.selected(), Some("ended"));
     app.list(&[]);
 
     let elsewhere =
@@ -100,6 +99,56 @@ fn a_session_follows_no_restart_on_another_computer_of_another_person_or_after_a
     listed.push(out_of_sight);
     assert_eq!(app.list(&listed), [] as [&str; 0]);
     assert_eq!(app.staged(), ["kept 2"]);
+}
+
+/// The terminal of the selected session takes the keyboard by itself, and then says that the person is in it.
+fn gives_the_keyboard(app: &mut App) {
+    if let Some(selected) = app.selected().map(str::to_owned) {
+        app.does("select", &selected);
+    }
+}
+
+#[test]
+fn a_start_brings_back_the_session_that_stood_in_front_and_no_other_gets_the_keyboard() {
+    for layout in ["single", "grid"] {
+        let mut app = App::new();
+        app.act(json!({"type": "layout", "layout": layout}));
+        app.list(&[on_mini("other"), on_mini("work")]);
+        app.show("other");
+        app.show("work");
+
+        let mut restarted = App::new();
+        restarted.act(json!({"type": "layout", "layout": layout}));
+        restarted.account(&app.saved);
+        restarted.list(&[on_mini("other")]);
+        gives_the_keyboard(&mut restarted);
+        assert_eq!(restarted.saved.selected.as_deref(), Some("work"));
+        restarted.list(&[on_mini("other"), again("work 2", "work")]);
+        assert_eq!(restarted.selected(), Some("work 2"));
+    }
+}
+
+#[test]
+fn a_session_that_starts_again_elsewhere_loses_the_keyboard_to_no_other_one() {
+    for layout in ["single", "grid"] {
+        let here = |id: &str| json!({"id": id, "local": true});
+        let mut app = App::new();
+        app.act(json!({"type": "layout", "layout": layout}));
+        app.list(&[here("other"), here("next"), on_mini("work")]);
+        app.show("other");
+        app.show("next");
+        app.show("work");
+        app.list(&[here("other"), here("next")]);
+        assert_eq!(app.selected(), None);
+        app.does("dismiss", "other");
+        assert_eq!((app.staged(), app.selected()), (vec!["next"], None));
+        app.list(&[here("other"), here("next"), again("work 2", "work")]);
+        assert_eq!(app.selected(), Some("work 2"));
+
+        app.does("select", "next");
+        app.list(&[here("other"), again("work 2", "work")]);
+        assert_eq!(app.selected(), Some("work 2"));
+    }
 }
 
 #[test]

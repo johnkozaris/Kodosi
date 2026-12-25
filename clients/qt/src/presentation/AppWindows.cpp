@@ -1,7 +1,6 @@
 #include "presentation/AppWindows.hpp"
 #include "app/AppActivation.hpp"
 
-#include <QEvent>
 #include <QGuiApplication>
 #include <QSettings>
 #include <QWindow>
@@ -37,7 +36,6 @@ void AppWindows::attachMain(QWindow* window, std::optional<QSize> size)
     m_mainPlace.attach(window, { .size = QSize(1280, 820), .smallest = QSize(820, 560), .inset = 40 }, size);
     connect(window, &QWindow::activeChanged, this, &AppWindows::watchingChanged);
     connect(window, &QWindow::visibilityChanged, this, &AppWindows::onScreenChanged);
-    window->installEventFilter(this);
     emit watchingChanged();
     emit onScreenChanged();
 }
@@ -113,13 +111,6 @@ void AppWindows::dismissDialogs()
 {
     if (modalOpen())
         emit dialogsDismissed();
-}
-
-bool AppWindows::eventFilter(QObject* object, QEvent* event)
-{
-    if (object == m_main && event->type() == QEvent::KeyPress)
-        emit typed();
-    return QObject::eventFilter(object, event);
 }
 
 }

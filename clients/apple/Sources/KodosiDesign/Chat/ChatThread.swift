@@ -118,6 +118,8 @@ private struct ChatTranscript: View {
     @State private var following = true
     @State private var endShown = true
     @State private var position = ScrollPosition(edge: .bottom)
+    /// The search whose found line has come into sight.
+    @State private var reached: String?
 
     var body: some View {
         let newest = parts.last { $0.lines.first?.person != nil }?.lines.first?.person
@@ -125,6 +127,7 @@ private struct ChatTranscript: View {
         let hits = onScreen ? candidates.filter { $0.matches(query, in: chat) } : candidates
         let hit = ChatFindSelection(hits, query: query, keeping: match)?.hit
         let reveal = hit.map { "\(tileCount):\($0.row):\($0.target):\(query)" }
+        let found = hit.flatMap { hit in parts.first { $0.lines.contains { $0.id == hit.row } }?.id }
         return VStack(spacing: 0) {
             if finding {
                 ChatFindBar(query: $query, hits: hits, selection: $match, close: { finding = false })
@@ -142,13 +145,14 @@ private struct ChatTranscript: View {
                                             .chatFindOutline(hit?.target == line.id)
                                     }
                                 }
+                                .keepsFoundLine(in: part.id, token: part.id == found ? reveal : nil, reached: $reached, position: $position)
                                 .id(part.id)
                             }
                         }
                         .environment(\.measuresProseBlocks, true)
                         .padding(.horizontal, 14).padding(.top, 6)
                         .chatColumn()
-                        .scrollToChatLine($position, token: reveal)
+                        .goesToFoundPart(found, token: reveal, reached: $reached, position: $position)
                         // A lazy end marker can land beyond the last part as its estimated height changes.
                         Color.clear.frame(height: 16).id("latest")
                     }
@@ -180,10 +184,7 @@ private struct ChatTranscript: View {
                     }
                 }
                 .onChange(of: reveal) {
-                    if let hit, let part = parts.first(where: { $0.lines.contains { $0.id == hit.row } }) {
-                        following = false
-                        reader.scrollTo(part.id, anchor: .top)
-                    }
+                    if reveal != nil { following = false }
                 }
                 .onChange(of: newest?.id) { _, id in
                     let own = newest?.by == nil || me == nil || newest?.by?.id == me

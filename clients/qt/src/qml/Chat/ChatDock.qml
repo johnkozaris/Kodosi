@@ -24,6 +24,8 @@ Item {
     readonly property bool waits: chat.sending || (!chat.asking && chat.attachments.preparing > 0)
     readonly property bool stops: chat.working && !sendable
     readonly property bool away: chat.loaded && chat.state === "away"
+    /// The box can have the keyboard before. Until then the chat does not know whether it asks something.
+    readonly property bool connected: chat.canWrite
     readonly property real column: Math.min(760, width - 20)
     readonly property bool offersCommands: commandList.found.length > 0 && !away && chat.canWrite
     readonly property bool offersNames: names.list.length > 0 && !away && chat.canWrite
@@ -32,6 +34,8 @@ Item {
     signal terminalRequested()
     signal linkActivated(string link)
     signal pictureOpened(string name)
+
+    onConnectedChanged: giveTypedKeys()
 
     NamePicker {
         id: names
@@ -47,7 +51,7 @@ Item {
     }
     /// What the person typed before the box had the keyboard. It is no answer to a question that they had not seen.
     function giveTypedKeys(): void {
-        if (!field.activeFocus)
+        if (!field.activeFocus || !connected)
             return
         const chat = root.chat
         const draft = chat.attachments.version

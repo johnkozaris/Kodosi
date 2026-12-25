@@ -29177,13 +29177,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Füge die Einladung eines Freundes ein oder gib einen Benutzernamen ein"
+            "value" : "Einladung einfügen oder Benutzernamen eingeben"
           }
         },
         "el" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Επικολλήστε την πρόσκληση ενός φίλου ή πληκτρολογήστε όνομα χρήστη"
+            "value" : "Επικολλήστε μια πρόσκληση ή γράψτε όνομα χρήστη"
           }
         },
         "es" : {

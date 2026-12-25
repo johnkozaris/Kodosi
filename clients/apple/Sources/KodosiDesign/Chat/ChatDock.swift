@@ -62,7 +62,7 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
         #if os(iOS)
             if height == .compact || focus.isFocused { return 176 }
         #endif
-        return 320
+        return AskRoom.card(theme)
     }
 
     private var placeholder: String {
@@ -234,10 +234,8 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
         .composerField(focused: focus.isFocused)
         .animation(theme.motion.hover, value: focus.isFocused)
         #if os(macOS)
-            .dropDestination(for: String.self, isEnabled: chat.canWriteMessage && !focus.isFocused) { words, _ in
-                guard chat.canWriteMessage, words.count == 1, let text = words.first, !text.isEmpty else { return }
-                chat.write(text)
-            }
+            // The field with the keyboard takes words itself. A selection that a person moves in it must not be added again.
+            .takesFiles(chat.attachments, words: focus.isFocused ? nil : chat.messageDraft, enabled: chat.canWriteMessage)
         #endif
     }
 

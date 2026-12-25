@@ -138,26 +138,31 @@ struct SidebarView: View {
                 StageLayoutSwitch()
             }
             .padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 6)
-            SteadyScrollView {
-                let listing = deps.sidebarListing
-                VStack(alignment: .leading, spacing: 16) {
-                    projects
-                    if !listing.unreads.isEmpty {
-                        VStack(alignment: .leading, spacing: 2) {
-                            SidebarSectionHeader(title: "Unreads", identifier: "sidebar.unreads")
-                            ForEach(listing.unreads, id: \.self) { id in
-                                OneSession(id) { SidebarSessionRow(session: $0, selected: selection == .session(id), pill: pill) }
-                                    .transition(AnyTransition.rise)
+            ScrollViewReader { reader in
+                SteadyScrollView {
+                    let listing = deps.sidebarListing
+                    VStack(alignment: .leading, spacing: 16) {
+                        projects
+                        if !listing.unreads.isEmpty {
+                            VStack(alignment: .leading, spacing: 2) {
+                                SidebarSectionHeader(title: "Unreads", identifier: "sidebar.unreads")
+                                ForEach(listing.unreads, id: \.self) { id in
+                                    OneSession(id) { SidebarSessionRow(session: $0, selected: selection == .session(id), pill: pill) }
+                                        .transition(AnyTransition.rise)
+                                }
                             }
                         }
+                        if listing.unreads.isEmpty || !listing.pinned.isEmpty || !listing.computers.isEmpty {
+                            terminals(listing)
+                        }
                     }
-                    if listing.unreads.isEmpty || !listing.pinned.isEmpty || !listing.computers.isEmpty {
-                        terminals(listing)
-                    }
+                    .padding(.horizontal, 8).padding(.vertical, 8)
                 }
-                .padding(.horizontal, 8).padding(.vertical, 8)
+                .scrollIndicators(.never)
+                .onChange(of: selection) { _, chosen in
+                    if case let .session(id) = chosen { reader.scrollTo(id) }
+                }
             }
-            .scrollIndicators(.never)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(FoldFrames.space)) } action: { frames.views[.row] = $0 }
             if deps.dosi.status.on {
                 SidebarDosiRow().padding(.horizontal, 8).padding(.top, 6)

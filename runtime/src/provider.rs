@@ -5,7 +5,7 @@ mod host;
 
 use serde::{Deserialize, Serialize};
 
-use crate::agents::Agent;
+use crate::{agents::Agent, text::Text};
 #[cfg(feature = "host")]
 pub use host::*;
 
@@ -78,7 +78,7 @@ pub struct ConversationPage {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ConfigFile {
-    pub label: String,
+    pub label: Text,
     pub path: String,
     pub exists: bool,
     pub editable: bool,

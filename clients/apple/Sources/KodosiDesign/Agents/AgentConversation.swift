@@ -306,6 +306,8 @@ private struct FollowsEnd: ViewModifier {
             .scrollPosition($position)
             .defaultScrollAnchor(.bottomLeading, for: .initialOffset)
             .defaultScrollAnchor(following && !holding ? .bottomLeading : nil, for: .sizeChanges)
+            // SwiftUI holds on to the first offset, the end, until something scrolls. What a person opens there would jump away.
+            .onAppear(perform: scheduleSnap)
             .onChange(of: onScreen) { _, shown in
                 if shown { scheduleSnap() }
             }

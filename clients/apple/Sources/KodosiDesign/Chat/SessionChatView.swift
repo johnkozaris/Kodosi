@@ -153,6 +153,13 @@ public struct SessionChatView<ModelKey: View, BarKey: View>: View {
             .onChange(of: takesKeys) { _, allowed in
                 if !allowed { focus.leave() }
             }
+            // The box has the keyboard before the chat is connected. What was typed until then comes now.
+            .onChange(of: chat.canWrite) { _, connected in
+                if connected, focused { selectChat?() }
+            }
+            .onChange(of: finding.wrappedValue) { _, open in
+                if !open, takesKeys, chat.canCompose, opened == nil { focus.take() }
+            }
         #endif
             .onChange(of: chat.destination) { previous, _ in
                 guard !previous.isEmpty else { return }

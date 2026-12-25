@@ -47,14 +47,9 @@ public:
 signals:
     void watchingChanged();
     void onScreenChanged();
-    /// The person pressed a key in the main window.
-    void typed();
     void notesOnTopChanged();
     void modalOpenChanged();
     void dialogsDismissed();
-
-protected:
-    bool eventFilter(QObject*, QEvent*) override;
 
 private:
     QSettings& m_settings;

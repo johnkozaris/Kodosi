@@ -57,14 +57,16 @@ final class HeldKeys {
         return typeAhead.takes(key, at: event.timestamp, endsLine: ["\r", "\u{3}", "\u{1b}"].contains(event.characters))
     }
 
-    /// A view of this session says that it has the keyboard.
+    /// A view of this session says that it has the keyboard, or that it takes what a person types by now.
     func give(to id: String) {
         guard typeAhead.session == id else { return }
         // AppKit first finishes changing the first responder.
         DispatchQueue.main.async { [self] in
             guard let session = sessions.session(id), let view = view(of: id) else { return }
-            // Words that were typed blindly never answer a question.
-            let takes = !session.showsChat || sessions.chats.chat(id).canWriteMessage
+            // Words that were typed blindly never answer a question. Before it is connected, a chat does not know whether it has one.
+            let chat = session.showsChat ? sessions.chats.chat(id) : nil
+            if let chat, !chat.canWrite { return }
+            let takes = chat?.canWriteMessage ?? true
             for key in typeAhead.arrive(at: id, takes: takes) {
                 guard self.view(of: id) === view else { return }
                 guard let clipboard = key.clipboard else {

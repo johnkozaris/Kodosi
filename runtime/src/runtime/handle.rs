@@ -134,9 +134,9 @@ impl RuntimeHandle {
     }
 
     pub async fn observe(&self) -> Result<Observation> {
-        let client = self.client();
+        let client = self.client.0.clone();
         self.ask_in_turn(move |runtime, reply| {
-            drop(reply.send(runtime.observation(client)));
+            drop(reply.send(runtime.observation(&client)));
         })
         .await
     }
@@ -301,11 +301,15 @@ impl Runtime {
         }
     }
 
-    pub(super) fn observation(&mut self, client: Uuid) -> Observation {
+    pub(super) fn observation(&mut self, client: &Client) -> Observation {
+        // An app brings the sessions of the last host back, so its first list says already that they are missing.
+        if !client.is_gone() {
+            self.clients.know(client);
+        }
         self.send_waiting_list();
         let receiver = self.clients.listen();
         let mut events = self.snapshot_events();
-        events.extend(self.open_questions(client));
+        events.extend(self.open_questions(client.id));
         (events, receiver)
     }
 

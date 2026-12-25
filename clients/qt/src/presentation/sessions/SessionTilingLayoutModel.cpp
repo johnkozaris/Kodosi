@@ -108,10 +108,10 @@ SessionTilingLayoutModel::SessionTilingLayoutModel()
     connect(this, &SessionTilingLayoutModel::viewportChanged, this, [this] { rebuild(false); });
 }
 
-void SessionTilingLayoutModel::setStage(const QStringList& sessionIds, const QString& selected, StageModel::Mode mode)
+void SessionTilingLayoutModel::setStage(const QStringList& sessionIds, const QString& front, StageModel::Mode mode)
 {
     const bool others = std::exchange(m_sessions, sessionIds) != sessionIds;
-    m_selected = selected;
+    m_front = front;
     m_mode = mode;
     m_tiles.removeIf([this](const auto& tile) { return !m_sessions.contains(tile.key()); });
     rebuild(others);
@@ -199,7 +199,7 @@ void SessionTilingLayoutModel::rebuild(bool even)
             const QRectF place(x, y, m_grid.columnSpace(row) * parts.at(column), height);
             if (!focus || !m_tiles.contains(id))
                 m_tiles.insert(id, place);
-            const bool alone = focus && id == m_selected;
+            const bool alone = focus && id == m_front;
             tiles.append(entry(u"tile:"_s + id, id,
                 alone ? QRectF(stageInset, stageInset, m_grid.width, m_grid.height) : m_tiles.value(id), alone || !focus));
             x = place.right() + dividerSize;

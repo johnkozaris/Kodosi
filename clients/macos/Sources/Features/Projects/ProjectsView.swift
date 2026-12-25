@@ -43,7 +43,7 @@ struct NewProjectSheet: View {
                     .appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted).multilineTextAlignment(.center)
             }
             TextField("Launch week", text: $name)
-                .textFieldStyle(WellTextFieldStyle(radius: Radius.lg)).focused($focused)
+                .textFieldStyle(WellTextFieldStyle(radius: Radius.lg)).startsFocused($focused)
                 .onSubmit(create).accessibilityIdentifier("projects.create.name")
             if let error = making.failure {
                 ErrorNote(message: error)
@@ -58,7 +58,6 @@ struct NewProjectSheet: View {
             }
         }
         .padding(28).frame(width: 400)
-        .onAppear { focused = true }
     }
 
     private func create() {

@@ -200,8 +200,9 @@ struct CanvasMissing: View {
     var body: some View {
         VStack(spacing: 10) {
             FileIcon(name: item.name, kind: item.kind, size: 34, missing: true)
-            Text(item.name).appTextStyle(.footnote).fontWeight(.medium).foregroundStyle(theme.colors.inkMuted)
-                .lineLimit(1).truncationMode(.middle)
+            Text("\(item.name) is missing", bundle: .module)
+                .appTextStyle(.footnote).fontWeight(.medium).foregroundStyle(theme.colors.inkMuted)
+                .multilineTextAlignment(.center).lineLimit(3).truncationMode(.middle)
         }
         .padding(.horizontal, 20)
         .frame(width: 240, height: 170)
