@@ -19,9 +19,9 @@ Item {
     readonly property real aboveComposer: Math.max(0, dockLimit - 12 - composerArea.implicitHeight - dock.spacing)
     readonly property real askRoom: aboveComposer - (activity.visible ? activity.implicitHeight + dock.spacing : 0)
     readonly property bool typed: /\S/.test(chat.draft)
-    readonly property bool inTerminal: chat.ask.kind === "terminal"
-    readonly property bool sendable: !inTerminal && (typed || (!chat.attachments.empty && !chat.asking))
-    readonly property bool waits: chat.sending || (!chat.asking && chat.attachments.preparing > 0)
+    readonly property bool inTerminal: chat.answering && chat.ask.kind === "terminal"
+    readonly property bool sendable: !inTerminal && (typed || (!chat.attachments.empty && !chat.answering))
+    readonly property bool waits: chat.sending || (!chat.answering && chat.attachments.preparing > 0)
     readonly property bool stops: chat.working && !sendable
     readonly property bool away: chat.loaded && chat.state === "away"
     /// The box can have the keyboard before. Until then the chat does not know whether it asks something.
@@ -57,7 +57,7 @@ Item {
         const draft = chat.attachments.version
         Models.SessionOpener.giveTypedKeys(root.sessionId, field, () =>
             field.Window.active && field.enabled && field.visible && chat === root.chat
-            && chat.sessionId === root.sessionId && chat.canWrite && !chat.asking && chat.attachments.version === draft)
+            && chat.sessionId === root.sessionId && chat.canWrite && !chat.answering && chat.attachments.version === draft)
     }
     function send(): void {
         if (!root.sendable || root.waits || !root.chat.canWrite)
@@ -82,7 +82,7 @@ Item {
         root.sent()
     }
     function open(control: string): bool {
-        if (chat.asking || !chat.attachments.empty)
+        if (chat.answering || !chat.attachments.empty)
             return false
         if (control === "model")
             return factsRow.model.show()
@@ -200,7 +200,7 @@ Item {
                     readonly property string warning: !root.chat.unconfirmed ? ""
                         : root.chat.canWrite ? qsTr("Your answer was not confirmed. Check before sending again.")
                         : qsTranslate("ReconnectingNotice", "Reconnecting")
-                    model: [root.chat.failure || warning, root.chat.asking ? "" : root.chat.refusal].filter(words => words.length > 0)
+                    model: [root.chat.failure || warning, root.chat.answering ? "" : root.chat.refusal].filter(words => words.length > 0)
 
                     RowLayout {
                         id: failure
@@ -238,7 +238,7 @@ Item {
                     id: commandList
                     visible: root.offersCommands
                     commands: root.chat.commands
-                    draft: root.chat.asking || root.chat.literalDraft ? "" : root.chat.draft
+                    draft: root.chat.answering || root.chat.literalDraft ? "" : root.chat.draft
                     look: root.look
                     onChosen: command => root.choose(command)
                 }
@@ -289,7 +289,7 @@ Item {
                 y: 7
                 width: parent.width - 22
                 height: Math.max(0, Math.min(implicitHeight, parent.height - composerArea.keysHeight - composerArea.minimumText - 14))
-                visible: !root.chat.asking && !root.chat.attachments.empty
+                visible: !root.chat.answering && !root.chat.attachments.empty
                 attachments: root.chat.attachments
                 look: root.look
             }
@@ -305,8 +305,8 @@ Item {
                     id: field
 
                     draft: root.chat.draft
-                    attachments: root.chat.asking ? null : root.chat.attachments
-                    placeholderText: root.inTerminal ? "" : root.chat.asking ? qsTr("Or say what to do instead") : qsTr("Message %1").arg(root.agent)
+                    attachments: root.chat.answering ? null : root.chat.attachments
+                    placeholderText: root.inTerminal ? "" : root.chat.answering ? qsTr("Or say what to do instead") : qsTr("Message %1").arg(root.agent)
                     look: root.look
                     topPadding: 7
                     bottomPadding: 4
@@ -332,10 +332,27 @@ Item {
                     Keys.onBacktabPressed: nextItemInFocusChain(false).forceActiveFocus(Qt.BacktabFocusReason)
                 }
             }
+            KIconButton {
+                id: answerKey
+
+                anchors.left: parent.left
+                anchors.bottom: parent.bottom
+                anchors.margins: 5
+                size: composerArea.keysHeight
+                visible: root.chat.canTurnToQuestion
+                active: true
+                glyph: "ask"
+                terminalLook: root.look
+                Accessible.name: qsTranslate("DosiKeys", "Answer")
+                onClicked: {
+                    root.chat.turnToQuestion()
+                    root.focusComposer()
+                }
+            }
             ChatFacts {
                 id: factsRow
 
-                anchors.left: parent.left
+                anchors.left: answerKey.visible ? answerKey.right : parent.left
                 anchors.right: sendSlot.left
                 anchors.bottom: parent.bottom
                 anchors.leftMargin: 5

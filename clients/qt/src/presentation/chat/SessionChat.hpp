@@ -48,6 +48,8 @@ class SessionChat final : public QObject {
     Q_PROPERTY(QVariantList settings MEMBER m_settings NOTIFY settingsChanged FINAL)
     Q_PROPERTY(QVariantList peers MEMBER m_peers NOTIFY peersChanged FINAL)
     Q_PROPERTY(QString draft READ draft WRITE setDraft NOTIFY draftChanged FINAL)
+    Q_PROPERTY(bool answering READ answering NOTIFY draftChanged FINAL)
+    Q_PROPERTY(bool canTurnToQuestion READ canTurnToQuestion NOTIFY draftChanged FINAL)
     Q_PROPERTY(bool literalDraft READ literalDraft NOTIFY draftChanged FINAL)
     Q_PROPERTY(kodosi::DraftAttachments* attachments READ attachments CONSTANT FINAL)
     Q_PROPERTY(bool sending READ sending NOTIFY sendingChanged FINAL)
@@ -76,6 +78,14 @@ public:
     [[nodiscard]] bool waitingForAgent() const;
     [[nodiscard]] bool unconfirmed() const;
     [[nodiscard]] QVariantMap picks() const;
+    /// The box takes an answer. A message that the person began keeps the box when a question comes, because half a sentence
+    /// would answer it. The box turns to the question once the message is sent or emptied, or when the person wants to answer
+    /// in words.
+    [[nodiscard]] bool answering() const;
+    /// A message has the box while the agent asks something that takes words.
+    [[nodiscard]] bool canTurnToQuestion() const;
+    /// The person wants to answer in words. A message that they began steps aside until the question is closed.
+    Q_INVOKABLE void turnToQuestion();
     [[nodiscard]] QString draft() const;
     [[nodiscard]] bool literalDraft() const { return m_unsent.words().literal; }
     void setDraft(const QString& draft);
@@ -134,7 +144,11 @@ private:
         QString words;
         QString submitted;
         State state = State::Editing;
+        /// The person turned to the question from a message that they had begun.
+        bool turnedTo = false;
 
+        /// The person answers in words, or is about to.
+        [[nodiscard]] bool begun() const { return turnedTo || !words.trimmed().isEmpty(); }
         [[nodiscard]] bool unsent() const { return words != submitted && !words.trimmed().isEmpty(); }
     };
 
@@ -145,6 +159,7 @@ private:
     void followDraft();
     void refuse(const QString& reason);
     bool request(const QJsonObject& request);
+    /// The question takes its answer here, and not in the terminal.
     bool acceptsWords() const;
     bool sendAnswer(const QVariantMap& answer);
     void reconcileReplies(bool snapshot);
