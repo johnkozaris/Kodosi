@@ -6,7 +6,7 @@ use super::{Runtime, sessions::catalog};
 use crate::{
     Command, Error, Event, EventBody,
     canvas::CanvasAnswer,
-    protocol::{ErrorCause, PRESENCE_AWAY_SECONDS, Reply},
+    protocol::{self, ErrorCause, PRESENCE_AWAY_SECONDS, Reply},
 };
 
 fn failed(command: &Command, error: &Error) -> EventBody {
@@ -29,15 +29,7 @@ fn cause(command: &Command, error: &Error) -> Option<ErrorCause> {
             | Command::Paste { .. },
             Error::Refused(_),
         ) => Some(ErrorCause::NotSent),
-        (
-            Command::ListSessions { .. }
-            | Command::ListProjects { .. }
-            | Command::RefreshDevices { .. }
-            | Command::RefreshFriends { .. }
-            | Command::ChatPicture { .. },
-            _,
-        ) => Some(ErrorCause::Refresh),
-        _ => None,
+        _ => protocol::only_renews(command.operation()).then_some(ErrorCause::Refresh),
     }
 }
 

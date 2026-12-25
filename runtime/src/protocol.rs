@@ -331,6 +331,14 @@ pub fn answers(operation: &str) -> bool {
     )
 }
 
+/// Whether an operation only renews what is shown. Kodosi tries again by itself when it fails.
+pub fn only_renews(operation: &str) -> bool {
+    matches!(
+        operation,
+        "session.list" | "project.list" | "devices.refresh" | "friends.refresh" | "chat.picture"
+    )
+}
+
 /// The first word of an operation.
 pub(crate) fn area(operation: &str) -> &str {
     operation.split('.').next().unwrap_or(operation)

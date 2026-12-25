@@ -181,7 +181,7 @@ impl Pending {
     pub(super) fn fail_all(&self, state: &State, message: &text::Text) {
         let requests: Vec<_> = lock(&self.requests).drain().collect();
         for (request, entry) in requests {
-            self.refuse(state, &request, entry.operation, message.clone(), None);
+            self.give_up(state, &request, entry.operation, message.clone());
         }
     }
     fn expire(&self, state: &State, now: Instant) {
@@ -189,9 +189,17 @@ impl Pending {
             .extract_if(|_, entry| entry.deadline <= now)
             .collect();
         for (request, entry) in due {
-            let cause = Some(protocol::ErrorCause::TimedOut);
-            self.refuse(state, &request, entry.operation, late(), cause);
+            self.give_up(state, &request, entry.operation, late());
         }
+    }
+    /// Answers for a runtime that does not. Nobody knows whether the request worked.
+    fn give_up(&self, state: &State, request: &str, operation: &str, message: text::Text) {
+        let cause = if protocol::only_renews(operation) {
+            protocol::ErrorCause::Refresh
+        } else {
+            protocol::ErrorCause::TimedOut
+        };
+        self.refuse(state, request, operation, message, Some(cause));
     }
 }
 
