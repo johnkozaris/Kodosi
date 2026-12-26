@@ -33,6 +33,11 @@ export interface Hosted {
   };
 }
 
+// From iOS 27.3 on the page ends above the keyboard, but WebKit still counts that as an edge to keep free.
+visualViewport?.addEventListener("resize", () => {
+  document.documentElement.style.setProperty("--keyboard", `${outerHeight - innerHeight}px`);
+});
+
 function restyle(theme: Theme): void {
   const root = document.documentElement;
   for (const [name, value] of Object.entries(theme)) {
