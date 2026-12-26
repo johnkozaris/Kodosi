@@ -8,6 +8,14 @@ public enum ThemePreference: String, Sendable {
     public static let storageKey = "themePreference"
     public static let defaultValue = ThemePreference.dark
 
+    public static var options: [SegmentOption<Self>] {
+        [
+            SegmentOption(value: .system, title: String(localized: "Auto", bundle: .module)),
+            SegmentOption(value: .light, title: String(localized: "Light", bundle: .module), symbol: .sun),
+            SegmentOption(value: .dark, title: String(localized: "Dark", bundle: .module), symbol: .moon),
+        ]
+    }
+
     public func resolve(systemColorScheme: ColorScheme) -> AppTheme {
         switch self {
         case .system: systemColorScheme == .dark ? .dark : .light
@@ -30,6 +38,13 @@ public enum AppFont: String, CaseIterable, Sendable {
     case kodosi
 
     public static let storageKey = "appFont"
+
+    public static var options: [SegmentOption<String>] {
+        [
+            SegmentOption(value: system.rawValue, title: String(localized: "System", bundle: .module)),
+            SegmentOption(value: kodosi.rawValue, title: "Kodosi"),
+        ]
+    }
 }
 
 public enum MotionPreference {

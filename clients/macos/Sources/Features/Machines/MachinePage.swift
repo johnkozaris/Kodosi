@@ -46,11 +46,9 @@ struct MachinePage: View {
                                 subtitle: keepAwake == .always ? String(localized: "On battery, only while agents work.") : nil,
                                 symbol: .awake, tint: TileTint.orange)
                         {
-                            SegmentedPill(selection: Binding(get: { keepAwake }, set: keep), options: [
-                                SegmentOption(value: KeepAwake.agents, title: String(localized: "While agents work")),
-                                SegmentOption(value: KeepAwake.always, title: String(localized: "Always")),
-                                SegmentOption(value: KeepAwake.never, title: String(localized: "Never")),
-                            ], compact: true, identifier: "panel.machines.keepAwake")
+                            SegmentedPill(selection: Binding(get: { keepAwake }, set: keep), options: KeepAwake.allCases.map {
+                                SegmentOption(value: $0, title: $0.title)
+                            }, compact: true, identifier: "panel.machines.keepAwake")
                                 .fixedSize()
                                 .disabled(!machine.here && ready == nil)
                         }

@@ -10,6 +10,16 @@ public extension ComputerPower.Busy {
     }
 }
 
+public extension KeepAwake {
+    var title: String {
+        switch self {
+        case .agents: String(localized: "While agents work", bundle: .module)
+        case .always: String(localized: "Always", bundle: .module)
+        case .never: String(localized: "Never", bundle: .module)
+        }
+    }
+}
+
 public struct WakeRow: View {
     let wakes: ComputerPower.Wakes
     let note: String?

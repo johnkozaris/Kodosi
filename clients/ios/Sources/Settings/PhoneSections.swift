@@ -19,15 +19,10 @@ struct TerminalSection: View {
         VStack(alignment: .leading, spacing: 14) {
             TerminalPreview(family: TerminalAppearance.fontFamily, size: CGFloat(size.points), lineHeight: 1.1, blinks: false)
             ListGroup(footer: "Larger text fits fewer characters on each line.") {
-                ChoiceSetting(String(localized: "Appearance"), symbol: .appearance, tint: TileTint.graphite, selection: $themePreference, options: [
-                    SegmentOption(value: .system, title: String(localized: "Auto")),
-                    SegmentOption(value: .light, title: String(localized: "Light"), symbol: .sun),
-                    SegmentOption(value: .dark, title: String(localized: "Dark"), symbol: .moon),
-                ], identifier: "settings.appearance")
-                ChoiceSetting(String(localized: "App font"), symbol: .textFormat, tint: TileTint.graphite, selection: $appFont, options: [
-                    SegmentOption(value: AppFont.system.rawValue, title: String(localized: "System")),
-                    SegmentOption(value: AppFont.kodosi.rawValue, title: "Kodosi"),
-                ], identifier: "settings.appFont")
+                ChoiceSetting(String(localized: "Appearance"), symbol: .appearance, tint: TileTint.graphite, selection: $themePreference, options: ThemePreference.options,
+                              identifier: "settings.appearance")
+                ChoiceSetting(String(localized: "App font"), symbol: .textFormat, tint: TileTint.graphite, selection: $appFont, options: AppFont.options,
+                              identifier: "settings.appFont")
                 ChoiceSetting(String(localized: "Size"), symbol: .textSize, tint: TileTint.teal, selection: $textSize,
                               options: TerminalAppearance.TextSize.allCases.map { SegmentOption(value: $0.rawValue, title: $0.title) },
                               identifier: "settings.terminal.textSize")

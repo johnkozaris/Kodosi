@@ -113,7 +113,7 @@ struct ComputerDetailView: View {
                         model.power.keepAwake(choice, on: deviceId)
                     }
                 } label: {
-                    ListRow(title(choice), symbol: symbol(choice), tint: tint(choice)) {
+                    ListRow(choice.title, symbol: symbol(choice), tint: tint(choice)) {
                         if choice == chosen {
                             Image(icon: .check).font(scaled: 14, weight: .semibold).foregroundStyle(theme.colors.accentStrong)
                                 .transition(AnyTransition.pop)
@@ -176,14 +176,6 @@ struct ComputerDetailView: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.top, 8)
-    }
-
-    private func title(_ choice: KeepAwake) -> String {
-        switch choice {
-        case .agents: String(localized: "While agents work")
-        case .always: String(localized: "Always")
-        case .never: String(localized: "Never")
-        }
     }
 
     private func symbol(_ choice: KeepAwake) -> KodosiIcon {
