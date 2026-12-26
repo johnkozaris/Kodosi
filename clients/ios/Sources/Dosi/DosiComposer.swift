@@ -112,7 +112,7 @@ struct DosiComposer: View {
                     .transition(AnyTransition.pop)
             }
         }
-        .composerField(focused: focus.isFocused)
+        .composerField(focus)
     }
 
     private func send() {

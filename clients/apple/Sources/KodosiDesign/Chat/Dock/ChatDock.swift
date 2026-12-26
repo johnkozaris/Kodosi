@@ -238,10 +238,10 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
                 }
             #else
                 field
-                keys.padding(.bottom, 4)
+                keys
             #endif
         }
-        .composerField(focused: focus.isFocused)
+        .composerField(focus)
         .animation(theme.motion.hover, value: focus.isFocused)
         #if os(macOS)
             // The field with the keyboard takes words itself. A selection that a person moves in it must not be added again.
@@ -269,7 +269,7 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
                 if reply == chat.replyTarget { focus.take() }
             }
         #endif
-            .padding(.horizontal, 10).padding(.top, 7).padding(.bottom, 4)
+            .padding(.horizontal, 10).padding(.top, 7).padding(.bottom, inline ? 4 : 12)
     }
 
     private var keys: some View {

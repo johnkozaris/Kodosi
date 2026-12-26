@@ -113,7 +113,7 @@ fun MessageComposer(
             val padding = when {
                 compact -> PaddingValues(horizontal = 8.dp)
                 oneRow -> PaddingValues(horizontal = 8.dp, vertical = 11.dp)
-                else -> PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp)
+                else -> PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp)
             }
             BasicTextField(
                 draft,
@@ -124,10 +124,11 @@ fun MessageComposer(
                 modifier = Modifier.weight(1f)
                     .then(if (focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier)
                     .then(if (paste != null) Modifier.pastedFiles(paste) else Modifier)
-                    .padding(padding).semantics { contentDescription = placeholder },
+                    .semantics { contentDescription = placeholder },
                 enabled = enabled,
+                // The space around the words belongs to them, so a finger there writes.
                 decorator = { input ->
-                    Box {
+                    Box(Modifier.padding(padding)) {
                         if (draft.text.isEmpty()) {
                             val lines = if (compact) 1 else Int.MAX_VALUE
                             Text(placeholder, style = KodosiType.body, color = colors.inkMuted, maxLines = lines)

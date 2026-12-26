@@ -254,7 +254,9 @@ Your own messages align right as bubbles; other people show an avatar and name, 
 their icon, owner, and session name. Mentions render as tinted chips.
 
 A session's chat composer is one object. One quiet key groups the provider’s model name,
-effort, permission mode and chevron. Usage sits alongside it. The waveform for Record meeting sits beside the plus. A meeting belongs to
+effort, permission mode and chevron. Usage sits alongside it. The space between the words and the keys
+belongs to the words: a press there writes, so a hand that aims at the text does not open the model.
+The waveform for Record meeting sits beside the plus. A meeting belongs to
 the conversation that hears it, so a session shown as a terminal has no such key and the menu bar
 starts one there. While it records the key is copper and stops it. A bar without room gives words
 up one at a time, starting with the mode's name, the words of

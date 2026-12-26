@@ -33,19 +33,28 @@ struct ComposerChoices<Content: View>: View {
 
 public extension View {
     func composerField(focused: Bool) -> some View {
-        modifier(ComposerField(focused: focused))
+        modifier(ComposerField(focused: focused, write: nil))
+    }
+
+    /// The box of a message. A press beside the words writes, so nobody has to hit the line itself.
+    func composerField(_ focus: MessageFocus) -> some View {
+        modifier(ComposerField(focused: focus.isFocused, write: focus.take))
     }
 }
 
 private struct ComposerField: ViewModifier {
     @Environment(\.theme) private var theme
     let focused: Bool
+    let write: (() -> Void)?
 
     func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
         content
             .padding(5)
-            .background { RaisedBackground(shape: shape, fill: theme.colors.lifted, elevation: focused ? .lifted : .resting) }
+            .background {
+                RaisedBackground(shape: shape, fill: theme.colors.lifted, elevation: focused ? .lifted : .resting)
+                    .gesture(write.map { write in TapGesture().onEnded { write() } })
+            }
     }
 }
 

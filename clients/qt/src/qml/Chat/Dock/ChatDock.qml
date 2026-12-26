@@ -308,7 +308,7 @@ Item {
                     placeholderText: root.inTerminal ? "" : root.chat.answering ? qsTr("Or say what to do instead") : qsTr("Message %1").arg(root.agent)
                     look: root.look
                     topPadding: 7
-                    bottomPadding: 4
+                    bottomPadding: 12
                     leftPadding: 10
                     enabled: root.chat.canCompose && !root.inTerminal
                     onActiveFocusChanged: root.giveTypedKeys()

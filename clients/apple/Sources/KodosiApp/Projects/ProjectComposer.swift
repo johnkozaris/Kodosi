@@ -57,7 +57,7 @@ struct ProjectComposer: View {
                         .accessibilityLabel(Text("Send message")).accessibilityIdentifier("project.message.send")
                         .animation(theme.motion.snappy, value: state.canPost)
                 }
-                .composerField(focused: focus.isFocused)
+                .composerField(focus)
             }
         }
         .padding(.horizontal, 10).padding(.top, 4).padding(.bottom, 10)
