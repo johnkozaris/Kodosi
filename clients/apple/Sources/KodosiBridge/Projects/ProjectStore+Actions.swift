@@ -4,7 +4,8 @@ public extension ProjectStore {
     func post(in projectId: String) {
         let state = view(projectId)
         guard state.canPost, let userId else { return }
-        let text = state.unsent.lend().trimmingCharacters(in: .whitespacesAndNewlines)
+        let message = state.unsent.words
+        let text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let id = UUIDv7.generate()
         state.pendingPost = ProjectMessage(
             id: id, position: 0, authorId: userId, authorName: member(userId, in: projectId)?.personName ?? userId,
@@ -17,9 +18,11 @@ public extension ProjectStore {
         ]) { [weak state] result in
             switch result {
             case .success: state?.confirmPost(id)
-            case let .failure(error): state?.returnPost(id, because: error.localizedDescription)
+            case let .failure(error): state?.returnPost(id, message, because: error.localizedDescription)
             }
         }
+        // It shows in the chat now. The engine keeps it until it is in the project.
+        state.unsent.sent(message)
     }
 
     func createTask(_ draft: ProjectTaskDraft, in projectId: String) async throws {

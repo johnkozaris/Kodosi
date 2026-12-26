@@ -244,6 +244,7 @@ async fn a_dosi_upload_only_uses_the_chosen_owners_canvas_and_wont_join_a_replac
         text: "Read this.".into(),
         context: None,
         device: Some(device),
+        drafted: false,
         pictures: vec![],
         files: vec![path.to_string_lossy().into_owned()],
     };

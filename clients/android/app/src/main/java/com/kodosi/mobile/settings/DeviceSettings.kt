@@ -21,7 +21,7 @@ import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
 import com.kodosi.mobile.account.AccountState
 import com.kodosi.mobile.account.Device
-import com.kodosi.mobile.account.DeviceCode
+import com.kodosi.mobile.account.ScannedCode
 import com.kodosi.mobile.machines.RemoveDeviceDialog
 import com.kodosi.mobile.machines.name
 import com.kodosi.mobile.ui.AppIcon
@@ -197,7 +197,7 @@ internal fun DeviceQuestions(model: AppModel, account: AccountState, asks: Devic
                 other = stringResource(R.string.not_a_new_device_code),
                 unavailable = stringResource(R.string.code_scanner_unavailable)
             ),
-            accepts = DeviceCode::approve,
+            accepts = ScannedCode.APPROVE,
             found = { code ->
                 asks.scanning = false
                 asks.approving = false

@@ -1,6 +1,5 @@
 package com.kodosi.mobile.account
 
-import com.kodosi.mobile.runtime.NativeRuntime
 import java.net.URI
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -75,13 +74,4 @@ object ExternalAuthUrl {
         val allowed = scheme == "https" || (scheme == "http" && host in loopback)
         return raw.takeIf { allowed && !host.isNullOrEmpty() && uri.userInfo == null }
     }
-}
-
-object DeviceCode {
-    fun join(text: String): String? = scanned(text, approve = false)
-
-    fun approve(text: String): String? = scanned(text, approve = true)
-
-    private fun scanned(text: String, approve: Boolean): String? =
-        text.trim().takeIf { NativeRuntime.isDeviceLink(it.encodeToByteArray(), approve) }
 }

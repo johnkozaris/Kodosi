@@ -30,6 +30,8 @@ public struct DosiRowPlan: Decodable, Equatable, Sendable {
     /// The first item of the turn that begins here.
     public let start: String?
     public let work: Work?
+    /// Dosi's canvas on the computer of this line.
+    public let canvas: String?
     @OrEmpty private var places: [Place]
 
     public func place(of item: DosiItem) -> Place? {

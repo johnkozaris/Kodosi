@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
+import com.kodosi.mobile.account.ScannedCode
 import com.kodosi.mobile.sessions.SessionsState
 import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AppIcon
@@ -224,7 +225,7 @@ private fun AddFriendDialog(model: AppModel, close: () -> Unit) {
                 other = stringResource(R.string.not_an_invite),
                 unavailable = stringResource(R.string.scanner_unavailable)
             ),
-            accepts = PeopleStore::invite,
+            accepts = ScannedCode.INVITE,
             found = { invite ->
                 scanning = false
                 text.setTextAndPlaceCursorAtEnd(invite)

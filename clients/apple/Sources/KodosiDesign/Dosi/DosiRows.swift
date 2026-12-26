@@ -14,6 +14,8 @@ struct DosiRow: Identifiable, Equatable {
     let id: String
     let kind: Kind
     let startsTurn: Bool
+    /// Dosi's canvas on the computer of this line.
+    var canvas: String?
 
     var computer: String? {
         switch kind {
@@ -73,13 +75,13 @@ struct DosiRow: Identifiable, Equatable {
             let starts = line.start != nil
             switch line.kind {
             case .item:
-                result.append(DosiRow(id: item.id, kind: .item(item), startsTurn: starts))
+                result.append(DosiRow(id: item.id, kind: .item(item), startsTurn: starts, canvas: line.canvas))
             case .work:
                 guard let work = line.work else { continue }
-                result.append(DosiRow(id: "work.\(item.id)", kind: .work(held, work), startsTurn: starts))
+                result.append(DosiRow(id: "work.\(item.id)", kind: .work(held, work), startsTurn: starts, canvas: line.canvas))
             case .file:
                 let kind = Kind.file(item, name: line.place(of: item)?.name ?? "", steps: held)
-                result.append(DosiRow(id: item.id, kind: kind, startsTurn: starts))
+                result.append(DosiRow(id: item.id, kind: kind, startsTurn: starts, canvas: line.canvas))
             case .footer:
                 if case let .text(text, _) = item.body {
                     result.append(DosiRow(id: "foot.\(item.id)", kind: .footer(text: text, itemId: item.id), startsTurn: false))

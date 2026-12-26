@@ -673,6 +673,7 @@
 "Restored": "復元しました",
 "The agent did not answer.": "エージェントから返答がありませんでした。",
 "Kodosi could not reach {name}. Try again.": "Kodosi は {name} に接続できませんでした。もう一度お試しください。",
+"This text is too long to keep for later. Send it now or make it shorter.": "この文章は長すぎるため、あとで送れるように残しておけません。今すぐ送信するか、短くしてください。",
 "The canvas cannot show {name}. It shows text, pages, pictures, documents, sheets, presentations and PDFs.": "キャンバスは {name} を表示できません。表示できるのは、テキスト、ページ、画像、ドキュメント、シート、プレゼンテーション、PDF です。",
 "There is no file {name}.": "{name} というファイルはありません。",
 "{name} is not a file.": "{name} はファイルではありません。",

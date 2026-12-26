@@ -88,7 +88,7 @@ struct ApproveDeviceSheet: View {
         VStack(spacing: 16) {
             CodeScanView(scan: CodeScan(
                 hint: "Point the camera at the code that the new device shows.", other: "This is not the code of a new device.",
-                identifier: "settings.approve.scan", accepts: { DeviceCode.scanned(in: $0, for: .approve) },
+                identifier: "settings.approve.scan", accepts: .approve,
                 found: { scanned in
                     scanning = false
                     account.checkDevice(code: scanned)

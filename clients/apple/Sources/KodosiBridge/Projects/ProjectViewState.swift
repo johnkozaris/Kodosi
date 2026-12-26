@@ -87,15 +87,14 @@ public final class ProjectViewState {
     func confirmPost(_ id: String) {
         guard pendingPost?.id == id else { return }
         pendingPost = nil
-        unsent.settle(arrived: true)
         sent += 1
     }
 
     /// The message comes back before what was written since.
-    func returnPost(_ id: String, because reason: String) {
+    func returnPost(_ id: String, _ message: MessageWords, because reason: String) {
         guard pendingPost?.id == id else { return }
         pendingPost = nil
-        unsent.settle(arrived: false)
+        unsent.returned(message)
         failure = reason
     }
 }

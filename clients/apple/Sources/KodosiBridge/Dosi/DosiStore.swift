@@ -205,21 +205,24 @@ public final class DosiStore {
                 sending = false
             }
         }
-        try await send(typed, context: context, to: computer, pictures: pictures.map(\.data), files: files.map(\.url))
+        try await send(typed, context: context, to: computer, pictures: pictures.map(\.data), files: files.map(\.url), drafted: true)
         guard attachments === self.attachments else { return false }
         unsent.sent(typed)
         attachments.sent(pictures, files)
         return true
     }
 
-    public func send(_ text: String, context: DosiContext, to computer: DosiComputer? = nil, pictures: [Data] = [], files: [URL] = []) async throws {
+    /// `drafted` says that these are the words of the box.
+    public func send(
+        _ text: String, context: DosiContext, to computer: DosiComputer? = nil, pictures: [Data] = [], files: [URL] = [], drafted: Bool = false,
+    ) async throws {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty || !pictures.isEmpty || !files.isEmpty else { return }
         let owner = attachments
         @MainActor func send(_ written: [URL]) async throws {
             guard attachments === owner else { throw RuntimeError.unavailable }
             _ = try await commands.request("dosi.send", [
-                "text": .string(text), "context": context.json, "device": computer.map { .string($0.device) },
+                "text": .string(text), "context": context.json, "device": computer.map { .string($0.device) }, "drafted": .bool(drafted),
                 "pictures": written.isEmpty ? nil : .strings(written.map(\.path)), "files": files.isEmpty ? nil : .strings(files.map(\.path)),
             ])
         }

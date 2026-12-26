@@ -1,15 +1,21 @@
 package com.kodosi.mobile.dosi
 
 import android.app.Application
+import android.os.Looper
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.account.AccountState
 import com.kodosi.mobile.account.ComputerPower
 import com.kodosi.mobile.account.Device
 import com.kodosi.mobile.account.SignIn
+import com.kodosi.mobile.chat.draft.UnsentWords
 import com.kodosi.mobile.runtime.SentCommands
+import com.kodosi.mobile.runtime.answer
 import com.kodosi.mobile.runtime.event
 import com.kodosi.mobile.runtime.string
+import com.kodosi.mobile.runtime.testDraftRule
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -18,6 +24,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -92,6 +99,28 @@ class DosiLifecycleTest {
             event("""{"type":"account.state","accountUserId":null,"accountEpoch":3,"step":"signedOut","done":0}""")
         )
         assertFalse(app.dosiTalk.wanted)
+    }
+
+    @Test
+    fun wordsForDosiAreKeptAlsoWhenThePageWasClosedAndOpenedAgain() {
+        val app = AppModel(RuntimeEnvironment.getApplication())
+        app.canvas.viewStep = { _, _ -> null }
+        UnsentWords.rule = ::testDraftRule
+        val sent = SentCommands()
+        app.commands.transport = sent.sink.transport
+        app.receive(event("system.ready", ""))
+        app.receive(event("dosi.snapshot", """"dosi":{"shared":true}"""))
+        val read = sent.last("draft.read").string("requestId")
+        app.receive(answer(read, "draft.read", """"draft":{"text":"Kept"}"""))
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("Kept", app.dosi.draft.words.text.toString())
+
+        app.forgetFiles()
+        app.dosi.draft.words.setTextAndPlaceCursorAtEnd("Kept and more")
+        app.dosi.draft.unsent.now()
+        val saved = sent.last("draft.save")
+        assertEquals("dosi", (saved["place"] as JsonObject).string("in"))
+        assertEquals("Kept and more", (saved["draft"] as JsonObject).string("text"))
     }
 
     @Test

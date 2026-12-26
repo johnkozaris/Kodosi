@@ -9,7 +9,7 @@ public enum ProjectTaskChange: String, Sendable {
 
 enum ProjectAction {
     static func post(_ text: String) -> JSONValue {
-        ["type": "post", "text": .string(text)]
+        ["type": "post", "text": .string(text), "drafted": true]
     }
 
     static func read(before: UInt64? = nil) -> JSONValue {

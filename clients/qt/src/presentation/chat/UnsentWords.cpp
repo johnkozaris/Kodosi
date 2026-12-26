@@ -48,21 +48,9 @@ void UnsentWords::sent(const MessageWords& message)
     put(step({ { u"type"_s, u"sent"_s }, { u"draft"_s, message.json() } }));
 }
 
-QString UnsentWords::lend()
+void UnsentWords::returned(const MessageWords& message)
 {
-    m_lent = m_words;
-    show({});
-    return m_lent->text;
-}
-
-void UnsentWords::settle(bool arrived)
-{
-    const auto lent = std::exchange(m_lent, {});
-    if (!lent)
-        return;
-    if (!arrived)
-        show(step({ { u"type"_s, u"returned"_s }, { u"draft"_s, lent->json() } }));
-    save();
+    put(step({ { u"type"_s, u"returned"_s }, { u"draft"_s, message.json() } }));
 }
 
 void UnsentWords::open(const QJsonObject& place)
@@ -90,7 +78,6 @@ void UnsentWords::forget()
 {
     m_runtime.forget(this, "draft.read"_L1);
     m_place = {};
-    m_lent.reset();
     show({});
 }
 
@@ -116,7 +103,7 @@ void UnsentWords::show(const MessageWords& next)
 
 void UnsentWords::save()
 {
-    if (!m_place.isEmpty() && !m_lent)
+    if (!m_place.isEmpty())
         (void)m_runtime.send("draft.save"_L1, { { u"place"_s, m_place }, { u"draft"_s, m_words.json() } });
 }
 

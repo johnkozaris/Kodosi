@@ -1,4 +1,5 @@
 import KodosiBridge
+import KodosiLinks
 import Observation
 import SwiftUI
 
@@ -12,6 +13,7 @@ public final class DosiPlace {
     let projects: () -> [ProjectEntry]
     let open: (DosiTarget) -> Void
     let show: (RuntimeSession, CanvasShown) -> Void
+    let links: (RuntimeSession) -> SessionLinks?
     let send: (String) -> Void
     let canSend: () -> Bool
     let openSettings: (() -> Void)?
@@ -24,6 +26,7 @@ public final class DosiPlace {
         projects: @escaping () -> [ProjectEntry],
         open: @escaping (DosiTarget) -> Void,
         show: @escaping (RuntimeSession, CanvasShown) -> Void,
+        links: @escaping (RuntimeSession) -> SessionLinks?,
         send: @escaping (String) -> Void,
         canSend: @escaping () -> Bool,
         openSettings: (() -> Void)? = nil,
@@ -35,6 +38,7 @@ public final class DosiPlace {
         self.projects = projects
         self.open = open
         self.show = show
+        self.links = links
         self.send = send
         self.canSend = canSend
         self.openSettings = openSettings
@@ -47,6 +51,12 @@ public final class DosiPlace {
         } else if case let .tool(tool) = item.body, let target = tool.target {
             open(target)
         }
+    }
+
+    /// A link of a line leads to the computer of that line, and a file there to Dosi's canvas on it.
+    func follow(_ link: URL, in row: DosiRow) {
+        let canvas = dosi.canvases.first { $0.id == row.canvas }
+        (canvas.flatMap(links) ?? SessionLinks(otherComputer: row.computer)).follow(link.written, from: .terminal)
     }
 }
 

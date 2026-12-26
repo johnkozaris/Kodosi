@@ -16,24 +16,25 @@ EditorWebView {
 
     hostScript: `
         new QWebChannel(qt.webChannelTransport, ({ objects: { page } }) => {
-          let picked;
-          let imported;
+          // The app has one dialog, and reads the files after it closed. So the next one waits until they are here.
+          let answer;
+          let last = Promise.resolve();
+          const pick = (markdown, most) => (last = last.then(() => new Promise((resolve) => { answer = resolve; page.pick(markdown, most); })));
           const host = window.notesView.hosted(
             {
               theme: page.look, language: page.language, scale: page.scale,
               ready: () => page.ready(), copy: (text) => page.copy(text),
               openChat: (session, draft) => new Promise((resolve) => page.openChat(session ?? "", draft?.text ?? "", draft?.ink ?? "", resolve)),
               newSession: () => page.newSession(),
-              pickFile: (most) => new Promise((resolve) => { picked = resolve; page.pick(false, most); }),
-              importMarkdown: (most) => new Promise((resolve) => { imported = resolve; page.pick(true, most); }),
+              pickFile: (most) => pick(false, most),
+              importMarkdown: (most) => pick(true, most),
               saveFile: (file) => page.save(file.name, file.data),
               showFile: (path) => new Promise((resolve) => page.show(path, resolve)),
               openUrl: (url) => page.open(url),
             },
             (frame) => page.sent(frame),
           );
-          page.picked.connect((files) => { picked?.(JSON.parse(files)); picked = undefined; });
-          page.imported.connect((notes) => { imported?.(JSON.parse(notes)); imported = undefined; });
+          page.picked.connect((files) => answer?.(JSON.parse(files)));
           page.received.connect(host.deliver);
           page.raised.connect(host.show);
           page.lowered.connect(host.hide);
@@ -98,7 +99,6 @@ EditorWebView {
         signal lowered()
         signal reopened()
         signal picked(string files)
-        signal imported(string notes)
 
         function sent(frame: string): void {
             Models.Notes.send(root.notebook, frame);
@@ -124,11 +124,7 @@ EditorWebView {
                 Ask.launcher("");
         }
         function pick(markdown: bool, most: int): void {
-            if (Models.DesktopFiles.requestNoteFiles(markdown, most))
-                return;
-            if (markdown)
-                bridge.imported("[]");
-            else
+            if (!Models.DesktopFiles.requestNoteFiles(markdown, most))
                 bridge.picked("[]");
         }
         function save(name: string, data: string): void {
@@ -160,11 +156,8 @@ EditorWebView {
             if (root.attached && root.up)
                 bridge.reopened();
         }
-        function onFilesRead(markdown: bool, files: string) {
-            if (markdown)
-                bridge.imported(files);
-            else
-                bridge.picked(files);
+        function onFilesRead(files: string) {
+            bridge.picked(files);
         }
 
         target: Models.Notes

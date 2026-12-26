@@ -58,7 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.R
 import com.kodosi.mobile.account.AccountStore
-import com.kodosi.mobile.account.DeviceCode
+import com.kodosi.mobile.account.ScannedCode
 import com.kodosi.mobile.account.SignIn
 import com.kodosi.mobile.notes.NotesKey
 import com.kodosi.mobile.sessions.AgentKind
@@ -343,7 +343,7 @@ private fun TrustChoices(account: AccountStore, key: TextFieldState?, recover: (
                 other = stringResource(R.string.not_an_add_device_code),
                 unavailable = stringResource(R.string.code_scanner_unavailable)
             ),
-            accepts = DeviceCode::join,
+            accepts = ScannedCode.JOIN,
             found = { code ->
                 scanning = false
                 account.joinDevice(code)

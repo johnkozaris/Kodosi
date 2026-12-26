@@ -36,7 +36,7 @@ public:
 
 signals:
     void received(const QString& frame);
-    void filesRead(bool markdown, const QString& files);
+    void filesRead(const QString& files);
     /// The host is another one, or came back. The page opens its notebook again.
     void lost();
     void notebookChanged();

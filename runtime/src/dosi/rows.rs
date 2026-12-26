@@ -25,6 +25,9 @@ pub struct DosiRow {
     pub start: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub work: Option<DosiWork>,
+    /// Dosi's canvas on the computer of this line. A file that a link names there shows on it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub canvas: Option<String>,
     /// What the items of this line put on Dosi's canvas and is there now.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub places: Vec<DosiPlace>,
@@ -69,8 +72,18 @@ pub struct DosiWork {
     pub edits: Vec<String>,
 }
 
-/// Where Dosi's canvas shows now what a step put there. Only the person's own canvas on the computer
-/// of that step counts.
+/// The person's own canvas of Dosi on the computer that fits. When two fit, nobody can tell which one it is.
+fn canvas(
+    canvases: &[SessionEntry],
+    fits: impl Fn(&SessionEntry) -> bool,
+) -> Option<&SessionEntry> {
+    let mut own = canvases
+        .iter()
+        .filter(|entry| entry.dosi && entry.is_owner && fits(entry));
+    own.next().filter(|_| own.next().is_none())
+}
+
+/// Where Dosi's canvas shows now what a step put there, on the computer of that step.
 fn place(item: &DosiItem, canvases: &[SessionEntry]) -> Option<DosiPlace> {
     let DosiBody::Tool {
         action: Deed::Show,
@@ -84,15 +97,10 @@ fn place(item: &DosiItem, canvases: &[SessionEntry]) -> Option<DosiPlace> {
     else {
         return None;
     };
-    let mut owners = canvases.iter().filter(|entry| {
-        entry.dosi
-            && entry.is_owner
-            && match &target.device {
-                Some(device) => !device.is_empty() && entry.host_device_id.as_ref() == Some(device),
-                None => item.computer.is_none() && entry.kind == SessionKind::Local,
-            }
-    });
-    let entry = owners.next().filter(|_| owners.next().is_none())?;
+    let entry = canvas(canvases, |entry| match &target.device {
+        Some(device) => !device.is_empty() && entry.host_device_id.as_ref() == Some(device),
+        None => item.computer.is_none() && entry.kind == SessionKind::Local,
+    })?;
     let canvas = entry.canvas.as_ref()?;
     let name = match target.key.as_str() {
         "browser" => canvas.browser.is_some().then_some(None),
@@ -326,11 +334,17 @@ pub(crate) fn rows(
     }
     let row = |line: Line<'_>| {
         let held = line.items.iter();
+        let computer = line.items.first().and_then(|item| item.computer.as_ref());
+        let there = |entry: &SessionEntry| match computer {
+            Some(_) => entry.host_name.as_ref() == computer,
+            None => entry.kind == SessionKind::Local,
+        };
         DosiRow {
             kind: line.kind,
             items: held.clone().map(|item| item.id.clone()).collect(),
             start: line.start.map(|item| item.id.clone()),
             work: (line.kind == DosiRowKind::Work).then(|| DosiWork::of(&line.items)),
+            canvas: canvas(canvases, there).map(|entry| entry.id.clone()),
             places: held
                 .filter_map(|item| places.get(item.id.as_str()).cloned())
                 .collect(),
