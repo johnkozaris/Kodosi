@@ -230,7 +230,6 @@ pub(crate) fn titled(title: &str, extension: &str) -> String {
     name_of(Path::new(&format!("{}.{extension}", title.trim())))
 }
 
-#[cfg(feature = "host")]
 pub(crate) fn numbered(name: &str, number: u32) -> String {
     match name.rsplit_once('.') {
         _ if number == 1 => name.to_owned(),

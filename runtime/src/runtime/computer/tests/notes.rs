@@ -220,7 +220,7 @@ impl Asking {
         let target = self.target();
         self.page(
             json!({"type":"ask","id":id,"leaf":leaf,"target":target,"text":"What is this?",
-            "note":"Whales","words":"It is as long as a bus.\n\nIt sings.","sketch":false}),
+            "note":"Whales","words":"It is as long as a bus.\n\nIt sings.","sketch":false,"pictures":[]}),
         )
         .await;
     }
@@ -574,7 +574,7 @@ async fn a_question_with_a_drawing_goes_into_the_conversation_that_dosi_has_by_t
     asking
         .page(
             json!({"type":"ask","id":"whale","leaf":DAY,"target":"dosi","text":"What is this?",
-        "note":"Whales","words":"It sings.","sketch":true,"ink":ink}),
+        "note":"Whales","words":"It sings.","sketch":true,"pictures":[ink]}),
         )
         .await;
     assert_eq!(asking.state().await, "working");
@@ -593,7 +593,8 @@ async fn a_question_with_a_drawing_goes_into_the_conversation_that_dosi_has_by_t
 
 /// The log that Dosi's devices share has room for 24 KB in a message.
 #[tokio::test]
-async fn dosi_gets_all_of_a_long_note_as_a_file_and_the_ink_beside_it_with_the_name_of_the_note() {
+async fn dosi_gets_all_of_a_long_note_as_a_file_and_its_views_beside_it_with_the_name_of_the_note()
+{
     let mut asking = Asking::new().await;
     asking.runtime.keep_dosi_canvas();
     asking.runtime.tell_dosi_status(true);
@@ -603,7 +604,7 @@ async fn dosi_gets_all_of_a_long_note_as_a_file_and_the_ink_beside_it_with_the_n
     asking
         .page(
             json!({"type":"ask","id":"whale","leaf":DAY,"target":"dosi","text":"What is this?",
-            "note":"Whales: what?","words":words,"sketch":false,"ink":ink}),
+            "note":"Whales: what?","words":words,"sketch":false,"pictures":[ink, ink]}),
         )
         .await;
     asking.settle().await;
@@ -612,10 +613,10 @@ async fn dosi_gets_all_of_a_long_note_as_a_file_and_the_ink_beside_it_with_the_n
     let shown = ["text", "fromNote"].map(|part| &question[part]);
     let note = json!({"name":"Whales: what?"});
     assert_eq!(json!(shown), json!(["What is this?", note]), "{dosi}");
-    let [ink, rest] = [0, 1].map(|at| &question["attachments"][at]);
+    let [first, second, rest] = [0, 1, 2].map(|at| &question["attachments"][at]);
     assert_eq!(
-        json!([ink["name"], rest["name"]]),
-        json!(["Whales what.png", "Whales what.md"])
+        json!([first["name"], second["name"], rest["name"]]),
+        json!(["Whales what.png", "Whales what 2.png", "Whales what.md"])
     );
     let folder = asking.runtime.dosi.input_folder();
     let file = folder

@@ -21,7 +21,7 @@ use crate::{
     agents::{Agent, Spoken, no_answer},
     chat::FromNote,
     dosi::MAX_MESSAGE_BYTES,
-    files::{Attached, SentFile, titled},
+    files::{Attached, SentFile, numbered, titled},
     pipe::{BASE64, PipeEnds},
     text::language,
 };
@@ -38,26 +38,32 @@ fn asked(question: &Question) -> String {
     note.asked(&question.text, question.sketch)
 }
 
-async fn attached(ink: Option<String>) -> Result<Attached> {
+async fn attached(pictures: Vec<String>) -> Result<Attached> {
     let reading = tokio::task::spawn_blocking(move || {
-        let ink = ink.map(|ink| BASE64.decode(ink)).transpose();
-        let ink = ink.map_err(|error| Error::Invalid(error.to_string()))?;
-        Attached::new(ink.map(Bytes::from).into_iter().collect(), Vec::new())
+        let pictures = pictures.iter().map(|picture| match BASE64.decode(picture) {
+            Ok(bytes) => Ok(Bytes::from(bytes)),
+            Err(error) => Err(Error::Invalid(error.to_string())),
+        });
+        Attached::new(pictures.collect::<Result<_>>()?, Vec::new())
     });
-    let unread = |error| Error::Other(format!("The ink was not read: {error}"));
+    let unread = |error| Error::Other(format!("The pictures of a note were not read: {error}"));
     reading.await.map_err(unread)?
 }
 
 /// The files that go to Dosi with a question. They have the name of its note.
-async fn named_files(note: String, ink: Option<String>, words: Option<String>) -> Result<Attached> {
-    let ink = attached(ink).await?.pictures.into_iter();
-    let ink = ink.map(|ink| SentFile {
-        name: titled(&note, ink.format.extension()),
-        ..ink.into_file()
+async fn named_files(
+    note: String,
+    pictures: Vec<String>,
+    words: Option<String>,
+) -> Result<Attached> {
+    let pictures = (1..).zip(attached(pictures).await?.pictures);
+    let pictures = pictures.map(|(number, picture)| SentFile {
+        name: numbered(&titled(&note, picture.format.extension()), number),
+        ..picture.into_file()
     });
     let words = words.map(|words| SentFile::new(words.into(), titled(&note, "md")));
     Ok(Attached {
-        files: ink.map(Ok).chain(words).collect::<Result<_>>()?,
+        files: pictures.map(Ok).chain(words).collect::<Result<_>>()?,
         ..Attached::default()
     })
 }
@@ -148,7 +154,7 @@ impl Runtime {
         self.asks.save();
         let giving = async move {
             let text = asked(&question);
-            let attached = match attached(question.ink).await {
+            let attached = match attached(question.pictures).await {
                 Ok(attached) => attached,
                 Err(error) => return Some(Err(error.text())),
             };
@@ -239,7 +245,7 @@ impl Runtime {
             return;
         };
         let mut question = ask.question.clone();
-        // A message to Dosi has no room for more. Longer words go along as a file, as the ink does.
+        // A message to Dosi has no room for more. Longer words go along as a file, as the pictures do.
         let long = asked(&question).len() > MAX_MESSAGE_BYTES;
         let words = long.then(|| std::mem::take(&mut question.words));
         let message = ForDosi {
@@ -248,11 +254,11 @@ impl Runtime {
             device,
             drafted: false,
         };
-        if question.ink.is_none() && words.is_none() {
+        if question.pictures.is_empty() && words.is_none() {
             let turn = self.send_to_dosi(&message, None);
             return self.dosi_asked(id, turn);
         }
-        let files = named_files(question.note, question.ink, words);
+        let files = named_files(question.note, question.pictures, words);
         // Without a connection it goes on waiting.
         let Ok(bringing) = self.bring_to_dosi(message.device.as_deref(), files) else {
             return;
@@ -388,7 +394,7 @@ mod tests {
         }
 
         let question = json!({"view":"v","id":"whale","leaf":"day:2026-11-28","target":"dosi",
-            "text":"What is this?","note":"Whales","words":"It sings.","sketch":true});
+            "text":"What is this?","note":"Whales","words":"It sings.","sketch":true,"pictures":[]});
         let mut ask = Ask::new(serde_json::from_value(question).unwrap());
         ask.going = Some(Going::begin());
         runtime.asks.open.push(ask);

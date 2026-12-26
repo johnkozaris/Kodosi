@@ -6,11 +6,11 @@ import { MOST_TYPED } from "./askline";
 
 /** There stays room for what the person types, and for what the engine says about the note. */
 const MOST_WORDS = MOST_QUESTION_CHARS - 2 * MOST_TYPED;
-/** What a question has around its words and its picture, in bytes. */
+/** What a question has around its words and its pictures, in bytes. */
 const ENVELOPE = 1024;
 
 /** What the person asks, with what it is about. */
-type Asks = Pick<Question, "text" | "note" | "words" | "sketch" | "ink">;
+type Asks = Pick<Question, "text" | "note" | "words" | "sketch" | "pictures">;
 
 /** What a question is about: the page in front, or the part of it that the person selected. */
 export class Subject {
@@ -56,17 +56,18 @@ export class Subject {
     return this.outgoing.forAgent(this.chosen);
   }
 
-  /** The question as it goes out. There is none when the picture of the page did not work out. */
+  /** The question as it goes out. There is none when the pictures of the page did not work out. */
   async ask(typed: string, sketch: boolean): Promise<Asks | undefined> {
     const { lasso, pictured } = this.editor;
     const part = lasso.box;
     const whole = say("Read this page and answer it.");
     const text = typed || (this.isPart ? say("What do you make of this?") : whole);
     const words = this.words.slice(0, MOST_WORDS);
-    const question = { text, note: this.outgoing.title(), words, sketch };
+    const question = { text, note: this.outgoing.title(), words, sketch, pictures: [] };
     if (this.chosen || !(part || pictured)) return question;
     const taken = new TextEncoder().encode(JSON.stringify(question)).length + ENVELOPE;
-    const ink = await this.outgoing.picture(MOST_FRAME_BYTES - taken, part).catch(() => undefined);
-    return ink ? { ...question, ink } : undefined;
+    const room = MOST_FRAME_BYTES - taken;
+    const pictures = await this.outgoing.pictures(room, part).catch(() => undefined);
+    return pictures && { ...question, pictures };
   }
 }

@@ -102,10 +102,8 @@ pub struct Question {
     pub words: String,
     /// Whether the answer should be a sketch.
     pub sketch: bool,
-    /// The handwriting that belongs to it, as a PNG in base64.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub ink: Option<String>,
+    /// What it is about where that has more than words, from top to bottom: PNGs or JPEGs in base64.
+    pub pictures: Vec<String>,
 }
 
 /// A question whose answer is not on its page.

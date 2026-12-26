@@ -21,6 +21,6 @@ note: string, words: string,
  */
 sketch: boolean, 
 /**
- * The handwriting that belongs to it, as a PNG in base64.
+ * What it is about where that has more than words, from top to bottom: PNGs or JPEGs in base64.
  */
-ink?: string, };
+pictures: Array<string>, };

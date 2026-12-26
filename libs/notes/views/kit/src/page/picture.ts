@@ -1,15 +1,17 @@
 import { inkSheet, WIDE } from "../ink/ink";
-import { aired, MOST_PIXELS_READ, Painter, picture } from "../ink/picture";
-import { type Box, boundsOf } from "../ink/shapes";
+import { aired, Painter, picture, placeOn, READ, type Size, views } from "../ink/picture";
+import { type Box, boundsOf, meets, strokeBox } from "../ink/shapes";
 import type { Editor } from "./editor";
 
+/** An agent reads the handwriting on this much of a page at once. */
+const READABLE = 2 * WIDE;
+
 /** What the page has on it, from its left edge to its right one, in the units of its ink. */
-function written({ lines, elements, writing }: Editor): Box | undefined {
-  const { top, width } = writing.layer.getBoundingClientRect();
+function written({ lines, elements, writing, pad }: Editor): Box | undefined {
   const ink = boundsOf(writing.ink.strokes);
   const last = elements[lines.findLastIndex(({ kind, text }) => kind !== "text" || text.trim())];
-  if (!last || !width) return ink;
-  const bottom = ((last.getBoundingClientRect().bottom - top) * WIDE) / width;
+  if (!last || !writing.layer.clientWidth) return ink;
+  const { bottom } = placeOn(pad, last.getBoundingClientRect());
   return {
     left: Math.min(0, ink?.left ?? 0),
     top: Math.min(0, ink?.top ?? 0),
@@ -18,12 +20,22 @@ function written({ lines, elements, writing }: Editor): Box | undefined {
   };
 }
 
+/** Where the page has more than words: its handwriting, its drawings and its pictures. */
+function drawn({ root, writing, pad }: Editor): Box[] {
+  const shows = ":scope > .ink-sheet, .sketch, img";
+  const blocks = [...root.children].filter((block) => block.querySelector(shows));
+  return [
+    ...writing.ink.strokes.flatMap((stroke) => strokeBox(stroke) ?? []),
+    ...blocks.map((block) => placeOn(pad, block.getBoundingClientRect())),
+  ];
+}
+
 /** Paints what stands on a page of the notebook. */
 class PagePainter extends Painter {
   private readonly editor: Editor;
 
-  constructor(editor: Editor, paper: HTMLElement, area: Box, pixels: number) {
-    super(editor.pad, paper, area, pixels);
+  constructor(editor: Editor, paper: HTMLElement, area: Box, size: Size) {
+    super(editor.pad, paper, area, size);
     this.editor = editor;
   }
 
@@ -48,7 +60,7 @@ class PagePainter extends Painter {
       this.context.restore();
     }
     this.boxes();
-    await this.strokes(writing.ink.strokes, inkSheet(writing.layer)!);
+    await this.strokes(this.inside(writing.ink.strokes), inkSheet(writing.layer)!);
   }
 
   /** The lines around the cells of a table, and the one across the page. */
@@ -151,18 +163,31 @@ class PagePainter extends Painter {
   }
 }
 
-/** The page as the person sees it, or a part of it, for an agent to read. */
-export async function pagePicture(
+/** A page or a part of it as the person sees it, wherever it has more than words, for an agent to read: pictures
+ * in base64, from top to bottom, with at most so many letters in all. There are none when one did not work out. */
+export async function pagePictures(
   editor: Editor,
   paper: HTMLElement,
   letters: number,
   part = written(editor),
-): Promise<string | undefined> {
+): Promise<string[] | undefined> {
   if (!part) return undefined;
-  return picture(
-    (pixels) => new PagePainter(editor, paper, aired(part), pixels),
-    (painter) => painter.all(),
-    MOST_PIXELS_READ,
-    letters,
+  const { left, right } = part;
+  const found = views(
+    drawn(editor).filter((box) => meets(box, part, 0)),
+    READABLE,
+    part,
   );
+  const pictures: string[] = [];
+  for (const view of found) {
+    const made = await picture(
+      (size) => new PagePainter(editor, paper, aired({ left, right, ...view }), size),
+      (painter) => painter.all(),
+      READ,
+      letters / found.length,
+    );
+    if (!made) return undefined;
+    pictures.push(made);
+  }
+  return pictures;
 }

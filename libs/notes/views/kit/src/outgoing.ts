@@ -7,7 +7,7 @@ import { inkPicture } from "./ink/picture";
 import type { Box } from "./ink/shapes";
 import type { Editor } from "./page/editor";
 import { nameFiles, plainTextOf } from "./page/lines";
-import { pagePicture } from "./page/picture";
+import { pagePictures } from "./page/picture";
 import type { SharePayload } from "./share";
 
 /** What the app does with things from the notes. */
@@ -146,9 +146,9 @@ export class Outgoing {
       this.tell(say("This file is not on this computer."));
   }
 
-  /** The page as the person sees it, or a part of it, as a PNG in base64 of at most so many letters. */
-  picture(most: number, part?: Box): Promise<string | undefined> {
-    return pagePicture(this.editor, this.paper, most, part);
+  /** The page or a part of it, as an agent looks at it, in at most so many letters. */
+  pictures(most: number, part?: Box): Promise<string[] | undefined> {
+    return pagePictures(this.editor, this.paper, most, part);
   }
 
   async saveInk(strokes: readonly Stroke[]): Promise<void> {
