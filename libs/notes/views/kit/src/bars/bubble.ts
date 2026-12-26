@@ -3,6 +3,10 @@ import { button, iconButton, label, make } from "../dom";
 import { type InlineFormat, inlineKeys } from "../page/formats";
 import { mark } from "../signs";
 
+/** Between the keys and the words, and between the keys and the edge of the page. */
+const OFF = 6;
+const EDGE = 12;
+
 /** The keys that float over selected words. */
 export class SelectionBubble {
   readonly root = make("div", "bubble");
@@ -21,21 +25,20 @@ export class SelectionBubble {
     this.root.append(...inlineKeys("bubble-btn", onInline), make("span", "bubble-sep"), copy, ask);
   }
 
-  position(rect: DOMRect | undefined, container: HTMLElement): void {
-    if (!rect || (rect.width === 0 && rect.height === 0)) {
-      this.root.hidden = true;
-      return;
-    }
-    const hostRect = container.getBoundingClientRect();
-    this.root.hidden = false;
-    const width = this.root.offsetWidth;
-    const left = Math.max(
-      12,
-      Math.min(hostRect.width - width - 12, rect.left - hostRect.left + rect.width / 2 - width / 2),
-    );
-    const top = Math.max(8, rect.top - hostRect.top - this.root.offsetHeight - 6);
-    this.root.style.left = `${left}px`;
-    this.root.style.top = `${top}px`;
+  /** Over the words, or below them where the bar at the top is. From there the keys scroll with the page. */
+  position(words: DOMRect | undefined, topbar: HTMLElement, foot: HTMLElement): void {
+    const { root } = this;
+    root.hidden = !words;
+    if (!words) return;
+    const { offsetWidth: width, offsetHeight: height } = root;
+    const page = root.parentElement!.getBoundingClientRect();
+    const middle = words.left + words.width / 2 - page.left;
+    const left = Math.max(EDGE, Math.min(page.width - width - EDGE, middle - width / 2));
+    const over = words.top - height - OFF;
+    const below = Math.min(words.bottom + OFF, foot.getBoundingClientRect().top - height - OFF);
+    const top = over < topbar.getBoundingClientRect().bottom ? below : over;
+    root.style.left = `${left}px`;
+    root.style.top = `${top - page.top}px`;
   }
 
   hide(): void {

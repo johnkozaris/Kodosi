@@ -49,14 +49,20 @@
   pointer-events: none;
 }
 
+/* It goes under the bars at the edges, as the words do. */
 .bubble {
   position: absolute;
-  z-index: 20;
+  z-index: 4;
   display: flex;
   align-items: center;
   gap: 0.125rem;
   padding: 0.25rem;
   border-radius: 99px;
+}
+
+/* The mouse goes on through them while it selects. */
+.lines:active ~ .bubble {
+  pointer-events: none;
 }
 
 .bubble-btn {

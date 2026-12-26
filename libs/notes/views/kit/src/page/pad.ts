@@ -26,7 +26,7 @@ export class PagePad implements Pad {
 
   surface(target: Element): HTMLElement | undefined {
     if (!this.takesInk || !this.editor.scroller?.contains(target)) return;
-    if (target.closest("button, .head, .file-img-bar")) return;
+    if (target.closest("button, .head, .bubble, .file-img-bar")) return;
     const drawing = target.closest<HTMLElement>(".ln[data-ink]");
     // A table and a code block are for the keyboard.
     if (!drawing) return target.closest(".lines > :not(.text, .space)") ? undefined : this.layer;
