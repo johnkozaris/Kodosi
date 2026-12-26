@@ -7,11 +7,18 @@ Flickable {
     default property alias tabs: row.data
     property alias add: row.add
 
+    /// The tab that someone is at.
+    property Item at: null
+
     function keepInView(tab: Item): void {
-        Qt.callLater(() => {
-            row.forceLayout();
-            root.positionViewAtChild(tab, Flickable.Contain);
-        });
+        at = tab;
+        Qt.callLater(show);
+    }
+    function show(): void {
+        if (!at)
+            return;
+        row.forceLayout();
+        positionViewAtChild(at, Flickable.Contain);
     }
 
     implicitWidth: row.implicitWidth
@@ -19,6 +26,7 @@ Flickable {
     contentWidth: row.implicitWidth
     clip: true
     boundsBehavior: Flickable.StopAtBounds
+    onWidthChanged: Qt.callLater(show)
 
     WheelHandler {
         onWheel: event => {
