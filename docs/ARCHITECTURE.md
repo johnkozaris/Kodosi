@@ -337,6 +337,7 @@ shows on the device where the person spoke last, until they look at the conversa
 
 Dosi attachments travel on the selected computer's owner-only encrypted canvas channel. The
 computer keeps the file under the owner's attachment directory and acknowledges its content hash.
+The words follow only while the conversation and the canvas are still the ones that they were for.
 Pictures lose their photo metadata, as in chat; other files keep their bytes. Only the name and
 hash enter the conversation log, never a path of the sender or the bytes. The receiving computer
 finds its own path when it starts the turn.
@@ -612,15 +613,17 @@ has seen, so the editor can put its draft on top rather than applying a range to
 
 A person can ask Dosi or an agent from a note, and the notebook knows neither of them. The library passes a
 question on, and [the runtime](../runtime/src/runtime/person/notes/asks.rs) owns it from there. It tells the
-pages who can be asked, gives the words once to that agent in that run of its session, and waits for the
-answer to them, also over lost connections. A question gets a turn of its own: the chat holds it until the
-agent rests, so no two questions share an answer or a drawing. What people write in the chat still goes into
-the turn that runs, so the chat says where the answer ends and which files the agent showed for it. A
-drawing or a picture among them stays with the question, because the canvas can be out of reach when the
-page wants it. Words that cannot go out within half a minute wait for the person to try again, and go out
-under the same name then, so they arrive once. When the person cancels, words that the agent did not read
-yet come back. Every open page hears how far each question is, so an answer finds its note after the page
-was closed. A new start of the runtime forgets the questions, and the chat still has the answers.
+pages who can be asked, gives the words once to that agent in that run of its session, in the conversation
+that its chat shows then, and waits for the answer to them, also over lost connections. A question gets a
+turn of its own: the chat holds it until the agent rests, so no two questions share an answer or a drawing.
+What people write in the chat still goes into the turn that runs, so the chat says where the answer ends and
+which files the agent showed for it. A drawing or a picture among them stays with the question, because the
+canvas can be out of reach when the page wants it. Words that cannot go out within half a minute stay here
+until the person sends them on or puts them away. The same agent gets them under the same name then, so they
+arrive once. Words that go to another agent, and those of a question that the person takes back, come back
+from the first one if it does not have them yet. Its chat hears that also when its computer is away for a
+moment. Every open page hears how far each question is, so an answer finds its note after the page was
+closed. A new start of the runtime forgets the questions, and the chat still has the answers.
 
 On a phone the runtime also decides which computer Dosi answers on: the one that the person picked,
 else where Dosi answered last, else the first that can start something. The apps show it and pass a

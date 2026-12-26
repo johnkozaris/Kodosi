@@ -103,109 +103,320 @@ async fn notes_can_only_pick_a_current_picture_from_the_owners_canvas() {
     runtime.notes.shutdown().await;
 }
 
+/// A page with questions for an agent on another computer.
+struct Asking {
+    runtime: Runtime,
+    remote: crate::network::RemoteSession,
+    requests: mpsc::Receiver<crate::network::TestRemoteRequest>,
+    _open: (Subscription, mpsc::Sender<crate::network::RemoteUpdate>),
+    _root: tempfile::TempDir,
+}
+
+/// The chat of the agent, over one connection.
+struct AgentChat(mpsc::Sender<Vec<u8>>);
+
+impl AgentChat {
+    async fn says(&self, frame: Value) {
+        drop(self.0.send(serde_json::to_vec(&frame).unwrap()).await);
+    }
+
+    async fn shows(&self, conversation: &str) {
+        let facts = json!({"agent":"copilot"});
+        self.says(json!({"snapshot":{"destination":conversation,"revision":0,"state":"idle","facts":facts,"items":[]}}))
+            .await;
+    }
+}
+
+impl Asking {
+    async fn new() -> Self {
+        let (mut runtime, root) = registry_fixture();
+        sign_in(&mut runtime, true);
+        runtime.notes_account();
+        let remote = my_terminal("studio");
+        let (view, requests, updates) = open_view(&mut runtime, &remote).await;
+        let mut asking = Self {
+            runtime,
+            remote,
+            requests,
+            _open: (view, updates),
+            _root: root,
+        };
+        asking.chats();
+        asking.page(json!({"type":"open"})).await;
+        asking
+    }
+
+    /// The session is there with the chat of its agent, so a page can ask it.
+    fn chats(&mut self) {
+        let remote = self.runtime.remotes.get_mut(self.remote.id).unwrap();
+        remote.record.program = Some("copilot".to_owned());
+        remote.record.face = Some(crate::agents::SessionFace::Chat);
+        self.runtime.publish_catalog();
+    }
+
+    async fn connects_again(&mut self) {
+        let (view, requests, updates) = open_view(&mut self.runtime, &self.remote).await;
+        (self.requests, self._open) = (requests, (view, updates));
+        self.chats();
+        self.runtime.tend_asks();
+    }
+
+    /// The page says something, and the runtime hears it.
+    async fn page(&mut self, mut message: Value) {
+        (message["view"], message["today"]) = (json!("v"), json!("2026-11-28"));
+        let notebook = self.runtime.notes.state().unwrap();
+        self.runtime.notes_send(notebook, &message.to_string());
+        loop {
+            let said = timeout(Duration::from_secs(20), self.runtime.notes.said()).await;
+            let answer = said.unwrap();
+            let heard = answer.outside.is_some();
+            self.runtime.notes_answer(answer);
+            if heard {
+                return self.runtime.tend_asks();
+            }
+        }
+    }
+
+    fn target(&self) -> String {
+        format!("{}:{}:copilot", self.remote.id, self.remote.incarnation_id)
+    }
+
+    async fn ask(&mut self, id: &str) {
+        let target = self.target();
+        self.page(json!({"type":"ask","id":id,"leaf":id,"target":target,"text":"What is this?","waits":true}))
+            .await;
+    }
+
+    async fn ask_again(&mut self, id: &str) {
+        let target = self.target();
+        self.page(json!({"type":"askAgain","id":id,"target":target}))
+            .await;
+    }
+
+    /// What a page that opens now hears of the questions.
+    async fn told(&mut self) -> Value {
+        self.page(json!({"type":"open"})).await;
+        loop {
+            let frames = notes_frames(&mut self.runtime).await;
+            if let Some(told) = frames.into_iter().find(|frame| frame["type"] == "asks") {
+                return told["asks"].clone();
+            }
+        }
+    }
+
+    async fn state(&mut self) -> Value {
+        self.told().await[0]["state"].clone()
+    }
+
+    /// The connection to the chat that a question opens next.
+    async fn chat(&mut self) -> AgentChat {
+        AgentChat(meanwhile(&mut self.runtime, pipe_opened(&mut self.requests)).await)
+    }
+
+    /// What the chat hears next.
+    async fn heard(&mut self) -> Value {
+        let message = meanwhile(&mut self.runtime, pipe_message(&mut self.requests)).await;
+        serde_json::from_slice(&message).unwrap()
+    }
+
+    /// Whatever runs for the questions ends.
+    async fn settle(&mut self) {
+        while self.runtime.jobs.len() > 0 {
+            complete_next_job(&mut self.runtime).await;
+        }
+        self.runtime.tend_asks();
+    }
+
+    async fn after(&mut self, seconds: u64) {
+        tokio::time::pause();
+        tokio::time::advance(Duration::from_secs(seconds)).await;
+        tokio::task::yield_now().await;
+        tokio::time::resume();
+        self.runtime.tend_asks();
+    }
+}
+
+/// The questions go on until this is there.
+async fn meanwhile<T>(runtime: &mut Runtime, there: impl Future<Output = T>) -> T {
+    let going = async {
+        loop {
+            complete_next_job(runtime).await;
+            runtime.tend_asks();
+        }
+    };
+    tokio::select! {
+        there = there => there,
+        () = going => unreachable!(),
+    }
+}
+
 #[tokio::test]
-async fn a_question_from_a_note_reaches_its_agent_once_and_the_answer_comes_after_a_lost_connection()
- {
-    let (mut runtime, _root) = registry_fixture();
-    sign_in(&mut runtime, true);
-    runtime.notes_account();
-    let notebook = runtime.notes.state().unwrap();
-    let remote = my_terminal("studio");
-    let (_view, mut requests, _updates) = open_view(&mut runtime, &remote).await;
-    let record = &mut runtime.remotes.get_mut(remote.id).unwrap().record;
-    record.program = Some("copilot".to_owned());
-    record.face = Some(crate::agents::SessionFace::Chat);
-    runtime.publish_catalog();
-    let tell = |runtime: &Runtime, message: Value| {
-        runtime.notes_send(notebook, &message.to_string());
-    };
-    let hear = async |runtime: &mut Runtime, kind: &str| loop {
-        let said = timeout(Duration::from_secs(20), runtime.notes.said()).await;
-        let answer = said.unwrap();
-        let first = answer.frames.iter().find_map(|frame| {
-            let frame: Value = serde_json::from_str(frame).unwrap();
-            let first = frame[kind].get(0).cloned();
-            first.filter(|_| frame["type"] == kind)
-        });
-        runtime.notes_answer(answer);
-        if let Some(first) = first {
-            break first;
-        }
-    };
-    let open = json!({"type":"open","view":"v","today":"2026-11-28"});
-    tell(&runtime, open.clone());
-    let target = hear(&mut runtime, "targets").await;
-    assert_eq!(target["session"], remote.id.to_string());
+async fn a_question_reaches_its_conversation_once_and_the_answer_comes_over_a_later_connection() {
+    let mut asking = Asking::new().await;
+    asking.ask("whale").await;
+    let chat = asking.chat().await;
+    chat.shows("first").await;
+    let sent = asking.heard().await;
+    let words = ["do", "destination", "promptFor", "text", "waits"].map(|part| &sent[part]);
+    let expected = json!(["send", "first", "copilot", "What is this?", true]);
+    assert_eq!(json!(words), expected);
 
-    let ask = |id: &str, target: &str| json!({"type":"ask","view":"v","id":id,"leaf":"page:ideas","target":target,"text":"What is this?","waits":true});
-    let elsewhere = format!("{}:{}:copilot", remote.id, Uuid::now_v7());
-    tell(&runtime, ask("other", &elsewhere));
-    assert_eq!(
-        hear(&mut runtime, "asks").await["state"],
-        "failed",
-        "another run gets nothing"
-    );
-    tell(&runtime, json!({"type":"askDone","id":"other"}));
-
-    tell(&runtime, ask("whale", target["id"].as_str().unwrap()));
-    assert_eq!(hear(&mut runtime, "asks").await["state"], "working");
-    runtime.tend_asks();
-    let frames = pipe_opened(&mut requests).await;
-    let chat = Uuid::now_v7().to_string();
-    let linked = json!({"snapshot":{"destination":chat,"revision":0,"state":"idle","facts":{"agent":"copilot"},"items":[]}});
-    let say = async |frames: &mpsc::Sender<Vec<u8>>, frame: &Value| {
-        frames
-            .send(serde_json::to_vec(frame).unwrap())
-            .await
-            .unwrap();
-    };
-    let told = async |requests: &mut mpsc::Receiver<_>| -> Value {
-        serde_json::from_slice(&pipe_message(requests).await).unwrap()
-    };
-    say(&frames, &linked).await;
-    let sent = told(&mut requests).await;
-    assert_eq!(
-        (&sent["do"], &sent["promptFor"], &sent["text"]),
-        (&json!("send"), &json!("copilot"), &json!("What is this?"))
-    );
-    say(&frames, &json!({"sent":{"id":sent["id"]}})).await;
+    // Nobody knows whether they arrived, and the person began another conversation.
+    drop(chat);
+    asking.settle().await;
+    asking.after(1).await;
+    let chat = asking.chat().await;
+    chat.shows("second").await;
+    assert_eq!(asking.heard().await, sent);
+    chat.says(json!({"sent":{"id":sent["id"]}})).await;
     let waits = json!({"do":"awaitAnswer","id":sent["id"]});
-    assert_eq!(told(&mut requests).await, waits);
+    assert_eq!(asking.heard().await, waits);
 
-    drop(frames);
-    while runtime.jobs.len() > 0 {
-        complete_next_job(&mut runtime).await;
-    }
-    tokio::time::sleep_until(runtime.asks.due().unwrap()).await;
-    runtime.tend_asks();
-    let frames = pipe_opened(&mut requests).await;
-    say(&frames, &linked).await;
+    // This connection held, so the next one comes at once.
+    asking.after(60).await;
+    drop(chat);
+    asking.settle().await;
+    let chat = asking.chat().await;
+    assert_eq!(asking.heard().await, waits, "the words do not go out again");
+    chat.says(json!({"answered":{"id":sent["id"],"text":"A whale."}}))
+        .await;
+    asking.settle().await;
+    let session = asking.remote.id.to_string();
     assert_eq!(
-        told(&mut requests).await,
-        waits,
-        "the words do not go out again"
-    );
-    say(
-        &frames,
-        &json!({"answered":{"id":sent["id"],"text":"A whale."}}),
-    )
-    .await;
-    while runtime.jobs.len() > 0 {
-        complete_next_job(&mut runtime).await;
-    }
-    tell(&runtime, open);
-    let answer = loop {
-        let ask = hear(&mut runtime, "asks").await;
-        if ask["state"] != "working" {
-            break ask;
-        }
-    };
-    assert_eq!(
-        answer,
-        json!({"id":"whale","leaf":"page:ideas","session":remote.id.to_string(),"name":"Remote","state":"answered","text":"A whale."}),
+        asking.told().await,
+        json!([{"id":"whale","leaf":"whale","session":session,"name":"Remote","state":"answered","text":"A whale."}]),
         "a page that opens later gets the answer too"
     );
-    runtime.notes.shutdown().await;
+    asking.runtime.notes.shutdown().await;
+}
+
+#[tokio::test]
+async fn words_that_missed_their_half_minute_never_go_out() {
+    let mut asking = Asking::new().await;
+    asking.ask("whale").await;
+    let chat = asking.chat().await;
+    asking.after(28).await;
+    drop(chat);
+    asking.settle().await;
+    asking.after(1).await;
+    let chat = asking.chat().await;
+    asking.after(2).await;
+    chat.shows("first").await;
+    asking.settle().await;
+    while let Ok(request) = asking.requests.try_recv() {
+        let words = matches!(request, crate::network::TestRemoteRequest::PipeData { .. });
+        assert!(!words, "the agent was there a second too late");
+    }
+    assert_eq!(asking.state().await, "failed");
+    for _ in 0..2 {
+        asking.ask_again("whale").await;
+    }
+    assert_eq!(asking.runtime.jobs.len(), 1, "two presses ask once");
+    asking.runtime.notes.shutdown().await;
+}
+
+#[tokio::test]
+async fn at_most_sixteen_questions_go_on_however_they_were_asked() {
+    let mut asking = Asking::new().await;
+    for at in 0..17 {
+        asking.ask(&at.to_string()).await;
+    }
+    asking.ask_again("16").await;
+    let told = asking.told().await;
+    let states = told.as_array().unwrap().iter().map(|ask| &ask["state"]);
+    assert_eq!(states.filter(|state| *state == "working").count(), 16);
+    asking.runtime.notes.shutdown().await;
+}
+
+#[tokio::test]
+async fn words_that_were_taken_back_without_a_connection_come_back_with_the_next_one() {
+    let mut asking = Asking::new().await;
+    asking.ask("whale").await;
+    let chat = asking.chat().await;
+    chat.shows("first").await;
+    let sent = asking.heard().await;
+    asking.page(json!({"type":"askDone","id":"whale"})).await;
+    assert_eq!(asking.told().await, json!([]));
+    drop(asking.chat().await);
+    asking.settle().await;
+    asking.after(1).await;
+    let chat = asking.chat().await;
+    let back = json!({"do":"unqueue","id":sent["id"]});
+    assert_eq!(asking.heard().await, back);
+    chat.says(json!({"answered":{"id":sent["id"],"text":"","failure":"No answer."}}))
+        .await;
+    asking.settle().await;
+    assert_eq!(asking.runtime.asks.due(), None);
+    asking.runtime.notes.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_sign_in_that_ends_does_not_end_a_question_and_its_words_go_out_once() {
+    let mut asking = Asking::new().await;
+    asking.ask("whale").await;
+    let chat = asking.chat().await;
+    chat.shows("first").await;
+    let sent = asking.heard().await;
+    chat.says(json!({"sent":{"id":sent["id"]}})).await;
+    let waits = asking.heard().await;
+
+    asking.runtime.network.assume_nobody();
+    asking.runtime.synchronize_account().unwrap();
+    asking.after(29).await;
+    assert_eq!(asking.state().await, "working");
+    asking.after(1).await;
+    assert_eq!(asking.state().await, "failed");
+    asking.ask_again("whale").await;
+    assert_eq!(asking.state().await, "working", "its agent can come back");
+
+    sign_in(&mut asking.runtime, true);
+    asking.connects_again().await;
+    let _chat = asking.chat().await;
+    assert_eq!(asking.heard().await, waits);
+    asking.runtime.notes.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_agent_that_began_anew_gets_a_question_only_when_the_person_sends_it_on() {
+    let mut asking = Asking::new().await;
+    asking.ask("whale").await;
+    let before = asking.chat().await;
+    before.shows("first").await;
+    let sent = asking.heard().await;
+
+    asking.remote.incarnation_id = Uuid::now_v7();
+    asking.connects_again().await;
+    drop(before);
+    asking.settle().await;
+    asking.after(30).await;
+    assert_eq!(asking.state().await, "failed");
+    asking.ask_again("whale").await;
+    let chat = asking.chat().await;
+    chat.shows("first").await;
+    let again = asking.heard().await;
+    assert_eq!(again["text"], sent["text"]);
+    assert_ne!(again["id"], sent["id"]);
+    asking.runtime.notes.shutdown().await;
+}
+
+/// Its drawing goes to Dosi's computer first.
+#[tokio::test]
+async fn a_question_with_a_drawing_goes_into_no_other_conversation_with_dosi() {
+    let mut asking = Asking::new().await;
+    asking.runtime.keep_dosi_canvas();
+    asking.runtime.tell_dosi_status(true);
+    asking.runtime.dosi.renew().unwrap();
+    let ink = crate::pipe::BASE64.encode(crate::files::picture_fixtures::SCREENSHOT);
+    asking.page(json!({"type":"ask","id":"whale","leaf":"whale","target":"dosi","text":"What is this?","ink":ink,"waits":true}))
+        .await;
+    assert_eq!(asking.state().await, "working");
+    asking.runtime.dosi.renew().unwrap();
+    asking.settle().await;
+    assert_eq!(asking.state().await, "failed");
+    let dosi = format!("{:?}", asking.runtime.dosi.snapshot());
+    assert!(!dosi.contains("What is this?"), "{dosi}");
+    asking.runtime.here.dosi_canvas.stop().await;
+    asking.runtime.notes.shutdown().await;
 }
 
 /// A phone has no session open while its notes show.
@@ -238,85 +449,6 @@ async fn an_agent_can_be_asked_while_nobody_has_its_session_open() {
     later.status = Some(runs("claude"));
     runtime.replace_remotes(vec![later]);
     assert!(!chats(&runtime));
-}
-
-#[tokio::test]
-async fn a_question_that_cannot_go_out_ends_and_never_goes_out_later() {
-    let (mut runtime, _root) = registry_fixture();
-    sign_in(&mut runtime, true);
-    runtime.notes_account();
-    let notebook = runtime.notes.state().unwrap();
-    let remote = my_terminal("studio");
-    let (_view, mut requests, _updates) = open_view(&mut runtime, &remote).await;
-    let record = &mut runtime.remotes.get_mut(remote.id).unwrap().record;
-    record.program = Some("copilot".to_owned());
-    record.face = Some(crate::agents::SessionFace::Chat);
-    runtime.publish_catalog();
-    let target = format!("{}:{}:copilot", remote.id, remote.incarnation_id);
-    let open = json!({"type":"open","view":"v","today":"2026-11-28"});
-    runtime.notes_send(notebook, &open.to_string());
-    let shows = async |runtime: &mut Runtime, wanted: &str| {
-        let mut shown = false;
-        while !shown {
-            let said = timeout(Duration::from_secs(20), runtime.notes.said()).await;
-            let answer = said.expect(wanted);
-            shown = answer.frames.iter().any(|frame| {
-                let frame: Value = serde_json::from_str(frame).unwrap();
-                let ask = frame["asks"].get(0);
-                ask.is_some_and(|ask| ask["state"] == wanted)
-            });
-            runtime.notes_answer(answer);
-        }
-    };
-    let ask = json!({"type":"ask","view":"v","id":"whale","leaf":"page:ideas","target":target,"text":"What is this?","waits":true});
-    let ask = serde_json::from_value(ask).unwrap();
-    runtime.notes_answer(::notes::Answer {
-        outside: Some(::notes::Outside::Ask(ask)),
-        ..::notes::Answer::default()
-    });
-
-    // The computer went just now. Each connection breaks before the words are out.
-    let mut tries = 0;
-    loop {
-        let running = runtime.jobs.len();
-        runtime.tend_asks();
-        if runtime.jobs.len() == running {
-            break;
-        }
-        drop(pipe_opened(&mut requests).await);
-        let due = loop {
-            complete_next_job(&mut runtime).await;
-            if let Some(due) = runtime.asks.due() {
-                break due;
-            }
-        };
-        tries += 1;
-        assert!(tries < 20, "it has an end");
-        tokio::time::pause();
-        tokio::time::sleep_until(due).await;
-        tokio::time::resume();
-    }
-    assert!(tries > 1, "it tried again by itself");
-    shows(&mut runtime, "failed").await;
-    runtime.tend_asks();
-    assert_eq!(runtime.jobs.len(), 0, "nothing goes out later");
-
-    for _ in 0..2 {
-        runtime.notes_answer(::notes::Answer {
-            outside: Some(::notes::Outside::AskAgain("whale".to_owned())),
-            ..::notes::Answer::default()
-        });
-        runtime.tend_asks();
-    }
-    assert_eq!(runtime.jobs.len(), 1, "two presses ask once");
-    shows(&mut runtime, "working").await;
-
-    // Nobody waits for ever after a new sign-in.
-    runtime.network.assume_nobody();
-    runtime.synchronize_account().unwrap();
-    runtime.tend_asks();
-    shows(&mut runtime, "failed").await;
-    runtime.notes.shutdown().await;
 }
 
 #[tokio::test]

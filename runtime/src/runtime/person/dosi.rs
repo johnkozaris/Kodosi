@@ -25,6 +25,13 @@ pub(in crate::runtime) struct ForDosi {
     pub(in crate::runtime) device: Option<String>,
 }
 
+/// Files that are on the computer where Dosi runs, for words that go to the same canvas and conversation.
+pub(in crate::runtime) struct Brought {
+    canvas: Uuid,
+    conversation: Option<String>,
+    files: Vec<DosiAttachment>,
+}
+
 /// Brings a file to the computer where Dosi runs.
 pub(in crate::runtime) type Keep =
     Box<dyn Fn(SentFile) -> BoxFuture<'static, Result<DosiAttachment>> + Send + Sync>;
@@ -45,10 +52,7 @@ fn keep_there(remote: crate::terminal::RemoteTerminal) -> Keep {
 }
 
 /// Brings the files of a message there, and gives what the message calls them.
-pub(in crate::runtime) async fn keep_all(
-    keep: Keep,
-    attached: Attached,
-) -> Result<Vec<DosiAttachment>> {
+async fn keep_all(keep: Keep, attached: Attached) -> Result<Vec<DosiAttachment>> {
     let mut kept = Vec::new();
     let pictures = attached.pictures.into_iter().map(Picture::into_file);
     for file in pictures.chain(attached.files) {
@@ -164,6 +168,11 @@ impl Runtime {
         }
     }
 
+    /// Its device, unless Dosi answers on this one.
+    pub(in crate::runtime) fn dosi_device(&self) -> Option<String> {
+        self.dosi_elsewhere().map(|computer| computer.device)
+    }
+
     /// The canvas on which Dosi shows things there, or on this computer.
     pub(in crate::runtime) fn dosi_canvas_of(&self, device: Option<&str>) -> Option<Uuid> {
         let own = self
@@ -180,7 +189,7 @@ impl Runtime {
     }
 
     /// The canvas of the computer where Dosi runs, and how a file gets there.
-    pub(in crate::runtime) fn dosi_files(&self, device: Option<&str>) -> Result<(Uuid, Keep)> {
+    fn dosi_files(&self, device: Option<&str>) -> Result<(Uuid, Keep)> {
         let own = self.network.identity().map(|identity| identity.device_id);
         if (device.is_none() || device == own.as_deref())
             && let Some(here) = self.dosi_files_here()?
@@ -199,7 +208,7 @@ impl Runtime {
         Ok((id, keep_there(remote.clone())))
     }
 
-    /// Brings the files to Dosi's computer first. The words follow, if they still go to the same place.
+    /// Brings the files to Dosi's computer first, and then the words.
     pub(in crate::runtime) fn send_files_to_dosi(
         &mut self,
         command: &Command,
@@ -207,40 +216,63 @@ impl Runtime {
         pictures: Vec<String>,
         files: Vec<String>,
     ) -> Result<()> {
-        let (canvas, keep) = self.dosi_files(message.device.as_deref())?;
-        self.job_capacity()?;
-        let permit = SENDING_FILES.try_acquire().map_err(|_| Error::Busy)?;
+        let loading = Attached::load(pictures, files);
+        let bringing = self.bring_to_dosi(message.device.as_deref(), loading)?;
         let command = command.clone();
-        let conversation = self.dosi_chat().conversation_id().map(str::to_owned);
-        let keeping = async move {
-            let _permit = permit;
-            keep_all(keep, Attached::load(pictures, files).await?).await
-        };
-        self.spawn(keeping, move |runtime, result, current| {
-            let sent = result.and_then(|attachments| {
-                let same = current
-                    && runtime.dosi_chat().conversation_id() == conversation.as_deref()
-                    && runtime.dosi_files(message.device.as_deref())?.0 == canvas;
-                same.ok_or(Error::Stale)?;
-                runtime.send_to_dosi(&message, attachments)
+        self.spawn(bringing, move |runtime, brought, current| {
+            let sent = brought.and_then(|brought| {
+                current.ok_or(Error::Stale)?;
+                runtime.send_to_dosi(&message, Some(brought))
             });
             runtime.tend_dosi();
             match sent {
-                Ok(()) => runtime.result(&command),
+                Ok(_) => runtime.result(&command),
                 Err(error) => runtime.error(&command, &error.before_send()),
             }
         });
         Ok(())
     }
 
-    fn send_to_dosi(&mut self, message: &ForDosi, attachments: Vec<DosiAttachment>) -> Result<()> {
+    pub(in crate::runtime) fn bring_to_dosi<F>(
+        &self,
+        device: Option<&str>,
+        loading: F,
+    ) -> Result<impl Future<Output = Result<Brought>> + Send + use<F>>
+    where
+        F: Future<Output = Result<Attached>> + Send + 'static,
+    {
+        let (canvas, keep) = self.dosi_files(device)?;
+        self.job_capacity()?;
+        let permit = SENDING_FILES.try_acquire().map_err(|_| Error::Busy)?;
+        let conversation = self.dosi_chat().conversation_id().map(str::to_owned);
+        Ok(async move {
+            let _permit = permit;
+            Ok(Brought {
+                canvas,
+                conversation,
+                files: keep_all(keep, loading.await?).await?,
+            })
+        })
+    }
+
+    /// Gives the turn in which Dosi answers.
+    pub(in crate::runtime) fn send_to_dosi(
+        &mut self,
+        message: &ForDosi,
+        brought: Option<Brought>,
+    ) -> Result<String> {
+        let device = message.device.as_deref();
+        if let Some(brought) = &brought {
+            let same = self.dosi_chat().conversation_id() == brought.conversation.as_deref()
+                && self.dosi_files(device)?.0 == brought.canvas;
+            same.ok_or(Error::Stale)?;
+        }
+        let files = brought.map(|brought| brought.files).unwrap_or_default();
         let context = message.context.as_ref();
         let context = context.and_then(|context| self.dosi_context(context));
-        let device = message.device.as_deref();
         let computer = device.map(|device| self.dosi_computer(device));
         self.dosi
-            .send(&message.text, attachments, context, computer, None)?;
-        Ok(())
+            .send(&message.text, files, context, computer, None)
     }
 
     pub(in crate::runtime) fn dosi_command(&mut self, command: &Command) -> Result<()> {
@@ -264,7 +296,7 @@ impl Runtime {
                     let (pictures, files) = (pictures.clone(), files.clone());
                     return self.send_files_to_dosi(command, message, pictures, files);
                 }
-                self.send_to_dosi(&message, Vec::new())?;
+                self.send_to_dosi(&message, None)?;
             }
             Command::DosiPick { device, .. } => {
                 self.dosi_picked = Some(device.clone());

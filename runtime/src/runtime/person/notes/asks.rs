@@ -1,85 +1,79 @@
-//! What the person asks agents from a note. A question stays here until the person puts it away, or asks
-//! another one where its answer shows. So the answer also comes when the connection broke, or when the notes
-//! were closed meanwhile.
+//! What the person asks agents from a note. A question stays here with its words until the person puts it away.
+//! So its answer also comes when the connection broke, or when the notes were closed meanwhile.
 
 mod steps;
 
-use std::time::Duration;
+use std::{
+    sync::{
+        Arc, OnceLock,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
 
-use notes::{Artwork, Asked, Outcome, Question, ToView};
+use notes::{Asked, Outcome, Question, ToView};
 use tokio::time::Instant;
 use tokio_util::sync::DropGuard;
 use uuid::Uuid;
 
-use super::targets::{DOSI, chat_id, session_of};
-use crate::runtime::{Client, Lease, Origin, Runtime, pipes::take_back};
-use crate::{
-    Error, Result,
-    agents::{Agent, no_answer},
-    dosi::DosiComputer,
-    ids::parse_id,
-    text::Text,
+use super::targets::chat_of;
+use crate::runtime::{
+    Client, Lease, Origin, Runtime,
+    pipes::{WAY, retry_wait},
 };
+use crate::{Error, network::STABLE_CONNECTION, text::Text};
 
 const MOST_ASKS: usize = 16;
-/// How long the computer of an agent has to connect before a question goes out to it.
-const CONNECT_WAIT: Duration = Duration::from_secs(30);
 
 #[derive(Default)]
 pub(in crate::runtime) struct Asks {
     open: Vec<Ask>,
-    /// Numbers what runs for the questions, so that an end that comes late changes nothing.
-    works: u64,
 }
 
 struct Ask {
     question: Question,
     name: String,
+    words: Arc<Words>,
+    step: Step,
+    /// What the pages hear.
     outcome: Outcome,
-    /// What the chat of the agent knows the words by. Until the agent answers or refuses them, they go out
-    /// again under this name, so they arrive once.
-    message: Option<String>,
-    /// How it goes on, until there is an answer or none will come.
     going: Option<Going>,
     /// The picture that came with the answer. Its canvas can be out of reach when a page asks for it.
     picture: Option<(String, Vec<u8>)>,
 }
 
+/// The words on their way to the chat of an agent. They go out again under the same name to the same conversation,
+/// so they arrive once and nowhere else.
+struct Words {
+    name: String,
+    /// The conversation that they were first for, once they can have arrived there.
+    conversation: OnceLock<String>,
+    arrived: AtomicBool,
+}
+
+/// What a question waits for.
+#[derive(Clone)]
+enum Step {
+    /// The agent gets the words and answers them.
+    Answer,
+    /// Dosi answers in this turn.
+    Turn(String),
+    /// The answer is here, but not what the agent showed for it.
+    Drawing { text: String, keys: Vec<String> },
+    /// The person took the words back, and their chat has to hear so. The pages hear no more of them.
+    TakeBack,
+}
+
+/// What a question needs until it ends.
 struct Going {
-    to: To,
-    /// Where the agent shows what it draws, once that is known. It stays connected as long as the lease.
-    canvas: Option<Uuid>,
     lease: Lease,
-    step: Step,
-    /// The step waits until `from`. Words that are not out by `until` stay here, and so do pictures that did not
-    /// come until then stay away.
+    /// What runs for it now, and ends with this.
+    work: Option<DropGuard>,
+    /// The next try waits until `from`. Words that did not reach the agent by `until` stay here, and pictures
+    /// that did not come until then stay away.
     from: Instant,
     until: Instant,
     failures: u32,
-}
-
-#[derive(Clone)]
-enum To {
-    Session {
-        id: Uuid,
-        run: Uuid,
-        agent: Agent,
-    },
-    /// On this computer, or on another one.
-    Dosi(Option<DosiComputer>),
-}
-
-enum Step {
-    /// The agent does not have the words.
-    Give,
-    /// The agent has the words, and its chat tells the answer.
-    Hear,
-    /// The answer is here, but not what the agent showed for it.
-    Bring { text: String, keys: Vec<String> },
-    /// Dosi answers in this turn.
-    Turn(String),
-    /// Something runs for it, which ends with this step.
-    Works { number: u64, _ends: DropGuard },
 }
 
 impl Asks {
@@ -91,6 +85,10 @@ impl Asks {
         self.find(id)?.going.as_mut()
     }
 
+    fn forget(&mut self, id: &str) {
+        self.open.retain(|ask| ask.question.id != id);
+    }
+
     /// The bytes of a picture that came with an answer.
     pub(super) fn picture(&self, id: &str) -> Option<&[u8]> {
         let mut pictures = self.open.iter().filter_map(|ask| ask.picture.as_ref());
@@ -98,34 +96,92 @@ impl Asks {
         Some(bytes)
     }
 
+    /// When to look at them again. A connection that comes is a change, and so is a canvas.
     pub(in crate::runtime) fn due(&self) -> Option<Instant> {
-        let going = self.open.iter().filter_map(|ask| ask.going.as_ref());
-        let due = going.filter_map(|going| match going.step {
-            Step::Turn(_) | Step::Works { .. } => None,
-            _ if going.from > Instant::now() => Some(going.from),
-            // A connection that comes is a change, and so is a canvas.
-            Step::Give | Step::Bring { .. } => Some(going.until),
-            Step::Hear => None,
-        });
-        due.min()
+        let now = Instant::now();
+        let waiting = self.open.iter().filter_map(Ask::waiting);
+        let times = waiting.flat_map(|going| [going.from, going.until]);
+        times.filter(|at| *at > now).min()
+    }
+}
+
+impl Ask {
+    fn new(question: Question) -> Self {
+        Self {
+            question,
+            name: String::new(),
+            words: Words::new(),
+            step: Step::Answer,
+            outcome: Outcome::Working,
+            going: None,
+            picture: None,
+        }
+    }
+
+    /// What it needs, unless something runs for it already or Dosi works on it.
+    fn waiting(&self) -> Option<&Going> {
+        let going = self.going.as_ref().filter(|going| going.work.is_none());
+        going.filter(|_| !matches!(self.step, Step::Turn(_)))
+    }
+
+    /// Whether it can go on or end now. The next try can wait, but the end cannot.
+    fn is_due(&self, now: Instant) -> bool {
+        let late = |going: &Going| going.until <= now && !self.hears();
+        let waiting = self.waiting();
+        waiting.is_some_and(|going| going.from <= now || late(going))
+    }
+
+    /// The agent has the words. Its answer can take as long as it needs.
+    fn hears(&self) -> bool {
+        matches!(self.step, Step::Answer) && self.words.arrived.load(Ordering::Acquire)
+    }
+}
+
+impl Words {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            name: Uuid::now_v7().to_string(),
+            conversation: OnceLock::new(),
+            arrived: AtomicBool::new(false),
+        })
     }
 }
 
 impl Going {
-    fn go_on(&mut self, step: Step, within: Duration) {
+    fn begin() -> Self {
         let now = Instant::now();
-        (self.step, self.from, self.until) = (step, now, now + within);
+        Self {
+            lease: Lease(Client::new(Origin::Command)),
+            work: None,
+            from: now,
+            until: now + WAY,
+            failures: 0,
+        }
+    }
+
+    fn go_on(&mut self, within: Duration) {
+        let now = Instant::now();
+        (self.work, self.from, self.until) = (None, now, now + within);
         self.failures = 0;
+    }
+
+    /// The next try waits a little longer each time, until a connection held.
+    fn try_again(&mut self) {
+        let held = self.from.elapsed() >= STABLE_CONNECTION;
+        self.failures = if held { 0 } else { self.failures + 1 };
+        self.from = Instant::now() + retry_wait(self.failures);
     }
 }
 
 impl Runtime {
     pub(super) fn tell_asks(&self) {
         if let Some(notebook) = self.notes.state() {
-            let asks = self.asks.open.iter().map(|ask| Asked {
+            let asks = self.asks.open.iter();
+            let asks = asks.filter(|ask| !matches!(ask.step, Step::TakeBack));
+            let asks = asks.map(|ask| Asked {
                 id: ask.question.id.clone(),
                 leaf: ask.question.leaf.clone(),
-                session: session_of(&ask.question.target).map(str::to_owned),
+                session: chat_of(&ask.question.target).map(|(session, ..)| session.to_string()),
                 name: ask.name.clone(),
                 sketch: ask.question.sketch.clone(),
                 state: ask.outcome.clone(),
@@ -137,139 +193,94 @@ impl Runtime {
 
     pub(super) fn ask_from_note(&mut self, question: Question) {
         let id = question.id.clone();
-        if self.asks.find(&id).is_some() {
+        if self.asks.find(&id).is_none() {
+            // The oldest one that is over makes room.
+            let over = self.asks.open.iter().position(|ask| ask.going.is_none());
+            if let Some(over) = over.filter(|_| self.asks.open.len() >= MOST_ASKS) {
+                let over = self.asks.open.remove(over);
+                self.let_go(over);
+            }
+            self.asks.open.push(Ask::new(question));
+            self.begin_asking(&id);
+        }
+    }
+
+    /// Goes on with a question that nobody answered, or asks somebody else.
+    pub(super) fn ask_again(&mut self, id: &str, target: &str) {
+        let Some(ask) = self.asks.find(id).filter(|ask| ask.going.is_none()) else {
             return;
+        };
+        if ask.question.target != target {
+            let mut question = ask.question.clone();
+            target.clone_into(&mut question.target);
+            let before = std::mem::replace(ask, Ask::new(question));
+            self.let_go(before);
         }
-        let open = &mut self.asks.open;
-        // A page shows its last question, and the new one takes that place. An answer that nobody saw yet stays.
-        let here = |ask: &Ask| ask.question.waits && ask.question.leaf == question.leaf;
-        if question.waits
-            && let Some(last) = open.iter().rposition(here)
-            && open[last].going.is_none()
-        {
-            open.remove(last);
-        }
-        if open.len() >= MOST_ASKS
-            && let Some(oldest) = open.iter().position(|ask| ask.going.is_none())
-        {
-            open.remove(oldest);
-        }
-        let room = open.len() < MOST_ASKS;
-        self.note_targets.last = Some(question.target.clone());
-        let target = self.note_targets.find(&question.target);
-        self.asks.open.push(Ask {
-            name: target.map_or_default(|target| target.name.clone()),
-            question,
-            outcome: failed(&Error::Busy.text()),
-            message: None,
-            going: None,
-            picture: None,
-        });
-        if room {
-            self.ask_again(&id);
-        } else {
+        self.begin_asking(id);
+    }
+
+    /// The person needs it no more.
+    pub(super) fn ask_done(&mut self, id: &str) {
+        let mut open = self.asks.open.iter();
+        if let Some(at) = open.position(|ask| ask.question.id == id) {
+            let done = self.asks.open.remove(at);
+            self.let_go(done);
             self.tell_asks();
         }
     }
 
-    pub(super) fn ask_again(&mut self, id: &str) {
-        let Some(ask) = self.asks.find(id).filter(|ask| ask.going.is_none()) else {
+    fn begin_asking(&mut self, id: &str) {
+        let going = self.asks.open.iter().filter(|ask| ask.going.is_some());
+        let busy = going.count() >= MOST_ASKS;
+        let Some(ask) = self.asks.find(id) else {
             return;
         };
-        let target = ask.question.target.clone();
-        let going = self.begin_asking(&target);
-        if let Some(ask) = self.asks.find(id) {
-            ask.picture = None;
-            (ask.going, ask.outcome) = match going {
-                Ok(going) => (Some(going), Outcome::Working),
-                Err(error) => (None, failed(&error.text())),
-            };
+        self.note_targets.last = Some(ask.question.target.clone());
+        if let Some(target) = self.note_targets.find(&ask.question.target) {
+            ask.name.clone_from(&target.name);
+        }
+        // Whoever has no name was never in the list.
+        if ask.name.is_empty() {
+            ask.outcome = failed(&Error::NotFound.text());
+        } else if busy {
+            ask.outcome = failed(&Error::Busy.text());
+        } else {
+            (ask.going, ask.outcome) = (Some(Going::begin()), Outcome::Working);
         }
         self.tell_asks();
     }
 
-    /// The person needs it no more. Words that still wait for the agent come back.
-    pub(super) fn ask_done(&mut self, id: &str) {
-        let mut open = self.asks.open.iter();
-        let Some(at) = open.position(|ask| ask.question.id == id) else {
-            return;
-        };
-        let Ask { message, going, .. } = self.asks.open.remove(at);
-        self.tell_asks();
-        let Some(Going {
-            to, step, lease, ..
-        }) = going
-        else {
-            return;
-        };
-        let taken = match (to, step, message) {
-            (To::Dosi(_), Step::Turn(turn), _) => self.dosi.take_back(&turn).map(drop),
-            (To::Session { id, .. }, step, Some(message)) => {
-                drop(step);
-                self.open_chat(id).map(|opening| {
-                    let taking = async move {
-                        if let Ok(mut chat) = opening.await {
-                            take_back(&mut chat, &message).await;
-                        }
-                    };
-                    self.spawn_for_person(taking, move |_, ()| drop(lease));
-                })
+    /// Words that the agent does not have yet come back.
+    fn let_go(&mut self, mut ask: Ask) {
+        match &ask.step {
+            // A chat can have them, and has to hear that. Another agent can get the question under its own name.
+            Step::Answer if ask.words.conversation.get().is_some() => {
+                ask.question.id.clone_from(&ask.words.name);
+                ask.step = Step::TakeBack;
+                ask.going.get_or_insert_with(Going::begin).go_on(WAY);
+                self.asks.open.push(ask);
             }
-            _ => Ok(()),
-        };
-        if let Err(error) = taken {
-            tracing::debug!(%error, "a question from a note was not taken back");
+            Step::Turn(turn) => {
+                if let Err(error) = self.dosi.take_back(turn) {
+                    tracing::debug!(%error, "a question from a note was not taken back");
+                }
+            }
+            _ => {}
         }
     }
 
-    /// Somebody signed in or out. What ran before that brings its result to nobody now, so it begins again.
+    /// Somebody signed in or out. What ran before brings its result to nobody now.
     pub(in crate::runtime) fn resume_asks(&mut self) {
         let going = self.asks.open.iter_mut();
         for going in going.filter_map(|ask| ask.going.as_mut()) {
-            if matches!(going.step, Step::Works { .. }) {
-                going.go_on(Step::Give, CONNECT_WAIT);
-            }
+            going.go_on(WAY);
         }
     }
 
-    fn begin_asking(&mut self, target: &str) -> Result<Going> {
-        self.note_targets.find(target).ok_or(Error::NotFound)?;
-        let to = if target == DOSI {
-            To::Dosi(self.dosi_elsewhere())
-        } else {
-            let id = parse_id(session_of(target).unwrap_or_default())?;
-            let entry = self.entry(id).ok_or(Error::NotFound)?;
-            let agent = entry.program.as_deref().and_then(Agent::named);
-            let agent = agent.filter(|agent| chat_id(&entry, *agent) == target);
-            To::Session {
-                id,
-                run: parse_id(&entry.incarnation_id)?,
-                agent: agent.ok_or(Error::NotFound)?,
-            }
-        };
-        let now = Instant::now();
-        Ok(Going {
-            to,
-            canvas: None,
-            lease: Lease(Client::new(Origin::Command)),
-            step: Step::Give,
-            from: now,
-            until: now + CONNECT_WAIT,
-            failures: 0,
-        })
-    }
-
-    /// The words did not get out in time. Nobody knows whether the agent has them, so they keep their name.
-    fn out_of_reach(&mut self, id: &str) {
-        let name = self.asks.find(id).map(|ask| ask.name.clone());
-        let name = name.unwrap_or_default();
-        let why = text!("Kodosi could not reach {name}. Try again.", name = name);
-        self.end_ask(id, failed(&why));
-    }
-
+    /// The agent answered or refused the words. Another try is a new question.
     fn ask_ended(&mut self, id: &str, outcome: Outcome) {
         if let Some(ask) = self.asks.find(id) {
-            ask.message = None;
+            (ask.step, ask.words) = (Step::Answer, Words::new());
         }
         self.end_ask(id, outcome);
     }
@@ -279,16 +290,7 @@ impl Runtime {
             (ask.going, ask.outcome) = (None, outcome);
         }
         self.tell_asks();
-        let sent = |ask: &Ask| ask.outcome == Outcome::Sent;
-        self.asks.open.retain(|ask| !sent(ask));
     }
-}
-
-fn answered(text: String, artwork: Option<Artwork>) -> Outcome {
-    if text.is_empty() && artwork.is_none() {
-        return failed(&no_answer());
-    }
-    Outcome::Answered { text, artwork }
 }
 
 fn failed(why: &Text) -> Outcome {
