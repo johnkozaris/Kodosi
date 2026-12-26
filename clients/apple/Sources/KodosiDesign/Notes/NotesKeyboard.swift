@@ -51,7 +51,7 @@
 
     private extension NSView {
         var notesWebView: WKWebView? {
-            if let view = self as? WKWebView, view.url?.scheme == NotesPage.scheme {
+            if let view = self as? WKWebView, view.url?.scheme == HostedPage.Kind.notes.scheme {
                 return view
             }
             for subview in subviews {
