@@ -1,7 +1,7 @@
 //! The messages for the agent, from people and from the runtime.
 
 use super::{
-    MOST_TAKEN, Room,
+    MOST_TAKEN, Room, Stop,
     message::{Kept, has_files},
     viewer::encoded,
 };
@@ -114,21 +114,22 @@ impl Room {
         self.taken.push_back(taken);
     }
 
-    /// Nobody needs this message any more. Gives what the chat calls it, if that has it. If not, it goes nowhere
-    /// when it comes.
-    pub(super) fn forget(&mut self, id: String) -> Option<String> {
+    /// Nobody waits for the answer to this message any more.
+    pub(super) fn let_go(&mut self, viewer: u64, id: String) {
         if let Some(taken) = self.taken.iter_mut().find(|taken| taken.id == id) {
-            return taken.name.take();
+            if let Some(name) = taken.name.take()
+                && (self.chat.queue.is_out(&name) || self.chat.queue.remove(&name).is_none())
+            {
+                self.stop = Some(Stop::About(name));
+            }
+        } else {
+            self.remember(Taken {
+                id: id.clone(),
+                name: None,
+                place: None,
+            });
         }
-        if self.chat.queue.knows(&id) {
-            return Some(id);
-        }
-        self.remember(Taken {
-            id,
-            name: None,
-            place: None,
-        });
-        None
+        self.await_answer(viewer, id);
     }
 
     /// What the chat calls a message that its sender calls so.

@@ -18,7 +18,8 @@ export interface Hosted {
   show(): void;
   hide(): void;
   dismiss(): void;
-  afterSaves(done: () => void): void;
+  /** Goes out of sight, and is over once the notebook has all that was written. */
+  finish(): Promise<void>;
   reopen(): void;
   restyle(theme: Theme): void;
   rescale(scale: number): void;
@@ -71,7 +72,10 @@ export function hosted(options: Options, post: (frame: string) => void): Hosted 
     show: () => sheet.show(),
     hide: () => sheet.hide(),
     dismiss: () => sheet.dismiss(),
-    afterSaves: (done) => sheet.afterSaves(done),
+    finish: () => {
+      sheet.hide();
+      return new Promise((done) => sheet.afterSaves(done));
+    },
     reopen: () => sheet.reopen(),
     restyle: (theme) => {
       restyle(theme);

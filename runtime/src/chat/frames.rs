@@ -228,9 +228,13 @@ pub enum ChatRequest {
         destination: String,
         terminal: String,
     },
-    /// Takes back a message that the agent does not have. It goes by its name in the chat, or by the one
-    /// that its sender gave it, and then it goes nowhere if it comes later.
+    /// Takes back a message that the agent does not have, by its name in the chat.
     Unqueue {
+        id: String,
+    },
+    /// Its sender needs no answer to this message any more, and hears so. If the agent does not have it, it goes
+    /// nowhere, also when it comes later. A turn that is about nothing else stops.
+    LetGo {
         id: String,
     },
     Answer {

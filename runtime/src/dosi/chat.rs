@@ -398,7 +398,6 @@ impl Chat {
         self.marks.wait(false);
     }
 
-    #[cfg(feature = "phone")]
     pub(crate) fn works_on(&self, turn: &str) -> bool {
         self.remote().is_some_and(|remote| remote.turn == turn)
     }

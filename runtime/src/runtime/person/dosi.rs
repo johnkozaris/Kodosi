@@ -27,10 +27,9 @@ pub(in crate::runtime) struct ForDosi {
     pub(in crate::runtime) drafted: bool,
 }
 
-/// Files that are on the computer where Dosi runs, for words that go to the same canvas and conversation.
+/// Files that are on the computer where Dosi runs, for words that go to the same canvas.
 pub(in crate::runtime) struct Brought {
     canvas: Uuid,
-    conversation: Option<String>,
     files: Vec<DosiAttachment>,
 }
 
@@ -210,7 +209,8 @@ impl Runtime {
         Ok((id, keep_there(remote.clone())))
     }
 
-    /// Brings the files to Dosi's computer first, and then the words.
+    /// Brings the files to Dosi's computer first, and then the words. They are for the conversation that the person
+    /// sees now.
     pub(in crate::runtime) fn send_files_to_dosi(
         &mut self,
         command: &Command,
@@ -220,10 +220,12 @@ impl Runtime {
     ) -> Result<()> {
         let loading = Attached::load(pictures, files);
         let bringing = self.bring_to_dosi(message.device.as_deref(), loading)?;
+        let conversation = self.dosi_chat().conversation_id().map(str::to_owned);
         let command = command.clone();
         self.spawn(bringing, move |runtime, brought, current| {
+            let same = runtime.dosi_chat().conversation_id() == conversation.as_deref();
             let sent = brought.and_then(|brought| {
-                current.ok_or(Error::Stale)?;
+                (current && same).ok_or(Error::Stale)?;
                 runtime.send_to_dosi(&message, Some(brought))
             });
             runtime.tend_dosi();
@@ -246,12 +248,10 @@ impl Runtime {
         let (canvas, keep) = self.dosi_files(device)?;
         self.job_capacity()?;
         let permit = SENDING_FILES.try_acquire().map_err(|_| Error::Busy)?;
-        let conversation = self.dosi_chat().conversation_id().map(str::to_owned);
         Ok(async move {
             let _permit = permit;
             Ok(Brought {
                 canvas,
-                conversation,
                 files: keep_all(keep, loading.await?).await?,
             })
         })
@@ -265,8 +265,7 @@ impl Runtime {
     ) -> Result<String> {
         let device = message.device.as_deref();
         if let Some(brought) = &brought {
-            let same = self.dosi_chat().conversation_id() == brought.conversation.as_deref()
-                && self.dosi_files(device)?.0 == brought.canvas;
+            let same = self.dosi_files(device)?.0 == brought.canvas;
             same.ok_or(Error::Stale)?;
         }
         let files = brought.map(|brought| brought.files).unwrap_or_default();

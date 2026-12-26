@@ -25,6 +25,8 @@ extension AppDependencies {
         else { return false }
         let inNotes = place == .notes
         guard chord.key != "↩" || !(inNotes || window.firstResponder is NSText) else { return false }
+        // There it is for a new note.
+        guard chord != KeyChord("n") || !inNotes else { return false }
         keys.typeAhead.interrupt()
         guard canPerform(action) else {
             return action.actsOnStage && (inNotes || workbench.keyboard.stageTakesKeys && (workbench.section != .sessions || showsDosiCanvas))
