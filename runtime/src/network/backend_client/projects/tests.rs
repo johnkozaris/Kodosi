@@ -560,12 +560,14 @@ impl FakeProject {
         )
     }
 
-    /// Whether this writes a message that is there already.
-    fn has(&self, line: &str) -> bool {
+    /// Whether this writes a new item that is there already.
+    fn has(&self, line: &str, body: &[u8]) -> bool {
+        let new = serde_json::from_slice::<Value>(body)
+            .is_ok_and(|written| written["expectedVersion"] == 0);
         let items = self.items.lock().unwrap();
-        let mut messages = items.iter().filter(|item| item["kind"] == "message");
-        line.starts_with("PUT ")
-            && messages.any(|item| line.ends_with(item["id"].as_str().unwrap()))
+        new && items
+            .iter()
+            .any(|item| line.ends_with(item["id"].as_str().unwrap()))
     }
 
     fn take_requests(&self) -> Vec<String> {
@@ -598,7 +600,7 @@ async fn fake_project() -> (
             server.requests.lock().unwrap().push(request.line.clone());
             return (403, refusal);
         }
-        if server.has(&request.line) {
+        if server.has(&request.line, &request.body) {
             return (409, json!({"error": "This item is there."}));
         }
         let answer = server.answer(&request.line, &request.body);

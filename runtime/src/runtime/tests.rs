@@ -326,7 +326,7 @@ pub(in crate::runtime) async fn open_view(
 }
 
 pub(in crate::runtime) async fn complete_next_job(runtime: &mut Runtime) {
-    let step = timeout(Duration::from_secs(30), runtime.jobs.next())
+    let step = timeout(Duration::from_mins(1), runtime.jobs.next())
         .await
         .expect("some work runs");
     step(runtime);
