@@ -118,7 +118,7 @@ export function thinned(points: readonly Point[], tolerance: number, width: numb
 
 const round = (value: number) => Math.round(value * 100) / 100;
 
-function outline(points: readonly Point[], width: number, from = 0, until = points.length): string {
+function outline(points: readonly Point[], width: number, from: number, until: number): string {
   let path = "";
   let previousRadius = 0;
   for (let at = from; at < until && at < points.length; at++) {
