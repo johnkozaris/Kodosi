@@ -21,9 +21,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
@@ -38,9 +38,8 @@ import com.kodosi.mobile.ui.AgentMark
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.AvatarStack
-import com.kodosi.mobile.ui.ButtonKind
+import com.kodosi.mobile.ui.FirstThatFits
 import com.kodosi.mobile.ui.HelperMarks
-import com.kodosi.mobile.ui.KodosiButton
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.LocalScreenRefresh
@@ -80,26 +79,24 @@ internal fun SessionTopRow(
         Box(Modifier.weight(1f)) {
             SessionHeader(
                 session,
-                model.account::retryConnection,
                 leave,
                 rename = rename,
-                showChanges = {
-                    model.sessions.showChanges(session) {
-                        model.canvas.show(session.id, CanvasPart.FILES)
-                        canvas(null)
-                    }
-                },
+                // Beside visitors a phone has no room for them. They are in the menu too.
+                changes = session.changes?.takeIf { here.isEmpty() || !compactWindow() },
+                showChanges = { showChanges(model, session, canvas) },
                 system = session.hostDeviceId?.let { account.power[it]?.system }
             )
         }
         if (composes) ActionIcon(AppSymbol.COMPOSE, R.string.compose, compose, enabled = session.canControl)
         if (session.face != null || chatting) FaceSwitch(chatting, pick)
         if (here.isNotEmpty()) {
+            // On a phone they take the room of two at most: two faces, or one and how many more there are.
+            val faces = if (here.size > 2) 1 else 2
             AvatarStack(
                 here,
                 22.dp,
                 ring = KodosiTheme.colors.surface,
-                limit = if (compactWindow()) 2 else 3,
+                limit = if (compactWindow()) faces else 3,
                 words = stringResource(R.string.here_now_named, here.joinToString { it.name })
             )
         }
@@ -107,6 +104,12 @@ internal fun SessionTopRow(
         actions()
     }
 }
+
+private fun showChanges(model: AppModel, session: RuntimeSession, canvas: (String?) -> Unit) =
+    model.sessions.showChanges(session) {
+        model.canvas.show(session.id, CanvasPart.FILES)
+        canvas(null)
+    }
 
 /** What a person can do with the session. [view] is its terminal, while that is on the page. */
 @Composable
@@ -121,6 +124,9 @@ internal fun SessionActions(
 ) {
     MenuKey(AppSymbol.MENU, R.string.session_actions) {
         find?.let { Item(stringResource(R.string.chat_find), choose = it) }
+        if (session.changes != null) {
+            Item(stringResource(R.string.show_changes)) { showChanges(model, session, canvas) }
+        }
         if (session.canControl || session.canvas?.browser != null) {
             Item(stringResource(R.string.wake_browser)) { canvas("browser") }
         }
@@ -162,8 +168,13 @@ private sealed interface HeaderLine {
     data class Notice(val words: String) : HeaderLine
 
     /** A session on its computer, and there in a folder or on a machine that its shell reached from there. */
-    data class Place(val host: String, val system: ComputerPower.System?, val symbol: AppSymbol, val name: String?) :
-        HeaderLine
+    data class Place(
+        val host: String,
+        val direct: Boolean,
+        val system: ComputerPower.System?,
+        val symbol: AppSymbol,
+        val name: String?
+    ) : HeaderLine
 }
 
 val ShellContext.Place.symbol: AppSymbol
@@ -172,9 +183,9 @@ val ShellContext.Place.symbol: AppSymbol
 @Composable
 internal fun SessionHeader(
     session: RuntimeSession,
-    retryConnection: () -> Unit,
     back: () -> Unit,
     rename: () -> Unit,
+    changes: BranchChanges?,
     showChanges: () -> Unit,
     system: ComputerPower.System?
 ) {
@@ -210,10 +221,12 @@ internal fun SessionHeader(
                 }
                 NameSign(session.sign) { sign -> StatusSign(sign, 13.dp) }
             }
-            val host = session.hostLabel
             val place = session.context?.place
-            val line = session.notice?.let { HeaderLine.Notice(it) } ?: HeaderLine.Place(
-                if (session.direct) "$host · ${stringResource(R.string.straight_connection)}" else host,
+            // The page below says how the connection is, with the key that tries again.
+            val notice = session.notice.takeUnless { session.unreachable }
+            val line = notice?.let { HeaderLine.Notice(it) } ?: HeaderLine.Place(
+                session.hostLabel,
+                session.direct,
                 system,
                 place?.symbol ?: AppSymbol.FOLDER,
                 place?.name ?: session.folderName
@@ -221,28 +234,38 @@ internal fun SessionHeader(
             Crossfade(line, animationSpec = fade(), label = "line") { shown ->
                 when (shown) {
                     is HeaderLine.Notice -> OneLine(shown.words, KodosiType.footnote, colors.caution)
-
-                    is HeaderLine.Place -> SpacedRow(4.dp) {
-                        AppIcon(computerSymbol(shown.system), Modifier.size(10.dp), tint = colors.inkFaint)
-                        OneLine(shown.host, KodosiType.caption, colors.inkFaint, Modifier.weight(1f, fill = false))
-                        shown.name?.let {
-                            AppIcon(AppSymbol.FORWARD, Modifier.size(7.dp), tint = colors.inkFaint)
-                            AppIcon(shown.symbol, Modifier.size(10.dp))
-                            OneLine(
-                                it,
-                                KodosiType.caption,
-                                colors.inkMuted,
-                                Modifier.weight(1f, fill = false),
-                                cut = TextOverflow.MiddleEllipsis
-                            )
-                        }
-                    }
+                    is HeaderLine.Place -> PlaceLine(shown)
                 }
             }
         }
-        session.changes?.let { changes -> BranchChangesKey(changes, showChanges) }
-        if (session.isConnected && session.unreachable) {
-            KodosiButton(stringResource(R.string.try_again), onClick = retryConnection, kind = ButtonKind.GHOST)
+        changes?.let { BranchChangesKey(it, showChanges) }
+    }
+}
+
+/** What has no room as a whole is not there: first the folder goes, then the computer. */
+@Composable
+private fun PlaceLine(place: HeaderLine.Place) {
+    val computer = if (place.direct) "${place.host} · ${stringResource(R.string.straight_connection)}" else place.host
+    FirstThatFits(
+        listOf(
+            { PlaceWords(place, computer, place.name) },
+            { PlaceWords(place, computer, null) },
+            { PlaceWords(place, place.host, null) }
+        ),
+        Modifier.clearAndSetSemantics { contentDescription = listOfNotNull(computer, place.name).joinToString() }
+    )
+}
+
+@Composable
+private fun PlaceWords(place: HeaderLine.Place, computer: String, name: String?) {
+    val colors = KodosiTheme.colors
+    SpacedRow(4.dp) {
+        AppIcon(computerSymbol(place.system), Modifier.size(10.dp), tint = colors.inkFaint)
+        OneLine(computer, KodosiType.caption, colors.inkFaint)
+        if (name != null) {
+            AppIcon(AppSymbol.FORWARD, Modifier.size(7.dp), tint = colors.inkFaint)
+            AppIcon(place.symbol, Modifier.size(10.dp))
+            OneLine(name, KodosiType.caption, colors.inkMuted)
         }
     }
 }

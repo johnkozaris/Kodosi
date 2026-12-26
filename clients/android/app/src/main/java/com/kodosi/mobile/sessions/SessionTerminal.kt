@@ -67,7 +67,6 @@ import com.kodosi.mobile.ui.KodosiButton
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.MessageComposer
 import com.kodosi.mobile.ui.Radius
-import com.kodosi.mobile.ui.ReconnectingNotice
 import com.kodosi.mobile.ui.colors
 import com.kodosi.mobile.ui.compactIme
 import com.kodosi.mobile.ui.rememberHideKeyboard
@@ -276,7 +275,7 @@ private fun TerminalBox(
             val waiting = shown == Cover.KeptScreen ||
                 (session.waitsForConnection && state == TerminalConnection.State.Rendered)
             val notice = Modifier.align(Alignment.TopCenter).padding(10.dp)
-            ReconnectingNotice(waiting && !session.unreachable, notice)
+            ConnectionNotice(session, waiting && !session.unreachable, model.account::retryConnection, notice)
         }
     }
 }

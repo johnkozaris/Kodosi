@@ -9,29 +9,59 @@ struct SessionBar: ToolbarContent {
     let system: ComputerPower.System?
     let viewers: [AvatarStack.Person]
     let canvas: CanvasStore
+    let wide: Bool
+    /// Where the keys begin.
+    @State private var keys: CGFloat = 0
+
+    /// The room between the way back and the keys. The bar leaves out a title that asks for more.
+    private var room: CGFloat {
+        wide ? .infinity : max(60, keys - 88)
+    }
 
     var body: some ToolbarContent {
         ToolbarItem(placement: .principal) {
-            SessionTitle(session: session, system: system, sign: session.sign,
-                         rename: session.isOwner ? { controller.prompt = .rename(session) } : nil,
-                         showChanges: controller.showChanges)
+            AtMost(width: room) {
+                // Beside visitors an iPhone has no room for the changes. They are in the menu too.
+                SessionTitle(session: session, system: system, sign: session.sign,
+                             rename: session.isOwner ? { controller.prompt = .rename(session) } : nil,
+                             changes: wide || viewers.isEmpty ? session.changes : nil,
+                             showChanges: controller.showChanges)
+            }
         }
         .sharedBackgroundVisibility(.hidden)
-        ToolbarItemGroup(placement: .topBarTrailing) {
-            if session.face != nil || controller.chatting {
-                SessionFaceSwitch(face: $controller.face, identifier: "terminal.face")
+        ToolbarItem(placement: .topBarTrailing) {
+            HStack(spacing: 12) {
+                if session.face != nil || controller.chatting {
+                    SessionFaceSwitch(face: $controller.face, identifier: "terminal.face")
+                }
+                if !viewers.isEmpty {
+                    // On an iPhone they take the room of two at most: two faces, or one and how many more there are.
+                    AvatarStack(people: viewers, size: 22, limit: wide ? 3 : viewers.count > 2 ? 1 : 2)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityLabel(Text("Here now: \(viewers.map(\.name).joined(separator: ", "))"))
+                }
+                if session.canvas != nil {
+                    CanvasKey(session: session, canvas: canvas, identifier: "terminal.canvas") { controller.openCanvas() }
+                }
+                SessionMenu(controller: controller, session: session)
             }
-            if !viewers.isEmpty {
-                AvatarStack(people: viewers, size: 22, limit: 3)
-                    .accessibilityElement(children: .combine)
-                    .accessibilityLabel(Text("Here now: \(viewers.map(\.name).joined(separator: ", "))"))
-            }
-            if session.canvas != nil {
-                CanvasKey(session: session, canvas: canvas, identifier: "terminal.canvas") { controller.openCanvas() }
-            }
-            SessionMenu(controller: controller, session: session)
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minX } action: { keys = $0 }
         }
         .sharedBackgroundVisibility(.hidden)
+    }
+}
+
+/// Gives a view its own width, but never more than this one.
+private struct AtMost: Layout {
+    let width: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache _: inout ()) -> CGSize {
+        let width = min(proposal.width ?? .infinity, width)
+        return subviews.first?.sizeThatFits(ProposedViewSize(width: width, height: proposal.height)) ?? .zero
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal _: ProposedViewSize, subviews: Subviews, cache _: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
     }
 }
 
@@ -41,12 +71,13 @@ struct SessionTitle: View {
     let system: ComputerPower.System?
     let sign: StatusSign.Form?
     let rename: (() -> Void)?
+    let changes: BranchChanges?
     let showChanges: () -> Void
 
     var body: some View {
         HStack(spacing: 10) {
             title
-            if let changes = session.changes {
+            if let changes {
                 BranchChangesKey(changes: changes, show: showChanges)
                     .accessibilityIdentifier("terminal.header.changes")
             }
@@ -132,16 +163,17 @@ struct SessionTitle: View {
             SessionActivityText(session: session)
                 .foregroundStyle(theme.colors.inkMuted)
         case .place:
-            if let place = session.place {
-                SessionLocation(
-                    host: session.kind == .remote ? session.hostLabel : nil,
-                    system: system,
-                    glyph: PlaceGlyph.symbol(for: place.kind),
-                    name: place.name,
-                )
-            } else {
-                SessionLocation(host: session.hostLabel, system: system, glyph: .folder, name: session.folderName)
+            let place = session.place
+            let host = place == nil || session.kind == .remote ? session.hostLabel : nil
+            let glyph = place.map { PlaceGlyph.symbol(for: $0.kind) } ?? .folder
+            let whole = SessionLocation(host: host, system: system, glyph: glyph, name: place?.name ?? session.folderName)
+            // What has no room as a whole is not there: first the folder goes, then the computer.
+            ViewThatFits(in: .horizontal) {
+                whole
+                SessionLocation(host: host, system: system, glyph: glyph, name: nil)
+                Color.clear.frame(width: 0, height: 0)
             }
+            .accessibilityRepresentation { whole }
         }
     }
 }
@@ -185,6 +217,10 @@ struct SessionActions: View {
         if finds, controller.showsChat, !session.showsChatProgress {
             Button("Find in chat", icon: .search) { controller.finding = true }
                 .accessibilityIdentifier("terminal.menu.find")
+        }
+        if session.changes != nil {
+            Button(BranchChangesKey.title, icon: .diff) { controller.showChanges() }
+                .accessibilityIdentifier("terminal.menu.changes")
         }
         if session.canControl {
             Section {
