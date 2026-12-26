@@ -64,11 +64,11 @@ how a picture is prepared for an agent, and which video frames reach a decoder, 
 Each app gets them in its events or calls its C interface.
 
 An app and its runtime talk through that C interface: a command is one question with one answer, and
-events tell what changed. A chat, a file, the browser and a screen say much in both directions, often
-to a session on another computer, so each of them has a line of its own through the interface, a pipe.
-`pipe.open` names the session and the thing. Its frames go as bytes, without the way through JSON: the
-app gives one with `kodosi_pipe_send`, and what comes for the app has its place among the events, in one
-queue that the runtime keeps until the app has read it
+events tell what changed. A chat, a file, the browser, a screen and the marks that people draw say much in
+both directions, often to a session on another computer, so each of them has a line of its own through the
+interface, a pipe. `pipe.open` names the session and the thing. Its frames go as bytes, without the way
+through JSON: the app gives one with `kodosi_pipe_send`, and what comes for the app has its place among
+the events, in one queue that the runtime keeps until the app has read it
 ([events.rs](../runtime/crates/kodosi-ffi-c/src/events.rs)). The app opens a pipe that breaks again
 ([PipeLink.swift](../clients/apple/Sources/KodosiBridge/Runtime/PipeLink.swift),
 [PipeLink.kt](../clients/android/app/src/main/java/com/kodosi/mobile/runtime/PipeLink.kt),
@@ -95,9 +95,9 @@ requests that change access. It never calls the runtime. It answers with what fo
 that: it takes what comes in, lets the parts change, and tells who has to know. The parts stand by subject:
 the [sessions](../runtime/src/runtime/sessions), the [person](../runtime/src/runtime/person) who is signed
 in and what is theirs, who may do what ([sharing](../runtime/src/runtime/sharing)), and the chats, files,
-browsers and screens that an app has open ([pipes](../runtime/src/runtime/pipes)). Every command starts in
-[commands.rs](../runtime/src/runtime/commands.rs), which does it or passes it to the table of the computer,
-the phone or the server.
+marks, browsers and screens that an app has open ([pipes](../runtime/src/runtime/pipes)). Every command
+starts in [commands.rs](../runtime/src/runtime/commands.rs), which does it or passes it to the table of
+the computer, the phone or the server.
 
 What several parts use has a file of its own beside them in `runtime/src`: IDs, limits and their checks,
 errors, the clock, paths of any system, files that people send, the pipe, small files that are saved soon
@@ -187,9 +187,9 @@ does not even put the list together more often than that.
 
 An app says what it has on its screen: the sessions, the conversation with Dosi, the project whose chat
 shows down to its end, and whether the person has the app before them. From that the runtime alone knows
-what the person has seen of the sessions, the conversations and the project chats. What is new on a canvas,
-and among the tasks and repositories of a project, each app marks for itself. What comes back on a canvas
-with its session after a restart is new to nobody, and the computer of the session says so.
+what the person has seen of the sessions, the conversations and the project chats. What is new on a canvas
+each app marks for itself. What comes back on a canvas with its session after a restart is new to nobody,
+and the computer of the session says so.
 
 The host saves its list of sessions as it changes and their screens when it stops, so after a restart
 sessions come back with their screens and the commands that resume their agents. After a crash they come
@@ -290,14 +290,14 @@ reconnecting, the person checks the answer before sending again. The client neve
 on its own.
 
 What a person wrote for somebody else and has not sent has one owner, the runtime of that device. It keeps
-the words for each conversation, each project, Dosi, the first prompt of a new session and the message box
-that a phone has under a terminal. A client shows them in a text field and hands over every change. The
-runtime also has the rules: how dictated words join the ones that are there, what stays after a send, and
-when a slash is no command. A client says that a message has the words of a box, and the runtime lets them
-go when the agent, the project or Dosi has it. A message for a project leaves the box at once, so until it
-is there the runtime keeps the next words below it. The device keeps up to 32 drafts with 160,000 letters
-in total. One draft has up to 100,000 with its quote. A longer one leaves the last copy that fits, and the
-person hears that once.
+the words for each conversation, each project, Dosi, the marks on a canvas, the first prompt of a new
+session and the message box that a phone has under a terminal. A client shows them in a text field and
+hands over every change. The runtime also has the rules: how dictated words join the ones that are there,
+what stays after a send, and when a slash is no command. A client says that a message has the words of a
+box, and the runtime lets them go when the agent, the project or Dosi has it. A message for a project
+leaves the box at once, so until it is there the runtime keeps the next words below it. The device keeps
+up to 32 drafts with 160,000 letters in total. One draft has up to 100,000 with its quote. A longer one
+leaves the last copy that fits, and the person hears that once.
 
 A message on its way waits in the runtime until the chat says that it has it. If the connection falls, the
 message goes out again over the next one. Its number comes from its words, its files and the turn in which
@@ -449,10 +449,7 @@ state. What takes longer, such as an agent's browser command, runs in the future
 the window that the task gave out for it.
 
 An app draws a file as a picture or as a page. For Markdown, text and SVG the host writes that page
-itself, so every app shows them alike. When a person draws on what the canvas shows, the app takes a
-picture of its own page, and the browser takes its picture itself, because an app on the same
-computer shows the browser's layer and has no pixels of it. The runtime writes the words around the
-drawing and picks where it goes.
+itself, so every app shows them alike.
 
 ### Live documents
 
@@ -498,6 +495,36 @@ host ends it.
 The agent uses `agent-browser` to control its session's tabs. Private sessions share one
 profile and the computer's ad-blocker settings. Each shared session gets a disposable
 profile with isolated ad-blocker state.
+
+### Marks
+
+What people draw on a thing of the canvas is one sheet in the memory of the session's computer
+([sheets.rs](../runtime/src/canvas/host/sheets.rs)), so everyone sees the same strokes on the same
+picture, however wide their windows are. The device with the first stroke says what lies under it.
+The sheet lasts until its last stroke is gone. It never goes to the disk, because it is a question
+that waits, and no part of the file. Each device that has the marks open holds a pipe to the sheet.
+A stroke has a number that nobody else uses, and the sheet knows which ones were taken off. So a
+device that lost its connection says again what it heard nothing of, and nothing comes twice or
+comes back.
+
+When marks open by themselves is one rule for every app ([view.rs](../runtime/src/canvas/view.rs)).
+The canvas names the things that have marks, and says whether somebody has them open now and when
+drawing began there. So they open for a person who does not write there. For one who put them away
+they stay closed at each new stroke, until drawing begins anew.
+
+The page to draw on is one page for every app ([markup](../libs/notes/views/kit/src/markup)). It has
+the pens of the notes, so it stands in their library. It shows pictures of the thing, because the
+thing itself can change under a stroke and looks different in every window. The thing stays alive
+below, so a browser goes on with its sound. An app takes the pictures and covers the thing with the
+page. The scripts that move a page for its pictures, and put it back after them, are the same for
+every app ([canvas](../clients/assets/canvas)). The browser takes its picture itself, because an app
+on the same computer shows the browser's layer and has no pixels of it.
+
+A question brings the marked places along in at most four pictures
+([picture.ts](../libs/notes/views/kit/src/ink/picture.ts)), because one picture of a long page would
+be a strip that no agent can read. The runtime writes the words before them and picks where they go
+([canvas.rs](../runtime/src/runtime/sessions/canvas.rs)). Once the agent has them, it takes exactly
+those strokes off the sheet, and what somebody drew meanwhile stays.
 
 ### Screens
 
@@ -632,8 +659,9 @@ that its chat shows then, and waits for the answer to them, also over lost conne
 turn of its own: the chat holds it until the agent rests, so no two questions share an answer or a drawing.
 What people write in the chat still goes into the turn that runs, so the chat says where the answer ends and
 which files the agent showed for it. The words of the note go below the question, after a line that also
-tells the agent where its last message lands. Dosi's log has no room for a long message, so the words of a
-long note go to Dosi as a file with the name of the note, as the picture of its ink does. The runtime writes
+tells the agent where its last message lands, and what the page has beside its words goes along in
+pictures, as the marks on a canvas do. Dosi's log has no room for a long message, so the words of a long
+note go to Dosi as a file with the name of the note, like its pictures. The runtime writes
 the answer into the notebook as one edit, below everything on the note and with a drawing or a picture among
 those files, so every device gets it and no page has to be open. An edit from a page that does not know of
 the answer yet goes above it. Words that cannot go out within half a minute stay here until the person sends
@@ -692,9 +720,10 @@ run on the person's computer with their own Git or CLI credentials. See [Securit
 
 Each part localizes its own strings. The runtime gives clients English templates with named
 parameters, which each device fills in its language. A desktop app tells its host that language,
-because the host puts chats together and names files. The `kodosi` command and logs stay in
-English. The backend's refusals stay in English, and the runtime maps them to translated texts.
-Sign-in pages, the account page, and emails live in [server/sign-in/](../server/sign-in/).
+because the host writes some words itself, such as those in the transcript of a meeting and in the
+names of files. The `kodosi` command and logs stay in English. The backend's refusals stay in
+English, and the runtime maps them to translated texts. Sign-in pages, the account page, and emails
+live in [server/sign-in/](../server/sign-in/).
 
 ## Protocol contracts
 

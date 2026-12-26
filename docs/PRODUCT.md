@@ -79,9 +79,6 @@ Every session has a canvas beside it where the agent can display files (includin
 `.ink.svg` sketches) and use a shared browser.
 Choosing Files with no files shows an empty page until someone adds a file or the person leaves it.
 If the browser stops unexpectedly, the viewer waits for a retry before opening it again.
-**Markup** freezes the picture, the page or the shared browser that the canvas shows, so a pen
-draws on it without pressing anything there. The drawing goes with a short note, or without one, to
-who works there: the agent's chat, its terminal, or Dosi.
 Each person chooses whether to hear the active browser tab on their device. Everyone shares
 playback controls. Switching tabs mutes the browser on each device.
 A page's question shows while its tab is in front. Closing a tab asks the page first, so unsaved
@@ -93,6 +90,20 @@ program's line, because one with both lines can break a program that reads it. T
 wrote the other line sees it and can put it back. When a program changes the same place in a
 sheet, slides or a PDF, whoever can edit chooses which version stays in the file. The other one
 goes beside it as a copy, so neither is lost.
+
+**Mark up** lets people show what they mean. It holds still the page, document, picture or shared
+browser on the canvas, and nothing under the drawing reacts. The thing keeps its place, and a page
+still scrolls. Everyone who has it on a canvas draws on one sheet with one red pen, so there is
+nothing to choose first, and a name beside a new stroke says for a moment whose it is. One finger
+draws and two move the page. Once a pen was used, only the pen draws, so the hand can rest beside it.
+
+The marks are no part of the file. They stay in the memory of the session's computer until somebody
+sends them or takes them off. They open by themselves for a person who looks at what somebody else
+draws on, unless that person writes there. Whoever puts them away does so only on their own device,
+and gets them back when somebody starts to draw there again. A dot on **Mark up** says that marks
+wait. Pictures of the marked places go, with or without words, to who works there: the agent's chat,
+its terminal, where the person still sends them, or Dosi. If they do not arrive, the marks and the
+words stay.
 
 Only the owner's devices can view and control a computer's screen, even in a shared session.
 Someone at the computer must enable screen sharing. On a headless Linux account the owner's
@@ -150,21 +161,22 @@ and a tap of two fingers undoes, of three redoes. The page's ink or a lasso sele
 as a PNG without the typed text or paper template.
 
 The bar with the K at the bottom of a note is the one place to ask an agent. The page goes with the
-question as text and a picture of its ink, or only the part that the person selected or holds in the
-lasso, so one tap on **Ask** is enough. **Sketch** asks for a drawing. The question goes to Dosi or
-to one of the person's own sessions: the one asked last comes first, and **New session…** starts one
-and picks it. The person keeps writing while the agent works. The bar says when the agent needs the
-person, and **Open chat** leads there. The answer, with the sketch if the agent drew one, lands
-below everything on the note that asked, also when the notes are closed or the person writes there
-at that moment, and Undo takes it back. When Kodosi was closed meanwhile, it lands once Kodosi opens
-again. If the note is gone or full by then, the answer stays in the chat and the bar says so. The
-chat shows what the person asked, and below that the name of the note as one line, which opens the
-words that went along. Dosi gets a long note as a file with its name. A question can be stopped, and
-the agent stops with it unless somebody wrote in the chat meanwhile. One that fails says why and can
-be sent again. When its agent is gone, the key says who gets the question instead, and nobody gets
-it without that press. The bar folds into its K, which still tells when a question needs the person.
-A sketch or picture that the person adds from the canvas is a block of its own, and **Replace
-sketch** changes only the sketch's paths, never the person's ink.
+question as text and with pictures of its handwriting, drawings and photos, or only the part that
+the person selected or holds in the lasso, so one tap on **Ask** is enough. **Sketch** asks for a
+drawing. The question goes to Dosi or to one of the person's own sessions: the one asked last comes
+first, and **New session…** starts one and picks it. The person keeps writing while the agent works.
+The bar says when the agent needs the person, and **Open chat** leads there. The answer, with the
+sketch if the agent drew one, lands below everything on the note that asked, also when the notes are
+closed or the person writes there at that moment, and Undo takes it back. When Kodosi was closed
+meanwhile, it lands once Kodosi opens again. If the note is gone or full by then, the answer stays
+in the chat and the bar says so. The chat shows what the person asked, and below that the name of
+the note as one line, which opens the words that went along. Dosi gets a long note as a file with
+its name. A question can be stopped, and the agent stops with it unless somebody wrote in the chat
+meanwhile. One that fails says why and can be sent again. When its agent is gone, the key says who
+gets the question instead, and nobody gets it without that press. The bar folds into its K, which
+still tells when a question needs the person. A sketch or picture that the person adds from the
+canvas is a block of its own, and **Replace sketch** changes only the sketch's paths, never the
+person's ink.
 
 ### Dosi
 Dosi is your independent personal assistant in Kodosi. It runs on one of your computers with full
@@ -293,10 +305,10 @@ The mic in a session chat dictates a draft. Stopping, leaving the chat or pausin
 message. A file selected for one conversation cannot follow a switch to another conversation.
 
 Unsent text stays on the device where you wrote it. It comes back when you open the same
-conversation, terminal, project, Dosi or new session again, also after the app was closed. It never
-goes to another device or the agent until you send it. If the connection falls while a message is on
-its way, Kodosi sends it again by itself, and it arrives once. Reopening a draft does not reopen files.
-A text of more than 100,000 letters is too long to keep, and Kodosi says so once.
+conversation, terminal, project, Dosi, new session or marks again, also after the app was closed. It
+never goes to another device or the agent until you send it. If the connection falls while a message
+is on its way, Kodosi sends it again by itself, and it arrives once. Reopening a draft does not
+reopen files. A text of more than 100,000 letters is too long to keep, and Kodosi says so once.
 
 A message that is begun keeps its box when the agent asks something, so no word of it ever answers a
 question: it is begun once it has words, a quote or files, while you dictate it and, on a phone or

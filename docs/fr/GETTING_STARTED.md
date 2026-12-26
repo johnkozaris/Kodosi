@@ -327,9 +327,8 @@ Dès que le canvas contient un élément, l'en-tête de la session ajoute les bo
 - Choisissez **Plus d'espace pour le canvas** dans le menu d'actions de la session pour laisser le
   canvas occuper la scène tout en réduisant la session dans un coin. **Côte à côte**, dans le même
   menu, ou un clic sur la petite session la ramène.
-- Sur iPhone, le bouton du canvas se trouve dans la barre de la session, et un bandeau signale les
-  éléments ajoutés ou mis à jour avec un bouton **Ouvrir**. Là, fermez un panneau avec la croix `×`
-  de son bouton, et rouvrez-le avec `+`, qui ouvre aussi le navigateur ou ajoute un fichier.
+- Sur iPhone, iPad et Android, le bouton du canvas se trouve dans la barre de la session, et un
+  bandeau nomme chaque élément ajouté ou mis à jour. Touchez le bandeau pour ouvrir l'élément.
 
 ### Documents en direct et pages
 
@@ -348,6 +347,14 @@ Dès que le canvas contient un élément, l'en-tête de la session ajoute les bo
 - Sélectionnez du texte sur une page ou dans un document, puis cliquez sur **Poser une question**
   pour envoyer directement le nom du fichier et l'extrait sélectionné dans le terminal, ou dans
   votre prochain message en vue Chat, afin d'y taper votre question.
+- Pour montrer à un agent ce que vous voulez dire, cliquez sur **Annoter** en haut du canvas (un
+  crayon sur un téléphone) et dessinez sur la page, le document, l'image ou le navigateur partagé
+  que vous avez sous les yeux. Les personnes qui regardent la même chose voient vos traits rouges et
+  peuvent dessiner aussi. Ajoutez quelques mots si vous le souhaitez, puis cliquez sur
+  **Demander** : l'agent reçoit des images de ce que vous avez marqué. Sur un téléphone ou une
+  tablette, un doigt dessine et deux déplacent la page. Cliquez de nouveau sur **Annoter**, ou
+  appuyez sur Échap, pour masquer les annotations sur votre appareil seulement. Un point sur le
+  bouton signifie que des annotations y attendent.
 - Faites un clic droit sur l'onglet d'un fichier (ou un appui long sur mobile) pour enregistrer une
   copie, retirer ce fichier ou tous les fichiers du canvas, ou déplacer le fichier vers la corbeille
   de l'ordinateur hôte.
@@ -379,9 +386,9 @@ vous quittez Kodosi. Pour obtenir uniquement la transcription, désactivez
 - Faites un clic droit sur un texte sélectionné dans le navigateur partagé (ou un appui long sur
   mobile) et choisissez **Enregistrer dans Notes** pour l'ajouter à la fin de la page du jour
   dans Notes.
-- Après 10 minutes d'inactivité, le navigateur se met en veille et rouvre sa dernière page dès que
-  vous ou l'agent le réutilisez. La toute première fois que vous ouvrez un navigateur partagé sur un
-  ordinateur, Kodosi télécharge automatiquement Kodosi Browser, ce qui prend un moment.
+- Après 10 minutes d'inactivité, le navigateur se met en veille, et ses onglets se rouvrent dès
+  que vous ou l'agent le réutilisez. La toute première fois que vous ouvrez un navigateur partagé
+  sur un ordinateur, Kodosi télécharge automatiquement Kodosi Browser, ce qui prend un moment.
 - Pour réutiliser vos connexions de navigateur existantes dans vos sessions privées, cliquez sur
   **Copier…** à côté d'un navigateur dans **Réglages › Navigateur**. Cliquez sur **Retirer** pour
   effacer ce que vous avez copié, ou sur **Tout supprimer** pour effacer toutes les connexions et

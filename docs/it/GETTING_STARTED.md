@@ -315,9 +315,8 @@ Quando il canvas contiene qualcosa, nell'intestazione della sessione compaiono i
 - Scegli **Più spazio per il canvas** nel menu delle azioni della sessione per espandere il canvas
   su tutta la scena riducendo la sessione in un angolo. **Affiancati**, nello stesso menu, o un clic
   sulla sessione piccola la riporta al suo posto.
-- Su iPhone il pulsante del canvas si trova nella barra della sessione, e un banner segnala gli
-  elementi nuovi o aggiornati con un pulsante **Apri**. Lì chiudi un pannello con la `×` sul
-  relativo pulsante e lo riapri con `+`, che apre anche il browser o aggiunge un file.
+- Su iPhone, iPad e Android il pulsante del canvas si trova nella barra della sessione, e un banner
+  nomina ogni elemento nuovo o aggiornato. Tocca il banner per aprire l'elemento.
 
 ### Documenti dal vivo e pagine
 
@@ -335,6 +334,13 @@ Quando il canvas contiene qualcosa, nell'intestazione della sessione compaiono i
 - Evidenzia del testo in una pagina o in un documento e fai clic su **Fai una domanda su questo**
   per inviare subito nel terminale, o nel tuo prossimo messaggio nella vista Chat, il nome del
   file e il testo selezionato, così da scrivere la tua domanda.
+- Per mostrare a un agente che cosa intendi, fai clic su **Annota** in alto nel canvas (una matita
+  su un telefono) e disegna sulla pagina, sul documento, sull'immagine o sul browser condiviso che
+  hai davanti. Chi guarda la stessa cosa vede i tuoi tratti rossi e può disegnare a sua volta.
+  Aggiungi qualche parola, se vuoi, e fai clic su **Chiedi**: l'agente riceve immagini di ciò che
+  hai segnato. Su un telefono o un tablet un dito disegna e due spostano la pagina. Fai di nuovo
+  clic su **Annota**, o premi Esc, per nascondere le annotazioni solo sul tuo dispositivo. Un
+  pallino sul pulsante significa che lì ci sono annotazioni in attesa.
 - Fai clic destro sulla scheda di un file (o tieni premuto su dispositivo mobile) per salvare una
   copia, rimuovere quel file o tutti i file dal canvas, oppure spostare il file nel Cestino del
   computer host.
@@ -363,11 +369,10 @@ Kodosi. Se vuoi solo la trascrizione, disattiva **Scrivi le note alla fine** pri
   stesse pagine e gli stessi accessi, e l'output del suo successivo comando del browser gli dice che
   hai usato il browser.
 - Fai clic destro su un testo selezionato nel browser condiviso (o tieni premuto su dispositivo
-  mobile) e scegli **Salva in Note** per aggiungerlo alla fine della pagina di oggi in Le mie
-  note.
-- Dopo 10 minuti di inattività il browser entra in sospensione e riapre l'ultima pagina quando tu o
-  l'agente lo usate di nuovo. La prima volta che apri un browser condiviso su un computer, Kodosi
-  scarica automaticamente Kodosi Browser, quindi ci vuole qualche istante.
+  mobile) e scegli **Salva in Note** per aggiungerlo alla fine della pagina di oggi in Note.
+- Dopo 10 minuti di inattività il browser entra in sospensione, e le sue schede si riaprono quando
+  tu o l'agente lo usate di nuovo. La prima volta che apri un browser condiviso su un computer,
+  Kodosi scarica automaticamente Kodosi Browser, quindi ci vuole qualche istante.
 - Per riutilizzare gli accessi dei tuoi browser nelle sessioni private, fai clic su **Copia…** accanto
   a un browser in **Impostazioni › Browser**. Fai clic su **Rimuovi** per eliminare ciò che hai
   copiato, oppure **Rimuovi tutto** per cancellare tutti gli accessi e i dati dei siti dalle sessioni

@@ -46,15 +46,15 @@ never replays keys, guesses what reached the other end, or sends the rest of an 
 on its own.
 
 You can type directly into the terminal (with an accessory row for extra keys) or use the composer
-to send a paste plus Return on tap. Back hides the keyboard, then closes the composer without
-discarding its text while you stay in the session. While an agent is waiting, quick-answer buttons
+to send a paste plus Return on tap. Back hides the keyboard, then closes the composer. Its text
+stays until you send it. While an agent is waiting, quick-answer buttons
 `1`, `2`, and `3` respond without bringing up the soft keyboard, and an agent that a restart stopped
 in the middle of a task goes on with one tap. Hardware keyboards type directly into the terminal,
 and landscape mode hides the header while typing.
 
 Sessions with chat-capable agents support toggling between the terminal screen and chat view in the
-header. Dragging scrolls the terminal (or sends scroll-wheel events when a program enables mouse
-reporting). Text selection, copy/paste, shared link rules, header renaming, live agent setting
+header. Dragging scrolls the terminal, or the program in it when that one fills the screen or takes
+the mouse. Text selection, copy/paste, shared link rules, header renaming, live agent setting
 changes (with a notice when queued for the next turn), and Android's predictive back gesture are all
 supported. Pictures and other files pasted or dropped onto the terminal go to the session's
 computer, which types their paths. In the chat view, a long press on a message, also one that still
@@ -106,11 +106,9 @@ shared browser provides tabs, history, named remote cursors, keyboard input, and
 bar shows the site name and expands to edit the full address. On a phone, **More** holds Back,
 Forward and Reload when they don't fit beside it.
 
-**Markup** takes a picture of the image, page or browser in front. You draw on it with a finger or a
-pen, add a note, and send both to the agent, or to Dosi on its canvas. Once you use a pen, only the pen
-draws, so your hand can rest beside it. For a session that shows its terminal, the words wait there,
-and you send them. If sending fails, your drawing stays. **More** has Markup too, and on a small phone
-only **More** has it.
+**Mark up** at the top of the canvas draws over [what it shows](../../docs/PRODUCT.md#canvas) with a
+finger or a pen. The same key or Back puts the marks away. **More** has Mark up too, and on a small
+phone only **More** has it.
 
 When viewing a computer's screen, the phone keeps each session's zoom level and continues
 playing through rotation. It follows another device's choice of display or window until you

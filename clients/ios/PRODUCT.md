@@ -55,6 +55,9 @@ The canvas's switch says what the canvas holds: Files with their count, Browser,
 the computer can show one. Tapping Files with no files shows an empty page. Add a file opens
 the picker. The plus after the file tabs adds a file, and the key before them shows every file as a card.
 
+**Mark up** at the top of the canvas draws over [what it shows](../../docs/PRODUCT.md#canvas) with a
+finger or an Apple Pencil. The same key puts the marks away.
+
 Browser tabs keep their place during recovery. On a narrow screen the browser shows the site name. Tap it to edit the full address.
 
 ### The bar of a narrow screen

@@ -324,10 +324,8 @@ und **Browser**, jeweils mit einem kupferfarbenen Punkt bei neuen Inhalten:
 - Wähle im Aktionen-Menü der Session **Mehr Platz für das Canvas**, damit das Canvas die Bühne
   einnimmt und die Session klein in einer Ecke bleibt. **Nebeneinander** im selben Menü oder ein
   Klick auf die kleine Session holt sie zurück.
-- Auf dem iPhone befindet sich der Canvas-Button in der Leiste der Session, und ein Banner meldet
-  neue oder aktualisierte Einträge mit einem **Öffnen**-Button. Dort schließt du einen Bereich über
-  das `×` auf seinem Button und öffnest ihn mit `+` wieder; das `+` öffnet auch den Browser oder
-  fügt eine Datei hinzu.
+- Auf iPhone, iPad und Android ist der Canvas-Button in der Leiste der Session, und ein Banner nennt
+  jeden neuen oder aktualisierten Eintrag. Tippe auf das Banner, um den Eintrag zu öffnen.
 
 ### Live-Dokumente und Seiten
 
@@ -345,6 +343,13 @@ und **Browser**, jeweils mit einem kupferfarbenen Punkt bei neuen Inhalten:
 - Markiere Text auf einer Seite oder in einem Dokument und klicke auf **Dazu fragen**, um Dateiname
   und Auswahl direkt in das Terminal zu übernehmen, in der Chat-Ansicht in deine nächste Nachricht,
   damit du deine Frage stellen kannst.
+- Um einem Agent zu zeigen, was du meinst, klicke oben im Canvas auf **Markieren** (auf einem
+  Smartphone ein Stift) und zeichne auf die Seite, das Dokument, das Bild oder den geteilten Browser
+  vor dir. Alle, die dasselbe ansehen, sehen deine roten Striche und können mitzeichnen. Schreib ein
+  paar Worte dazu, wenn du möchtest, und klicke auf **Fragen**: Der Agent bekommt Bilder von dem,
+  was du markiert hast. Auf Smartphone und Tablet zeichnet ein Finger, und zwei bewegen die Seite.
+  Klicke noch einmal auf **Markieren** oder drücke Escape, um die Markierungen nur auf deinem Gerät
+  auszublenden. Ein Punkt auf dem Button heißt, dass dort Markierungen warten.
 - Klicke mit der rechten Maustaste auf einen Datei-Tab (oder halte ihn auf Mobilgeräten gedrückt),
   um eine Kopie zu speichern, diese oder alle Dateien vom Canvas zu entfernen oder die Datei in den
   Papierkorb des Host-Computers zu verschieben.
@@ -374,9 +379,9 @@ Kodosi beendest. Wenn du nur die Mitschrift möchtest, schalte vor dem Start
   den Browser benutzt hast.
 - Klicke mit der rechten Maustaste auf markierten Text im geteilten Browser (oder halte ihn auf
   Mobilgeräten gedrückt) und wähle **In Notizen speichern**, um ihn ans Ende der heutigen
-  Seite in Meinen Notizen zu setzen.
-- Nach 10 Minuten Inaktivität geht der Browser in den Ruhezustand und öffnet die letzte Seite
-  wieder, sobald du ihn wieder verwendest oder der Agent darauf zugreift. Wenn du auf einem
+  Seite in deinen Notizen zu setzen.
+- Nach 10 Minuten Inaktivität geht der Browser in den Ruhezustand, und seine Tabs öffnen sich
+  wieder, sobald du ihn verwendest oder der Agent darauf zugreift. Wenn du auf einem
   Computer zum ersten Mal einen geteilten Browser öffnest, lädt Kodosi automatisch den Kodosi
   Browser herunter, deshalb dauert es einen Moment.
 - Um deine bestehenden Browser-Anmeldungen in privaten Sessions weiterzuverwenden, klicke unter

@@ -68,10 +68,9 @@ and ergonomics:
   than the host computer's, and their colors are mapped so text stays dark and backgrounds stay
   light, with reverse video and selections as solid ink. Automatic appearance means light, since a
   dark page ghosts more.
-- Markup covers the canvas, so nothing below takes a touch. Its tools stand where the header was, in a
-  second row in a narrow window. The note stays above the keyboard, and its send key shows its words
-  only in a wide window. It opens and closes without an animation on every display. Its key joins the
-  header from 390 dp on, because Files, Browser and Screen come first there.
+- Mark up covers only the thing that it is about, so the header and the tabs of the canvas stay. One
+  bar at the foot, above the keyboard, has everything to press. Its key joins the header from 390 dp
+  on, because Files, Browser and Screen come first there.
 - Notes gives the page all the room it has, on phones behind the system bars too. The title, the
   pens and the K bar float over the paper as light cards with a hairline and a soft shadow, and the
   `Notes | Calendar` list slides in over the page without resizing the handwriting. The pens are a

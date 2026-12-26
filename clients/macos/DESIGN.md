@@ -79,8 +79,8 @@ minimal.
 ## Colors
 
 Copper (`accent`) signals primary actions or active selection and nothing else. `glowAmber` briefly
-flashes behind freshly updated items, while `glowOrange` is a gently pulsing dot for active work
-or off-screen activity. Green (`ready`) indicates completion or verification and is never assigned
+flashes behind freshly updated items, while `glowOrange` is the dot for active work or off-screen
+activity. Green (`ready`) indicates completion or verification and is never assigned
 as a user avatar color.
 
 Base tokens are dark mode; `-light` tokens are their light-mode counterparts. Always reference
@@ -148,7 +148,8 @@ ID. Files appear as a dog-eared sheet tinted by file type.
 Every list row, card, tab, and tile header ends with a single status indicator, and it is the only
 place a waiting state is shown: copper when waiting for input, a green check when done, and a
 `caution` triangle when failed. While a program is working, a warm light orbits the edge of its
-icon without any outer glow. A pulsing copper dot marks unread updates out of view.
+icon without any outer glow. A copper dot marks unread updates out of view. A dot can stay for
+hours, so it moves for a moment at most when it comes, and then stands still.
 
 ### Buttons and selection
 Buttons are flat rounded rectangles lit from the top left: copper for primary actions and subtle
@@ -211,6 +212,13 @@ Where the canvas covers the session, the session's mark and name lead the header
 not a key, because people rarely change it; a double click on the seam and a click on the small
 session do the same. Dosi's canvas has the same header without a session's keys.
 
+Mark up has its key before the canvas toggle and keeps only the icon where the header is narrow.
+While the marks are open, the key is raised and copper like the chosen part of the switch. While they
+are closed, a dot on it says that some wait. The marks cover only the thing that they are about, so
+the tabs, the address and the bar of a document stay. They show once their picture is there. When
+they go, the thing below already stands at the same line, so nothing jumps. One bar at the foot has
+everything to press, as in a note.
+
 Files and browser tabs sit above their content. Browser tabs keep their place while the browser
 starts or recovers, so the address bar stays still. Someone who opens the browser names its first page
 next, so the address takes the keyboard at once and keeps what they enter until the browser runs. A
@@ -228,7 +236,7 @@ A session dragged within its list in the sidebar leaves a dashed slot where it w
 other rows move aside for it.
 
 The shared browser and a computer's screen show one state on their picture, calm by default: the
-picture alone while live; the last picture dimmed with a pulsing `glowOrange` dot while it comes
+picture alone while live; the last picture dimmed with a `glowOrange` dot while it comes
 back, which turns into a Reconnecting pill if that takes a while; one line under an icon in a well
 when the computer is away; and Try again only when something broke unexpectedly. A spinner without
 words appears only while waiting for a first picture, and a green check says Copied for a moment.
@@ -268,13 +276,14 @@ don't crowd out the conversation. Open the count to review or cancel them in sen
 
 A picture in the conversation keeps its room from its size before it comes, on a quiet well, and
 fades in; one that the chat cannot show keeps the sign of a picture there. A message shows one
-picture whole and several as square tiles. Under the folded steps, two small thumbnails and a count
-of any others let you open what the agent saw without losing your place. An opened step shows its
-pictures in a row of one height. The pictures that the agent made stand on their own under its words,
-with what they show as a quiet caption. A picture opens over the dimmed window and rises as a sheet
-does, and sharpens in place once the whole picture comes, with its caption under it. Its keys sit
-on raised capsules: closing and keeping it at the top, and going through the chat's pictures at its
-sides, with a quiet count of where it is, only while the chat has more than one.
+picture whole, the upper part of a very long one, and several as square tiles. Under the folded
+steps, two small thumbnails and a count of any others let you open what the agent saw without losing
+your place. An opened step shows its pictures in a row of one height. The pictures that the agent
+made stand on their own under its words, with what they show as a quiet caption. A picture opens
+over the dimmed window and rises as a sheet does, and sharpens in place once the whole picture
+comes, with its caption under it. Its keys sit on raised capsules: closing and keeping it at the
+top, and going through the chat's pictures at its sides, with a quiet count of where it is, only
+while the chat has more than one.
 
 The chat mic shows voice levels, Cancel and Done. The words appear above these controls,
 faint where the recognizer may still change them. Send returns when the mic stops.

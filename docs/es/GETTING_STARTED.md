@@ -316,9 +316,8 @@ En cuanto el lienzo tiene contenido, la cabecera de la sesión añade los botone
 - Elige **Más espacio para el lienzo** en el menú de acciones de la sesión para que el lienzo ocupe
   el escenario mientras la sesión se reduce a una esquina. **En paralelo**, en el mismo menú, o un
   clic en la sesión pequeña la devuelve a su sitio.
-- En el iPhone, el botón del lienzo está en la barra de la sesión, y un aviso anuncia los elementos
-  nuevos o actualizados con un botón **Abrir**. Allí, cierra un panel con la `×` de su botón y
-  vuelve a abrirlo con `+`, que también abre el navegador o añade un archivo.
+- En el iPhone, el iPad y Android, el botón del lienzo está en la barra de la sesión, y un aviso
+  nombra cada elemento nuevo o actualizado. Toca el aviso para abrir el elemento.
 
 ### Documentos en directo y páginas
 
@@ -336,6 +335,13 @@ En cuanto el lienzo tiene contenido, la cabecera de la sesión añade los botone
 - Selecciona texto en una página o un documento y haz clic en **Preguntar sobre esto** para enviar
   el nombre del archivo y el texto seleccionado directamente al terminal, o a tu próximo mensaje en
   la vista de chat, y escribir allí tu pregunta.
+- Para mostrar a un agente lo que quieres decir, haz clic en **Anotar** en la parte superior del
+  lienzo (un lápiz en un teléfono) y dibuja sobre la página, el documento, la imagen o el navegador
+  compartido que tienes delante. Quienes miran lo mismo ven tus trazos rojos y también pueden
+  dibujar. Añade unas palabras si quieres y haz clic en **Preguntar**: el agente recibe imágenes de
+  lo que has marcado. En un teléfono o una tableta, un dedo dibuja y dos mueven la página. Haz clic
+  otra vez en **Anotar**, o pulsa Escape, para ocultar las marcas solo en tu dispositivo. Un punto
+  en el botón significa que ahí hay marcas esperando.
 - Haz clic derecho en la pestaña de un archivo (o mantenla pulsada en el móvil) para guardar una
   copia, quitar ese archivo o todos los archivos del lienzo, o mover el archivo a la papelera del
   ordenador anfitrión.
@@ -364,8 +370,8 @@ Si solo quieres la transcripción, desactiva **Escribir notas al final** antes d
   indica que has usado el navegador.
 - Haz clic derecho en un texto seleccionado del navegador compartido (o mantenlo pulsado en el
   móvil) y elige **Guardar en Notas** para añadirlo al final de la página de hoy en Notas.
-- Tras 10 minutos de inactividad, el navegador pasa a reposo y vuelve a abrir su última página
-  cuando tú o el agente lo volvéis a usar. La primera vez que abres un navegador compartido en un
+- Tras 10 minutos de inactividad, el navegador pasa a reposo, y sus pestañas vuelven a abrirse
+  cuando tú o el agente lo usáis de nuevo. La primera vez que abres un navegador compartido en un
   ordenador, Kodosi descarga Kodosi Browser automáticamente, por lo que tarda un momento.
 - Para reutilizar tus accesos de navegador existentes en sesiones privadas, haz clic en
   **Copiar…** junto a un navegador en **Ajustes › Navegador**. Haz clic en **Quitar** para borrar lo

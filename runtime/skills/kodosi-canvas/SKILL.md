@@ -32,6 +32,10 @@ on another computer directly, without opening a screen stream.
   friends who share the session never see the screen.
 - After showing something, summarize it briefly in chat instead of repeating it. Don't ask the user
   to open a file or URL manually unless it can't be avoided.
+- People can draw on a file or a page of the shared browser to show what they mean. Their message
+  then names the file or address first and brings pictures of the marked places, sometimes without a
+  word. The red strokes are theirs and not part of the file, so change what they point at. You see
+  marks only in such a message, not while someone still draws.
 
 ## Formats and pages
 
@@ -102,7 +106,7 @@ first use).
 - A page's alert, its question, or its unsaved changes when you leave hold the page until someone
   answers. The people here see it on the canvas. Leave it to them when they caused it. Otherwise use
   `kodosi browser dialog accept` or `kodosi browser dialog dismiss`.
-- The browser sleeps after 10 minutes idle and wakes up with existing logins intact.
+- The browser sleeps after 10 minutes idle and wakes up with its tabs and logins.
 - If a page needs the user (sign-in, 2FA, a CAPTCHA, or a step only they should take, such as
   paying), highlight the control with `kodosi browser highlight @e2` (or run `kodosi show browser`)
   and ask them to finish it on the canvas. Never ask for a password or type credentials you
