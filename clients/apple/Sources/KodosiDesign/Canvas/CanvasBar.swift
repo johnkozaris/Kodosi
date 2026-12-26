@@ -11,6 +11,11 @@ enum CanvasBar {
     #endif
 }
 
+public extension EnvironmentValues {
+    /// On a phone on its side the keyboard leaves room only for what the person writes, so the bars above that go.
+    @Entry var lowCanvas = false
+}
+
 struct RemoveKey: View {
     @Environment(\.theme) private var theme
     let size: CGFloat

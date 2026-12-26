@@ -25,6 +25,9 @@ navigation:
 - Mark up has its key in the bar of the canvas, on iPhone as an icon. The key stays there while the
   marks are open, because it also puts them away. When you write about them, only their own bar rises
   above the keyboard, and the picture keeps its place.
+- With the keyboard up in landscape, the canvas leaves its bars out, so a text, the marks and a page
+  in the browser get all the room. The header of the browser and of a screen stays, because its key
+  puts the keyboard away.
 - In chat, tasks, helpers and queued messages take only the space they need above the composer.
   Long lists scroll in place, with a shorter limit while a question needs an answer. Long
   questions scroll too and leave room for the draft. The keyboard stays when a question comes, so

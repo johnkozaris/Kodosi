@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -51,6 +52,7 @@ import com.kodosi.mobile.ui.ProgressCaption
 import com.kodosi.mobile.ui.SectionDock
 import com.kodosi.mobile.ui.Unfolding
 import com.kodosi.mobile.ui.agentLabel
+import com.kodosi.mobile.ui.compactIme
 import com.kodosi.mobile.ui.rememberHideKeyboard
 
 @Composable
@@ -123,34 +125,38 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
     }
     // On a small phone the parts of the canvas need the header, and More has the marks too. Marks that wait still show there.
     val showsMarks = open || waiting != null || LocalWindowInfo.current.containerDpSize.width >= 390.dp
+    // On its side the keyboard leaves room only for what the person writes.
+    val low = compactIme()
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize().background(KodosiTheme.colors.sheet)) {
-            PageHeader(stringResource(R.string.canvas), back, titleContent = {
-                if (parts.isEmpty()) {
-                    Text(stringResource(R.string.canvas), style = KodosiType.headline)
-                } else {
-                    SectionDock(parts.map { it.second }, parts.indexOfFirst { it.first == part }) {
-                        show(parts[it].first)
+        Column(Modifier.fillMaxSize().background(KodosiTheme.colors.sheet).statusBarsPadding()) {
+            if (!low) {
+                PageHeader(stringResource(R.string.canvas), back, titleContent = {
+                    if (parts.isEmpty()) {
+                        Text(stringResource(R.string.canvas), style = KodosiType.headline)
+                    } else {
+                        SectionDock(parts.map { it.second }, parts.indexOfFirst { it.first == part }) {
+                            show(parts[it].first)
+                        }
                     }
-                }
-            }, actions = {
-                if (mark != null && showsMarks) MarksKey(open, waits = !open && waiting != null, mark)
-                if (menuItem != null || asks) {
-                    CanvasMenuKey(
-                        model,
-                        sessionId,
-                        open = menu != null,
-                        item = menuItem,
-                        several = (canvas?.items?.size ?: 0) > 1,
-                        show = { menu = CanvasMenu(null) },
-                        close = { menu = null },
-                        save = files.save,
-                        ask = { askAbout(menuItem?.key, menuView.words) }.takeIf { asks },
-                        mark = mark.takeIf { menuItem == item }
-                    )
-                }
-            })
-            if (shownFile != null) {
+                }, actions = {
+                    if (mark != null && showsMarks) MarksKey(open, waits = !open && waiting != null, mark)
+                    if (menuItem != null || asks) {
+                        CanvasMenuKey(
+                            model,
+                            sessionId,
+                            open = menu != null,
+                            item = menuItem,
+                            several = (canvas?.items?.size ?: 0) > 1,
+                            show = { menu = CanvasMenu(null) },
+                            close = { menu = null },
+                            save = files.save,
+                            ask = { askAbout(menuItem?.key, menuView.words) }.takeIf { asks },
+                            mark = mark.takeIf { menuItem == item }
+                        )
+                    }
+                })
+            }
+            if (shownFile != null && !low) {
                 CanvasFilesBar(
                     canvas.tabs,
                     shownFile.key,

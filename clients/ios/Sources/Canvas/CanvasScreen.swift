@@ -31,9 +31,11 @@ struct CanvasScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Environment(\.theme) private var theme
+    @Environment(\.verticalSizeClass) private var height
     @AppStorage(DocumentViewers.storageKey) private var viewers = DocumentViewers()
     let sessionId: String
     @State private var typing = false
+    @State private var keyboard = false
     @State private var addingFile = false
     @State private var copy: CanvasCopy?
 
@@ -46,6 +48,9 @@ struct CanvasScreen: View {
         let current = session.flatMap(store.current)
         let shows = session.map(store.showsSomething) == true || store.isOpening(sessionId)
         let marks = model.marksPages.isOpen(on: sessionId)
+        let low = keyboard && height == .compact
+        // The keyboard of a browser and of a screen goes with the key in the header.
+        let header = !low || !(marks || current?.section == .files)
         NavigationStack {
             Group {
                 if let session {
@@ -57,6 +62,10 @@ struct CanvasScreen: View {
                 }
             }
             .background(theme.colors.sheet)
+            // Only the keyboard takes that much from the lower edge.
+            .onGeometryChange(for: Bool.self) { $0.safeAreaInsets.bottom > 100 } action: { keyboard = $0 }
+            .environment(\.lowCanvas, low)
+            .toolbar(header ? .visible : .hidden, for: .navigationBar)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {

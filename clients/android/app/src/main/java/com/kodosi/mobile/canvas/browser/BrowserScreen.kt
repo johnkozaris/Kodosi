@@ -25,6 +25,7 @@ import com.kodosi.mobile.canvas.video.CopiesToClipboard
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.runtime.quietly
 import com.kodosi.mobile.ui.ProgressCaption
+import com.kodosi.mobile.ui.compactIme
 import com.kodosi.mobile.ui.rememberHideKeyboard
 
 /**
@@ -87,22 +88,26 @@ fun BrowserScreen(
             view?.requestFocus()
         }
     }
+    // On its side the keyboard leaves room only for the page, unless the person writes an address.
+    val low = compactIme() && !address.focused
     Column(Modifier.fillMaxSize().imePadding()) {
-        BrowserTabs(
-            feed,
-            tabs,
-            awake,
-            connected,
-            browser.ownSignIns,
-            newTab = {
-                feed.input(fields("kind" to "newTab"))
-                address.newTab()
-                addressFocus.requestFocus()
-                keyboard?.show()
-            },
-            explain = { help = it }
-        )
-        BrowserAddressRow(model, feed, profile, address, addressFocus, tab, view, awake, connected, open)
+        if (!low) {
+            BrowserTabs(
+                feed,
+                tabs,
+                awake,
+                connected,
+                browser.ownSignIns,
+                newTab = {
+                    feed.input(fields("kind" to "newTab"))
+                    address.newTab()
+                    addressFocus.requestFocus()
+                    keyboard?.show()
+                },
+                explain = { help = it }
+            )
+            BrowserAddressRow(model, feed, profile, address, addressFocus, tab, view, awake, connected, open)
+        }
         window?.downloads?.firstOrNull { !it.done }?.let { ProgressCaption(it.name) }
         Box(Modifier.weight(1f)) {
             marked {

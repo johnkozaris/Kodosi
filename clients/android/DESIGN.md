@@ -71,6 +71,8 @@ and ergonomics:
 - Mark up covers only the thing that it is about, so the header and the tabs of the canvas stay. One
   bar at the foot, above the keyboard, has everything to press. Its key joins the header from 390 dp
   on, because Files, Browser and Screen come first there.
+- With the keyboard up in landscape, the canvas leaves its bars out, so a text, the marks and a page
+  in the browser get all the room. The tabs and the address stay while you write an address.
 - Notes gives the page all the room it has, on phones behind the system bars too. The title, the
   pens and the K bar float over the paper as light cards with a hairline and a soft shadow, and the
   `Notes | Calendar` list slides in over the page without resizing the handwriting. The pens are a

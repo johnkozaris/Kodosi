@@ -5,6 +5,7 @@ import SwiftUI
 struct CanvasBrowserView: View {
     @Environment(\.theme) private var theme
     @Environment(\.horizontalSizeClass) private var width
+    @Environment(\.lowCanvas) private var low
     @AppStorage(BrowserHistory.storageKey) private var history = BrowserHistory()
     let browser: CanvasBrowser
     let feed: BrowserFeed
@@ -26,21 +27,28 @@ struct CanvasBrowserView: View {
         feed.window.tabs.isEmpty ? browser.windowTabs : feed.window.tabs
     }
 
+    /// The keyboard belongs to the page or to its marks, and not to the address.
+    private var writesInPage: Bool {
+        typing || thing.pages.isOpen(on: thing.session.id)
+    }
+
     var body: some View {
         let tab = tabs.first(where: \.active)
         VStack(spacing: 0) {
-            HStack(spacing: 4) {
-                BrowserTabs(feed: feed, tabs: tabs) { newTabs += 1 }
-                #if os(iOS)
-                    if width == .compact, browser.ownSignIns {
-                        SharedBrowserKey(height: CanvasBar.key - 6)
-                    }
-                    HStack(spacing: 4) { BrowserPageKeys(browser: browser, feed: feed) }.padding(.trailing, 6)
-                #endif
+            if !low || !writesInPage {
+                HStack(spacing: 4) {
+                    BrowserTabs(feed: feed, tabs: tabs) { newTabs += 1 }
+                    #if os(iOS)
+                        if width == .compact, browser.ownSignIns {
+                            SharedBrowserKey(height: CanvasBar.key - 6)
+                        }
+                        HStack(spacing: 4) { BrowserPageKeys(browser: browser, feed: feed) }.padding(.trailing, 6)
+                    #endif
+                }
+                .disabled(browser.state != .awake)
+                BrowserBar(browser: browser, feed: feed, tab: tab, history: history, profile: profile, newTabs: newTabs) { keyRequest += 1 }
+                    .zIndex(1)
             }
-            .disabled(browser.state != .awake)
-            BrowserBar(browser: browser, feed: feed, tab: tab, history: history, profile: profile, newTabs: newTabs) { keyRequest += 1 }
-                .zIndex(1)
             BrowserPage(browser: browser, feed: feed, session: thing.session, blank: tab?.isBlank == true, loading: tab?.loading,
                         typing: typing, ask: ask, keyRequest: $keyRequest, writes: $writes)
                 .marked(thing, by: PictureCamera(shows: .address(thing.shown.address ?? "")) { [thing] in

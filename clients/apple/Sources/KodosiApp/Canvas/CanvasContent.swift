@@ -45,6 +45,7 @@ public extension AppCore {
 /// What a session's canvas holds, under the header that each app gives it: the bar of its files, and what is open.
 public struct CanvasContent: View {
     @Environment(AppCore.self) private var app
+    @Environment(\.lowCanvas) private var low
     @AppStorage(DocumentViewers.storageKey) private var viewers = DocumentViewers()
     @State private var frames = CanvasFrames()
     private let session: RuntimeSession
@@ -78,7 +79,7 @@ public struct CanvasContent: View {
         let current = store.current(session)
         let shelf = current?.section == .files && store.showsShelf(session.id)
         VStack(spacing: 0) {
-            if current?.section == .files {
+            if current?.section == .files, !low {
                 CanvasFilesBar(session: session, store: store, chosen: current?.key, add: session.canControl ? add : nil, pick: pick,
                                remove: remove, actions: menu)
                 Hairline()
