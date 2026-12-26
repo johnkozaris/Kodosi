@@ -56,7 +56,7 @@
   justify-content: center;
   gap: 0.375rem;
   block-size: 1.875rem;
-  padding: 0 0.5rem;
+  padding: 0 0.125rem;
   border-radius: 99px;
   color: var(--ink-soft);
   font: 600 0.78125rem / 1 var(--sans);
@@ -66,6 +66,13 @@
 
 .list-tab[aria-selected="true"] {
   color: var(--ink);
+}
+
+/* Over the page the list has a key that closes it, which leaves less room for the words of its tabs. */
+@container list (inline-size < 20rem) {
+  .shell[data-overlay] .list-tab .cal-leaf {
+    display: none;
+  }
 }
 
 .list-action-row {
@@ -435,9 +442,5 @@
 @container list (inline-size < 16rem) {
   .list-foot-left .list-count {
     display: none;
-  }
-
-  .list-tab {
-    padding-inline: 0.1875rem;
   }
 }
