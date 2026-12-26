@@ -63,8 +63,22 @@ public sealed partial class DeviceService
         return device;
     }
 
+    // What a device says of itself before another one approves it. Its name goes into the signed certificate as it is.
+    private static byte[] RequireNewDevice(string id, string label, string signingKey)
+    {
+        RequireDeviceId(id);
+        if (Limits.Text(label, "Device label", 128) != label) throw ApiException.Invalid("The device label has invisible characters or spaces at its ends.");
+        return Limits.Exactly(signingKey, "Signing key", IdentityWireFormat.MlDsa65PublicKeyLength);
+    }
+
+    private static void RequireDeviceId(string id)
+    {
+        if (IsRecoveryId(DeviceIdRules.Require(id))) throw ApiException.Invalid("This device identifier is for a recovery key.");
+    }
+
     private async Task<byte[]?> NewDeviceKeyAsync(Guid userId, RegisterDevice request, SignedBody signedCert, CancellationToken ct)
     {
+        RequireDeviceId(request.DeviceId);
         var existing = await db.Devices.AsNoTracking().SingleOrDefaultAsync(x => x.Id == request.DeviceId, ct);
         if (existing is not null)
         {
@@ -72,11 +86,10 @@ public sealed partial class DeviceService
             throw ApiException.Conflict("This device identity is already registered.");
         }
         var challenge = deviceSessions.ConsumeChallenge(userId, request.ChallengeId);
-        var signingKey = Limits.Base64(request.SigningPublicKey, "Signing key", IdentityWireFormat.MlDsa65PublicKeyLength);
+        var signingKey = Limits.Exactly(request.SigningPublicKey, "Signing key", IdentityWireFormat.MlDsa65PublicKeyLength);
         var pop = Limits.Base64(request.PopSignature, "Possession signature", IdentityWireFormat.MlDsa65SignatureLength);
         if (!SignatureVerifier.Verify(signingKey, Proofs.Tagged(DomainTags.DevicePopV1, challenge), pop))
             throw ApiException.Forbidden("The device possession proof is invalid.");
-        if (IsRecoveryId(request.DeviceId)) throw ApiException.Invalid("This device identifier is for a recovery key.");
         return signingKey;
     }
 

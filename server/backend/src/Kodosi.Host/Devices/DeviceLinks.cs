@@ -8,54 +8,37 @@ namespace Kodosi.Devices;
 
 public sealed partial class DeviceService
 {
+    private const int DeviceCodeLength = 64;
     private const int LinkNonceLength = 16;
     private const int LinkProofLength = 32;
 
     public async Task<object> StartLinkAsync(Guid userId, LinkInit request, CancellationToken ct)
     {
-        var deviceId = DeviceIdRules.Require(request.DeviceId);
-        var label = Limits.Text(request.DeviceLabel, "Device label", 128);
-        if (label != request.DeviceLabel) throw ApiException.Invalid("The device label has invisible characters or spaces at its ends.");
-        var signing = Limits.Base64(request.SigningPublicKey, "Signing key", IdentityWireFormat.MlDsa65PublicKeyLength);
-        if (IsRecoveryId(deviceId)) throw ApiException.Invalid("This device identifier is for a recovery key.");
-        var nonce = Limits.Base64(request.Nonce, "Nonce", LinkNonceLength);
-        var proof = Limits.Base64(request.Proof, "Proof", LinkProofLength);
-        if (signing.Length != IdentityWireFormat.MlDsa65PublicKeyLength || nonce.Length != LinkNonceLength || proof.Length != LinkProofLength)
-            throw ApiException.Invalid("Device keys have invalid lengths.");
+        var signing = RequireNewDevice(request.DeviceId, request.DeviceLabel, request.SigningPublicKey);
+        var nonce = Limits.Exactly(request.Nonce, "Nonce", LinkNonceLength);
+        var proof = Limits.Exactly(request.Proof, "Proof", LinkProofLength);
         var now = clock.GetUtcNow();
         if (!await db.DeviceLists.AnyAsync(x => x.UserId == userId, ct))
             throw ApiException.Conflict("Register the first device directly.");
         await RequireDeviceSpaceAsync(userId, recovering: false, ct);
-        if (await db.Devices.AnyAsync(x => x.Id == deviceId, ct))
+        if (await db.Devices.AnyAsync(x => x.Id == request.DeviceId, ct))
             throw ApiException.Conflict("This device identity has already been used.");
-        var pending = await db.DeviceLinks.SingleOrDefaultAsync(x => x.UserId == userId && x.DeviceId == deviceId && x.State == "pending" && x.ExpiresAt > now, ct);
-        if (pending is not null)
+        var waiting = await db.DeviceLinks.Where(x => x.UserId == userId && x.State == "pending" && x.ExpiresAt > now).ToListAsync(ct);
+        var link = waiting.SingleOrDefault(x => x.DeviceId == request.DeviceId);
+        if (link is null)
         {
-            if (!pending.SigningPublicKey.AsSpan().SequenceEqual(signing))
-                throw ApiException.Conflict("Pending device identity has different keys.");
-            var retrySecret = RandomNumberGenerator.GetHexString(64, lowercase: true);
-            pending.DeviceCodeHash = HashCode(retrySecret);
-            pending.Nonce = nonce;
-            pending.Proof = proof;
-            await db.SaveChangesAsync(ct);
-            return new { deviceCode = retrySecret, requestId = pending.Id };
+            if (waiting.Count >= 5) throw new ApiException(429, "Too many pending device approvals.");
+            link = new DeviceLink { Id = Guid.CreateVersion7(), UserId = userId, DeviceId = request.DeviceId, SigningPublicKey = signing, ExpiresAt = now.AddMinutes(10) };
+            db.DeviceLinks.Add(link);
         }
-        if (await db.DeviceLinks.CountAsync(x => x.UserId == userId && x.State == "pending" && x.ExpiresAt > now, ct) >= 5)
-            throw new ApiException(429, "Too many pending device approvals.");
-        var secret = RandomNumberGenerator.GetHexString(64, lowercase: true);
-        var link = new DeviceLink
-        {
-            Id = Guid.CreateVersion7(),
-            UserId = userId,
-            DeviceId = deviceId,
-            Label = label,
-            SigningPublicKey = signing,
-            Nonce = nonce,
-            Proof = proof,
-            DeviceCodeHash = HashCode(secret),
-            ExpiresAt = now.AddMinutes(10)
-        };
-        db.DeviceLinks.Add(link); await db.SaveChangesAsync(ct);
+        else if (!link.SigningPublicKey.AsSpan().SequenceEqual(signing))
+            throw ApiException.Conflict("Pending device identity has different keys.");
+        var secret = RandomNumberGenerator.GetHexString(DeviceCodeLength, lowercase: true);
+        link.DeviceCodeHash = HashCode(secret);
+        link.Label = request.DeviceLabel;
+        link.Nonce = nonce;
+        link.Proof = proof;
+        await db.SaveChangesAsync(ct);
         connections.Notify([userId], "devices");
         return new { deviceCode = secret, requestId = link.Id };
     }
@@ -81,8 +64,7 @@ public sealed partial class DeviceService
         var link = await db.DeviceLinks.SingleOrDefaultAsync(x => x.UserId == userId && x.Id == request.RequestId, ct)
             ?? throw ApiException.Missing();
         var (signedCert, signedList) = SignedParts(request);
-        var approval = Limits.Base64(request.ApprovalProof, "Approval proof", LinkProofLength);
-        if (approval.Length != LinkProofLength) throw ApiException.Invalid("The approval proof has an invalid length.");
+        var approval = Limits.Exactly(request.ApprovalProof, "Approval proof", LinkProofLength);
         if (link.State == "approved")
         {
             var registered = await db.Devices.SingleOrDefaultAsync(x => x.Id == link.DeviceId && !x.Revoked, ct);
@@ -100,7 +82,6 @@ public sealed partial class DeviceService
 
     public async Task<object> PollLinkAsync(Guid userId, string deviceCode, CancellationToken ct)
     {
-        if (string.IsNullOrEmpty(deviceCode) || deviceCode.Length != 64 || deviceCode.Any(c => !Uri.IsHexDigit(c))) throw ApiException.Missing();
         var hash = HashCode(deviceCode);
         var link = await db.DeviceLinks.AsNoTracking().SingleOrDefaultAsync(x => x.UserId == userId && x.DeviceCodeHash == hash, ct)
             ?? throw ApiException.Missing();
@@ -112,7 +93,6 @@ public sealed partial class DeviceService
 
     public async Task AcknowledgeLinkAsync(Guid userId, LinkAcknowledge request, CancellationToken ct)
     {
-        if (string.IsNullOrEmpty(request.DeviceCode) || request.DeviceCode.Length != 64) throw ApiException.Invalid("Invalid device code.");
         var hash = HashCode(request.DeviceCode);
         await db.DeviceLinks.Where(x => x.UserId == userId && x.DeviceCodeHash == hash && x.DeviceId == request.DeviceId && x.State == "approved").ExecuteDeleteAsync(ct);
     }
@@ -125,7 +105,9 @@ public sealed partial class DeviceService
         connections.Notify([userId], "devices");
     }
 
-    private static string HashCode(string value) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
+    private static string HashCode(string code) => code is { Length: DeviceCodeLength }
+        ? Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(code)))
+        : throw ApiException.Missing();
 
     public sealed record LinkInit(string DeviceId, string DeviceLabel, string SigningPublicKey, string Nonce, string Proof);
     public sealed record LinkApprove(Guid RequestId, string DeviceCertificate, string DeviceCertificateSignature, string SignedDeviceList, string SignedDeviceListSignature, string ApprovalProof) : IAddsDevice;

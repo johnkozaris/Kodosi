@@ -47,6 +47,12 @@ internal static class Limits
         return Convert.FromBase64String(text!);
     }
 
+    public static byte[] Exactly(string? text, string field, int length)
+    {
+        var bytes = Base64(text, field, length);
+        return bytes.Length == length ? bytes : throw ApiException.Invalid($"{field} has an invalid length.");
+    }
+
     public static int Base64Length(string? text, string field, int max, string? quota = null)
     {
         ApiException TooLarge(string message) => quota is null ? ApiException.Invalid(message) : ApiException.OverLimit(quota, max, message);
