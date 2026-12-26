@@ -24,11 +24,11 @@ use start::Start;
 pub(super) use start::{Restored, shell};
 
 impl Here {
-    /// Whether a session goes on with this conversation, or is made for it now.
+    /// Whether a session shows this conversation, or is made for it now.
     fn has_open(&self, saved: &ConversationIdentity) -> bool {
         let mut running = self.local.values();
         let mut made = self.creating.values();
-        running.any(|local| local.conversation.saved.as_ref() == Some(saved))
+        running.any(|local| local.conversation.shows(&saved.native_conversation_id))
             || made.any(|command| {
                 matches!(command, Command::CreateSession { resume: Some(own), .. } if own == saved)
             })
@@ -168,10 +168,7 @@ impl Runtime {
         mut started: StartedSession,
     ) -> Result<()> {
         let Command::CreateSession {
-            name,
-            project_id,
-            resume,
-            ..
+            name, project_id, ..
         } = command
         else {
             return Err(Error::Stale);
@@ -189,7 +186,6 @@ impl Runtime {
         let mut local = Local::new(terminal, command.clone(), files);
         name.clone_into(&mut local.name);
         local.access.project.clone_from(project_id);
-        local.conversation.saved.clone_from(resume);
         local.record.directory = Some(folder.to_string_lossy().into_owned());
         local.record.look = self.here.look.now();
         let mut unfinished = None;

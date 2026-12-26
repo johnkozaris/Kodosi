@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
-use crate::{agents::AgentLine, provider::ConversationIdentity};
+use crate::agents::AgentLine;
 
 const ENDED_GRACE: Duration = Duration::from_secs(10);
 
@@ -14,8 +14,6 @@ const ASK_AGAIN_KNOWN: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Default)]
 pub(in crate::runtime::computer) struct Conversation {
-    /// The saved one that the session was made for, until its agent ends.
-    pub(in crate::runtime::computer) saved: Option<ConversationIdentity>,
     /// The last line that named a conversation, also for a moment after its agent ended.
     line: Option<AgentLine>,
     listing: Option<AgentLine>,
@@ -46,7 +44,7 @@ impl Conversation {
     pub(in crate::runtime) fn found(&mut self, line: Option<AgentLine>) {
         self.asking = false;
         match line {
-            Some(line) if line.named => {
+            Some(line) if line.conversation.is_some() => {
                 self.line = Some(line);
                 self.ended = None;
             }
@@ -62,15 +60,18 @@ impl Conversation {
     pub(in crate::runtime) fn program_changed(&mut self, ended: bool, now: Instant) {
         self.asked = None;
         self.listing = None;
-        if ended {
-            self.saved = None;
-        }
         if ended && self.line.is_some() {
             self.ended.get_or_insert(now);
         } else {
             self.line = None;
             self.ended = None;
         }
+    }
+
+    /// Whether the agent shows this conversation now.
+    pub(in crate::runtime) fn shows(&self, id: &str) -> bool {
+        let line = self.line.as_ref().filter(|_| self.ended.is_none());
+        line.and_then(|line| line.conversation.as_deref()) == Some(id)
     }
 
     /// The line that brings the agent back: the one that it has now, if that names a conversation.
@@ -85,7 +86,7 @@ impl Conversation {
             .as_ref()
             .filter(|_| !self.ended.is_some_and(is_past));
         match fresh {
-            Some(fresh) if fresh.named => Some(fresh),
+            Some(fresh) if fresh.conversation.is_some() => Some(fresh),
             fresh => known.cloned().or(fresh).or_else(|| self.listing.clone()),
         }
     }

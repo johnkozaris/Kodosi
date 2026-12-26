@@ -35,8 +35,8 @@ pub(crate) struct Front {
 #[derive(Debug, Clone)]
 pub(crate) struct AgentLine {
     pub(crate) line: String,
-    /// It brings back the conversation of the agent. Another one lets the person choose.
-    pub(crate) named: bool,
+    /// The conversation of the agent that it brings back. Without one the person chooses.
+    pub(crate) conversation: Option<String>,
 }
 
 impl Launcher {
@@ -47,17 +47,14 @@ impl Launcher {
         front: Front,
     ) -> Option<AgentLine> {
         let launcher = Arc::clone(self);
-        let finding = tokio::task::spawn_blocking(move || {
-            let (line, named) = launcher.find_line_back(agent, &front)?;
-            Some(AgentLine { line, named })
-        });
-        finding.await.ok()?
+        let finding = move || launcher.find_line_back(agent, &front);
+        tokio::task::spawn_blocking(finding).await.ok()?
     }
 
-    fn find_line_back(&self, agent: Agent, front: &Front) -> Option<(String, bool)> {
+    fn find_line_back(&self, agent: Agent, front: &Front) -> Option<AgentLine> {
         let (known, notes) = (agent.known(), self.notes());
         let Some((_, variable)) = known.home else {
-            return Some((agent.same_line(front, &notes.shell)?, true));
+            return agent.same_line(front, &notes.shell);
         };
         // Windows shows no variables of a program, but it has those of this host.
         let inherited = || {
@@ -72,7 +69,10 @@ impl Launcher {
         let attached = |word: &str, session: &str| {
             let short = session.split('-').next().unwrap_or(session);
             let short = as_shell_word(&notes.shell, short);
-            (format!("{command} {word} {short}"), true)
+            AgentLine {
+                line: format!("{command} {word} {short}"),
+                conversation: Some(session.to_owned()),
+            }
         };
         if let (Some(own), [_, word, session]) = (background, front.arguments.as_slice())
             && word == own.word
@@ -97,11 +97,12 @@ impl Launcher {
         let permissions = unwritten || !(known.keeps_permissions)(&notes);
         let words = agent.chosen(&front.arguments, &front.changed, permissions);
         let command = [vec![command], words].concat().join(" ");
-        if unwritten {
-            return Some((agent.with_context(&command, &notes), true));
-        }
-        let line = agent.line_to(conversation.as_deref(), &command, &notes)?;
-        Some((line, conversation.is_some()))
+        let line = if unwritten {
+            agent.with_context(&command, &notes)
+        } else {
+            agent.line_to(conversation.as_deref(), &command, &notes)?
+        };
+        Some(AgentLine { line, conversation })
     }
 
     /// The line with which an agent goes on with a conversation that it saved.
@@ -151,10 +152,15 @@ impl Agent {
     }
 
     /// The words that it runs with now, at its conversation and with what changed since.
-    fn same_line(self, front: &Front, shell: &Path) -> Option<String> {
-        let words = served_words(front).or_else(|| self.own_words(front))?;
+    fn same_line(self, front: &Front, shell: &Path) -> Option<AgentLine> {
+        let served = served_words(front).map(|words| (words, &front.conversation));
+        let own = || Some((self.own_words(front)?, &front.app_conversation));
+        let (words, conversation) = served.or_else(own)?;
         let words = words.iter().map(|word| as_shell_word(shell, word));
-        Some(words.collect::<Vec<_>>().join(" "))
+        Some(AgentLine {
+            line: words.collect::<Vec<_>>().join(" "),
+            conversation: conversation.clone(),
+        })
     }
 
     fn own_words(self, front: &Front) -> Option<Vec<String>> {
