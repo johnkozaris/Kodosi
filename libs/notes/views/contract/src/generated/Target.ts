@@ -12,4 +12,8 @@ id: string,
 /**
  * Where its chat is, unless it is Dosi.
  */
-session?: string, name: string, about: string, doing: Doing, };
+session?: string, 
+/**
+ * Whose mark it has, unless it is Dosi.
+ */
+agent?: string, name: string, about: string, doing: Doing, };

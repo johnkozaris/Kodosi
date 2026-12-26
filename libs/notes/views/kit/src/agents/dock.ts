@@ -1,7 +1,7 @@
 import type { Asked, Target } from "@notes/contract";
 import { say } from "@notes/words";
 import { button, composingKey, isOpen, label, make, pickRow, popover, toolButton } from "../dom";
-import { glyph, icon, mark } from "../signs";
+import { agentMark, glyph, icon, mark } from "../signs";
 import { AskLine } from "./askline";
 import type { Subject } from "./subject";
 
@@ -247,8 +247,8 @@ export class Dock {
 
   private drawAgents(): void {
     const rows = this.targets.map((target) => {
-      const { name, about, session, doing } = target;
-      const sign = icon(session ? "terminal" : "dosi");
+      const { name, about, agent, doing } = target;
+      const sign = agent ? agentMark(agent) : icon("dosi");
       const row = pickRow(sign, name, about, () => this.pick(target));
       if (doing !== "nothing") row.append(make("span", `pick-dot ${doing}`));
       if (target === this.target) row.append(icon("check"));

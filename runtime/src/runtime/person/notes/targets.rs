@@ -72,6 +72,7 @@ fn known(entry: &SessionEntry) -> Option<Known> {
     let target = Target {
         id: chat_id(entry, agent),
         session: Some(entry.id.clone()),
+        agent: Some(agent.name().to_owned()),
         name: entry.name.clone(),
         about: String::new(),
         doing: match entry.waiting {
@@ -106,6 +107,7 @@ impl Runtime {
             target: Target {
                 id: DOSI.to_owned(),
                 session: None,
+                agent: None,
                 name: "Dosi".to_owned(),
                 about: String::new(),
                 doing: match status.state {

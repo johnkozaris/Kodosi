@@ -15,8 +15,9 @@ exception: its tools are drawn in lines, larger and lighter, in
 [signs.ts](../../../libs/notes/views/kit/src/signs.ts).
 
 Change an icon here, then run each app's `generate-icons.py` and `python3 clients/assets/icons/generate-notes.py`
-to refresh the native and Notes copies. CI checks them against the originals. The
-[fonts](../fonts/README.md) carry the icons too.
+to refresh the native and Notes copies. CI checks them against the originals. Notes takes the marks
+of the agents from the Mac and iPhone app in the same way. The [fonts](../fonts/README.md) carry the
+icons too.
 
 ## What each icon means
 

@@ -72,6 +72,10 @@ pub struct Target {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub session: Option<String>,
+    /// Whose mark it has, unless it is Dosi.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub agent: Option<String>,
     pub name: String,
     pub about: String,
     pub doing: Doing,

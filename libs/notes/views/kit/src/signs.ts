@@ -1,4 +1,4 @@
-import { icons } from "./generated/icons";
+import { agents, icons } from "./generated/icons";
 
 const SVG = "http://www.w3.org/2000/svg";
 
@@ -66,6 +66,13 @@ function drawing(viewBox: string, d: string): SVGSVGElement {
 export function icon(name: IconName): SVGSVGElement {
   const svg = drawing("0 0 24 24", ICONS[name]);
   svg.dataset.icon = name;
+  return svg;
+}
+
+/** The mark of an agent, or a terminal for one without a mark. */
+export function agentMark(agent: string): SVGSVGElement {
+  const svg = drawing("0 0 24 24", agents[agent] ?? ICONS.terminal);
+  svg.dataset.icon = agent;
   return svg;
 }
 
