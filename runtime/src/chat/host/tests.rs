@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use tokio::sync::oneshot;
 
 use super::*;
-use super::{agents::Agent, asks::MOST_ASKS, room::ChatHandle, state::Chat};
+use super::{asks::MOST_ASKS, room::ChatHandle, state::Chat};
 use crate::chat::{
     FromNote,
     frames::ChatFrame,
@@ -274,7 +274,12 @@ fn a_permission_shows_the_whole_command_or_is_left_to_the_agent() {
                 output: String::new(),
                 background: false,
             };
-            assert_eq!(shown, asks.then_some(Some(whole)), "{}", play.agent.name());
+            assert_eq!(
+                shown,
+                asks.then_some(Some(whole)),
+                "{}",
+                play.agent.kind().name()
+            );
         }
     }
 }

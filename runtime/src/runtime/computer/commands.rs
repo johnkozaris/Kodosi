@@ -229,8 +229,7 @@ impl Runtime {
             launcher.prepare(&launch, folder).await;
             terminal.run(launch.line).await?;
             if is_agent {
-                let opens = launch.opens_in.map(crate::agents::Agent::name);
-                terminal.chat.opens_in(opens).await;
+                terminal.chat.opens_in(launch.opens_in).await;
             }
             Ok(())
         });
