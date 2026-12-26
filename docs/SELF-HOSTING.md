@@ -42,9 +42,10 @@ Set these environment variables:
 | `Relay__Port` | That UDP port, `3478` unless set |
 
 Run the binary once with `migrate`, then start it normally (`dotnet run --project server/backend/src/Kodosi.Host -- migrate` then `dotnet run --project server/backend/src/Kodosi.Host`). Run a
-single backend instance and back up PostgreSQL before upgrading. Terminate HTTPS at a reverse proxy
-that forwards WebSockets. `/health/live` checks process liveness and `/health/ready` checks serving
-readiness.
+single backend instance and back up PostgreSQL before upgrading. Restore that backup only if the
+upgrade fails before devices connect again, because a device refuses a server whose device lists are
+older than the ones it has seen. Terminate HTTPS at a reverse proxy that forwards WebSockets.
+`/health/live` checks process liveness and `/health/ready` checks serving readiness.
 
 Open the UDP port to the backend itself, not through the proxy. Devices ask it for their public
 addresses (STUN) to connect directly, and it relays QUIC between two devices that find no direct
