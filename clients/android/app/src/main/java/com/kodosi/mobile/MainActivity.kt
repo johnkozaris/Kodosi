@@ -26,10 +26,9 @@ import androidx.core.net.toUri
 import androidx.core.view.doOnAttach
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
-import com.kodosi.mobile.account.DeviceCode
+import com.kodosi.mobile.account.ScannedCode
 import com.kodosi.mobile.account.SignIn
 import com.kodosi.mobile.notifications.SessionNotifications
-import com.kodosi.mobile.people.PeopleStore
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.LocalEpaper
@@ -160,12 +159,12 @@ class MainActivity : ComponentActivity() {
     private fun receive(intent: Intent) {
         if (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE) return
         val opened = intent.data?.takeIf { it.scheme == KODOSI_SCHEME }?.toString()
-        opened?.let(PeopleStore::invite)?.let { invite ->
-            model.friendInvite.value = invite
-            intent.data = null
-        }
-        opened?.let(DeviceCode::join)?.let { code ->
-            model.deviceJoin.value = code
+        if (opened != null) {
+            when (ScannedCode.of(opened)) {
+                ScannedCode.INVITE -> model.friendInvite.value = opened
+                ScannedCode.JOIN -> model.deviceJoin.value = opened
+                ScannedCode.APPROVE, null -> Unit
+            }
             intent.data = null
         }
         val session = intent.getStringExtra(SessionNotifications.SESSION)

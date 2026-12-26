@@ -84,6 +84,14 @@
 
 #define KODOSI_LOG_ERROR 2
 
+#define KODOSI_SCANNED_NOTHING 0
+
+#define KODOSI_SCANNED_INVITE 1
+
+#define KODOSI_SCANNED_JOIN 2
+
+#define KODOSI_SCANNED_APPROVE 3
+
 #define KODOSI_VIDEO_TAKEN 0
 
 #define KODOSI_VIDEO_FAILED 1
@@ -353,7 +361,7 @@ int64_t kodosi_canvas_link(const uint8_t *link,
                            uintptr_t capacity)
 ;
 
- bool kodosi_is_invite(const uint8_t *text, uintptr_t length) ;
+ int32_t kodosi_scanned(const uint8_t *text, uintptr_t length) ;
 
 
 uint32_t kodosi_picture_side(const uint8_t *head,

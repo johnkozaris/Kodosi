@@ -1,5 +1,10 @@
-use crate::KODOSI_FFI_DESER_FAILED;
+use kodosi_runtime::links::{Scanned, scanned};
+
 use crate::instance::{answered, caught, payload};
+use crate::{
+    KODOSI_FFI_DESER_FAILED, KODOSI_SCANNED_APPROVE, KODOSI_SCANNED_INVITE, KODOSI_SCANNED_JOIN,
+    KODOSI_SCANNED_NOTHING,
+};
 
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kodosi_link_decision(
@@ -48,11 +53,17 @@ pub unsafe extern "C" fn kodosi_canvas_link(
     }
 }
 
-/// Whether a text, as a camera reads it or a link carries it, is the invite of a friend.
+/// What a text is for that a camera read or a link carried: one of `KODOSI_SCANNED_...`.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn kodosi_is_invite(text: *const u8, length: usize) -> bool {
-    caught(false, || {
-        unsafe { words(text, length) }.is_ok_and(kodosi_runtime::links::is_invite)
+pub unsafe extern "C" fn kodosi_scanned(text: *const u8, length: usize) -> i32 {
+    caught(KODOSI_SCANNED_NOTHING, || {
+        let text = unsafe { words(text, length) };
+        match text.ok().and_then(scanned) {
+            None => KODOSI_SCANNED_NOTHING,
+            Some(Scanned::Invite) => KODOSI_SCANNED_INVITE,
+            Some(Scanned::Join) => KODOSI_SCANNED_JOIN,
+            Some(Scanned::Approve) => KODOSI_SCANNED_APPROVE,
+        }
     })
 }
 

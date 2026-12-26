@@ -1,7 +1,6 @@
 package com.kodosi.mobile.people
 
 import com.kodosi.mobile.runtime.CommandSink
-import com.kodosi.mobile.runtime.NativeRuntime
 import com.kodosi.mobile.runtime.RuntimeEvent
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.runtime.strings
@@ -73,10 +72,5 @@ class PeopleStore(private val commands: CommandSink) {
 
     suspend fun report(username: String, note: String) {
         commands.request("friends.report", fields("username" to username.trim(), "note" to note.trim()))
-    }
-
-    companion object {
-        /** The invite of a friend in a text that a camera read or a link carried. The engine knows how one looks. */
-        fun invite(text: String): String? = text.trim().takeIf { NativeRuntime.isInvite(it.encodeToByteArray()) }
     }
 }

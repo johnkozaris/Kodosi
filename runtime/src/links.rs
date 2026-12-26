@@ -7,6 +7,10 @@ use serde::Serialize;
 use url::Url;
 
 use crate::{
+    identity::{
+        friends::parse_invite,
+        link_code::{LinkSecret, scanned_link},
+    },
     paths::Place,
     text::{is_hidden, written_out},
 };
@@ -105,9 +109,25 @@ pub fn decide(value: &str, other_computer: Option<&str>) -> LinkDecision {
     }
 }
 
-/// Whether a text, as a camera reads it or a link carries it, is the invite of a friend.
-pub fn is_invite(text: &str) -> bool {
-    crate::identity::friends::parse_invite(text).is_some()
+/// What a text is for that a camera read or a link carried.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Scanned {
+    /// A friend invites the person.
+    Invite,
+    /// A trusted device lets this one join it.
+    Join,
+    /// A new device waits for this one to approve it.
+    Approve,
+}
+
+pub fn scanned(text: &str) -> Option<Scanned> {
+    if parse_invite(text).is_some() {
+        return Some(Scanned::Invite);
+    }
+    Some(match scanned_link(text)?.secret {
+        LinkSecret::Scanned(_) => Scanned::Join,
+        LinkSecret::Typed(_) => Scanned::Approve,
+    })
 }
 
 pub fn on_canvas(link: &str, home: &str, files: &[&str], tabs: &[&str]) -> Option<String> {
@@ -358,6 +378,28 @@ mod tests {
             decide("http://localhost:3000", None).action,
             LinkAction::Open
         );
+    }
+
+    #[test]
+    fn a_code_that_is_damaged_or_for_something_else_is_not_the_one_that_a_camera_waits_for() {
+        let user = "11111111-1111-1111-1111-111111111111";
+        let [join, approve] = [
+            LinkSecret::scanned().unwrap(),
+            LinkSecret::Typed("TAFX-E5HG-TN8E".to_owned()),
+        ]
+        .map(|secret| secret.link(user));
+        assert_eq!(scanned(&format!(" {join}\n")), Some(Scanned::Join));
+        assert_eq!(scanned(&approve), Some(Scanned::Approve));
+        for damaged in [
+            &join[..join.len() - 1],
+            &approve[..approve.len() - 1],
+            &join.replace(user, ""),
+            &join.replace("/join/", "/approve/"),
+            "kodosi://device/join/",
+            "https://example.com",
+        ] {
+            assert_eq!(scanned(damaged), None, "{damaged}");
+        }
     }
 
     #[test]
