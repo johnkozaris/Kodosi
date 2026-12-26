@@ -141,8 +141,6 @@ Item {
                         }
                     }
                     CanvasSwitch {
-                        id: kinds
-
                         anchors.verticalCenter: parent.verticalCenter
                         session: root.session
                         look: root.look
@@ -168,8 +166,6 @@ Item {
 
                 glyph: "edit"
                 size: 26
-                // The parts of the canvas keep their words longer.
-                word: hides.x - lead.x >= lead.taken + kinds.wordyWidth + KodosiTheme.scaled(120) ? Accessible.name : ""
                 // Marks that are open can always be put away, also without a connection.
                 visible: active || root.takesMarks
                 active: root.thing?.marks.open === true
@@ -188,8 +184,6 @@ Item {
                 }
             }
             KIconButton {
-                id: hides
-
                 glyph: "canvas"
                 size: 26
                 terminalLook: root.look

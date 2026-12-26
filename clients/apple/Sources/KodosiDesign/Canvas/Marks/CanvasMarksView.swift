@@ -150,10 +150,7 @@ public struct CanvasMarksKey: View {
                 #if os(iOS)
                     face(named: width == .regular, open: open, waits: waits)
                 #else
-                    ViewThatFits(in: .horizontal) {
-                        face(named: true, open: open, waits: waits)
-                        face(named: false, open: open, waits: waits)
-                    }
+                    face(named: false, open: open, waits: waits)
                 #endif
             }
             .buttonStyle(PressScaleStyle())

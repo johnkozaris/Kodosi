@@ -212,7 +212,7 @@ Where the canvas covers the session, the session's mark and name lead the header
 not a key, because people rarely change it; a double click on the seam and a click on the small
 session do the same. Dosi's canvas has the same header without a session's keys.
 
-Mark up has its key before the canvas toggle and keeps only the icon where the header is narrow.
+The pencil before the canvas toggle marks up either a file or the browser. A dot means marks are waiting.
 While the marks are open, the key is raised and copper like the chosen part of the switch. While they
 are closed, a dot on it says that some wait. The marks cover only the thing that they are about, so
 the tabs, the address and the bar of a document stay. They show once their picture is there. When
