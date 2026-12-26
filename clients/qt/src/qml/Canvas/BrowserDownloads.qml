@@ -22,7 +22,7 @@ KIconButton {
     Accessible.name: qsTr("Downloads")
     open: history.opened
     onClicked: history.toggle()
-    onOpenChanged: if (open) noticeId = ""
+    onOpenChanged: noticeId = ""
 
     KeyPopup {
         id: history

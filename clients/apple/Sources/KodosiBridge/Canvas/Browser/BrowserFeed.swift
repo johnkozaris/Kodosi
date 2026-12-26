@@ -106,6 +106,11 @@ public final class BrowserFeed: VideoFeed {
         download = nil
     }
 
+    /// Says what went wrong with something that the person asked for here.
+    public func report(_ error: any Error) {
+        store?.commands.report(error)
+    }
+
     public var listening: Bool {
         listener != nil
     }

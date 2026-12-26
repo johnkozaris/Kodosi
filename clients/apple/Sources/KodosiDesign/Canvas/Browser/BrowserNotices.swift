@@ -16,9 +16,10 @@ import UniformTypeIdentifiers
             IconButton(title: "Downloads", bundle: .module, symbol: .download, identifier: "canvas.browser.downloads",
                        size: CanvasBar.key, open: open)
             {
-                feed.dismissDownload()
                 open.toggle()
             }
+            // What the list shows is no news.
+            .onChange(of: open) { feed.dismissDownload() }
             .kodosiPopover(isPresented: $open, alignment: .trailing) {
                 VStack(alignment: .leading, spacing: 10) {
                     HStack(spacing: 6) {
@@ -40,7 +41,7 @@ import UniformTypeIdentifiers
         private var files: some View {
             VStack(alignment: .leading, spacing: 12) {
                 ForEach(feed.window.downloads.reversed()) { download in
-                    DownloadRow(words: download.fileName, download: download, session: session) { open = false }
+                    DownloadRow(words: download.fileName, download: download, feed: feed, session: session) { open = false }
                 }
             }
         }
@@ -51,6 +52,7 @@ private struct DownloadRow: View {
     @Environment(\.theme) private var theme
     let words: String
     let download: BrowserWindow.Download
+    let feed: BrowserFeed
     let session: RuntimeSession
     let finish: () -> Void
 
@@ -68,7 +70,12 @@ private struct DownloadRow: View {
                     if let file = download.localFile(in: session) {
                         HStack(spacing: 14) {
                             Button {
-                                if NSWorkspace.shared.open(file) { finish() }
+                                do {
+                                    try NativeFiles.open(file.path)
+                                    finish()
+                                } catch {
+                                    feed.report(error)
+                                }
                             } label: { Text("Open", bundle: .module) }
                                 .accessibilityIdentifier("canvas.browser.openDownload")
                             Button {
@@ -89,8 +96,8 @@ private struct DownloadRow: View {
 struct DownloadNotice: View {
     @Environment(\.theme) private var theme
     let download: BrowserWindow.Download
+    let feed: BrowserFeed
     let session: RuntimeSession
-    let dismiss: () -> Void
 
     private var message: String {
         if !download.done {
@@ -104,9 +111,9 @@ struct DownloadNotice: View {
 
     var body: some View {
         HStack(spacing: 9) {
-            DownloadRow(words: message, download: download, session: session, finish: dismiss)
+            DownloadRow(words: message, download: download, feed: feed, session: session, finish: feed.dismissDownload)
             RemoveKey(size: CanvasBar.close, title: String(localized: "Dismiss", bundle: .module),
-                      identifier: "canvas.browser.dismissDownload", action: dismiss)
+                      identifier: "canvas.browser.dismissDownload", action: feed.dismissDownload)
         }
         .padding(.horizontal, 12).padding(.vertical, 9)
         .raised(Radius.lg, fill: theme.colors.lifted, elevation: .floating)
