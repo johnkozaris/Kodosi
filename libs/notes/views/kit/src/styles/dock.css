@@ -31,6 +31,25 @@
   align-self: center;
 }
 
+/* A longer question has the whole width, above the keys. */
+.dock[data-wide] .dock-bar {
+  flex-wrap: wrap;
+  row-gap: 0.125rem;
+}
+
+.dock[data-wide] .dock-words {
+  order: -1;
+  flex-basis: 100%;
+}
+
+.dock[data-wide] .dock-bar .sep {
+  display: none;
+}
+
+.dock[data-wide] .dock-sketch {
+  margin-inline-start: auto;
+}
+
 .dock button:active:not(:disabled) {
   transform: scale(0.97);
 }

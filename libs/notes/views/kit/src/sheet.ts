@@ -519,6 +519,7 @@ export class Sheet {
       this.paper.style.setProperty("--foot", `${this.foot.offsetHeight}px`);
     }).observe(this.foot);
     new ResizeObserver(() => {
+      this.dock.fit();
       const active = document.activeElement;
       if (active && this.head.root.contains(active)) active.scrollIntoView({ block: "nearest" });
       else this.editor.caret.reveal();
