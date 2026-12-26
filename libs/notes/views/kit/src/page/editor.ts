@@ -3,7 +3,6 @@ import { isImageMime } from "../book/attachments";
 import { arrange, leave, make } from "../dom";
 import { Hand, type HandHooks } from "../ink/hand";
 import { PAGE, WIDE } from "../ink/ink";
-import { reanchor, Writing } from "../ink/writing";
 import { type BlockHooks, Blocks } from "./blocks";
 import { Caret, type Selected } from "./caret";
 import { renderInline } from "./inline";
@@ -21,8 +20,10 @@ import {
   toggled,
   words,
 } from "./lines";
+import { PagePad } from "./pad";
 import { alike, canonicalPage, type Inks, type Page, sameLine } from "./page";
 import { Typing, type TypingHooks, tidy } from "./typing";
+import { reanchor, Writing } from "./writing";
 
 type Input = "mixed" | "handwriting" | "keyboard";
 
@@ -66,6 +67,7 @@ export class Editor {
   readonly writing = new Writing(this.root, this.rest, () => this.hand.mark());
   readonly caret = new Caret(this);
   readonly blocks: Blocks;
+  readonly pad = new PagePad(this);
   readonly hand: Hand;
   readonly typing: Typing;
   readonly inserts = new Inserts(this);
@@ -91,7 +93,7 @@ export class Editor {
     this.hooks = hooks;
     this.root.setAttribute("role", "group");
     this.blocks = new Blocks(this, hooks);
-    this.hand = new Hand(this, hooks);
+    this.hand = new Hand(this.pad, hooks);
     this.typing = new Typing(this, hooks);
     this.root.addEventListener("focusout", () => {
       requestAnimationFrame(() => {

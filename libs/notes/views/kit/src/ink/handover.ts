@@ -1,6 +1,7 @@
 import { make } from "../dom";
-import type { Editor } from "../page/editor";
+import type { Hand } from "./hand";
 import { PAGE, reachOf, WIDE } from "./ink";
+import type { Pad } from "./pad";
 import type { InHand } from "./pens";
 
 export interface InkHost {
@@ -9,12 +10,13 @@ export interface InkHost {
 }
 
 interface Parts {
-  readonly editor: Editor;
+  readonly pad: Pad;
+  readonly hand: Hand;
   /** What the person took. */
   inHand(): InHand;
   readonly scroll: HTMLElement;
-  /** What floats over the paper, where the pen does not draw. */
-  readonly floating: readonly Element[];
+  /** Where the pen does not draw: what floats over the paper, and what on it is for the keyboard. */
+  apart(): Iterable<Element>;
   covered(): boolean;
 }
 
@@ -57,8 +59,7 @@ export class Handover {
     const resize = new ResizeObserver(() => this.update());
     resize.observe(document.documentElement);
     resize.observe(parts.scroll);
-    resize.observe(parts.editor.root);
-    resize.observe(parts.editor.writing.layer);
+    resize.observe(parts.pad.layer);
   }
 
   resume(): void {
@@ -89,26 +90,25 @@ export class Handover {
   }
 
   down(x: number, y: number): void {
-    this.parts.editor.hand.penDown(x, y);
+    this.parts.hand.penDown(x, y);
   }
 
   up(flat: readonly number[], straight: boolean, erasing: boolean): true | Rect | undefined {
-    const result = this.parts.editor.hand.penUp(flat, straight, erasing);
+    const result = this.parts.hand.penUp(flat, straight, erasing);
     return result === true || !result ? result : rectOf(result);
   }
 
   private state(): object {
-    const { editor, scroll, floating } = this.parts;
+    const { pad, scroll } = this.parts;
     if (
       document.documentElement.dataset.shown === undefined ||
-      !editor.writable ||
-      editor.input === "keyboard" ||
+      !pad.takesInk ||
       this.parts.covered() ||
-      editor.root.closest("[inert]")
+      scroll.closest("[inert]")
     ) {
       return { areas: [] };
     }
-    const page = editor.writing.layer.getBoundingClientRect();
+    const page = pad.layer.getBoundingClientRect();
     const unit = page.width / WIDE;
     const reach = reachOf(PAGE, page.height);
     const [left, top] = [page.left + reach.left * unit, page.top + reach.top * unit];
@@ -116,13 +116,8 @@ export class Handover {
     const area = within(paper, scroll.getBoundingClientRect());
     if (!area) return { areas: [] };
     const holes: Rect[] = [];
-    for (const control of [
-      ...floating,
-      ...editor.root.querySelectorAll(
-        ".file-card, .file-img-bar, .code-block, .table-wrap, .hr-block",
-      ),
-    ]) {
-      const seen = within(control.getBoundingClientRect(), area);
+    for (const other of this.parts.apart()) {
+      const seen = within(other.getBoundingClientRect(), area);
       if (seen) holes.push(rectOf(seen));
     }
     const { nib, mode, shape, eraserRadius } = this.parts.inHand();

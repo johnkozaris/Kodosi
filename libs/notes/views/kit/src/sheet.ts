@@ -350,10 +350,16 @@ export class Sheet {
     this.build();
     this.pen = host.ink
       ? new Handover(host.ink, {
-          editor: this.editor,
+          pad: this.editor.pad,
+          hand: this.editor.hand,
           inHand: () => this.rail.inHand,
           scroll: this.scroll,
-          floating: [...this.topbar.root.children, this.rail.root, ...this.foot.children],
+          apart: () => [
+            ...this.topbar.root.children,
+            this.rail.root,
+            ...this.foot.children,
+            ...this.editor.blocks.apart,
+          ],
           covered: () => this.covered,
         })
       : undefined;
@@ -519,7 +525,10 @@ export class Sheet {
       },
     });
 
-    new ResizeObserver(() => this.front.dress()).observe(this.editor.root);
+    new ResizeObserver(() => {
+      this.front.dress();
+      this.pen?.update();
+    }).observe(this.editor.root);
     new ResizeObserver(() => {
       this.paper.style.setProperty("--foot", `${this.foot.offsetHeight}px`);
     }).observe(this.foot);
