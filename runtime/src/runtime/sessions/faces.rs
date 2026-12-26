@@ -183,7 +183,7 @@ impl Faces {
             true
         });
         if changed {
-            super::entry::keep_newest(picks, |pick| pick.id.as_str());
+            super::order::keep_newest(picks, |pick| pick.id.as_str());
             self.saver.save_json(&self.accounts);
         }
     }

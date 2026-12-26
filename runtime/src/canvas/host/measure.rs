@@ -7,7 +7,7 @@ use shared_browser::Window;
 
 use super::{
     browser::page_of,
-    browser_agent::{AgentBrowser, QUICK_LIMIT, Run, box_arguments},
+    browser_agent::{AgentBrowser, QUICK_LIMIT, Run},
 };
 use crate::{
     canvas::{BrowserPoint, MOST_SIDE},
@@ -125,4 +125,14 @@ fn visible(
     let (left, width) = span(left, width, across)?;
     let (top, height) = span(top, height, down)?;
     Some((left, top, width, height))
+}
+
+pub(super) fn box_arguments(target: &str) -> [String; 4] {
+    // get box treats -- as a selector. CSS whitespace keeps a literal selector from becoming a driver flag.
+    let selector = if target.starts_with('-') {
+        format!(" {target}")
+    } else {
+        target.to_owned()
+    };
+    ["--json".into(), "get".into(), "box".into(), selector]
 }

@@ -156,7 +156,3 @@ impl Viewers {
         });
     }
 }
-
-pub(super) fn not_the_owner() -> Text {
-    text!("Only the other devices of this computer's owner watch its screen.")
-}

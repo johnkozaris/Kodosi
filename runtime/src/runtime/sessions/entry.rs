@@ -1,7 +1,5 @@
 //! The entry of one session: how it is put together, and what it says.
 
-use std::collections::BTreeSet;
-
 use crate::{
     agents::SessionFace,
     protocol::{
@@ -280,11 +278,4 @@ pub(in crate::runtime) fn continues(
     entry.restored_from.as_deref() == Some(id)
         && (entry.kind == SessionKind::Local
             || entry.owner_user_id.as_deref() == owner && entry.host_device_id.as_deref() == host)
-}
-
-pub(in crate::runtime) fn keep_newest<T>(items: &mut Vec<T>, id: impl Fn(&T) -> &str) {
-    let mut newest = BTreeSet::new();
-    items.reverse();
-    items.retain(|item| newest.insert(id(item).to_owned()));
-    items.reverse();
 }

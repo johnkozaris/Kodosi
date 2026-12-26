@@ -13,13 +13,15 @@ use crate::{
     Command, Error, Result,
     dosi::{DosiComputer, DosiItem, DosiVoice},
     protocol::{EventBody, SessionEntry},
-    talk::{self, Do, Microphone, News, Sound, Speaker, Talk},
+    talk::{self, Do, Heard, Microphone, News, Sound, Speaker, Talk},
     terminal::Waiting,
     text::Text,
 };
 
 const MOST_SESSIONS: usize = 24;
 const MOST_ACTIVITY: usize = 160;
+const CONTINUES: &str = "(The person went on speaking before you answered. Their last \
+    message and this one are one message: answer them together.)";
 
 #[derive(Default)]
 pub struct Line {
@@ -375,7 +377,7 @@ impl Runtime {
 
     fn talk_context(
         &self,
-        heard: Option<&talk::Heard>,
+        heard: Option<&Heard>,
         continues: bool,
         told: &[String],
     ) -> Option<String> {
@@ -403,13 +405,40 @@ impl Runtime {
             ));
         }
         if !told.is_empty() {
-            parts.push(talk::told_note(told));
+            parts.push(told_note(told));
         }
-        parts.extend(heard.map(talk::heard_note));
+        parts.extend(heard.map(heard_note));
         if continues {
-            parts.push(talk::CONTINUES.to_owned());
+            parts.push(CONTINUES.to_owned());
         }
         (!parts.is_empty()).then(|| parts.join("\n\n"))
+    }
+}
+
+fn told_note(told: &[String]) -> String {
+    let lines: Vec<String> = told.iter().map(|line| format!("\"{line}\"")).collect();
+    format!(
+        "(Kodosi's voice told the person since their last message: {})",
+        lines.join(" ")
+    )
+}
+
+fn heard_note(heard: &Heard) -> String {
+    match (heard.heard.is_empty(), &heard.cut_off) {
+        (true, Some(cut_off)) => format!(
+            "(The person stopped your last answer while the voice said: \"{cut_off}\" They heard \
+             nothing after it.)"
+        ),
+        (false, Some(cut_off)) => format!(
+            "(The person stopped your last answer. They heard: \"{}\" The voice was at: \
+             \"{cut_off}\" They heard nothing after it.)",
+            heard.heard
+        ),
+        (false, None) => format!(
+            "(The person spoke over the end of your last answer. They heard: \"{}\")",
+            heard.heard
+        ),
+        (true, None) => "(The person stopped your last answer before they heard it.)".to_owned(),
     }
 }
 
