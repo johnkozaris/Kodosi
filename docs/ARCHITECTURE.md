@@ -221,8 +221,10 @@ computers of the person to do the same.
 ## Agents and chat
 
 Kodosi works with agents through their own CLIs and their extension or server interfaces, and reads some
-files that they keep, such as saved conversations. It types an agent's command into a shell, gives it a
-short note and the `kodosi` skills, and leaves execution, permissions, settings, and conversations with the
+files that they keep, such as the saved conversations of Claude and Copilot. The form of Codex's files
+changes with its versions, so its own server tells its conversations and runs only for each question.
+Kodosi types an agent's command into a shell, also to go on with a saved conversation, gives it a short
+note and the `kodosi` skills, and leaves execution, permissions, settings, and conversations with the
 provider. Whatever Kodosi changes in an agent's own folders while it runs, it restores when it stops. One
 line stays: the leave that lets Copilot load Kodosi's extension in a folder without a question.
 
@@ -260,11 +262,13 @@ people who look at it, and the runtime hand it steps, which run in the order the
 Claude and Copilot load are in [links](../runtime/links). The host hears them, and the server of Codex, in
 [link](../runtime/src/chat/host/link.rs), and an adapter for each agent only translates
 ([agents](../runtime/src/chat/host/agents)). A question holds what the agent hears for each answer, so it is
-answered once and closes with its conversation. A message waits in one queue until the agent has read it. A
-link lets go of what still waits there when its conversation ends, so it goes into no later one. If the agent
-leaves in between, the message returns to its sender as unconfirmed and does not go out again. One that its
-sender took back goes nowhere, also when it comes later than the news of that. The host knows what the viewers
-have, and derives each update from that and from the chat as it is.
+answered once and closes with its conversation. An app says which option the person chose by its place, or
+sends the person's own words, because each device shows the words of Kodosi in its own language. A message
+waits in one queue until the agent has read it. A link lets go of what still waits there when its
+conversation ends, so it goes into no later one. If the agent leaves in between, the message returns to its
+sender as unconfirmed and does not go out again. One that its sender took back goes nowhere, also when it
+comes later than the news of that. The host knows what the viewers have, and derives each update from that
+and from the chat as it is.
 
 The host turns an agent's history and its live events into one ordered view, and decides which items
 belong together, where each answer ends and which steps need attention. Dialogue and the previews of

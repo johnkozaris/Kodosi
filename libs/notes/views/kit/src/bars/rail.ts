@@ -31,6 +31,8 @@ type Doing = "pen" | "eraser" | "lasso" | "shape";
 interface Hooks {
   /** Something else is in hand, or lies ready in another way. */
   changed(): void;
+  /** The paper of the page in front. */
+  paper(): Paper;
   paperChanged(paper: Paper): void;
   /** Whether a finger draws, where one can. */
   finger(): boolean | undefined;
@@ -169,7 +171,6 @@ export class Rail {
   /** What the eraser took the place of. */
   private before: Doing = "pen";
   private shape: ShapeKind = "line";
-  private paper: Paper = "blank";
 
   private readonly penKeys: readonly HTMLButtonElement[];
   private readonly eraserKey = toolButton("tool", "eraser", say("Eraser"));
@@ -267,11 +268,6 @@ export class Rail {
   /** Lays the tools as the person left them. */
   lay({ pens, held, eraser, once, side }: Kept): void {
     this.keep({ pens, held, eraser, once, side });
-  }
-
-  /** The paper of the page in front. */
-  setPaper(paper: Paper): void {
-    this.paper = paper;
   }
 
   /** Whoever erases once gets back what was in hand before. */
@@ -412,8 +408,9 @@ export class Rail {
 
   private drawPapers(): void {
     const { hooks, paperMenu: menu } = this;
+    const lies = hooks.paper();
     const papers = PAPERS.map((paper) => {
-      const key = choice("choice", paperName(paper), paper === this.paper, () => {
+      const key = choice("choice", paperName(paper), paper === lies, () => {
         menu.hidePopover();
         hooks.paperChanged(paper);
       });

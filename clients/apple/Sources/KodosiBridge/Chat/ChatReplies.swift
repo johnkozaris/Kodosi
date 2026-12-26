@@ -15,7 +15,7 @@ final class ChatReplies {
         var text = ""
         /// The words that went out with the answer. Any other words in the field were never sent.
         private var submitted = ""
-        fileprivate(set) var picks: [Int: [String]] = [:]
+        fileprivate(set) var picks: [Int: [ChatPick]] = [:]
         /// The person turned to the question from a message that they had begun.
         fileprivate var turnedTo = false
 
@@ -55,13 +55,13 @@ final class ChatReplies {
         current?.turnedTo = true
     }
 
-    func picks(for ask: ChatAsk) -> [Int: [String]] {
+    func picks(for ask: ChatAsk) -> [Int: [ChatPick]] {
         all.first { $0.ask == ask }?.picks ?? [:]
     }
 
-    func pick(_ values: [String], at index: Int, for ask: ChatAsk) {
+    func pick(_ picks: [ChatPick], at index: Int, for ask: ChatAsk) {
         guard let current, current.ask == ask, case let .question(fields) = ask.body, fields.indices.contains(index) else { return }
-        current.picks[index] = values
+        current.picks[index] = picks
     }
 
     /// Takes what the agent asks now, and gives back the words that were never sent with the questions that went away.

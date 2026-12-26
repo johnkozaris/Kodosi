@@ -5,6 +5,7 @@ import QtQml
 QtObject {
     readonly property var historyProviders: [
         { value: "claude", label: "Claude" },
+        { value: "codex", label: "Codex" },
         { value: "copilot", label: "Copilot" }
     ]
 

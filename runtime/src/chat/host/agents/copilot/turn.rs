@@ -8,7 +8,7 @@ use super::{Copilot, helpers::helper_call};
 use crate::chat::{
     facts::ChatNow,
     host::{
-        agents::bodies::{answer, failed_note, reasoning, sources, writing},
+        agents::bodies::{answer, failed_note, own_words, reasoning, sources, writing},
         json::{list, text, words},
         state::Chat,
     },
@@ -87,7 +87,7 @@ impl Copilot {
                 let note = if data["success"] == true {
                     ChatNote::Compacted.into()
                 } else {
-                    failed_note(text(data, "error"), "/compact")
+                    failed_note(own_words(text(data, "error")), "/compact")
                 };
                 chat.push(at, note);
             }
@@ -168,7 +168,7 @@ impl Copilot {
         if let Some(turn) = &mut self.turn {
             turn.failed = true;
         }
-        let note = failed_note(text(data, "errorType"), text(data, "message"));
+        let note = failed_note(own_words(text(data, "errorType")), text(data, "message"));
         chat.push(at, note);
     }
 

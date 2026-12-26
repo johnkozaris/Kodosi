@@ -10,9 +10,10 @@ use super::{
 };
 use crate::chat::{
     items::ChatPerson,
-    questions::{AskAlways, AskBody, ChatAnswer, ChatAsk},
+    questions::{AskAlways, AskBody, ChatAnswer, ChatAsk, ChatPick},
     steps::{ChatTool, ToolDetail, ToolKind, ToolState},
 };
+use crate::text::Text;
 
 pub(super) const MOST_ASKS: usize = 16;
 const MOST_ANSWERED: usize = 32;
@@ -36,11 +37,11 @@ pub(super) fn refusal_words(answer: &ChatAnswer) -> Option<&str> {
     }
 }
 
-pub(super) fn answers_all(answers: &[Vec<String>], questions: usize) -> bool {
+pub(super) fn answers_all(answers: &[Vec<ChatPick>], questions: usize) -> bool {
     answers.len() == questions
-        && answers
+        && !answers
             .iter()
-            .all(|answer| answer.iter().any(|part| !part.trim().is_empty()))
+            .any(|given| given.iter().all(ChatPick::is_blank))
 }
 
 /// How a yes goes to the agent.
@@ -64,7 +65,7 @@ pub(super) trait Fields: Send {
     fn fill(&self, answer: &ChatAnswer) -> Filled;
 
     /// The answers as the step of the question shows them.
-    fn shown(&self, _hears: &Value) -> Vec<String> {
+    fn shown(&self, _hears: &Value) -> Vec<Text> {
         Vec::new()
     }
 }

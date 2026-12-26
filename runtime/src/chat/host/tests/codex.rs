@@ -177,7 +177,7 @@ fn a_question_of_codex_closes_only_under_its_own_name() {
     for id in [json!(7), json!("7")] {
         play.take(
             json!({"k":"request","m":"item/tool/requestUserInput","id":id,"p":{
-                "threadId":"first","questions":[{"id":"q","question":"Which file?"}]
+                "threadId":"first","questions":[{"id":"q","question":"Which file?","options":[{"label":"a.txt"}]}]
             }}),
         );
     }
@@ -185,7 +185,7 @@ fn a_question_of_codex_closes_only_under_its_own_name() {
     play.note("serverRequest/resolved", json!({"requestId":7}));
     assert_eq!(play.view.asks, [second]);
     let answer = ChatAnswer::Answers {
-        answers: vec![vec!["a.txt".to_owned()]],
+        answers: vec![vec![crate::chat::questions::ChatPick::Option(0)]],
     };
     let hears = play.answer(&answer);
     assert_eq!(hears, Some(json!({"answers":{"q":{"answers":["a.txt"]}}})));

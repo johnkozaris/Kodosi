@@ -200,19 +200,10 @@
       "project.rename": {"name":"string","projectId":"string","requestId":"string"},
       "project.show": {"projectId":"string","requestId":"string"},
       "project.unread": {"projectId":"string","requestId":"string","unread":"boolean"},
-      "provider.discoverConversations": {
-        "cursor?": "string | null",
-        "limit?": "usize | null",
-        "maxBytes?": "usize | null",
-        "provider": "Provider",
-        "requestId": "string",
-        "workingDirectory?": "string | null"
-      },
+      "provider.discoverConversations": {"cursor?":"string | null","provider":"Provider","requestId":"string","workingDirectory?":"string | null"},
       "provider.inspect": {"provider":"Provider","requestId":"string","workingDirectory?":"string | null"},
       "provider.readConversation": {
-        "beforeByte?": "u64 | null",
-        "limit?": "usize | null",
-        "maxBytes?": "usize | null",
+        "before?": "string | null",
         "nativeConversationId": "string",
         "provider": "Provider",
         "requestId": "string",
@@ -756,7 +747,7 @@
       "by kind": {
         "allow": {},
         "always": {},
-        "answers": {"answers":"[[string]]"},
+        "answers": {"answers":"[[ChatPick]]"},
         "deny": {"text?":"string | null"},
         "plan": {"choice":"PlanChoice"}
       }
@@ -852,6 +843,7 @@
     "ChatOutline": {"from":"u32","rows":"[ChatLine]"},
     "ChatPeer": {"agent":"string","name":"string","place?":"string","terminal":"string"},
     "ChatPerson": {"id":"string","name":"string"},
+    "ChatPick": {"oneOf":["u32","string"]},
     "ChatPicture": {"height?":"u32","name?":"string","width?":"u32"},
     "ChatQuestion": {"header?":"string","multiple?":"boolean","optional?":"boolean","options":"[ChatOption]","question":"string"},
     "ChatQueued": {
@@ -971,8 +963,8 @@
     "ConversationPage": {
       "degradedReason": "string | null",
       "entries": "[ConversationEntry]",
-      "nextBeforeByte": "u64 | null",
-      "sourceFileBytes": "u64"
+      "nextBefore": "string | null",
+      "sourceFileBytes": "u64 | null"
     },
     "ConversationRef": {
       "createdAt": "string | null",
@@ -1284,7 +1276,7 @@
     },
     "ProjectMemberEntry": {"displayName":"string","friendOnlyTerminals":"u32","handle":"string","isOwner":"boolean","userId":"string"},
     "ProjectNews": {"id":"string","newMessages":"u32","unread":"boolean"},
-    "Provider": "'claude' | 'copilot'",
+    "Provider": "'claude' | 'codex' | 'copilot'",
     "ProviderInfo": {"executable":"string | null","files":"[ConfigFile]","message":"string | null","provider":"Provider"},
     "PushEnvironment": "'development' | 'production'",
     "PushPlatform": "'apns' | 'fcm'",

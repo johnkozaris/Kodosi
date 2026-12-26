@@ -6,49 +6,45 @@ use std::{
 };
 
 use super::{
-    decode,
-    storage::{self, unknown},
+    decode::{self, Record},
+    storage::unknown,
 };
-use crate::{
-    Error, Result,
-    provider::{ConversationPage, Provider},
-    text::Text,
-};
+use crate::{Error, Result, provider::ConversationPage, text::Text};
+
+/// How many records one page has at most, out of how many bytes of the file.
+pub(super) const PAGE: (usize, u64) = (100, 256 * 1024);
 
 fn too_long() -> Text {
     text!("What stands here is too long to show. Go on to the earlier part.")
 }
 
+/// The page that ends at a byte of the file, or its last one.
 pub(super) fn page(
     mut file: File,
-    provider: Provider,
-    before_byte: Option<u64>,
-    limit: Option<usize>,
-    max_bytes: Option<usize>,
+    read: Record,
+    before: Option<&str>,
+    (limit, max_bytes): (usize, u64),
 ) -> Result<ConversationPage> {
-    let limit = storage::bounded("limit", limit.unwrap_or(100), 500)?;
-    let max_bytes = storage::bounded("maxBytes", max_bytes.unwrap_or(256 * 1024), 1024 * 1024)?;
     let source_file_bytes = file.metadata()?.len();
-    let before_byte = before_byte.unwrap_or(source_file_bytes);
     let changed = || {
         Error::Text(text!(
             "This conversation changed while you read it. Open it again."
         ))
     };
-    if before_byte > source_file_bytes {
-        return Err(changed());
-    }
+    let before_byte = before.map_or(Some(source_file_bytes), |before| before.parse().ok());
+    let before_byte = before_byte.filter(|before| *before <= source_file_bytes);
+    let before_byte = before_byte.ok_or_else(changed)?;
     let page = |entries, start: u64, degraded_reason: Option<Text>| ConversationPage {
         entries,
-        next_before_byte: (start > 0).then_some(start),
-        source_file_bytes,
+        next_before: (start > 0).then(|| start.to_string()),
+        source_file_bytes: Some(source_file_bytes),
         degraded_reason,
     };
     if before_byte == 0 {
         return Ok(page(Vec::new(), 0, None));
     }
 
-    let window_start = before_byte.saturating_sub(max_bytes as u64);
+    let window_start = before_byte.saturating_sub(max_bytes);
     // The byte before the window tells whether it starts with a whole record.
     let from = window_start.saturating_sub(1);
     let mut window = Vec::new();
@@ -79,6 +75,6 @@ pub(super) fn page(
         .nth(limit - 1)
         .map_or(0, |(end, _)| end + 1);
     let raw = std::str::from_utf8(&records[start..]).map_err(unknown)?;
-    let entries = decode::conversation(provider, raw)?;
+    let entries = decode::records(raw, read)?;
     Ok(page(entries, from + (first + start) as u64, None))
 }

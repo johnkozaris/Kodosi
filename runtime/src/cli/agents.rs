@@ -66,9 +66,9 @@ pub(super) async fn conversations(action: ProviderAction, cli: &mut Cli) -> Resu
             provider,
             conversation,
             directory,
-            before_byte,
+            before,
         } => {
-            json!({"type":"provider.readConversation","beforeByte":before_byte,"provider":provider,"nativeConversationId":conversation,"workingDirectory":path(&directory)?})
+            json!({"type":"provider.readConversation","before":before,"provider":provider,"nativeConversationId":conversation,"workingDirectory":path(&directory)?})
         }
     };
     let words =

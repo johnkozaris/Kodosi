@@ -44,7 +44,7 @@ impl Conversation {
     pub(in crate::runtime) fn found(&mut self, line: Option<AgentLine>) {
         self.asking = false;
         match line {
-            Some(line) if line.named => {
+            Some(line) if line.conversation.is_some() => {
                 self.line = Some(line);
                 self.ended = None;
             }
@@ -68,6 +68,12 @@ impl Conversation {
         }
     }
 
+    /// Whether the agent shows this conversation now.
+    pub(in crate::runtime) fn shows(&self, id: &str) -> bool {
+        let line = self.line.as_ref().filter(|_| self.ended.is_none());
+        line.and_then(|line| line.conversation.as_deref()) == Some(id)
+    }
+
     /// The line that brings the agent back: the one that it has now, if that names a conversation.
     pub(in crate::runtime) fn line_back(
         &self,
@@ -80,7 +86,7 @@ impl Conversation {
             .as_ref()
             .filter(|_| !self.ended.is_some_and(is_past));
         match fresh {
-            Some(fresh) if fresh.named => Some(fresh),
+            Some(fresh) if fresh.conversation.is_some() => Some(fresh),
             fresh => known.cloned().or(fresh).or_else(|| self.listing.clone()),
         }
     }

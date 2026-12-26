@@ -10,10 +10,13 @@ use super::super::{
     private::web_source,
     state::Chat,
 };
-use crate::chat::{
-    items::{ChatBody, ChatNote, ChatSource},
-    questions::{ChatOption, ChatQuestion},
-    steps::{ChatTask, TaskState},
+use crate::{
+    chat::{
+        items::{ChatBody, ChatNote, ChatSource},
+        questions::{ChatOption, ChatPick, ChatQuestion},
+        steps::{ChatTask, TaskState},
+    },
+    text::Text,
 };
 
 const MOST_TASKS: usize = 64;
@@ -34,12 +37,14 @@ pub(super) fn reasoning(words: &str, live: bool) -> ChatBody {
     }
 }
 
-pub(super) fn failed_note(error: &str, text: &str) -> ChatBody {
-    let note = ChatNote::Failed {
-        error: start_of(error, MOST_TARGET).to_owned(),
-        text: start_of(text, MOST_TARGET).to_owned(),
-    };
-    note.into()
+/// The words of an agent, which are the same in every language.
+pub(super) fn own_words(words: &str) -> Text {
+    Text::verbatim(start_of(words, MOST_TARGET))
+}
+
+pub(super) fn failed_note(error: Text, text: &str) -> ChatBody {
+    let text = start_of(text, MOST_TARGET).to_owned();
+    ChatNote::Failed { error, text }.into()
 }
 
 pub(super) fn question(question: &Value, multiple: bool) -> ChatQuestion {
@@ -49,13 +54,26 @@ pub(super) fn question(question: &Value, multiple: bool) -> ChatQuestion {
         options: list(question, "options")
             .take(MOST_OPTIONS)
             .map(|option| ChatOption {
-                label: start_of(text(option, "label"), MOST_TARGET).to_owned(),
+                label: own_words(text(option, "label")),
                 description: start_of(text(option, "description"), MOST_TARGET * 2).to_owned(),
             })
             .collect(),
         multiple,
         optional: false,
     }
+}
+
+/// What the agent hears for the options of its question at these places, or for the words of the person.
+pub(super) fn heard(question: &Value, given: &[ChatPick]) -> Option<Vec<String>> {
+    let options = list(question, "options").collect::<Vec<_>>();
+    let heard = given.iter().map(|pick| match pick {
+        ChatPick::Option(place) => {
+            let option = options.get(usize::try_from(*place).ok()?)?;
+            Some(text(option, "label").to_owned())
+        }
+        ChatPick::Words(words) => Some(words.clone()),
+    });
+    heard.collect()
 }
 
 /// The steps of a plan.

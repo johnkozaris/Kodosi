@@ -175,6 +175,7 @@ export class Sheet {
         this.book.change(leaf, { kind: page?.kind === "copy" ? "notes" : "copy" });
       },
       remove: () => void this.front.remove(this.front.leaf),
+      facts: () => this.front.facts,
     });
     this.formatBar = new FormatBar({
       block: (action) => this.runBlockAction(action, false),
@@ -275,6 +276,7 @@ export class Sheet {
         this.keepTools();
         this.layout.sync();
       },
+      paper: () => this.editor.paper,
       paperChanged: (paper) => {
         this.editor.paper = paper;
       },
@@ -330,7 +332,6 @@ export class Sheet {
       sidebar: this.sidebar,
       topbar: this.topbar,
       week: this.week,
-      rail: this.rail,
       layout: this.layout,
       scroll: this.scroll,
       shown: () => !this.shell.inert,

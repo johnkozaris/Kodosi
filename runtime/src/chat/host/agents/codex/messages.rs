@@ -7,6 +7,7 @@ use crate::chat::{
     facts::ChatMode,
     host::{
         MOST_TEXT,
+        agents::bodies::own_words,
         json::{list, said_in, text, words},
         mention::pictured,
         pictures,
@@ -16,6 +17,7 @@ use crate::chat::{
     items::{ChatBody, ChatGiven},
     steps::ToolState,
 };
+use crate::text::Text;
 
 /// The message that Codex has.
 pub(super) struct Handed {
@@ -26,9 +28,9 @@ pub(super) struct Handed {
 }
 
 /// Why Codex did not take a message.
-pub(super) fn refusal(error: &Value) -> String {
-    words(error, "message")
-        .unwrap_or_else(|| text!("The message did not go out. Send it again.").to_string())
+pub(super) fn refusal(error: &Value) -> Text {
+    let error = words(error, "message").map(|words| own_words(&words));
+    error.unwrap_or_else(|| text!("The message did not go out. Send it again."))
 }
 
 fn question_reply(said: &str) -> Option<String> {
@@ -172,7 +174,7 @@ impl Codex {
                 return false;
             }
             Err(error) => {
-                chat.queue.give_back(queued, error.to_string());
+                chat.queue.give_back(queued, error);
                 return false;
             }
         };
@@ -188,7 +190,7 @@ impl Codex {
                 || matches!(self.follows, Follows::Asked | Follows::RetryAfterReply);
             if !waits {
                 let reason = text!("Codex needs a model to start a plan.");
-                chat.queue.give_back(queued, reason.to_string());
+                chat.queue.give_back(queued, reason);
             }
             return waits;
         }

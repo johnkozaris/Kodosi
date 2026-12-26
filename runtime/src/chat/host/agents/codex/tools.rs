@@ -90,7 +90,7 @@ const SYSTEM: [&str; 8] = [
 
 /// The command as Codex shows it: without the shell that it puts around each. A shell from elsewhere
 /// stays, because a person decides about it too.
-pub(super) fn plain(command: &str) -> String {
+pub(crate) fn plain(command: &str) -> String {
     let words = shlex::split(command).unwrap_or_default();
     let [shell, flags @ .., script] = words.as_slice() else {
         return command.to_owned();

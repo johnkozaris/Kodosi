@@ -7,8 +7,6 @@ use crate::{
     provider::{ConversationListPage, ConversationRef, Provider},
 };
 
-const MOST_CURSOR_BYTES: usize = 128;
-
 /// The conversation that the last page ended with is not in the list any more.
 pub(super) fn changed() -> Error {
     Error::Text(text!(
@@ -22,39 +20,22 @@ pub(super) fn too_many() -> Error {
     ))
 }
 
+/// The first words of a text, as a title.
+pub(super) fn label(text: &str) -> Option<String> {
+    let title = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!title.is_empty()).then(|| title.chars().take(160).collect())
+}
+
+#[derive(Default)]
 pub(super) struct Page {
-    items: Vec<ConversationRef>,
-    bytes: usize,
-    budget: usize,
+    pub(super) items: Vec<ConversationRef>,
 }
 
 impl Page {
-    pub(super) const fn new(budget: usize) -> Self {
-        Self {
-            items: Vec::new(),
-            bytes: 0,
-            budget,
-        }
-    }
-
-    pub(super) const fn len(&self) -> usize {
-        self.items.len()
-    }
-
-    pub(super) fn add(&mut self, mut item: ConversationRef) -> Result<bool> {
+    pub(super) fn add(&mut self, mut item: ConversationRef) {
         let names = |title: &String| check::name(title.trim(), "title").is_ok();
         item.title_names = item.title.as_ref().is_some_and(names);
-        let size = serde_json::to_vec(&item)?.len();
-        if self.bytes.saturating_add(size) > self.budget {
-            return if self.items.is_empty() {
-                invalid("Conversation metadata exceeds maxBytes")
-            } else {
-                Ok(false)
-            };
-        }
-        self.bytes += size;
         self.items.push(item);
-        Ok(true)
     }
 
     pub(super) fn more(self, provider: Provider) -> ConversationListPage {
@@ -68,7 +49,7 @@ impl Page {
     pub(super) fn end(self, provider: Provider, last: Option<&str>) -> ConversationListPage {
         ConversationListPage {
             items: self.items,
-            next_cursor: last.map(|id| format!("{}:{id}", provider.executable())),
+            next_cursor: last.map(|id| format!("{}:{id}", provider.agent().program())),
         }
     }
 }
@@ -77,10 +58,7 @@ pub(super) fn after(cursor: Option<&str>, provider: Provider) -> Result<Option<&
     let Some(cursor) = cursor else {
         return Ok(None);
     };
-    if cursor.len() > MOST_CURSOR_BYTES {
-        return invalid("Conversation cursor exceeds its limit");
-    }
-    let id = cursor.strip_prefix(provider.executable());
+    let id = cursor.strip_prefix(provider.agent().program());
     let Some(id) = id.and_then(|rest| rest.strip_prefix(':')) else {
         return invalid("Cursor belongs to a different provider");
     };

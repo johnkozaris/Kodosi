@@ -7,9 +7,9 @@ use super::{Claude, NO_CONTENT};
 use crate::{
     chat::{
         host::{
-            MOST_TARGET, MOST_TEXT,
-            agents::bodies::{answer, failed_note},
-            cut::{joined, start_of},
+            MOST_TEXT,
+            agents::bodies::{answer, failed_note, own_words},
+            cut::joined,
             json::{parts, text},
             mention::{person, pictured, with_attached_pictures},
             pictures,
@@ -200,7 +200,8 @@ impl Claude {
         } else if let Some(error) =
             between(row, "<local-command-stderr>", "</local-command-stderr>")
         {
-            chat.push(at, failed_note(without_escapes(error).trim(), ""));
+            let error = without_escapes(error);
+            chat.push(at, failed_note(own_words(error.trim()), ""));
         }
     }
 
@@ -286,12 +287,11 @@ impl Claude {
         } else if receipt.is_command() && drop.is_empty() {
             self.ran_command(chat, handed, at);
             if !error.is_empty() {
-                chat.push(at, failed_note(error, ""));
+                chat.push(at, failed_note(own_words(error), ""));
             }
         } else {
             let reason = if drop.is_empty() { error } else { drop };
-            let reason = start_of(reason, MOST_TARGET).to_owned();
-            chat.queue.give_back(&handed.queued, reason);
+            chat.queue.give_back(&handed.queued, own_words(reason));
         }
     }
 

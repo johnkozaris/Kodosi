@@ -56,6 +56,7 @@ export class FormatBar {
 
   /** What the line at the caret is. */
   mark(kind: LineKind | undefined): void {
+    if (this.root.hidden) return;
     const active = kind === "done" ? "open" : kind;
     for (const [action, key] of this.keys)
       key.setAttribute("aria-pressed", String(action === active));

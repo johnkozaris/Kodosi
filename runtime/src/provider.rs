@@ -7,13 +7,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::{agents::Agent, text::Text};
 #[cfg(feature = "host")]
-pub use host::*;
+pub(crate) use host::*;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, specta::Type)]
 #[cfg_attr(feature = "host", derive(clap::ValueEnum))]
 #[serde(rename_all = "lowercase")]
 pub enum Provider {
     Claude,
+    Codex,
     Copilot,
 }
 
@@ -21,12 +22,9 @@ impl Provider {
     pub const fn agent(self) -> Agent {
         match self {
             Self::Claude => Agent::Claude,
+            Self::Codex => Agent::Codex,
             Self::Copilot => Agent::Copilot,
         }
-    }
-
-    pub const fn executable(self) -> &'static str {
-        self.agent().program()
     }
 }
 
@@ -70,8 +68,9 @@ pub struct ConversationEntry {
 #[serde(rename_all = "camelCase")]
 pub struct ConversationPage {
     pub entries: Vec<ConversationEntry>,
-    pub next_before_byte: Option<u64>,
-    pub source_file_bytes: u64,
+    /// Where the page before this one ends, in a word of the provider.
+    pub next_before: Option<String>,
+    pub source_file_bytes: Option<u64>,
     pub degraded_reason: Option<Text>,
 }
 

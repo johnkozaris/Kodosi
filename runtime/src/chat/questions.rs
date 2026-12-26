@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::{facts::ChatMode, steps::ChatTool};
+use crate::text::Text;
 
 #[cfg(feature = "host")]
 use super::host::MOST_TARGET;
@@ -55,7 +56,7 @@ pub struct ChatQuestion {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatOption {
-    pub label: String,
+    pub label: Text,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub description: String,
 }
@@ -101,9 +102,24 @@ pub enum ChatAnswer {
         text: Option<String>,
     },
     Answers {
-        answers: Vec<Vec<String>>,
+        answers: Vec<Vec<ChatPick>>,
     },
     Plan {
         choice: PlanChoice,
     },
+}
+
+/// What a person gives to a question: one of its options by its place, or words of their own.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
+#[serde(untagged)]
+pub enum ChatPick {
+    Option(u32),
+    Words(String),
+}
+
+#[cfg(feature = "host")]
+impl ChatPick {
+    pub(crate) fn is_blank(&self) -> bool {
+        matches!(self, Self::Words(words) if words.trim().is_empty())
+    }
 }
