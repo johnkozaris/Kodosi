@@ -24,6 +24,8 @@ Item {
     /// The version to read here. A document reads itself.
     readonly property string wanted: file && file.missing !== true && documentView.length === 0 ? String(file.revision) : ""
     property bool loaded: false
+    /// What it shows had to come first.
+    property bool came: false
     /// Qt cannot read its picture.
     property bool unreadable: false
     property int round: 0
@@ -59,8 +61,10 @@ Item {
 
     Connections {
         function onLoaded(sessionId: string, key: string) {
-            if (sessionId === root.sessionId && key === root.key)
-                root.show();
+            if (sessionId !== root.sessionId || key !== root.key)
+                return;
+            root.came = true;
+            root.show();
         }
         function onFailed(sessionId: string, key: string, message: string) {
             if (sessionId !== root.sessionId || key !== root.key)
@@ -157,6 +161,8 @@ Item {
 
         Item {
             Image {
+                id: picture
+
                 /// Empty while the next version loads. The picture on screen stays until then.
                 readonly property string address: root.round > 0 ? Models.CanvasFiles.pictureAddress(root.sessionId, root.key) : ""
 
@@ -167,10 +173,18 @@ Item {
                 height: Math.min(implicitHeight, parent.height)
                 sourceSize: Qt.size(Math.round(Screen.width * Screen.devicePixelRatio), Math.round(Screen.height * Screen.devicePixelRatio))
                 fillMode: Image.PreserveAspectFit
+                // The window goes on while Qt reads a picture that came. One that is here already takes the place of the last thing without a gap.
+                asynchronous: root.came
+                retainWhileLoading: true
                 cache: false
                 smooth: true
                 Accessible.role: Accessible.Graphic
                 Accessible.name: root.file ? root.file.name : ""
+            }
+            Spinner {
+                anchors.centerIn: parent
+                size: 18
+                visible: picture.status === Image.Loading && picture.implicitWidth === 0
             }
             Loader {
                 anchors.fill: parent
