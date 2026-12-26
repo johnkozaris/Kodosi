@@ -39,11 +39,13 @@ ColumnLayout {
             wraps: true
         }
     }
-    RowLayout {
+    KeyRow {
         id: actionRow
         Layout.alignment: Qt.AlignHCenter
+        Layout.fillWidth: false
+        Layout.maximumWidth: root.width
         Layout.topMargin: 4
-        spacing: 8
+        room: root.width
         visible: children.length > 0
     }
 }
