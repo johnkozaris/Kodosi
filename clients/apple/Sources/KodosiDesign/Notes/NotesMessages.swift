@@ -109,10 +109,8 @@ final class NotesMessages: NSObject, WKScriptMessageHandler, WKScriptMessageHand
             }
             return actions.openChat(request.session, request.text.map { NotesDraft(text: $0, picture: picture) })
         #if os(macOS)
-            case "pickFile":
-                return try await NotesFiles.pick(markdown: false)
-            case "importMarkdown":
-                return try await NotesFiles.pick(markdown: true)
+            case "pickFile", "importMarkdown":
+                return try await NotesFiles.pick(markdown: message.name == "importMarkdown", most: message.body as? Int ?? 0)
             case "readClipboardImage":
                 return try await NotesFiles.pasted()
             case "showFile":

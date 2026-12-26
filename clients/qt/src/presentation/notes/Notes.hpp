@@ -29,7 +29,8 @@ public:
 
     Q_INVOKABLE void send(qulonglong notebook, const QString& frame);
     Q_INVOKABLE void add(const QString& words);
-    void read(bool markdown, const QList<QUrl>& files);
+    /// A file with more than `most` bytes goes by its name only, unless it is a picture.
+    void read(bool markdown, int most, const QList<QUrl>& files);
     /// No notebook is open while the runtime is stopped.
     void reset() { turn(std::nullopt); }
 

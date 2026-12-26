@@ -19,6 +19,8 @@ using namespace Qt::StringLiterals;
 namespace kodosi {
 namespace {
 
+constexpr qint64 mostPictureBytes = 25 * 1024 * 1024;
+
 std::optional<QByteArray> bounded(const QString& path, const qint64 most)
 {
     QFile file(path);
@@ -28,7 +30,7 @@ std::optional<QByteArray> bounded(const QString& path, const qint64 most)
     return bytes.size() > most ? std::nullopt : std::optional(std::move(bytes));
 }
 
-QJsonArray attached(const QStringList& paths)
+QJsonArray attached(const QStringList& paths, const qint64 most)
 {
     qint64 budget = 30 * 1024 * 1024;
     const QMimeDatabase kinds;
@@ -38,8 +40,7 @@ QJsonArray attached(const QStringList& paths)
         const auto kind = kinds.mimeTypeForFile(info).name();
         QJsonObject file { { u"name"_s, info.fileName() }, { u"mime"_s, kind },
             { u"size"_s, info.size() }, { u"localPath"_s, path } };
-        const qint64 most = kind.startsWith("image/"_L1) ? 25 * 1024 * 1024 : 22 * 1024;
-        if (const auto bytes = bounded(path, std::min(budget, most))) {
+        if (const auto bytes = bounded(path, std::min(budget, kind.startsWith("image/"_L1) ? mostPictureBytes : most))) {
             budget -= bytes->size();
             file.insert(u"size"_s, bytes->size());
             file.insert(u"data"_s, QString::fromLatin1(bytes->toBase64()));
@@ -50,14 +51,12 @@ QJsonArray attached(const QStringList& paths)
 }
 
 /// The page says that it could not import one without a text.
-QJsonArray written(const QStringList& paths)
+QJsonArray written(const QStringList& paths, const qint64 most)
 {
-    qint64 budget = 2 * 1024 * 1024;
     QJsonArray notes;
     for (const auto& path : paths) {
         QJsonObject note { { u"name"_s, QFileInfo(path).fileName() } };
-        if (const auto bytes = bounded(path, std::min<qint64>(budget, 256 * 1024))) {
-            budget -= bytes->size();
+        if (const auto bytes = bounded(path, most)) {
             QStringDecoder utf8(QStringDecoder::Utf8);
             const QString text = utf8(*bytes);
             if (!utf8.hasError())
@@ -95,15 +94,15 @@ void Notes::add(const QString& words)
     send(*m_notebook, QString::fromUtf8(QJsonDocument(frame).toJson(QJsonDocument::Compact)));
 }
 
-void Notes::read(const bool markdown, const QList<QUrl>& files)
+void Notes::read(const bool markdown, const int most, const QList<QUrl>& files)
 {
     QStringList paths;
     for (const auto& file : files.first(std::min<qsizetype>(files.size(), 20))) {
         if (file.isLocalFile())
             paths.append(file.toLocalFile());
     }
-    QThreadPool::globalInstance()->start([owner = QPointer(this), markdown, paths] {
-        const auto read = QString::fromUtf8(QJsonDocument(markdown ? written(paths) : attached(paths)).toJson(QJsonDocument::Compact));
+    QThreadPool::globalInstance()->start([owner = QPointer(this), markdown, most, paths] {
+        const auto read = QString::fromUtf8(QJsonDocument(markdown ? written(paths, most) : attached(paths, most)).toJson(QJsonDocument::Compact));
         QMetaObject::invokeMethod(QCoreApplication::instance(), [owner, markdown, read] {
             if (owner)
                 emit owner->filesRead(markdown, read);

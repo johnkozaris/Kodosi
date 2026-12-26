@@ -4,7 +4,7 @@ import { base64ToBytes, bytesToBase64 } from "./attachments";
 import type { Book } from "./book";
 import { dayOf } from "./dates";
 import type { Editor } from "./editor";
-import { inkImage, MOST_PIXELS } from "./ink-image";
+import { inkImage } from "./ink-image";
 import { plainTextOf } from "./lines";
 import type { SharePayload } from "./share";
 
@@ -29,6 +29,7 @@ export interface Sink {
 
 const LOWERS_AFTER = 320;
 const COPIED_FOR = 1200;
+const MOST_PIXELS = 4 * 1024 * 1024;
 
 /** A name that every system takes for a file. */
 function fileName(title: string): string {

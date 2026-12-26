@@ -129,10 +129,10 @@ bool DesktopFileIntegration::requestDosiFiles(quint64 draftVersion)
         [this, draftVersion](const QList<QUrl>& files) { emit dosiFilesPicked(files, draftVersion); });
 }
 
-bool DesktopFileIntegration::requestNoteFiles(bool markdown)
+bool DesktopFileIntegration::requestNoteFiles(bool markdown, int most)
 {
     return pickFiles(markdown ? tr("Import Markdown") : QCoreApplication::translate("DosiComposer", "Attach files"), true,
-        [this, markdown](const QList<QUrl>& files) { emit noteFilesPicked(markdown, files); },
+        [this, markdown, most](const QList<QUrl>& files) { emit noteFilesPicked(markdown, most, files); },
         markdown ? QStringList { u"text/markdown"_s, u"text/plain"_s } : QStringList {}, m_notesWindow);
 }
 

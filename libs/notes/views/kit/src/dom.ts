@@ -138,8 +138,13 @@ export function atCaret(key: HTMLButtonElement, run: () => void): HTMLButtonElem
 }
 
 /** A menu that draws itself each time it opens. */
-export function popover(id: string, name: string, draw: () => void, className = ""): HTMLElement {
-  const root = make("div", `popover ${className}`.trim());
+export function popover(
+  id: string,
+  name: string,
+  draw: () => void,
+  className: string,
+): HTMLElement {
+  const root = make("div", `popover ${className}`);
   root.id = id;
   root.popover = "auto";
   root.setAttribute("role", "dialog");

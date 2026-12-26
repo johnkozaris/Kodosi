@@ -25,11 +25,16 @@ interface ImportedMarkdown {
   readonly text?: string | null | undefined;
 }
 
-/** What the app gives. A browser asks the person itself. */
+/**
+ * What the app gives. A browser asks the person itself. A picked file with more than `most` bytes
+ * comes by its name only, unless it is a picture.
+ */
 export interface Source {
-  readonly pickFile?: (() => Promise<readonly PickedFile[] | undefined>) | undefined;
+  readonly pickFile?: ((most: number) => Promise<readonly PickedFile[] | undefined>) | undefined;
   readonly readClipboardImage?: (() => Promise<PickedFile | null | undefined>) | undefined;
-  readonly importMarkdown?: (() => Promise<readonly ImportedMarkdown[] | undefined>) | undefined;
+  readonly importMarkdown?:
+    | ((most: number) => Promise<readonly ImportedMarkdown[] | undefined>)
+    | undefined;
 }
 
 interface Hooks {
@@ -43,7 +48,6 @@ interface Hooks {
 const MOST_FILES = 20;
 const MB = 1024 * 1024;
 const MOST_NOTE_BYTES = MB / 4;
-const MOST_NOTES_BYTES = 2 * MB;
 const MOST_PICTURE_BYTES = 25 * MB;
 const MOST_READ_BYTES = 30 * MB;
 
@@ -111,7 +115,7 @@ export class Incoming {
 
   private async fromApp(pick: NonNullable<Source["pickFile"]>): Promise<void> {
     const leaf = this.asked;
-    for (const item of (await pick())?.slice(0, MOST_FILES) ?? []) {
+    for (const item of (await pick(MOST_FILE_BYTES))?.slice(0, MOST_FILES) ?? []) {
       if (isSketch(item.name) && item.data && this.editor.leaf === leaf)
         this.putSketch(item.name, base64ToBytes(item.data));
       else await this.put(leaf, await prepareAttachment(item));
@@ -121,10 +125,8 @@ export class Incoming {
   private async read(files: readonly File[], leaf: string, surface?: string): Promise<void> {
     const most = ({ name, type }: File) =>
       type.startsWith("image/") || isSketch(name) ? MOST_PICTURE_BYTES : MOST_FILE_BYTES;
-    const small = this.small(files, MOST_READ_BYTES, most, (name) =>
-      say("Could not attach {name}", { name }),
-    );
-    for (const file of small) {
+    const refusal = (name: string) => say("Could not attach {name}", { name });
+    for (const file of this.small(files, most, refusal)) {
       if (!isSketch(file.name)) await this.put(leaf, await prepareAttachment(file), surface);
       else {
         const source = new Uint8Array(await file.arrayBuffer());
@@ -136,10 +138,10 @@ export class Incoming {
   /** The files that can be read, alone and together. The person hears about the others. */
   private small(
     files: readonly File[],
-    room: number,
     most: (file: File) => number,
     refusal: (name: string) => string,
   ): File[] {
+    let room = MOST_READ_BYTES;
     return files.slice(0, MOST_FILES).filter((file) => {
       const fits = file.size <= Math.min(most(file), room);
       if (fits) room -= file.size;
@@ -262,12 +264,12 @@ export class Incoming {
   }
 
   private async notesFromApp(ask: NonNullable<Source["importMarkdown"]>): Promise<void> {
-    await this.import((await ask()) ?? []);
+    await this.import((await ask(MOST_NOTE_BYTES)) ?? []);
   }
 
   private async readNotes(files: readonly File[]): Promise<void> {
     const refusal = (name: string) => say("Could not import {name}", { name });
-    const small = this.small(files, MOST_NOTES_BYTES, () => MOST_NOTE_BYTES, refusal);
+    const small = this.small(files, () => MOST_NOTE_BYTES, refusal);
     const read = async (file: File) => ({
       name: file.name,
       text: await file.text().catch(() => undefined),

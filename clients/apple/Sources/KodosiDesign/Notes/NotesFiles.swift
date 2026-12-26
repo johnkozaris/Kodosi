@@ -22,8 +22,9 @@
         private static let mostPictureBytes = 25 * 1024 * 1024
         private static let none = "null"
 
+        /// A file with more than `most` bytes goes by its name only, unless it is a picture.
         @MainActor
-        static func pick(markdown: Bool) async throws -> String {
+        static func pick(markdown: Bool, most: Int) async throws -> String {
             let panel = NSOpenPanel()
             panel.allowsMultipleSelection = true
             panel.canChooseDirectories = false
@@ -32,7 +33,7 @@
             }
             guard await panel.begin() == .OK else { return "[]" }
             let urls = Array(panel.urls.prefix(mostFiles))
-            return try await markdown ? documents(urls) : files(urls)
+            return try await markdown ? documents(urls, most: most) : files(urls, most: most)
         }
 
         /// The picture in the clipboard, or a file with one.
@@ -53,26 +54,21 @@
         }
 
         @concurrent
-        private static func documents(_ urls: [URL]) async throws -> String {
-            var budget = 2 * 1024 * 1024
-            let documents = urls.map { url in
-                let data = read(url, most: min(budget, 256 * 1024))
-                budget -= data?.count ?? 0
-                return Document(name: url.lastPathComponent, text: data.flatMap { String(data: $0, encoding: .utf8) })
-            }
-            return try encoded(documents)
+        private static func documents(_ urls: [URL], most: Int) async throws -> String {
+            try encoded(urls.map { url in
+                Document(name: url.lastPathComponent, text: read(url, most: most).flatMap { String(data: $0, encoding: .utf8) })
+            })
         }
 
-        /// A file that is too large goes without its bytes. The page names it then.
         @concurrent
-        private static func files(_ urls: [URL]) async throws -> String {
+        private static func files(_ urls: [URL], most: Int) async throws -> String {
             var budget = 30 * 1024 * 1024
             let files = urls.map { url in
                 let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentTypeKey])
                 let type = values?.contentType ?? UTType(filenameExtension: url.pathExtension)
                 let mime = type?.preferredMIMEType ?? "application/octet-stream"
                 let isImage = type?.conforms(to: .image) == true || mime.hasPrefix("image/")
-                let data = read(url, most: min(budget, isImage ? mostPictureBytes : 22 * 1024))
+                let data = read(url, most: min(budget, isImage ? mostPictureBytes : most))
                 budget -= data?.count ?? 0
                 return File(
                     name: url.lastPathComponent, mime: mime, size: data?.count ?? values?.fileSize ?? 0,

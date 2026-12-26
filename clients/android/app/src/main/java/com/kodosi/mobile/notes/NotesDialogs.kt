@@ -15,8 +15,8 @@ import kotlinx.coroutines.launch
 
 /** What the system asks a person for the notes: which files come in, and where one goes. */
 internal class NotesDialogs(
-    val attachFiles: (ViewReply) -> Unit,
-    val importNotes: (ViewReply) -> Unit,
+    val attachFiles: (mostBytes: Int, ViewReply) -> Unit,
+    val importNotes: (mostBytes: Int, ViewReply) -> Unit,
     val saveFile: (name: String, bytes: ByteArray) -> Unit
 )
 
@@ -41,8 +41,8 @@ internal fun rememberNotesDialogs(model: AppModel): NotesDialogs {
         model.notify(model.words.didNotWork)
     }
     return NotesDialogs(
-        attachFiles = { pick(it, files::attachments) },
-        importNotes = { pick(it, files::notes) },
+        attachFiles = { most, reply -> pick(reply) { files.attachments(it, most) } },
+        importNotes = { most, reply -> pick(reply) { files.notes(it, most) } },
         saveFile = { name, bytes ->
             if (!outgoing.launch(bytes) { create.launch(name) }) model.notify(model.words.didNotWork)
         }

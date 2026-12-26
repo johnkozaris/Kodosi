@@ -3,14 +3,13 @@ import { make } from "./dom";
 import { preview } from "./ink";
 import { boundsOf } from "./shapes";
 
-export const MOST_PIXELS = 4 * 1024 * 1024;
 const MAX_SIDE = 8192;
 const PADDING = 24;
 
 export async function inkImage(
   strokes: readonly Stroke[],
   paper: HTMLElement,
-  pixels = MOST_PIXELS,
+  pixels: number,
 ): Promise<Blob | null> {
   const bounds = boundsOf(strokes);
   if (!bounds) return null;

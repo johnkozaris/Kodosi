@@ -24,8 +24,8 @@ EditorWebView {
               ready: () => page.ready(), copy: (text) => page.copy(text),
               openChat: (session, draft) => new Promise((resolve) => page.openChat(session ?? "", draft?.text ?? "", draft?.ink ?? "", resolve)),
               newSession: () => page.newSession(),
-              pickFile: () => new Promise((resolve) => { picked = resolve; page.pick(false); }),
-              importMarkdown: () => new Promise((resolve) => { imported = resolve; page.pick(true); }),
+              pickFile: (most) => new Promise((resolve) => { picked = resolve; page.pick(false, most); }),
+              importMarkdown: (most) => new Promise((resolve) => { imported = resolve; page.pick(true, most); }),
               saveFile: (file) => page.save(file.name, file.data),
               showFile: (path) => new Promise((resolve) => page.show(path, resolve)),
               openUrl: (url) => page.open(url),
@@ -123,8 +123,8 @@ EditorWebView {
             if (!Models.Windows.modalOpen)
                 Ask.launcher("");
         }
-        function pick(markdown: bool): void {
-            if (Models.DesktopFiles.requestNoteFiles(markdown))
+        function pick(markdown: bool, most: int): void {
+            if (Models.DesktopFiles.requestNoteFiles(markdown, most))
                 return;
             if (markdown)
                 bridge.imported("[]");

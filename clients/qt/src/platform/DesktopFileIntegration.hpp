@@ -31,7 +31,7 @@ public:
     Q_INVOKABLE bool requestFiles(const QString& sessionId);
     Q_INVOKABLE bool requestDosiFiles(quint64 draftVersion);
     Q_INVOKABLE bool requestPageFiles(const QString& sessionId, const QString& chooser, bool several);
-    Q_INVOKABLE bool requestNoteFiles(bool markdown);
+    Q_INVOKABLE bool requestNoteFiles(bool markdown, int most);
     void saveCopy(const QString& name, const QByteArray& content);
     Q_INVOKABLE void saveEncodedCopy(const QString& name, const QString& base64);
 
@@ -49,7 +49,7 @@ signals:
     void filesPicked(const QString& sessionId, const QList<QUrl>& files);
     void dosiFilesPicked(const QList<QUrl>& files, quint64 draftVersion);
     void pageFilesPicked(const QString& sessionId, const QString& chooser, const QList<QUrl>& files);
-    void noteFilesPicked(bool markdown, const QList<QUrl>& files);
+    void noteFilesPicked(bool markdown, int most, const QList<QUrl>& files);
 
 private:
     using Picked = std::function<void(const QList<QUrl>& files)>;

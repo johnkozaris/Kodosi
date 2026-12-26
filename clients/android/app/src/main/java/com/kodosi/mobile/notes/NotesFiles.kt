@@ -20,12 +20,12 @@ import kotlinx.serialization.json.JsonObject
 internal class NotesFiles(private val context: Context) {
     private val resolver = context.contentResolver
 
-    /** Files for a page. One that is too large comes without its content, and the page says so. */
-    suspend fun attachments(uris: List<Uri>): String = read(uris, ::attachment)
+    /** Files for a page. One with more bytes than that comes by its name only, unless it is a picture. */
+    suspend fun attachments(uris: List<Uri>, most: Int): String = read(uris) { attachment(it, most) }
 
-    /** Files that each become a note. One that cannot be read comes without its text, and the page says so. */
-    suspend fun notes(uris: List<Uri>): String = read(uris) { uri ->
-        fields("name" to name(uri), "text" to content(uri, MOST_NOTE_BYTES)?.decodeToString())
+    /** Files that each become a note. One with more bytes than that comes by its name only. */
+    suspend fun notes(uris: List<Uri>, most: Int): String = read(uris) { uri ->
+        fields("name" to name(uri), "text" to content(uri, most)?.decodeToString())
     }
 
     /** The first picture on the clipboard, if there is one. */
@@ -33,7 +33,7 @@ internal class NotesFiles(private val context: Context) {
         val picture = runCatching {
             val clip = checkNotNull(context.getSystemService(ClipboardManager::class.java).primaryClip)
             val uris = (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri }
-            attachment(uris.first { resolver.getType(it)?.startsWith(PICTURE) == true })
+            attachment(uris.first { resolver.getType(it)?.startsWith(PICTURE) == true }, 0)
         }
         (picture.getOrNull() ?: JsonNull).toString()
     }
@@ -42,10 +42,10 @@ internal class NotesFiles(private val context: Context) {
         JsonArray(uris.take(MOST_FILES).mapNotNull { runCatching { one(it) }.getOrNull() }).toString()
     }
 
-    private fun attachment(uri: Uri): JsonObject {
+    private fun attachment(uri: Uri, most: Int): JsonObject {
         val type = resolver.getType(uri) ?: "application/octet-stream"
         val picture = type.startsWith(PICTURE)
-        val whole = content(uri, if (picture) MOST_PICTURE_BYTES else MOST_FILE_BYTES)
+        val whole = content(uri, if (picture) MOST_PICTURE_BYTES else most)
         val smaller = if (whole == null && picture) smaller(uri) else null
         val bytes = whole ?: smaller
         return fields(
@@ -73,8 +73,6 @@ internal class NotesFiles(private val context: Context) {
         const val PICTURE = "image/"
         const val PICTURE_SIDE = 1080
         const val MOST_FILES = 20
-        const val MOST_NOTE_BYTES = 256 * 1024
-        const val MOST_FILE_BYTES = 22 * 1024
         const val MOST_PICTURE_BYTES = 512 * 1024
     }
 }

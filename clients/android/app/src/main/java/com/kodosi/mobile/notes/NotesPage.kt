@@ -10,6 +10,7 @@ import androidx.compose.runtime.setValue
 import com.kodosi.mobile.reachOnyx
 import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.flag
+import com.kodosi.mobile.runtime.number
 import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.ui.ViewHost
 import com.kodosi.mobile.ui.ViewReply
@@ -80,9 +81,9 @@ internal class NotesPage(
         """newSession: () => tell("newSession")""".takeIf { actions?.newSession != null },
         """share: ({text}) => tell("share", text)""",
         """openUrl: url => tell("openUrl", url)""",
-        """pickFile: () => ask("pickFile")""",
+        """pickFile: most => ask("pickFile", most)""",
         """readClipboardImage: () => ask("readClipboardImage")""",
-        """importMarkdown: () => ask("importMarkdown")""",
+        """importMarkdown: most => ask("importMarkdown", most)""",
         """saveFile: file => tell("saveFile", file)""",
         """ink: { penFirst: $onyx, update: state => tell("ink", state) }""".takeIf { stylus }
     ).joinToString()
@@ -123,6 +124,7 @@ internal class NotesPage(
 
     override fun request(message: JsonObject, reply: ViewReply) {
         val actions = actions ?: return reply.send("null")
+        val most = message.number("data")?.toInt() ?: 0
         when (message.string("type")) {
             "openChat" -> {
                 val asked = message["data"] as? JsonObject ?: return reply.send("null")
@@ -130,9 +132,9 @@ internal class NotesPage(
                 actions.openChat?.invoke(asked.string("session"), draft, reply) ?: reply.send("null")
             }
 
-            "pickFile" -> actions.dialogs.attachFiles(reply)
+            "pickFile" -> actions.dialogs.attachFiles(most, reply)
 
-            "importMarkdown" -> actions.dialogs.importNotes(reply)
+            "importMarkdown" -> actions.dialogs.importNotes(most, reply)
 
             "readClipboardImage" -> scope.launch { reply.send(NotesFiles(context).clipboardPicture()) }
 
