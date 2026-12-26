@@ -15,7 +15,7 @@ use super::{
     status::Work,
     store::{Book, Marks, Store},
 };
-use crate::{Error, Result};
+use crate::{Error, Result, text::Text};
 
 mod asks;
 #[cfg(feature = "host")]
@@ -90,6 +90,10 @@ struct Seen {
     sequence: u64,
     mine: bool,
     restoring: bool,
+}
+
+pub(crate) fn off() -> Text {
+    text!("Dosi is off. Turn it on in Settings.")
 }
 
 pub(crate) struct Chat {

@@ -111,7 +111,7 @@ impl Runtime {
 
     pub(in crate::runtime) fn dosi_files_here(&self) -> Result<Option<(Uuid, Keep)>> {
         if !self.dosi.is_on() {
-            return Err(Error::Refused(dosi::off_here()));
+            return Err(Error::Refused(dosi::off()));
         }
         let canvas = self.here.dosi_canvas.id().ok_or(Error::NotFound)?;
         let folder = self.dosi.input_folder();

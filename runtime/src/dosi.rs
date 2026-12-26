@@ -21,12 +21,12 @@ mod words;
 
 #[cfg(feature = "phone")]
 pub(crate) use chat::Account;
-pub(crate) use chat::{Chat, Output};
+pub(crate) use chat::{Chat, Output, off};
 #[cfg(feature = "host")]
 pub(crate) use conversation::SEARCH_LIMIT;
 #[cfg(feature = "host")]
 pub(crate) use engine::{
-    Engine, Installed, SKILL, WorkspaceEdit, WorkspaceResult, WorkspaceWrite, off_here,
+    Engine, Installed, SKILL, WorkspaceEdit, WorkspaceResult, WorkspaceWrite,
 };
 pub(crate) use files::check_memory;
 pub use files::{

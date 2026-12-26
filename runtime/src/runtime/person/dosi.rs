@@ -279,7 +279,7 @@ impl Runtime {
         brought: Option<Brought>,
     ) -> Result<String> {
         if !self.dosi.is_on() {
-            return Err(Error::Stale);
+            return Err(Error::Refused(crate::dosi::off()));
         }
         let device = message.device.as_deref();
         if let Some(brought) = &brought {

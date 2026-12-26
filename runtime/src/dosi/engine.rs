@@ -14,7 +14,7 @@ use uuid::Uuid;
 use super::{
     DosiAgent, DosiAttachment, DosiBody, DosiComputer, DosiFile, DosiFound, DosiItem, DosiLive,
     DosiLiveItem, DosiQueued, DosiSnapshot, DosiState, DosiStatus, DosiVoice, PerFile, attachments,
-    chat::{Account, Chat, Heard},
+    chat::{Account, Chat, Heard, off},
     status::Work,
 };
 use crate::{
@@ -64,10 +64,6 @@ const MAX_CONVERSATIONS: usize = 8;
 pub(crate) struct Typing {
     pub session: String,
     pub text: String,
-}
-
-pub(crate) fn off_here() -> Text {
-    text!("Dosi is off on this computer. Turn it on in Settings.")
 }
 
 pub(crate) struct Engine {
@@ -383,7 +379,7 @@ impl Engine {
         {
             return self.chat.send(text, attachments, context, computer, voice);
         }
-        self.agent_here(off_here())?;
+        self.agent_here(off())?;
         if self.queue.len() >= MAX_QUEUED {
             return Err(Error::Busy);
         }
@@ -574,7 +570,7 @@ impl Engine {
         self.chat.turn_on(on)?;
         if !on {
             self.transcript = None;
-            self.fail_queued(&off_here());
+            self.fail_queued(&off());
             self.notes.clear();
             self.wake = false;
             if self.turn.is_some() {
@@ -617,7 +613,7 @@ impl Engine {
     }
 
     pub(crate) fn meeting_folder(&mut self) -> Result<PathBuf> {
-        self.agent_here(off_here())?;
+        self.agent_here(off())?;
         self.folder().map_err(Error::Io)
     }
 

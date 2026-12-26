@@ -62,7 +62,7 @@
 "Dosi couldn't save this message.": "Dosi はこのメッセージを保存できませんでした。",
 "Dosi couldn't update your other devices.": "Dosi は他のデバイスに変更を反映できませんでした。",
 "Dosi has no conversation.": "Dosi には会話がありません。",
-"Dosi is off on this computer. Turn it on in Settings.": "このコンピュータでは Dosi がオフです。設定でオンにしてください。",
+"Dosi is off. Turn it on in Settings.": "Dosi はオフです。設定でオンにしてください。",
 "Dosi is off on {computer}. Turn it on in Settings there.": "{computer} では Dosi がオフです。そのコンピュータの設定でオンにしてください。",
 "Dosi is out of storage space.": "Dosi のストレージに空き容量がありません。",
 "Dosi lost contact with the agent. Check what ran before sending again.": "Dosi とエージェントの接続が切れました。再送する前に、何が実行されたか確認してください。",
