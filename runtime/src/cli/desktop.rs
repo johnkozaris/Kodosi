@@ -253,19 +253,14 @@ pub(super) fn outside(json: bool) -> Result<u8> {
 }
 
 pub(super) async fn run(action: Action, cli: &mut Cli) -> Result<u8> {
-    let context = &cli.context;
-    let Ok((id, _)) = canvas::canvas_here(context) else {
+    let Ok(here) = canvas::here(&cli.context) else {
         return outside(cli.json);
     };
-    let entry = context.session(id).ok().or_else(|| {
-        let mut canvases = rows(context.latest("dosi.canvases"), "canvases");
-        canvases.find(|canvas| canvas["id"] == id.to_string())
+    let target = json!({
+        "type": "canvas.desktop",
+        "sessionId": here["id"],
+        "expectedRuntimeIncarnationId": here["incarnationId"],
     });
-    let Some(incarnation) = entry.and_then(|entry| entry["incarnationId"].as_str()) else {
-        return outside(cli.json);
-    };
-    let target =
-        json!({"type":"canvas.desktop","sessionId":id,"expectedRuntimeIncarnationId":incarnation});
     let out = match &action {
         Action::Inspect { out, .. } => out.clone(),
         _ => None,
