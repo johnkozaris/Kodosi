@@ -2,11 +2,14 @@
 
 #include <QCoreApplication>
 #include <QJsonObject>
+#include <QTimer>
 #include <QVersionNumber>
 
+#include <chrono>
 #include <utility>
 
 using namespace Qt::StringLiterals;
+using namespace std::chrono_literals;
 
 namespace kodosi {
 
@@ -83,6 +86,27 @@ void ApplicationLifecycleModel::stop()
         m_runtime.quit(restartRequested() && m_updateInstalled);
 }
 
+void ApplicationLifecycleModel::finishWriting(std::function<void()> then)
+{
+    auto* patience = new QTimer(this);
+    patience->setSingleShot(true);
+    connect(patience, &QTimer::timeout, this, [patience, then = std::move(then)] {
+        patience->deleteLater();
+        then();
+    });
+    connect(this, &ApplicationLifecycleModel::writingChanged, patience, [this, patience] {
+        if (m_writing == 0)
+            patience->start(0s);
+    });
+    emit finishing();
+    patience->start(m_writing == 0 ? 0s : 2s);
+}
+
+void ApplicationLifecycleModel::quit()
+{
+    finishWriting([] { QCoreApplication::quit(); });
+}
+
 void ApplicationLifecycleModel::restartHost()
 {
     if (m_state != State::Failed || !m_outdatedHost || m_outdatedHost->foreground || m_stopping)
@@ -143,8 +167,7 @@ void ApplicationLifecycleModel::requestRestart(bool quiet)
         return setUpdateInstalled(false);
     if (!quiet) {
         m_restart = Restart::Manual;
-        QCoreApplication::quit();
-        return;
+        return quit();
     }
     m_restart = Restart::Checking;
     m_runtime.stopHostAsync(StopPolicy::QuietUpdate, [this](HostStop result) {

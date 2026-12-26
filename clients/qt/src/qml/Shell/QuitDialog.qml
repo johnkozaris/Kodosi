@@ -22,7 +22,7 @@ Question {
         if (restart)
             Models.ApplicationLifecycle.restart();
         else
-            Qt.quit();
+            Models.ApplicationLifecycle.quit();
     }
 
     destructive: true
