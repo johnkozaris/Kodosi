@@ -83,7 +83,7 @@ public sealed partial class ProjectService
         var project = await RequireMemberForUpdateAsync(id, device.UserId, ct);
         await AppendKeysAsync(project, keys, ct);
         await transaction.CommitAsync(ct);
-        connections.Notify(await MemberIdsAsync(id, ct), "projectContent", id);
+        connections.Notify(await MemberIdsAsync(id, CancellationToken.None), "projectContent", id);
     }
 
     private static PreparedKeys? PrepareKeys(ApprovedDevice device, ProjectKeyWrite? request)

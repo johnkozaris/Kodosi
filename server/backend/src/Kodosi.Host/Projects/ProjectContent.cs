@@ -82,7 +82,12 @@ public sealed partial class ProjectService
         if (project.Speech && (kind != "task" || itemId != id || body.Length > MaximumSpeechBytes))
             throw ApiException.Invalid("Invalid speech settings.");
         var existing = await db.ProjectItems.SingleOrDefaultAsync(x => x.ProjectId == id && x.Id == itemId, ct);
-        if (existing is not null && existing.Body.AsSpan().SequenceEqual(body) && existing.Signature.AsSpan().SequenceEqual(signature)) return ItemDto(existing);
+        if (existing is not null && existing.Body.AsSpan().SequenceEqual(body) && existing.Signature.AsSpan().SequenceEqual(signature))
+        {
+            // Who sends it again did not hear that it is here, so the others may not have heard of it either.
+            connections.Notify(await MemberIdsAsync(id, ct), "projectContent", id, existing.Sequence);
+            return ItemDto(existing);
+        }
         await RequireCurrentAsync(project, existing, content, request.ExpectedVersion, ct);
         project.ContentBytes = await MakeRoomAsync(project, existing, content, (long)body.Length + signature.Length, ct);
         project.ContentSequence = checked(project.ContentSequence + 1);
@@ -92,7 +97,7 @@ public sealed partial class ProjectService
         item.UserId = userId; item.DeviceId = device.Id;
         if (existing is null) db.ProjectItems.Add(item);
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
-        connections.Notify(await MemberIdsAsync(id, ct), "projectContent", id, item.Sequence);
+        connections.Notify(await MemberIdsAsync(id, CancellationToken.None), "projectContent", id, item.Sequence);
         return ItemDto(item);
     }
 

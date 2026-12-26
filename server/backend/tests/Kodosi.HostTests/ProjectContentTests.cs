@@ -4,6 +4,7 @@ using Kodosi.Data;
 using Kodosi.Projects;
 using Kodosi.Plans;
 using Kodosi.Security;
+using Kodosi.TerminalConnections;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Xunit;
@@ -82,6 +83,24 @@ public sealed class ProjectContentTests(PostgresFixture postgres)
         Assert.False(page.GetProperty("hasMore").GetBoolean());
         var badSignature = first with { Signature=Convert.ToBase64String(new byte[IdentityWireFormat.MlDsa65SignatureLength]) };
         await Assert.ThrowsAsync<ApiException>(() => store.Projects.PutContentAsync(project,task,alice.Approved,badSignature,ct));
+    }
+
+    [Fact]
+    public async Task AMessageThatItsSenderSendsAgainIsToldAgain()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var store = await TestStore.CreateAsync(postgres);
+        var (project, alice, bob) = await TwoPersonProjectAsync(store, ct);
+        var socket = new CapturingSocket();
+        await using var events = new DeviceConnection(socket, bob.User.Id, bob.Device.Id, store.Connections.Relays, TimeProvider.System);
+        store.Connections.Register(events);
+        var message = Guid.CreateVersion7();
+        var written = Item(project, message, "message", 0, alice);
+        for (var time = 0; time < 2; time++)
+        {
+            await store.Projects.PutContentAsync(project, message, alice.Approved, written, ct);
+            Assert.Equal(project, (await socket.ChangedAsync("projectContent")).GetProperty("projectId").GetGuid());
+        }
     }
 
     [Fact]
