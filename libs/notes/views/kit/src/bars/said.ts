@@ -8,16 +8,18 @@ const SAID_FOR = 2200;
 const ACTS_FOR = 7000;
 const LATE_AFTER = 2500;
 
-interface Hooks {
-  /** The page that shows. */
-  leaf(): string;
-  copy(): void;
-  changed(): void;
-}
-
 interface Act {
   readonly label: string;
   run(): void;
+}
+
+interface Hooks {
+  /** The page that shows. */
+  leaf(): string;
+  /** Who answered on a page that nobody has looked at yet, and the key that shows it. */
+  news(): { readonly words: string; readonly show: Act } | undefined;
+  copy(): void;
+  changed(): void;
 }
 
 function held(reach: Reach | undefined): string {
@@ -35,7 +37,7 @@ function held(reach: Reach | undefined): string {
   }
 }
 
-/** The line under the page: what just happened, or else what keeps the notes from being saved and synced. */
+/** The line under the page: what just happened, or else what waits there and what keeps the notes from being saved. */
 export class Said {
   readonly root = make("p", "said");
   private silence: ReturnType<typeof setTimeout> | undefined;
@@ -108,6 +110,11 @@ export class Said {
           { label: say("Discard edits"), run: () => drafts.discard(leaf) },
         ],
       );
+      return;
+    }
+    const news = this.hooks.news();
+    if (news) {
+      this.put(news.words, [news.show]);
       return;
     }
     const asks =

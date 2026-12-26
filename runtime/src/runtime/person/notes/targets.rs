@@ -9,7 +9,7 @@ use crate::{
     dosi::DosiState,
     protocol::{SessionEntry, SessionStatus},
     terminal::Waiting,
-    text::language,
+    text::{Text, language},
 };
 
 const DOSI: &str = "dosi";
@@ -17,17 +17,36 @@ const DOSI: &str = "dosi";
 /// Those who can be asked now, as the pages know it.
 #[derive(Default)]
 pub(in crate::runtime) struct Targets {
-    dosi: Option<Target>,
-    sessions: Vec<Target>,
+    dosi: Option<Known>,
+    sessions: Vec<Known>,
+}
+
+/// Somebody who can be asked. A computer knows its agents before an app has said which language it speaks, so the
+/// words about them get theirs when the pages hear them.
+#[derive(PartialEq)]
+struct Known {
+    target: Target,
+    about: Vec<Text>,
 }
 
 impl Targets {
-    fn all(&self) -> impl Iterator<Item = &Target> {
+    fn all(&self) -> impl Iterator<Item = &Known> {
         self.dosi.iter().chain(&self.sessions)
     }
 
     pub(super) fn find(&self, id: &str) -> Option<&Target> {
-        self.all().find(|target| target.id == id)
+        let mut targets = self.all().map(|known| &known.target);
+        targets.find(|target| target.id == id)
+    }
+}
+
+impl Known {
+    fn told(&self) -> Target {
+        let about = self.about.iter().map(|words| words.in_language(language()));
+        Target {
+            about: about.collect::<Vec<_>>().join(" · "),
+            ..self.target.clone()
+        }
     }
 }
 
@@ -43,34 +62,37 @@ pub(super) fn chat_of(target: &str) -> Option<(Uuid, Uuid, Agent)> {
     Some((id()?, id()?, Agent::named(parts.next()?)?))
 }
 
-fn target(entry: &SessionEntry) -> Option<Target> {
+fn known(entry: &SessionEntry) -> Option<Known> {
     let agent = entry.program.as_deref().and_then(Agent::named)?;
     let chats = entry.face.is_some() && entry.shown_face == SessionFace::Chat;
     let runs = entry.status == SessionStatus::Running && entry.shown.can_open;
     if !entry.is_owner || entry.hidden || !chats || !runs || entry.shown.unreachable {
         return None;
     }
-    let computer = entry.shown.host_label.iter();
-    let computer = computer.map(|label| label.in_language(language()));
-    let about = std::iter::once(agent.label().to_owned()).chain(computer);
-    Some(Target {
+    let target = Target {
         id: chat_id(entry, agent),
         session: Some(entry.id.clone()),
         name: entry.name.clone(),
-        about: about.collect::<Vec<_>>().join(" · "),
+        about: String::new(),
         doing: match entry.waiting {
             _ if entry.working => Doing::Works,
             _ if entry.needs_you => Doing::Waits,
             Some(Waiting::Done) => Doing::Finished,
             _ => Doing::Nothing,
         },
+    };
+    let agent = Text::verbatim(agent.label());
+    let about = [agent].into_iter().chain(entry.shown.host_label.clone());
+    Some(Known {
+        target,
+        about: about.collect(),
     })
 }
 
 impl Runtime {
     /// Tells the pages who can be asked, if that is another answer now.
     pub(in crate::runtime) fn follow_targets(&mut self, sessions: &[SessionEntry]) {
-        let sessions = sessions.iter().filter_map(target).collect::<Vec<_>>();
+        let sessions = sessions.iter().filter_map(known).collect::<Vec<_>>();
         if self.note_targets.sessions != sessions {
             self.note_targets.sessions = sessions;
             self.tell_targets();
@@ -80,16 +102,19 @@ impl Runtime {
     pub(in crate::runtime) fn follow_dosi(&mut self) {
         let status = self.dosi_status();
         let reached = cfg!(feature = "host") || status.computer.is_some();
-        let dosi = (status.takes_messages && reached).then(|| Target {
-            id: DOSI.to_owned(),
-            session: None,
-            name: "Dosi".to_owned(),
-            about: status.line.in_language(language()),
-            doing: match status.state {
-                _ if status.questions > 0 => Doing::Waits,
-                DosiState::Working => Doing::Works,
-                _ => Doing::Nothing,
+        let dosi = (status.takes_messages && reached).then(|| Known {
+            target: Target {
+                id: DOSI.to_owned(),
+                session: None,
+                name: "Dosi".to_owned(),
+                about: String::new(),
+                doing: match status.state {
+                    _ if status.questions > 0 => Doing::Waits,
+                    DosiState::Working => Doing::Works,
+                    _ => Doing::Nothing,
+                },
             },
+            about: vec![status.line],
         });
         if self.note_targets.dosi != dosi {
             self.note_targets.dosi = dosi;
@@ -102,7 +127,7 @@ impl Runtime {
             let known = &self.note_targets;
             let last = self.asks.last.clone();
             let last = last.filter(|id| known.find(id).is_some());
-            let targets = known.all().cloned().collect();
+            let targets = known.all().map(Known::told).collect();
             self.notes.tell(notebook, ToView::Targets { targets, last });
         }
     }
