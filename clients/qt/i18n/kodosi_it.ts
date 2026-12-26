@@ -445,6 +445,37 @@
     </message>
 </context>
 <context>
+    <name>BrowserDownloads</name>
+    <message>
+        <source>Downloads</source>
+        <translation>Download</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Apri</translation>
+    </message>
+    <message>
+        <source>Show in folder</source>
+        <translation>Mostra nella cartella</translation>
+    </message>
+    <message>
+        <source>Downloaded %1</source>
+        <translation>%1 scaricato</translation>
+    </message>
+    <message>
+        <source>Downloaded %1 on %2</source>
+        <translation>%1 scaricato su %2</translation>
+    </message>
+    <message>
+        <source>Downloading %1</source>
+        <translation>Download di %1</translation>
+    </message>
+    <message>
+        <source>Dismiss</source>
+        <translation>Chiudi</translation>
+    </message>
+</context>
+<context>
     <name>BrowserMenu</name>
     <message>
         <source>Copy</source>
@@ -708,34 +739,6 @@
     <message>
         <source>For private sessions, you can copy sign-ins in Settings › Browser on the computer running this session.</source>
         <translation>Per le sessioni private puoi copiare gli accessi in Impostazioni › Browser sul computer su cui è in esecuzione questa sessione.</translation>
-    </message>
-    <message>
-        <source>Downloads</source>
-        <translation>Download</translation>
-    </message>
-    <message>
-        <source>Open</source>
-        <translation>Apri</translation>
-    </message>
-    <message>
-        <source>Show in folder</source>
-        <translation>Mostra nella cartella</translation>
-    </message>
-    <message>
-        <source>Downloaded %1</source>
-        <translation>%1 scaricato</translation>
-    </message>
-    <message>
-        <source>Downloaded %1 on %2</source>
-        <translation>%1 scaricato su %2</translation>
-    </message>
-    <message>
-        <source>Downloading %1</source>
-        <translation>Download di %1</translation>
-    </message>
-    <message>
-        <source>Dismiss</source>
-        <translation>Chiudi</translation>
     </message>
 </context>
 <context>

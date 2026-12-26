@@ -26,73 +26,72 @@ private struct TakeoverMark: View {
 }
 
 public struct TakeoverKey: View {
-    @Environment(\.theme) private var theme
-    @Environment(\.closePanel) private var close
-    @State private var hovered = false
     private let tools: DesktopTools
     @State private var choosing = false
-    private let flyout: Binding<Bool>?
-    private var inMenu: Bool { flyout != nil }
 
-    public init(_ tools: DesktopTools, flyout: Binding<Bool>? = nil) {
-        self.tools = tools
-        self.flyout = flyout
-    }
-
-    private var control: DesktopControl { tools.control }
-    private var title: Text { Text("Takeover", bundle: .module) }
+    public init(_ tools: DesktopTools) { self.tools = tools }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            if control.canStartTakeover {
-                if control.decisions {
-                    #if os(macOS)
-                        if let flyout {
-                            Button { flyout.wrappedValue.toggle() } label: { face }
-                                .buttonStyle(.plain)
-                                .onHover { if $0 { flyout.wrappedValue = true } }
-                                .kodosiFlyout(isPresented: flyout.wrappedValue) { choices }
-                        } else {
-                            picker
-                        }
-                    #else
-                        picker
-                    #endif
-                } else if Takeover.appleAvailable {
-                    Button { start(.apple) } label: { face }.buttonStyle(PressScaleStyle())
+        TakeoverEntry(tools) { choices in
+            IconButton(title: "Takeover", bundle: .module, symbol: .window, identifier: "desktop.takeover", size: 34, open: choosing) {
+                if choices.offersCopilot {
+                    choosing.toggle()
+                } else {
+                    choices.startApple()
                 }
             }
-            if inMenu, let error = control.failure, control.state == nil {
-                Text(verbatim: error).appTextStyle(.footnote).foregroundStyle(theme.colors.caution)
-                    .fixedSize(horizontal: false, vertical: true).frame(width: 210).padding(8)
-            }
+            .touchTarget()
+            .kodosiPopover(isPresented: $choosing) { choices }
         }
-        .fixedSize(horizontal: !inMenu, vertical: true)
-        .disabled(control.changing)
-        .onHover { hovered = $0 }
-        .onChange(of: control.takeover != nil) { _, active in if active, inMenu { close() } }
-        .onDisappear { if inMenu { control.failure = nil } }
-        .accessibilityHidden(!control.canStartTakeover || !control.decisions && !Takeover.appleAvailable)
-        .accessibilityLabel(title).accessibilityIdentifier("desktop.takeover")
         .kodosiPopover(isPresented: Binding(
-            get: { !inMenu && control.failure != nil && control.state == nil },
-            set: { if !$0 { control.failure = nil } },
+            get: { tools.control.failure != nil && tools.control.state == nil },
+            set: { if !$0 { tools.control.failure = nil } },
         )) {
-            Text(verbatim: control.failure ?? "").appTextStyle(.footnote)
+            Text(verbatim: tools.control.failure ?? "").appTextStyle(.footnote)
                 .fixedSize(horizontal: false, vertical: true).frame(width: 260).padding(14)
+        }
+    }
+}
+
+/// The round key and the sidebar use the same availability check.
+public struct TakeoverEntry<Content: View>: View {
+    private let tools: DesktopTools
+    private let content: (TakeoverChoices) -> Content
+
+    public init(_ tools: DesktopTools, @ContentBuilder content: @escaping (TakeoverChoices) -> Content) {
+        self.tools = tools
+        self.content = content
+    }
+
+    public var body: some View {
+        let control = tools.control
+        VStack(alignment: .leading, spacing: 2) {
+            if control.canStartTakeover, control.decisions || Takeover.appleAvailable {
+                content(TakeoverChoices(tools)).disabled(control.changing)
+            }
         }
         .task(id: [tools.session.incarnationId, tools.session.program, tools.session.programAccount?.description, tools.session.programOutside?.description]) {
             if tools.session.program == "copilot" || tools.session.isDosi { await control.checkDecisions() }
         }
     }
+}
 
-    private var picker: some View {
-        Button { choosing.toggle() } label: { face }
-            .buttonStyle(PressScaleStyle())
-            .kodosiPopover(isPresented: $choosing) { choices }
-    }
+public struct TakeoverChoices: View {
+    @Environment(\.theme) private var theme
+    @Environment(\.closePanel) private var close
+    private let control: DesktopControl
 
-    private var choices: some View {
+    public init(_ tools: DesktopTools) { control = tools.control }
+
+    public var title: Text { Text("Takeover", bundle: .module) }
+    public var offersCopilot: Bool { control.decisions }
+    public var failure: String? { control.state == nil ? control.failure : nil }
+    public var active: Bool { control.takeover != nil }
+
+    public func startApple() { start(.apple) }
+    public func clearFailure() { control.failure = nil }
+
+    public var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             title.appTextStyle(.footnote).fontWeight(.semibold).foregroundStyle(theme.colors.inkMuted).padding(8)
             if Takeover.appleAvailable {
@@ -104,7 +103,10 @@ public struct TakeoverKey: View {
     }
 
     private func choice(_ model: Takeover.Model, _ name: String, _ detail: LocalizedStringKey) -> some View {
-        Button { start(model) } label: {
+        Button {
+            close()
+            start(model)
+        } label: {
             HStack(alignment: .top, spacing: 10) {
                 if model == .apple {
                     IconTile(symbol: .wand, tint: TileTint.blue, size: 22)
@@ -123,27 +125,7 @@ public struct TakeoverKey: View {
         .buttonStyle(.plain)
     }
 
-    @ContentBuilder
-    private var face: some View {
-        if inMenu {
-            HStack(spacing: 9) {
-                Image(icon: .window).font(scaled: 12.5, weight: .semibold)
-                    .foregroundStyle(hovered ? theme.colors.ink : theme.colors.inkMuted).frame(width: 18)
-                title.font(scaled: 13, weight: .medium).foregroundStyle(theme.colors.ink).lineLimit(1)
-                Spacer(minLength: 8)
-                if control.decisions {
-                    Image(icon: .chevronRight).font(scaled: 9, weight: .bold).foregroundStyle(theme.colors.inkFaint)
-                }
-            }
-            .padding(.horizontal, 8).frame(height: 30).menuRowFace(lit: hovered || flyout?.wrappedValue == true)
-        } else {
-            IconButtonFace(symbol: .window, size: 34, hovered: hovered).touchTarget().tip(title)
-        }
-    }
-
     private func start(_ model: Takeover.Model) {
-        choosing = false
-        flyout?.wrappedValue = false
         #if os(macOS)
             if control.here, control.state == nil {
                 control.startTakeover(model, front: Self.frontWindow())

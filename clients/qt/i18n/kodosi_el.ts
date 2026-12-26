@@ -445,6 +445,37 @@
     </message>
 </context>
 <context>
+    <name>BrowserDownloads</name>
+    <message>
+        <source>Downloads</source>
+        <translation>Λήψεις</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Άνοιγμα</translation>
+    </message>
+    <message>
+        <source>Show in folder</source>
+        <translation>Εμφάνιση στον φάκελο</translation>
+    </message>
+    <message>
+        <source>Downloaded %1</source>
+        <translation>Έγινε λήψη του %1</translation>
+    </message>
+    <message>
+        <source>Downloaded %1 on %2</source>
+        <translation>Έγινε λήψη του %1 στο %2</translation>
+    </message>
+    <message>
+        <source>Downloading %1</source>
+        <translation>Γίνεται λήψη του %1</translation>
+    </message>
+    <message>
+        <source>Dismiss</source>
+        <translation>Κλείσιμο</translation>
+    </message>
+</context>
+<context>
     <name>BrowserMenu</name>
     <message>
         <source>Copy</source>
@@ -708,34 +739,6 @@
     <message>
         <source>For private sessions, you can copy sign-ins in Settings › Browser on the computer running this session.</source>
         <translation>Για ιδιωτικές συνεδρίες μπορείτε να αντιγράψετε συνδέσεις από τις Ρυθμίσεις › Browser στον υπολογιστή όπου εκτελείται η συνεδρία.</translation>
-    </message>
-    <message>
-        <source>Downloads</source>
-        <translation>Λήψεις</translation>
-    </message>
-    <message>
-        <source>Open</source>
-        <translation>Άνοιγμα</translation>
-    </message>
-    <message>
-        <source>Show in folder</source>
-        <translation>Εμφάνιση στον φάκελο</translation>
-    </message>
-    <message>
-        <source>Downloaded %1</source>
-        <translation>Έγινε λήψη του %1</translation>
-    </message>
-    <message>
-        <source>Downloaded %1 on %2</source>
-        <translation>Έγινε λήψη του %1 στο %2</translation>
-    </message>
-    <message>
-        <source>Downloading %1</source>
-        <translation>Γίνεται λήψη του %1</translation>
-    </message>
-    <message>
-        <source>Dismiss</source>
-        <translation>Κλείσιμο</translation>
     </message>
 </context>
 <context>

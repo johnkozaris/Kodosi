@@ -13,6 +13,7 @@ use std::sync::Arc;
 use super::NAME;
 use super::{END, address};
 
+const CODEX_WAIT: Duration = Duration::from_secs(10);
 const START_STEP: Duration = Duration::from_millis(10);
 
 #[cfg(unix)]
@@ -76,13 +77,7 @@ impl Packages {
     fn version(program: &Path) -> std::io::Result<String> {
         use std::os::unix::fs::MetadataExt as _;
         let f = program.metadata()?;
-        Ok(format!(
-            "{}-{}-{}-{}",
-            f.dev(),
-            f.ino(),
-            f.mtime(),
-            f.mtime_nsec()
-        ))
+        Ok(format!("{}-{}-{}", f.ino(), f.mtime(), f.mtime_nsec()))
     }
 
     // Only prune at host start. An older server may still need its tools after an upgrade.
@@ -124,7 +119,7 @@ impl Packages {
             })
             .await?
         };
-        tokio::time::timeout(Duration::from_secs(5), ready)
+        tokio::time::timeout(CODEX_WAIT / 2, ready)
             .await
             .ok()?
             .inspect_err(|error| tracing::warn!(%error, "could not keep Codex's package"))
@@ -228,7 +223,7 @@ impl Server {
             if kodosi_os::ipc::connect_file(socket).await.is_ok() {
                 return Ok(server);
             }
-            if server.child.try_wait()?.is_some() || begun.elapsed() > Duration::from_secs(10) {
+            if server.child.try_wait()?.is_some() || begun.elapsed() > CODEX_WAIT {
                 return Err(std::io::Error::other("the server does not take programs"));
             }
             tokio::time::sleep(START_STEP).await;

@@ -445,6 +445,37 @@
     </message>
 </context>
 <context>
+    <name>BrowserDownloads</name>
+    <message>
+        <source>Downloads</source>
+        <translation>Downloads</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Öffnen</translation>
+    </message>
+    <message>
+        <source>Show in folder</source>
+        <translation>Im Ordner anzeigen</translation>
+    </message>
+    <message>
+        <source>Downloaded %1</source>
+        <translation>%1 heruntergeladen</translation>
+    </message>
+    <message>
+        <source>Downloaded %1 on %2</source>
+        <translation>%1 auf %2 heruntergeladen</translation>
+    </message>
+    <message>
+        <source>Downloading %1</source>
+        <translation>%1 wird heruntergeladen</translation>
+    </message>
+    <message>
+        <source>Dismiss</source>
+        <translation>Ausblenden</translation>
+    </message>
+</context>
+<context>
     <name>BrowserMenu</name>
     <message>
         <source>Copy</source>
@@ -708,34 +739,6 @@
     <message>
         <source>For private sessions, you can copy sign-ins in Settings › Browser on the computer running this session.</source>
         <translation>Für private Sessions kannst du auf dem Computer, auf dem diese Session läuft, unter „Einstellungen › Browser“ Anmeldungen kopieren.</translation>
-    </message>
-    <message>
-        <source>Downloads</source>
-        <translation>Downloads</translation>
-    </message>
-    <message>
-        <source>Open</source>
-        <translation>Öffnen</translation>
-    </message>
-    <message>
-        <source>Show in folder</source>
-        <translation>Im Ordner anzeigen</translation>
-    </message>
-    <message>
-        <source>Downloaded %1</source>
-        <translation>%1 heruntergeladen</translation>
-    </message>
-    <message>
-        <source>Downloaded %1 on %2</source>
-        <translation>%1 auf %2 heruntergeladen</translation>
-    </message>
-    <message>
-        <source>Downloading %1</source>
-        <translation>%1 wird heruntergeladen</translation>
-    </message>
-    <message>
-        <source>Dismiss</source>
-        <translation>Ausblenden</translation>
     </message>
 </context>
 <context>

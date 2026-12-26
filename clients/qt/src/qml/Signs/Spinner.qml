@@ -30,14 +30,14 @@ Item {
         }
     }
     KShape {
+        id: arc
         anchors.fill: parent
 
-        RotationAnimator on rotation {
-            from: 0
-            to: 360
-            duration: 1600
-            loops: Animation.Infinite
+        Timer {
+            interval: 50
+            repeat: true
             running: root.animate && !KodosiTheme.reduceMotion && KodosiTheme.shown && root.visible
+            onTriggered: arc.rotation = (arc.rotation + 360 * interval / 1600) % 360
         }
 
         ShapePath {

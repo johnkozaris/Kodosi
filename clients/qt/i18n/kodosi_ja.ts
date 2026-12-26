@@ -444,6 +444,37 @@
     </message>
 </context>
 <context>
+    <name>BrowserDownloads</name>
+    <message>
+        <source>Downloads</source>
+        <translation>ダウンロード</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>開く</translation>
+    </message>
+    <message>
+        <source>Show in folder</source>
+        <translation>フォルダーに表示</translation>
+    </message>
+    <message>
+        <source>Downloaded %1</source>
+        <translation>%1 をダウンロードしました</translation>
+    </message>
+    <message>
+        <source>Downloaded %1 on %2</source>
+        <translation>%2 に %1 をダウンロードしました</translation>
+    </message>
+    <message>
+        <source>Downloading %1</source>
+        <translation>%1 をダウンロード中</translation>
+    </message>
+    <message>
+        <source>Dismiss</source>
+        <translation>閉じる</translation>
+    </message>
+</context>
+<context>
     <name>BrowserMenu</name>
     <message>
         <source>Copy</source>
@@ -706,34 +737,6 @@
     <message>
         <source>For private sessions, you can copy sign-ins in Settings › Browser on the computer running this session.</source>
         <translation>プライベートなセッションでは、このセッションを実行中のコンピュータの「設定 › ブラウザ」でログイン情報をコピーできます。</translation>
-    </message>
-    <message>
-        <source>Downloads</source>
-        <translation>ダウンロード</translation>
-    </message>
-    <message>
-        <source>Open</source>
-        <translation>開く</translation>
-    </message>
-    <message>
-        <source>Show in folder</source>
-        <translation>フォルダーに表示</translation>
-    </message>
-    <message>
-        <source>Downloaded %1</source>
-        <translation>%1 をダウンロードしました</translation>
-    </message>
-    <message>
-        <source>Downloaded %1 on %2</source>
-        <translation>%2 に %1 をダウンロードしました</translation>
-    </message>
-    <message>
-        <source>Downloading %1</source>
-        <translation>%1 をダウンロード中</translation>
-    </message>
-    <message>
-        <source>Dismiss</source>
-        <translation>閉じる</translation>
     </message>
 </context>
 <context>

@@ -101,7 +101,7 @@ private struct SidebarMenuList: View {
                 PanelMenuRow(Text("Machines"), icon: .machines, identifier: "sidebar.machines") { deps.workbench.showMachines() }
                     .onHover(perform: closeFlyout)
                 if let session = takeoverSession {
-                    TakeoverKey(DesktopTools(session, store: deps.canvas), flyout: showing(.takeover))
+                    TakeoverEntry(DesktopTools(session, store: deps.canvas), content: takeover)
                 }
                 if deps.notes.notebook != nil {
                     PanelMenuRow(Text("Notes"), icon: .notes, identifier: "sidebar.notes") { deps.openNotes() }
@@ -140,6 +140,29 @@ private struct SidebarMenuList: View {
         .panelMenuWidth(224)
         .task { await deps.launcher.look(usage: true) }
         .animation(theme.motion.fade, value: showsUsage)
+    }
+
+    private func takeover(_ choices: TakeoverChoices) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            if choices.offersCopilot {
+                FlyoutRow(title: choices.title, value: "", identifier: "desktop.takeover", open: showing(.takeover)) { lit in
+                    Image(icon: .window).font(scaled: 12.5, weight: .semibold)
+                        .foregroundStyle(lit ? theme.colors.ink : theme.colors.inkMuted)
+                } trailing: {
+                    EmptyView()
+                }
+                .kodosiFlyout(isPresented: flyout == .takeover) { choices }
+            } else {
+                PanelMenuRow(choices.title, icon: .window, identifier: "desktop.takeover", action: choices.startApple)
+                    .onHover(perform: closeFlyout)
+            }
+            if let error = choices.failure {
+                Text(verbatim: error).appTextStyle(.footnote).foregroundStyle(theme.colors.caution)
+                    .fixedSize(horizontal: false, vertical: true).frame(width: 210).padding(8)
+            }
+        }
+        .onChange(of: choices.active) { _, active in if active { close() } }
+        .onDisappear(perform: choices.clearFailure)
     }
 
     private var showsUsage: Bool {

@@ -31,9 +31,6 @@ Item {
     readonly property bool bare: blank && activeTab.loading !== true
     readonly property bool wakes: visible && browserState === "asleep" && failure.length === 0 && !offline && KodosiTheme.shown
     readonly property var parts: video.window
-    readonly property var downloads: parts.downloads || []
-    property string noticeId: ""
-    readonly property var download: noticeId ? downloads.find(file => file.id === noticeId) || null : null
     readonly property var tabs: (parts.tabs || []).length > 0 ? parts.tabs
         : (browser.tabs || []).map(tab => ({ id: tab.id, title: tab.title, address: tab.url, active: tab.active, loading: false, blocked: 0 }))
     readonly property var activeTab: tabs.find(tab => tab.active) || null
@@ -168,49 +165,6 @@ Item {
         }
     }
 
-    component DownloadLine: ColumnLayout {
-        id: line
-
-        required property var file
-        readonly property string name: file.done && file.path ? file.path.split(/[\\/]/).pop() : file.name
-        readonly property bool here: root.local && file.done && !!file.path
-        signal acted()
-
-        spacing: 4
-        RowLayout {
-            Layout.fillWidth: true
-            spacing: 7
-
-            Spinner { visible: !line.file.done }
-            KIcon { visible: line.file.done; name: "check"; size: 12; color: KodosiTheme.ready }
-            Footnote {
-                Layout.fillWidth: true
-                elide: Text.ElideMiddle
-                text: !line.file.done ? qsTr("Downloading %1").arg(line.name)
-                    : root.local ? qsTr("Downloaded %1").arg(line.name)
-                    : qsTr("Downloaded %1 on %2").arg(line.name).arg(root.computer)
-                color: KodosiTheme.ink
-            }
-        }
-        RowLayout {
-            visible: line.here
-            KButton {
-                text: qsTr("Open")
-                compact: true
-                onClicked: if (line.here && Models.DesktopFiles.openPath(line.file.path)) line.acted()
-            }
-            KButton {
-                text: qsTr("Show in folder")
-                compact: true
-                onClicked: {
-                    if (line.here)
-                        Models.DesktopFiles.showInFolder(line.file.path);
-                    line.acted();
-                }
-            }
-        }
-    }
-
     // A press with the mouse leaves the keyboard where it is.
     component BarKey: KIconButton {
         size: 26
@@ -282,46 +236,12 @@ Item {
                 blockedCount: root.activeTab && root.activeTab.blocked ? Number(root.activeTab.blocked) : 0
                 onSwitched: (wanted, site) => video.step({ kind: "adblock", enabled: wanted, site: site })
             }
-            KIconButton {
-                glyph: "download"
-                size: 26
-                visible: root.downloads.length > 0
-                Accessible.name: qsTr("Downloads")
-                open: history.opened
-                onClicked: history.toggle()
+            BrowserDownloads {
+                id: downloads
 
-                KeyPopup {
-                    id: history
-                    trailing: true
-                    sourceComponent: KPopover {
-                        width: 332
-                        padding: 14
-                        contentItem: ColumnLayout {
-                            spacing: 10
-                            PlainLabel { text: qsTr("Downloads"); font.weight: Font.DemiBold }
-                            ListView {
-                                Layout.fillWidth: true
-                                Layout.preferredHeight: Math.min(contentHeight, 300)
-                                clip: true
-                                spacing: 12
-                                model: root.downloads.slice().reverse()
-                                ScrollBar.vertical: KScrollBar {}
-
-                                delegate: DownloadLine {
-                                    required property var modelData
-
-                                    width: ListView.view.width - 10
-                                    file: modelData
-                                    onActed: {
-                                        if (root.noticeId === file.id)
-                                            root.noticeId = "";
-                                        history.close();
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                local: root.local
+                computer: root.computer
+                downloads: root.parts.downloads || []
             }
             KIconButton {
                 id: sound
@@ -427,7 +347,7 @@ Item {
                 id: video
 
                 onPasteTooLarge: notice.show(false)
-                onDownloadNotice: id => root.noticeId = id
+                onDownloadNotice: id => downloads.noticeId = id
 
                 anchors.fill: parent
                 pipes: Models.Pipes
@@ -538,25 +458,9 @@ Item {
                 anchors.top: parent.top
                 anchors.right: parent.right
                 anchors.margins: 12
-                active: root.live && !!root.download && !history.opened
-                sourceComponent: Pane {
-                    width: Math.min(332, surface.width - 24)
-                    padding: 10
-                    background: Raised { radius: KodosiTheme.radiusLg; fill: KodosiTheme.lifted }
-                    contentItem: RowLayout {
-                        DownloadLine {
-                            Layout.fillWidth: true
-                            file: root.download
-                            onActed: root.noticeId = ""
-                        }
-                        KIconButton {
-                            glyph: "close"
-                            size: 22
-                            Accessible.name: qsTr("Dismiss")
-                            onClicked: root.noticeId = ""
-                        }
-                    }
-                }
+                width: Math.min(332, surface.width - 24)
+                active: root.live && downloads.pending
+                sourceComponent: downloads.notice
             }
             BrowserMenu {
                 feed: video

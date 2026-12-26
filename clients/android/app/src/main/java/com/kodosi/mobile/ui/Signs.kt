@@ -105,7 +105,7 @@ private const val BREATHS = 3
 
 private const val SPIN_MILLIS = 1600L
 
-private const val SPIN_REST_MILLIS = 28L
+private const val SPIN_REST_MILLIS = 50L
 
 @Composable
 fun KodosiSpinner(modifier: Modifier = Modifier) {

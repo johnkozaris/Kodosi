@@ -1,4 +1,5 @@
 import KodosiApp
+import KodosiBridge
 import KodosiDesign
 import KodosiTerminalSessions
 import SwiftUI

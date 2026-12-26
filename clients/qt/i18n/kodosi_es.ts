@@ -445,6 +445,37 @@
     </message>
 </context>
 <context>
+    <name>BrowserDownloads</name>
+    <message>
+        <source>Downloads</source>
+        <translation>Descargas</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Abrir</translation>
+    </message>
+    <message>
+        <source>Show in folder</source>
+        <translation>Mostrar en la carpeta</translation>
+    </message>
+    <message>
+        <source>Downloaded %1</source>
+        <translation>Se ha descargado %1</translation>
+    </message>
+    <message>
+        <source>Downloaded %1 on %2</source>
+        <translation>Se ha descargado %1 en %2</translation>
+    </message>
+    <message>
+        <source>Downloading %1</source>
+        <translation>Descargando %1</translation>
+    </message>
+    <message>
+        <source>Dismiss</source>
+        <translation>Descartar</translation>
+    </message>
+</context>
+<context>
     <name>BrowserMenu</name>
     <message>
         <source>Copy</source>
@@ -708,34 +739,6 @@
     <message>
         <source>For private sessions, you can copy sign-ins in Settings › Browser on the computer running this session.</source>
         <translation>Para sesiones privadas, puedes copiar accesos en Ajustes › Navegador en el ordenador donde se ejecuta la sesión.</translation>
-    </message>
-    <message>
-        <source>Downloads</source>
-        <translation>Descargas</translation>
-    </message>
-    <message>
-        <source>Open</source>
-        <translation>Abrir</translation>
-    </message>
-    <message>
-        <source>Show in folder</source>
-        <translation>Mostrar en la carpeta</translation>
-    </message>
-    <message>
-        <source>Downloaded %1</source>
-        <translation>Se ha descargado %1</translation>
-    </message>
-    <message>
-        <source>Downloaded %1 on %2</source>
-        <translation>Se ha descargado %1 en %2</translation>
-    </message>
-    <message>
-        <source>Downloading %1</source>
-        <translation>Descargando %1</translation>
-    </message>
-    <message>
-        <source>Dismiss</source>
-        <translation>Descartar</translation>
     </message>
 </context>
 <context>
