@@ -2,7 +2,6 @@
 
 #include <QDateTime>
 #include <QHash>
-#include <QImage>
 #include <QJsonObject>
 #include <QObject>
 #include <QString>
@@ -14,9 +13,14 @@
 
 #include "presentation/sessions/SessionCatalogModel.hpp"
 
+class QJSValue;
+Q_MOC_INCLUDE("QJSValue")
+Q_MOC_INCLUDE("presentation/chat/UnsentWords.hpp")
+
 namespace kodosi {
 class CommandSink;
 class Links;
+class UnsentWords;
 
 /// The canvas beside each session: what it shows, what is new on it, and the window that an agent works in.
 class CanvasModel final : public QObject {
@@ -68,9 +72,16 @@ public:
     Q_INVOKABLE [[nodiscard]] QString address(const QString& sessionId, const QString& key) const;
     /// The start of a question about a thing on the canvas, as the runtime writes it for every app.
     Q_INVOKABLE [[nodiscard]] QString question(const QString& sessionId, const QString& key, const QString& words) const;
-    /// Gives a picture that someone drew on to who works there: the agent in this run of the session, or Dosi. `marked` follows.
-    Q_INVOKABLE void mark(const QString& sessionId, const QString& incarnation, const QString& key, const QString& address,
-        const QImage& picture, const QString& note);
+    /// The person sees what the canvas shows, with its marks closed. Says whether they open by themselves now.
+    Q_INVOKABLE [[nodiscard]] bool look(const QString& sessionId, bool typing);
+    /// The person put the marks on a thing away. `drawn` says that there are some, which the canvas may hear of later.
+    Q_INVOKABLE void putAwayMarks(const QString& sessionId, const QString& key, bool drawn);
+    /// What the person wrote about the marks on a thing and did not send.
+    Q_INVOKABLE [[nodiscard]] UnsentWords* unsentWords(const QString& sessionId, const QString& key);
+    /// Asks who works there about marks, as their page puts it: the agent in this run of the session, or Dosi. `done`
+    /// gets whether the question arrived. If not, a note has said why.
+    Q_INVOKABLE void mark(const QString& sessionId, const QString& run, const QString& key, const QVariantMap& question,
+        const QJSValue& done);
 
     [[nodiscard]] const QVariantMap& desktopWindows() const { return m_desktopWindows; }
     /// An agent works in a window of this computer.
@@ -86,7 +97,6 @@ signals:
     void desktopChanged();
     void videoChosen(const QString& sessionId, const QString& section);
     void filesGiven(const QString& sessionId, const QString& chooser, const QStringList& keys);
-    void marked(const QString& sessionId, bool arrived);
 
 private:
     struct Canvas {

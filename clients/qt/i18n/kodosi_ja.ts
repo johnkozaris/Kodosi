@@ -458,7 +458,7 @@
         <translation>貼り付け</translation>
     </message>
     <message>
-        <source>Markup</source>
+        <source>Mark up</source>
         <translation>マークアップ</translation>
     </message>
     <message>
@@ -734,7 +734,7 @@
         <translation>フォルダに表示</translation>
     </message>
     <message>
-        <source>Markup</source>
+        <source>Mark up</source>
         <translation>マークアップ</translation>
     </message>
     <message>
@@ -768,6 +768,10 @@
 <context>
     <name>CanvasItem</name>
     <message>
+        <source>Browser</source>
+        <translation>ブラウザ</translation>
+    </message>
+    <message>
         <source>This computer&apos;s screen</source>
         <translation>このコンピュータの画面</translation>
     </message>
@@ -797,49 +801,6 @@
     </message>
 </context>
 <context>
-    <name>CanvasMarkup</name>
-    <message>
-        <source>Markup</source>
-        <translation>マークアップ</translation>
-    </message>
-    <message>
-        <source>Cancel</source>
-        <translation>キャンセル</translation>
-    </message>
-    <message>
-        <source>Red</source>
-        <translation>赤</translation>
-    </message>
-    <message>
-        <source>Blue</source>
-        <translation>青</translation>
-    </message>
-    <message>
-        <source>Ink</source>
-        <translation>インク</translation>
-    </message>
-    <message>
-        <source>Highlight</source>
-        <translation>ハイライト</translation>
-    </message>
-    <message>
-        <source>Undo</source>
-        <translation>元に戻す</translation>
-    </message>
-    <message>
-        <source>Clear</source>
-        <translation>クリア</translation>
-    </message>
-    <message>
-        <source>Add a note about your markup…</source>
-        <translation>マークアップについてメモを追加…</translation>
-    </message>
-    <message>
-        <source>Send to chat</source>
-        <translation>チャットに送信</translation>
-    </message>
-</context>
-<context>
     <name>CanvasPanel</name>
     <message>
         <source>Canvas of %1</source>
@@ -854,16 +815,16 @@
         <translation>%1 に質問する</translation>
     </message>
     <message>
-        <source>Browser</source>
-        <translation>ブラウザ</translation>
-    </message>
-    <message>
         <source>Computer</source>
         <translation>コンピュータ</translation>
     </message>
     <message>
-        <source>Markup</source>
+        <source>Mark up</source>
         <translation>マークアップ</translation>
+    </message>
+    <message>
+        <source>There are marks on this</source>
+        <translation>マークアップがあります</translation>
     </message>
     <message>
         <source>Add a file…</source>

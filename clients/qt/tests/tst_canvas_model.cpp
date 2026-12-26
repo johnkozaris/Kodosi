@@ -3,6 +3,7 @@
 #include "canvas/ScreenVideo.hpp"
 #include "presentation/Link.hpp"
 #include "presentation/Pipes.hpp"
+#include "presentation/agents/AgentPictures.hpp"
 #include "presentation/canvas/CanvasFiles.hpp"
 #include "presentation/canvas/CanvasModel.hpp"
 #include "presentation/settings/BrowserSettingsModel.hpp"
@@ -11,6 +12,7 @@
 
 #include <QFile>
 #include <QImage>
+#include <QJSEngine>
 #include <QSignalSpy>
 #include <QtTest/QTest>
 
@@ -52,6 +54,16 @@ public:
         }
         return newest;
     }
+};
+
+/// A script that keeps what it is given.
+struct Script {
+    QJSEngine engine;
+    QJSValue calls = engine.newArray();
+    QJSValue function = engine.evaluate(u"(calls) => (...given) => calls.push(given)"_s).call({ calls });
+
+    QVariantList given(int call) const { return calls.property(static_cast<quint32>(call)).toVariant().toList(); }
+    int count() const { return calls.property(u"length"_s).toInt(); }
 };
 
 struct Fixture {
@@ -176,13 +188,13 @@ private slots:
     void aPictureOfTheBrowserComesWholeWhileTheSessionsChange()
     {
         Fixture f;
-        const auto picture = "what the browser shows"_ba;
+        Script done;
+        const auto picture = kodosi::pngBytes(QImage(64, 40, QImage::Format_RGB32));
         const auto list = [&f] {
             f.commands.list({ test::session(1, false, { { u"canvas"_s, QJsonObject { { u"browser"_s, QJsonObject { { u"state"_s, u"awake"_s } } } } } }) });
         };
-        QSignalSpy pictured(&f.files, &kodosi::CanvasFiles::pictured);
         list();
-        f.files.takePicture(test::id(1), u"browser"_s);
+        f.files.takeStill(test::id(1), u"browser"_s, done.function);
         const auto asked = f.commands.last(u"canvas.request"_s)["request"_L1].toObject();
         QCOMPARE(asked["key"_L1].toString(), u"browser"_s);
         list();
@@ -193,29 +205,34 @@ private slots:
         list();
         f.answerPart(picture.size(), picture.sliced(8));
         list();
-        const auto number = pictured.takeFirst().at(2).toString().section(u'/', -1).toInt();
-        QCOMPARE(f.files.published(number).value_or(QByteArray {}), picture);
-        f.files.takePicture(test::id(1), u"browser"_s);
+        QTRY_COMPARE(done.count(), 1);
+        QCOMPARE(done.given(0), (QVariantList { u"image/png"_s, QString::fromLatin1(picture.toBase64()), 64, 40 }));
+        f.files.takeStill(test::id(1), u"browser"_s, done.function);
         f.commands.refuse(f.commands.last(u"canvas.request"_s), u"The browser is busy"_s);
-        QVERIFY(pictured.takeFirst().at(2).toString().isEmpty());
+        QVERIFY(done.given(1).isEmpty());
     }
 
-    void aDrawingGoesToTheRunThatItsPictureCameFromAndLeavesNoFile()
+    void marksGoToTheRunThatTheyWereDrawnInAndLeaveNoFile()
     {
         Fixture f;
-        QSignalSpy marked(&f.canvas, &kodosi::CanvasModel::marked);
+        Script done;
         f.commands.list({ test::session(1, false, { { u"incarnationId"_s, u"later"_s } }) });
-        f.canvas.mark(test::id(1), u"then"_s, plan, {}, QImage(64, 40, QImage::Format_RGB32), u"Make this red"_s);
+        const auto picture = QString::fromLatin1(kodosi::pngBytes(QImage(64, 40, QImage::Format_RGB32)).toBase64());
+        const QVariantMap question { { u"text"_s, u"Make this red"_s }, { u"pictures"_s, QStringList { picture } },
+            { u"strokes"_s, QVariantList { 9007199254740991. } }, { u"sheet"_s, u"first"_s } };
+        f.canvas.mark(test::id(1), u"then"_s, plan, question, done.function);
         QTRY_COMPARE(f.commands.count(u"canvas.mark"_s), 1);
         const auto given = f.commands.last(u"canvas.mark"_s);
         const auto file = given["pictures"_L1][0].toString();
         QCOMPARE(QImage(file).size(), QSize(64, 40));
+        QCOMPARE(given["strokes"_L1][0].toInteger(), 9007199254740991);
+        QCOMPARE(given["sheet"_L1].toString(), u"first"_s);
         QCOMPARE(given["sessionId"_L1].toString(), test::id(1));
         QCOMPARE(given["expectedRuntimeIncarnationId"_L1].toString(), u"then"_s);
         QCOMPARE(given["key"_L1].toString(), plan);
         QCOMPARE(given["text"_L1].toString(), u"Make this red"_s);
         f.commands.refuse(given, u"It runs no more"_s);
-        QCOMPARE(marked.takeFirst(), (QVariantList { test::id(1), false }));
+        QCOMPARE(done.given(0), QVariantList { false });
         QTRY_VERIFY(!QFile::exists(file));
     }
 

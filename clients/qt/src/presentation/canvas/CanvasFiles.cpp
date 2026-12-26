@@ -3,9 +3,13 @@
 #include "presentation/sessions/SessionCatalogModel.hpp"
 #include "runtime/CommandSink.hpp"
 
+#include <QCoreApplication>
 #include <QDateTime>
+#include <QJSValue>
 #include <QJsonArray>
 #include <QMutexLocker>
+#include <QPointer>
+#include <QThreadPool>
 
 #include <algorithm>
 #include <utility>
@@ -84,18 +88,45 @@ void CanvasFiles::saveCopy(const QString& sessionId, const QString& key)
         emit copyReady(item(sessionId, key)["name"_L1].toString(), m_stored.last().data);
 }
 
-void CanvasFiles::takePicture(const QString& sessionId, const QString& key)
+void CanvasFiles::takeStill(const QString& sessionId, const QString& key, const QJSValue& done)
 {
+    const auto give = [this, done](const QByteArray& picture) {
+        if (picture.isEmpty())
+            done.call();
+        else
+            makeStill([picture] { return picture; }, done);
+    };
+    const auto item = this->item(sessionId, key);
+    const File file { sessionId, key, item["hasPreview"_L1].toBool() };
     // The browser takes a new picture each time, and the moment names it.
     if (key == browserItem)
-        begin({ sessionId, key, false }, QDateTime::currentMSecsSinceEpoch(), &Reading::drawing);
-    else if (read(sessionId, key, &Reading::drawing))
-        emit pictured(sessionId, key, pictureAddress(sessionId, key));
+        begin(file, QDateTime::currentMSecsSinceEpoch()).still = give;
+    else if (const auto found = std::ranges::find(m_stored, file, &Stored::file); found != m_stored.end())
+        give(found->data);
+    else
+        begin(file, item["revision"_L1].toInteger()).still = give;
 }
 
-void CanvasFiles::reportUnreadable()
+void CanvasFiles::makeStill(const QImage& view, int top, const QJSValue& done)
 {
-    m_commands.report(unreadablePicture());
+    makeStill([view, top] { return pngBytes(view.copy(0, top, view.width(), view.height() - top)); }, done);
+}
+
+void CanvasFiles::makeStill(std::function<QByteArray()> picture, const QJSValue& done)
+{
+    // Only this thread may touch `done`. The other one carries it.
+    QThreadPool::globalInstance()->start([owner = QPointer(this), picture = std::move(picture), done = std::make_shared<QJSValue>(done)]() mutable {
+        auto still = webPicture(picture());
+        QMetaObject::invokeMethod(QCoreApplication::instance(), [owner, still = std::move(still), done = std::move(done)] {
+            if (still) {
+                done->call({ still->type, QString::fromLatin1(still->data.toBase64()), still->size.width(), still->size.height() });
+                return;
+            }
+            if (owner)
+                owner->m_commands.report(unreadablePicture());
+            done->call();
+        });
+    });
 }
 
 bool CanvasFiles::read(const QString& sessionId, const QString& key, bool Reading::* use)
@@ -109,19 +140,18 @@ bool CanvasFiles::read(const QString& sessionId, const QString& key, bool Readin
         std::ranges::rotate(found, found + 1, m_stored.end());
         return true;
     }
-    begin(file, revision, use);
+    begin(file, revision).*use = true;
     return false;
 }
 
-void CanvasFiles::begin(const File& file, qint64 revision, bool Reading::* use)
+CanvasFiles::Reading& CanvasFiles::begin(const File& file, qint64 revision)
 {
     auto& reading = m_readings[file];
-    const bool begins = !reading;
-    if (begins)
-        reading = std::make_shared<Reading>(Reading { .revision = revision, .data = {} });
-    (*reading).*use = true;
-    if (begins)
+    if (!reading) {
+        reading = std::make_shared<Reading>(Reading { .revision = revision, .data = {}, .still = {} });
         askPart(file, reading);
+    }
+    return *reading;
 }
 
 void CanvasFiles::askPart(const File& file, const std::shared_ptr<Reading>& reading)
@@ -171,8 +201,8 @@ void CanvasFiles::receivePart(const File& file, const std::shared_ptr<Reading>& 
         emit loaded(file.sessionId, file.key);
     if (reading->copy)
         emit copyReady(item(file.sessionId, file.key)["name"_L1].toString(), reading->data);
-    if (reading->drawing)
-        emit pictured(file.sessionId, file.key, pictureAddress(file.sessionId, file.key));
+    if (reading->still)
+        reading->still(reading->data);
 }
 
 void CanvasFiles::endReading(const File& file, const Reading& reading, const QString& failure)
@@ -180,10 +210,10 @@ void CanvasFiles::endReading(const File& file, const Reading& reading, const QSt
     m_readings.remove(file);
     if (reading.display)
         emit failed(file.sessionId, file.key, failure);
-    if (reading.copy || reading.drawing)
+    if (reading.copy || reading.still)
         m_commands.report({ .message = failure, .cause = {} });
-    if (reading.drawing)
-        emit pictured(file.sessionId, file.key, {});
+    if (reading.still)
+        reading.still({});
 }
 
 int CanvasFiles::publish(const QString& sessionId, const QString& key)

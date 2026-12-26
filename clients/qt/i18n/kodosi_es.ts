@@ -459,7 +459,7 @@
         <translation>Pegar</translation>
     </message>
     <message>
-        <source>Markup</source>
+        <source>Mark up</source>
         <translation>Anotar</translation>
     </message>
     <message>
@@ -736,7 +736,7 @@
         <translation>Mostrar en la carpeta</translation>
     </message>
     <message>
-        <source>Markup</source>
+        <source>Mark up</source>
         <translation>Anotar</translation>
     </message>
     <message>
@@ -770,6 +770,10 @@
 <context>
     <name>CanvasItem</name>
     <message>
+        <source>Browser</source>
+        <translation>Navegador</translation>
+    </message>
+    <message>
         <source>This computer&apos;s screen</source>
         <translation>La pantalla de este ordenador</translation>
     </message>
@@ -799,49 +803,6 @@
     </message>
 </context>
 <context>
-    <name>CanvasMarkup</name>
-    <message>
-        <source>Markup</source>
-        <translation>Anotar</translation>
-    </message>
-    <message>
-        <source>Cancel</source>
-        <translation>Cancelar</translation>
-    </message>
-    <message>
-        <source>Red</source>
-        <translation>Rojo</translation>
-    </message>
-    <message>
-        <source>Blue</source>
-        <translation>Azul</translation>
-    </message>
-    <message>
-        <source>Ink</source>
-        <translation>Tinta</translation>
-    </message>
-    <message>
-        <source>Highlight</source>
-        <translation>Resaltador</translation>
-    </message>
-    <message>
-        <source>Undo</source>
-        <translation>Deshacer</translation>
-    </message>
-    <message>
-        <source>Clear</source>
-        <translation>Borrar</translation>
-    </message>
-    <message>
-        <source>Add a note about your markup…</source>
-        <translation>Añade una nota sobre tu anotación…</translation>
-    </message>
-    <message>
-        <source>Send to chat</source>
-        <translation>Enviar al chat</translation>
-    </message>
-</context>
-<context>
     <name>CanvasPanel</name>
     <message>
         <source>Canvas of %1</source>
@@ -856,16 +817,16 @@
         <translation>Preguntar a %1 sobre esto</translation>
     </message>
     <message>
-        <source>Browser</source>
-        <translation>Navegador</translation>
-    </message>
-    <message>
         <source>Computer</source>
         <translation>Ordenador</translation>
     </message>
     <message>
-        <source>Markup</source>
+        <source>Mark up</source>
         <translation>Anotar</translation>
+    </message>
+    <message>
+        <source>There are marks on this</source>
+        <translation>Hay anotaciones aquí</translation>
     </message>
     <message>
         <source>Add a file…</source>

@@ -30,15 +30,13 @@ Item {
     /// What the canvas shows, as long as it is there.
     readonly property string shownKey: (section === "files" ? files.some(item => item.key === currentKey) : section.length > 0 && !!canvas[section])
         ? currentKey : ""
-    readonly property string askTitle: session.canAsk !== true ? ""
-        : qsTr("Ask %1 about this").arg(dosi ? "Dosi" : Models.Agents.label(session.program))
+    readonly property string agent: dosi ? "Dosi" : Models.Agents.label(session.program)
+    readonly property string askTitle: session.canAsk !== true ? "" : qsTr("Ask %1 about this").arg(agent)
     /// What someone asks goes into the chat of the session. Otherwise it goes into its terminal.
     readonly property bool chats: chatting && !!session.face
     /// The one thing that it shows.
     property CanvasItem thing: null
-    readonly property bool takesMarks: session.canAsk === true && !shelf && thing?.takesMarks === true
-    /// The picture that someone draws on, while they do.
-    property CanvasMarkup markup: null
+    readonly property bool takesMarks: thing?.takesMarks === true
     property bool revealed: false
     readonly property bool onScreen: visible
 
@@ -67,19 +65,6 @@ Item {
         else if (!Models.SessionActions.input(root.sessionId, question))
             return;
         root.asked();
-    }
-
-    function mark(): void {
-        markup = drawing.createObject(body, { session: session, key: thing.key, title: thing.file?.name ?? qsTr("Browser"),
-            address: Models.Canvas.address(sessionId, thing.key), page: thing.page, typedIn: Window.activeFocusItem }) as CanvasMarkup;
-        markup.open();
-    }
-    /// The keyboard goes back to where it was, unless the person took it elsewhere.
-    function endMarkup(): void {
-        const typedIn = markup.activeFocus ? markup.typedIn : null;
-        markup.destroy();
-        markup = null;
-        typedIn?.forceActiveFocus();
     }
 
     function openFileMenu(file: var, source: Item, position: point): void {
@@ -118,6 +103,9 @@ Item {
             Item {
                 id: lead
 
+                /// What stands beside the parts of the canvas.
+                readonly property real taken: (owner.visible ? owner.width + parts.spacing : 0) + (computer.visible ? computer.width + parts.spacing : 0)
+
                 Layout.fillWidth: true
                 implicitHeight: 30
                 opacity: root.dosi || root.revealed ? 1 : 0
@@ -125,6 +113,8 @@ Item {
                 Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionSnappy; easing.type: Easing.OutCubic } }
 
                 Row {
+                    id: parts
+
                     anchors.verticalCenter: parent.verticalCenter
                     spacing: 8
 
@@ -151,13 +141,14 @@ Item {
                         }
                     }
                     CanvasSwitch {
+                        id: kinds
+
                         anchors.verticalCenter: parent.verticalCenter
                         session: root.session
                         look: root.look
                         chosen: root.emptyFiles ? "files" : root.section
                         named: true
-                        room: lead.width - (owner.visible ? owner.width + parent.spacing : 0)
-                            - (computer.visible ? computer.width + parent.spacing : 0)
+                        room: lead.width - lead.taken
                         onPicked: section => Models.Canvas.show(root.sessionId, section)
                     }
                     KPicker {
@@ -173,18 +164,32 @@ Item {
                 }
             }
             KIconButton {
+                readonly property bool waits: !active && !!root.thing?.marks.drawn
+
                 glyph: "edit"
                 size: 26
-                // A narrow header has room for the parts of the canvas only. The menus of a file and of the browser have it too.
-                visible: root.takesMarks && (!root.wide || root.width >= KodosiTheme.scaled(520))
-                enabled: !open
-                open: !!root.markup
+                // The parts of the canvas keep their words longer.
+                word: hides.x - lead.x >= lead.taken + kinds.wordyWidth + KodosiTheme.scaled(120) ? Accessible.name : ""
+                // Marks that are open can always be put away, also without a connection.
+                visible: active || root.takesMarks
+                active: root.thing?.marks.open === true
                 terminalLook: root.look
                 focusPolicy: Qt.TabFocus
-                Accessible.name: qsTr("Markup")
-                onClicked: root.mark()
+                Accessible.name: qsTr("Mark up")
+                Accessible.description: waits ? qsTr("There are marks on this") : ""
+                onClicked: root.thing.marks.press()
+
+                NewDot {
+                    x: parent.width - 7
+                    y: 1
+                    size: 6
+                    color: root.look.glowOrange
+                    visible: parent.waits
+                }
             }
             KIconButton {
+                id: hides
+
                 glyph: "canvas"
                 size: 26
                 terminalLook: root.look
@@ -232,7 +237,6 @@ Item {
 
             ColumnLayout {
                 anchors.fill: parent
-                enabled: root.markup?.ready !== true
                 spacing: 0
 
                 CanvasFilesRow {
@@ -279,9 +283,10 @@ Item {
                             canvas: root.canvas
                             key: modelData
                             askTitle: root.askTitle
+                            agent: root.agent
                             onAsked: words => root.askAbout(modelData, words)
-                            // A menu gives the keyboard back first.
-                            onMarked: Qt.callLater(root.mark)
+                            // Without a chat the words stand in the terminal now, and the person sends them there.
+                            onSent: if (!root.dosi && !root.chats) root.asked()
                         }
                     }
                     Spinner {
@@ -369,21 +374,8 @@ Item {
             files: root.files.length
             takesMarks: root.takesMarks && file?.key === root.shownKey
             onAsked: key => root.ask(key)
-            onMarked: Qt.callLater(root.mark)
-        }
-    }
-    Component {
-        id: drawing
-
-        CanvasMarkup {
-            anchors.fill: parent
-            onClosed: root.endMarkup()
-            onArrived: {
-                root.endMarkup();
-                // Without a chat the words stand in the terminal now, and the person sends them there.
-                if (!root.dosi && !root.chats)
-                    root.asked();
-            }
+            // The menu gives the keyboard back first.
+            onMarked: Qt.callLater(root.thing.marks.press)
         }
     }
 }

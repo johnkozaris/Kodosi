@@ -36,6 +36,28 @@ LocalWebView {
         selectedWords = "";
         url = shown;
     }
+    /// For those who draw on it: where the page is, with a picture of the view.
+    function see(done: var): void {
+        step("kodosiPage.place()", place => {
+            if (place)
+                still(0, place.top, place.over, picture => done({ width: place.width, height: place.height, whole: place.whole }, picture));
+            else
+                done();
+        });
+    }
+    /// The view that begins at this line, without what hangs over the page.
+    function part(line: real, done: var): void {
+        step(`kodosiPage.show(${line})`, top => {
+            if (top === null)
+                done();
+            else
+                still(0, top, [], done);
+        });
+    }
+    /// The page is as it was again, at this line.
+    function rest(line: real, done: var): void {
+        step(line < 0 ? "kodosiPage.rest()" : `kodosiPage.rest(${line})`, done);
+    }
 
     WebEngineProfilePrototype {
         id: privateProfile
@@ -49,7 +71,7 @@ LocalWebView {
     // The watcher and its channel live in a world that the page's own scripts cannot reach.
     webChannelWorld: WebEngineScript.ApplicationWorld
     webChannel: WebChannel {
-        registeredObjects: [watcher]
+        registeredObjects: [watcher, root.teller]
     }
     userScripts.collection: [{
         name: "channel",
@@ -58,18 +80,15 @@ LocalWebView {
         worldId: WebEngineScript.ApplicationWorld
     }, {
         name: "teller",
-        sourceCode: `var tellSelection = () => {};
-            new QWebChannel(qt.webChannelTransport, ({ objects: { page } }) => {
+        sourceCode: `var tellSelection = () => {}, tellTyping = tellSelection, tellStep = tellSelection;
+            new QWebChannel(qt.webChannelTransport, ({ objects: { page, teller } }) => {
               tellSelection = ({ words, rect }) => page.selected(words, rect?.x ?? 0, rect?.y ?? 0, rect?.width ?? 0, rect?.height ?? 0);
+              tellTyping = teller.typing;
+              tellStep = teller.did;
             });`,
         injectionPoint: WebEngineScript.DocumentReady,
         worldId: WebEngineScript.ApplicationWorld
-    }, {
-        name: "selection",
-        sourceUrl: "qrc:/kodosi/canvas/selection.js",
-        injectionPoint: WebEngineScript.DocumentReady,
-        worldId: WebEngineScript.ApplicationWorld
-    }]
+    }, script("selection"), script("still"), script("typing")]
 
     Component.onCompleted: {
         const page = privateProfile.instance();
@@ -124,7 +143,7 @@ LocalWebView {
         rightPadding: 12
         opacity: offered ? 1 : 0
         scale: offered ? 1 : 0.92
-        visible: opacity > 0 && !root.pictured
+        visible: opacity > 0 && root.enabled
         transformOrigin: Item.Bottom
         focusPolicy: Qt.NoFocus
         Accessible.name: root.askTitle

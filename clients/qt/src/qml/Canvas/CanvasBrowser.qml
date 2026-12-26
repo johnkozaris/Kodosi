@@ -43,6 +43,10 @@ Item {
     readonly property string shownAddress: activeTab && activeTab.address !== "about:blank" ? activeTab.address : ""
     readonly property string fileRequest: parts.chooser?.id ?? ""
     property string picking: ""
+    /// Where the page shows, below the tabs and the address.
+    readonly property Item page: surface
+    /// The person writes in it: from the first key until a click, or until the keyboard is elsewhere.
+    property bool typing: false
 
     signal asking(string words)
     signal marking()
@@ -310,6 +314,7 @@ Item {
             Behavior on color { ColorAnimation { duration: KodosiTheme.motionFade } }
 
             onActiveFocusChanged: {
+                root.typing = false;
                 if (!activeFocus)
                     video.letGo();
             }
@@ -317,6 +322,7 @@ Item {
                 if (!root.pictured || root.missedClick)
                     return;
                 pointers.dismiss();
+                root.typing = true;
                 if (event.matches(StandardKey.Paste)) {
                     video.paste();
                     event.accepted = true;
@@ -389,6 +395,7 @@ Item {
 
                 onPressed: mouse => {
                     surface.forceActiveFocus();
+                    root.typing = false;
                     pointers.dismiss();
                     video.pointer("press", mouse.x, mouse.y, mouse.button, mouse.modifiers);
                 }

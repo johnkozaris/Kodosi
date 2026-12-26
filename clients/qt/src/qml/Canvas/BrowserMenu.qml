@@ -81,7 +81,7 @@ KMenu {
         }
     }
     KMenuItem {
-        text: qsTr("Markup")
+        text: qsTr("Mark up")
         iconName: "edit"
         visible: ask.visible
         onTriggered: {

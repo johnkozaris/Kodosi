@@ -11,7 +11,7 @@ KMenu {
     /// How the question about the file is called. Empty where nobody can be asked.
     required property string askTitle
     required property int files
-    /// Someone can draw on a picture of it.
+    /// People can draw on it.
     required property bool takesMarks
     property var file: null
     readonly property bool there: !!file && file.missing !== true
@@ -43,7 +43,7 @@ KMenu {
         onTriggered: root.asked(root.file.key)
     }
     KMenuItem {
-        text: qsTr("Markup")
+        text: qsTr("Mark up")
         iconName: "edit"
         visible: root.takesMarks
         onTriggered: root.marked()

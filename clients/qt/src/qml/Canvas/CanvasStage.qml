@@ -78,8 +78,8 @@ Item {
             x: root.zoomed ? 0 : root.width - root.panel
             width: root.zoomed ? root.width : root.panel
             height: root.height
-            // The small session stands back while someone draws.
-            z: markup ? 3 : 1
+            // The small session stands back while the person draws.
+            z: thing?.marks.open ? 3 : 1
             sessionId: modelData
             session: root.canvasSessionId === modelData ? root.canvasSession : ({})
             wide: root.zoomed

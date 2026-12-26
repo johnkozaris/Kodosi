@@ -34,8 +34,9 @@ Item {
         }
         return keys;
     }
-    readonly property bool wordy: named
-        && shown.reduce((needed, key) => needed + key.wordyWidth, 4 + (shown.length - 1) * row.spacing) <= room
+    /// The width with a word on every kind.
+    readonly property real wordyWidth: shown.reduce((needed, key) => needed + key.wordyWidth, 4 + (shown.length - 1) * row.spacing)
+    readonly property bool wordy: named && wordyWidth <= room
     readonly property var newest: files.reduce((best, item) => !best || item.changed > best.changed ? item : best, null)
     readonly property string change: newest ? newest.key + "\n" + newest.changed : ""
     readonly property string browserChange: canvas && canvas.change && canvas.change.key === "browser" ? String(canvas.change.at) : ""

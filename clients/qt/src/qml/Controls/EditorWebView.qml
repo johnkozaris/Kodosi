@@ -10,19 +10,20 @@ LocalWebView {
     required property string entryPoint
     required property string hostScript
     required property QtObject pageBridge
+    property var scripts: []
     signal rendererLost()
 
     url: entryPoint
     profile: Models.CanvasWeb.viewProfile
     webChannel: WebChannel {
-        registeredObjects: [root.pageBridge, app]
+        registeredObjects: [root.pageBridge, root.teller, app]
     }
     userScripts.collection: [{
         name: "channel",
         sourceUrl: "qrc:///qtwebchannel/qwebchannel.js",
         injectionPoint: WebEngineScript.DocumentCreation,
         worldId: WebEngineScript.MainWorld
-    }]
+    }].concat(scripts)
 
     onNavigationRequested: request => {
         if (request.url.toString() === root.entryPoint)
@@ -40,9 +41,13 @@ LocalWebView {
         root.reload();
     }
 
-    // The app quits when each page has said that it finished.
+    // How every page looks and speaks. The app quits when each has said that it finished.
     QtObject {
         id: app
+
+        readonly property string language: Models.DesktopSettings.currentLanguage
+        readonly property real scale: KodosiTheme.textScale
+        readonly property var look: KodosiTheme.viewLook
 
         signal finishing()
 

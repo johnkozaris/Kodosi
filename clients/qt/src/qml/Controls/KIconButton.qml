@@ -7,6 +7,8 @@ KKey {
     id: root
 
     required property string glyph
+    /// Stands beside the icon where there is room for it.
+    property string word: ""
     property int size: 28
     property bool active: false
     property bool open: false
@@ -17,25 +19,41 @@ KKey {
     readonly property color ink: look.ink
     readonly property bool lit: hovered && enabled
 
-    implicitWidth: size
+    implicitWidth: word.length > 0 ? face.implicitWidth + 16 : size
     implicitHeight: size
     radius: Math.min(KodosiTheme.radiusMd, size * 0.32)
     give: 0.95
-    tip: open ? "" : Accessible.name
+    tip: open || word.length > 0 ? "" : Accessible.name
     focusInk: look.accentStrong
     Accessible.selected: active
 
     contentItem: Item {
-        KIcon {
+        Row {
+            id: face
+
             anchors.centerIn: parent
-            size: Math.round(root.size * 0.52)
-            name: root.glyph
-            solid: root.active
-            color: !root.enabled ? KodosiTheme.mix(root.look.inkFaint, root.terminalLook ? root.look.terminal : root.look.surface, 0.35)
-                : root.lit && root.destructive ? root.look.danger
-                : root.active ? root.look.accentStrong
-                : root.lit || root.open ? root.ink
-                : root.glyphColor
+            spacing: 5
+
+            KIcon {
+                id: sign
+
+                anchors.verticalCenter: parent.verticalCenter
+                size: Math.round(root.size * 0.52)
+                name: root.glyph
+                solid: root.active
+                color: !root.enabled ? KodosiTheme.mix(root.look.inkFaint, root.terminalLook ? root.look.terminal : root.look.surface, 0.35)
+                    : root.lit && root.destructive ? root.look.danger
+                    : root.active ? root.look.accentStrong
+                    : root.lit || root.open ? root.ink
+                    : root.glyphColor
+            }
+            Footnote {
+                anchors.verticalCenter: parent.verticalCenter
+                visible: text.length > 0
+                text: root.word
+                color: sign.color
+                font.weight: Font.Medium
+            }
         }
     }
     background: Item {

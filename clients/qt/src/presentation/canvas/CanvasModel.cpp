@@ -1,13 +1,16 @@
 #include "presentation/canvas/CanvasModel.hpp"
 #include "presentation/agents/AgentPictures.hpp"
 #include "presentation/Link.hpp"
+#include "presentation/chat/UnsentWords.hpp"
 #include "runtime/CommandSink.hpp"
 #include "runtime/RuntimeCall.hpp"
 
 #include <kodosi_runtime.h>
 
+#include <QBuffer>
 #include <QCoreApplication>
 #include <QDir>
+#include <QJSValue>
 #include <QJsonArray>
 #include <QPointer>
 #include <QSet>
@@ -33,9 +36,9 @@ QJsonObject seenOf(const QJsonObject& canvas)
     QJsonObject seen { { u"files"_s, files }, { screenItem, canvas[screenItem].isObject() } };
     if (const auto browser = canvas[browserItem]; browser.isObject())
         seen.insert(browserItem, browser["changed"_L1]);
-    for (const auto mark : { "open"_L1, "change"_L1, "restored"_L1 }) {
-        if (canvas.contains(mark))
-            seen.insert(mark, canvas[mark]);
+    for (const auto field : { "open"_L1, "change"_L1, "restored"_L1, "marks"_L1 }) {
+        if (canvas.contains(field))
+            seen.insert(field, canvas[field]);
     }
     return seen;
 }
@@ -371,24 +374,51 @@ QString CanvasModel::question(const QString& sessionId, const QString& key, cons
     });
 }
 
-void CanvasModel::mark(
-    const QString& sessionId, const QString& incarnation, const QString& key, const QString& address, const QImage& picture, const QString& note)
+bool CanvasModel::look(const QString& sessionId, bool typing)
 {
-    const auto file = agentPictureFile();
-    QJsonObject fields { { u"sessionId"_s, sessionId }, { u"expectedRuntimeIncarnationId"_s, incarnation }, { u"key"_s, key },
-        { u"pictures"_s, QJsonArray { file } }, { u"text"_s, note } };
-    if (!address.isEmpty())
-        fields[u"address"_s] = address;
-    QThreadPool::globalInstance()->start([owner = QPointer(this), sessionId, picture, file, fields] {
-        const bool ready = readyPicture(picture, file).has_value();
-        QMetaObject::invokeMethod(QCoreApplication::instance(), [owner, sessionId, file, fields, ready] {
+    return step(sessionId, { { u"type"_s, u"look"_s }, { u"typing"_s, typing } })["marks"_L1].toBool();
+}
+
+void CanvasModel::putAwayMarks(const QString& sessionId, const QString& key, bool drawn)
+{
+    step(sessionId, { { u"type"_s, u"putAway"_s }, { u"key"_s, key }, { u"drawn"_s, drawn } });
+}
+
+UnsentWords* CanvasModel::unsentWords(const QString& sessionId, const QString& key)
+{
+    auto* words = new UnsentWords(m_commands);
+    words->open({ { u"in"_s, u"marks"_s }, { u"sessionId"_s, sessionId }, { u"key"_s, key } });
+    return words;
+}
+
+void CanvasModel::mark(
+    const QString& sessionId, const QString& run, const QString& key, const QVariantMap& question, const QJSValue& done)
+{
+    const auto pictures = question[u"pictures"_s].toStringList();
+    QStringList files(pictures.size());
+    std::ranges::generate(files, agentPictureFile);
+    auto fields = QJsonObject::fromVariantMap(question);
+    fields[u"sessionId"_s] = sessionId;
+    fields[u"expectedRuntimeIncarnationId"_s] = run;
+    fields[u"key"_s] = key;
+    fields[u"pictures"_s] = QJsonArray::fromStringList(files);
+    // Only this thread may touch `done`. The other one carries it.
+    QThreadPool::globalInstance()->start([owner = QPointer(this), pictures, files, fields, done = std::make_shared<QJSValue>(done)]() mutable {
+        bool ready = true;
+        for (qsizetype i = 0; ready && i < files.size(); ++i) {
+            QBuffer source;
+            source.setData(QByteArray::fromBase64(pictures.at(i).toLatin1()));
+            source.open(QIODevice::ReadOnly);
+            ready = readyPicture(source, files.at(i)).has_value();
+        }
+        QMetaObject::invokeMethod(QCoreApplication::instance(), [owner, files, fields, ready, done = std::move(done)] {
             if (!owner)
                 return;
-            const auto end = [owner, sessionId, file](const CommandSink::Answer& answer) {
-                removePictureFiles({ file });
+            const auto end = [owner, files, done](const CommandSink::Answer& answer) {
+                removePictureFiles(files);
                 if (!answer)
                     owner->m_commands.report(answer.error());
-                emit owner->marked(sessionId, answer.has_value());
+                done->call({ answer.has_value() });
             };
             if (ready)
                 owner->m_commands.ask("canvas.mark"_L1, fields, owner, end);

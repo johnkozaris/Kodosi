@@ -289,7 +289,10 @@ qt_add_resources(kodosi-qt kodosi-fonts
 qt_add_resources(kodosi-qt kodosi-canvas
     PREFIX /kodosi/canvas
     BASE "${KODOSI_RUNTIME_ROOT}/clients/assets/canvas"
-    FILES "${KODOSI_RUNTIME_ROOT}/clients/assets/canvas/selection.js"
+    FILES
+        "${KODOSI_RUNTIME_ROOT}/clients/assets/canvas/selection.js"
+        "${KODOSI_RUNTIME_ROOT}/clients/assets/canvas/still.js"
+        "${KODOSI_RUNTIME_ROOT}/clients/assets/canvas/typing.js"
 )
 qt_add_resources(kodosi-qt kodosi-translations
     PREFIX /i18n

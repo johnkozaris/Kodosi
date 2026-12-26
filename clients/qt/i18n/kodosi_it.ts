@@ -459,7 +459,7 @@
         <translation>Incolla</translation>
     </message>
     <message>
-        <source>Markup</source>
+        <source>Mark up</source>
         <translation>Annota</translation>
     </message>
     <message>
@@ -736,7 +736,7 @@
         <translation>Mostra nella cartella</translation>
     </message>
     <message>
-        <source>Markup</source>
+        <source>Mark up</source>
         <translation>Annota</translation>
     </message>
     <message>
@@ -770,6 +770,10 @@
 <context>
     <name>CanvasItem</name>
     <message>
+        <source>Browser</source>
+        <translation>Browser</translation>
+    </message>
+    <message>
         <source>This computer&apos;s screen</source>
         <translation>Lo schermo di questo computer</translation>
     </message>
@@ -799,49 +803,6 @@
     </message>
 </context>
 <context>
-    <name>CanvasMarkup</name>
-    <message>
-        <source>Markup</source>
-        <translation>Annota</translation>
-    </message>
-    <message>
-        <source>Cancel</source>
-        <translation>Annulla</translation>
-    </message>
-    <message>
-        <source>Red</source>
-        <translation>Rosso</translation>
-    </message>
-    <message>
-        <source>Blue</source>
-        <translation>Blu</translation>
-    </message>
-    <message>
-        <source>Ink</source>
-        <translation>Inchiostro</translation>
-    </message>
-    <message>
-        <source>Highlight</source>
-        <translation>Evidenziatore</translation>
-    </message>
-    <message>
-        <source>Undo</source>
-        <translation>Annulla</translation>
-    </message>
-    <message>
-        <source>Clear</source>
-        <translation>Cancella</translation>
-    </message>
-    <message>
-        <source>Add a note about your markup…</source>
-        <translation>Aggiungi una nota sull’annotazione…</translation>
-    </message>
-    <message>
-        <source>Send to chat</source>
-        <translation>Invia in chat</translation>
-    </message>
-</context>
-<context>
     <name>CanvasPanel</name>
     <message>
         <source>Canvas of %1</source>
@@ -856,16 +817,16 @@
         <translation>Chiedi a %1</translation>
     </message>
     <message>
-        <source>Browser</source>
-        <translation>Browser</translation>
-    </message>
-    <message>
         <source>Computer</source>
         <translation>Computer</translation>
     </message>
     <message>
-        <source>Markup</source>
+        <source>Mark up</source>
         <translation>Annota</translation>
+    </message>
+    <message>
+        <source>There are marks on this</source>
+        <translation>Ci sono annotazioni qui</translation>
     </message>
     <message>
         <source>Add a file…</source>

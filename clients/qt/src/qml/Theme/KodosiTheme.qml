@@ -56,11 +56,6 @@ QtObject {
     readonly property color tilePurple: "#8c7bd1"
     readonly property color tileGraphite: "#6b6560"
     readonly property color onTint: "#ffffff"
-    // The pens for a picture draw alike on every device.
-    readonly property color penRed: "#e03e3e"
-    readonly property color penBlue: "#2563eb"
-    readonly property color penInk: "#17171b"
-    readonly property color penHighlight: "#facc15"
     // What a browser puts behind a page that sets no ground of its own.
     readonly property color pageGround: "#ffffff"
     readonly property var viewLook: ({

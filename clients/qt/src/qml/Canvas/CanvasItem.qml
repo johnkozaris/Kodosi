@@ -13,11 +13,14 @@ Item {
     required property var canvas
     required property string key
     required property string askTitle
+    /// Who is asked.
+    required property string agent
     readonly property bool local: session.kind === "local"
     readonly property bool hostOffline: session.away === true
     readonly property bool screenShared: canvas?.screen?.shared === true
     /// What the canvas says about the file now, or null for the browser and the screen.
     readonly property var file: (canvas?.items ?? []).find(item => item.key === key) ?? null
+    readonly property string title: file?.name ?? qsTr("Browser")
     readonly property var viewers: ({ docx: "documents", xlsx: "sheets", pptx: "presentations", pdf: "pdfs", text: "texts" })
     readonly property string documentView: file && file.missing !== true && Models.CanvasWeb.available
         && Models.DesktopSettings.viewers[viewers[file.view]] === true ? file.view : ""
@@ -31,14 +34,19 @@ Item {
     property int round: 0
     property string failure: ""
     property CanvasDocument document: null
+    /// What shows it now.
+    readonly property var view: document ?? body.item
     /// The page that it shows, as a live document or as it is.
     readonly property var page: document ?? (body.item as CanvasPage)
-    /// Someone can draw on a picture of it.
-    readonly property bool takesMarks: key === "browser" ? canvas?.browser?.state === "awake"
-        : !!file && file.missing !== true && (FileKinds.isPage(file) ? !!page : file.kind === "picture" && !unreadable)
+    /// People can draw on it, and ask about that.
+    readonly property bool takesMarks: visible && session.canAsk === true && Models.CanvasWeb.available
+        && (key === "browser" ? canvas?.browser?.state === "awake"
+            : !!page || file?.kind === "picture" && file.missing !== true && !FileKinds.isPage(file) && !unreadable)
+    property alias marks: sheet
 
     signal asked(string words)
-    signal marked()
+    /// A question about the marks went out.
+    signal sent()
 
     function load(): void {
         failure = "";
@@ -46,6 +54,9 @@ Item {
             show();
     }
     function show(): void {
+        // The next version waits below the marks.
+        if (sheet.open)
+            return;
         loaded = true;
         ++round;
     }
@@ -89,6 +100,13 @@ Item {
             : FileKinds.isDocument(root.file.kind) || !Models.CanvasWeb.available ? fileView
             : pageView
     }
+    CanvasMarks {
+        id: sheet
+
+        anchors.fill: parent
+        thing: root
+        onOpenChanged: if (!open) root.load()
+    }
     Component {
         id: browserView
 
@@ -99,7 +117,7 @@ Item {
             offline: root.hostOffline
             askTitle: root.askTitle
             onAsking: words => root.asked(words)
-            onMarking: root.marked()
+            onMarking: Qt.callLater(sheet.press)
         }
     }
     Component {
@@ -168,9 +186,7 @@ Item {
 
                 onAddressChanged: if (address.length > 0) source = address
                 onStatusChanged: root.unreadable = status === Image.Error
-                anchors.centerIn: parent
-                width: Math.min(implicitWidth, parent.width)
-                height: Math.min(implicitHeight, parent.height)
+                anchors.fill: parent
                 sourceSize: Qt.size(Math.round(Screen.width * Screen.devicePixelRatio), Math.round(Screen.height * Screen.devicePixelRatio))
                 fillMode: Image.PreserveAspectFit
                 // The window goes on while Qt reads a picture that came. One that is here already takes the place of the last thing without a gap.

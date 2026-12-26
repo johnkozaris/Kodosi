@@ -11,6 +11,7 @@ QtObject {
     property var parked: []
     readonly property int mostViews: 4
 
+    readonly property Component marks: Component { MarksPage {} }
     readonly property Component page: Component {
         CanvasDocument {
             id: document
@@ -23,6 +24,13 @@ QtObject {
         }
     }
 
+    /// Opens the page for the marks on a thing of a canvas. One that still waits for its last stroke comes back.
+    function openMarks(place: CanvasMarks, asked: bool, takesKeys: bool): MarksPage {
+        const [sessionId, key, run] = [place.thing.sessionId, place.thing.key, place.thing.session.incarnationId];
+        const waiting = Array.from(parking.children).find(page => page instanceof MarksPage && page.sessionId === sessionId && page.key === key);
+        const how = { asked: asked, takesKeys: takesKeys, place: place };
+        return waiting ? Object.assign(waiting, how) : marks.createObject(parking, Object.assign({ sessionId: sessionId, key: key, run: run }, how));
+    }
     function nameOf(sessionId: string, key: string): string {
         return sessionId + "\n" + key;
     }

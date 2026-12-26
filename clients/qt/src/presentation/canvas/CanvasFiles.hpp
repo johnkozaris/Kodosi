@@ -2,6 +2,7 @@
 
 #include <QByteArray>
 #include <QHash>
+#include <QImage>
 #include <QJsonObject>
 #include <QList>
 #include <QMutex>
@@ -9,9 +10,13 @@
 #include <QString>
 #include <QUrl>
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <utility>
+
+class QJSValue;
+Q_MOC_INCLUDE("QJSValue")
 
 namespace kodosi {
 class CommandSink;
@@ -27,10 +32,11 @@ public:
     /// Whether the newest content is here. If not, `loaded` or `failed` follows.
     Q_INVOKABLE bool load(const QString& sessionId, const QString& key);
     Q_INVOKABLE void saveCopy(const QString& sessionId, const QString& key);
-    /// Asks for a picture that someone can draw on: the file itself, or what the browser shows now. `pictured` follows.
-    Q_INVOKABLE void takePicture(const QString& sessionId, const QString& key);
-    /// Says that what should be a picture cannot be read.
-    Q_INVOKABLE void reportUnreadable();
+    /// Takes a picture for those who draw on it: the file itself, or what the browser shows now. `done` gets its type, its
+    /// content in base64 and its size. It gets nothing when there is no picture, and a note has said why.
+    Q_INVOKABLE void takeStill(const QString& sessionId, const QString& key, const QJSValue& done);
+    /// The same for a view that made a picture of itself, from this line on.
+    Q_INVOKABLE void makeStill(const QImage& view, int top, const QJSValue& done);
     /// The address at which a web view or an image finds the content.
     Q_INVOKABLE [[nodiscard]] QString pageAddress(const QString& sessionId, const QString& key);
     Q_INVOKABLE [[nodiscard]] QString pictureAddress(const QString& sessionId, const QString& key);
@@ -44,8 +50,6 @@ signals:
     void loaded(const QString& sessionId, const QString& key);
     void failed(const QString& sessionId, const QString& key, const QString& message);
     void copyReady(const QString& name, const QByteArray& content);
-    /// Without an address it did not come, and a note has said why.
-    void pictured(const QString& sessionId, const QString& key, const QString& address);
 
 private:
     struct File {
@@ -66,7 +70,8 @@ private:
         /// What it is for.
         bool display = false;
         bool copy = false;
-        bool drawing = false;
+        /// Gets the content, or nothing.
+        std::function<void(const QByteArray&)> still;
     };
     struct Stored {
         File file;
@@ -96,10 +101,11 @@ private:
     void observe();
     /// Whether the newest content is here, as the last one of the store. If not, it is on its way.
     bool read(const QString& sessionId, const QString& key, bool Reading::* use);
-    void begin(const File& file, qint64 revision, bool Reading::* use);
+    Reading& begin(const File& file, qint64 revision);
     void askPart(const File& file, const std::shared_ptr<Reading>& reading);
     void receivePart(const File& file, const std::shared_ptr<Reading>& reading, const QJsonObject& answer);
     void endReading(const File& file, const Reading& reading, const QString& failure);
+    void makeStill(std::function<QByteArray()> picture, const QJSValue& done);
     [[nodiscard]] int publish(const QString& sessionId, const QString& key);
 };
 }

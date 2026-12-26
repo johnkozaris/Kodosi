@@ -458,7 +458,7 @@
         <translation>붙여넣기</translation>
     </message>
     <message>
-        <source>Markup</source>
+        <source>Mark up</source>
         <translation>마크업</translation>
     </message>
     <message>
@@ -734,7 +734,7 @@
         <translation>폴더에서 보기</translation>
     </message>
     <message>
-        <source>Markup</source>
+        <source>Mark up</source>
         <translation>마크업</translation>
     </message>
     <message>
@@ -768,6 +768,10 @@
 <context>
     <name>CanvasItem</name>
     <message>
+        <source>Browser</source>
+        <translation>브라우저</translation>
+    </message>
+    <message>
         <source>This computer&apos;s screen</source>
         <translation>이 컴퓨터의 화면</translation>
     </message>
@@ -797,49 +801,6 @@
     </message>
 </context>
 <context>
-    <name>CanvasMarkup</name>
-    <message>
-        <source>Markup</source>
-        <translation>마크업</translation>
-    </message>
-    <message>
-        <source>Cancel</source>
-        <translation>취소</translation>
-    </message>
-    <message>
-        <source>Red</source>
-        <translation>빨간색</translation>
-    </message>
-    <message>
-        <source>Blue</source>
-        <translation>파란색</translation>
-    </message>
-    <message>
-        <source>Ink</source>
-        <translation>잉크</translation>
-    </message>
-    <message>
-        <source>Highlight</source>
-        <translation>형광펜</translation>
-    </message>
-    <message>
-        <source>Undo</source>
-        <translation>실행 취소</translation>
-    </message>
-    <message>
-        <source>Clear</source>
-        <translation>지우기</translation>
-    </message>
-    <message>
-        <source>Add a note about your markup…</source>
-        <translation>마크업에 대한 메모 추가…</translation>
-    </message>
-    <message>
-        <source>Send to chat</source>
-        <translation>채팅으로 보내기</translation>
-    </message>
-</context>
-<context>
     <name>CanvasPanel</name>
     <message>
         <source>Canvas of %1</source>
@@ -854,16 +815,16 @@
         <translation>%1에게 물어보기</translation>
     </message>
     <message>
-        <source>Browser</source>
-        <translation>브라우저</translation>
-    </message>
-    <message>
         <source>Computer</source>
         <translation>컴퓨터</translation>
     </message>
     <message>
-        <source>Markup</source>
+        <source>Mark up</source>
         <translation>마크업</translation>
+    </message>
+    <message>
+        <source>There are marks on this</source>
+        <translation>마크업이 있습니다</translation>
     </message>
     <message>
         <source>Add a file…</source>

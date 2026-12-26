@@ -16,6 +16,7 @@
 #include <kodosi_runtime.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 
 using namespace Qt::StringLiterals;
@@ -51,6 +52,36 @@ QByteArray pngBytes(const QImage& image)
     buffer.open(QIODevice::WriteOnly);
     image.save(&buffer, "PNG");
     return bytes;
+}
+
+std::optional<WebPicture> webPicture(const QByteArray& picture)
+{
+    QBuffer source;
+    source.setData(picture);
+    source.open(QIODevice::ReadOnly);
+    QImageReader reader(&source);
+    reader.setAutoTransform(true);
+    const auto photo = reader.format() == "jpeg";
+    const auto type = photo ? u"image/jpeg"_s : u"image/png"_s;
+    const auto size = reader.size();
+    if (size.isEmpty())
+        return std::nullopt;
+    const auto pixels = static_cast<double>(size.width()) * size.height();
+    // No graphics card holds a side longer than 16384.
+    const auto scale = std::min({ 1., 4096 / std::sqrt(pixels), 16384. / std::max(size.width(), size.height()) });
+    if (scale == 1 && reader.transformation() == QImageIOHandler::TransformationNone && (photo || reader.format() == "png"))
+        return WebPicture { .type = type, .data = picture, .size = size };
+    if (scale < 1)
+        reader.setScaledSize(size * scale);
+    const auto image = reader.read();
+    if (image.isNull())
+        return std::nullopt;
+    QByteArray data;
+    QBuffer target(&data);
+    target.open(QIODevice::WriteOnly);
+    if (!image.save(&target, photo ? "JPEG" : "PNG", photo ? KODOSI_PICTURE_QUALITY : -1))
+        return std::nullopt;
+    return WebPicture { .type = type, .data = data, .size = image.size() };
 }
 
 PictureSource pictureIn(const QMimeData& mime)
@@ -123,14 +154,6 @@ std::optional<qint64> readyPicture(QIODevice& source, const QString& file)
         else
             picture = picture.scaled(picture.width() * 3 / 4, picture.height() * 3 / 4, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
     }
-}
-
-std::optional<qint64> readyPicture(const QImage& picture, const QString& file)
-{
-    QBuffer source;
-    source.setData(pngBytes(picture));
-    source.open(QIODevice::ReadOnly);
-    return readyPicture(source, file);
 }
 
 void removePictureFiles(QStringList files)

@@ -1,28 +1,74 @@
 import QtQuick
+import QtWebChannel
 import QtWebEngine
+import Kodosi.Models 1.0 as Models
 
 WebEngineView {
     id: root
 
-    /// What the app itself puts above the page stays out of a picture of it.
-    property bool pictured: false
+    /// The person writes in the page.
+    property bool typing: false
+    /// Waits in a page until the view shows what it changed. That is up to three frames later. A page out of sight has none.
+    readonly property string shows: "for (let left = document.hidden ? 0 : 3; left; left--) await new Promise(requestAnimationFrame);"
+    /// The last step in the page, and who waits for it.
+    property int steps: 0
+    property var stepped: null
+    /// What the app's own scripts tell from a page that has them.
+    readonly property QtObject teller: QtObject {
+        id: tells
+
+        function typing(on: bool): void {
+            root.typing = on;
+        }
+        function did(step: int, said: var): void {
+            if (step !== root.steps)
+                return;
+            const done = root.stepped;
+            root.stepped = null;
+            done?.(said);
+        }
+
+        WebChannel.id: "teller"
+    }
 
     signal linkRequested(url target)
 
-    /// Takes a picture of the page as it looks now, in every pixel of this screen. `done` gets its address, or an empty one.
-    function picture(done: var): void {
-        const size = Qt.size(Math.round(width * Screen.devicePixelRatio), Math.round(height * Screen.devicePixelRatio));
-        pictured = grabToImage(result => {
-            root.pictured = false;
-            done(result.url.toString());
-        }, size);
-        if (!pictured)
-            done("");
+    /// One of the app's own scripts for pages on a canvas.
+    function script(name: string): var {
+        return { name: name, sourceUrl: `qrc:/kodosi/canvas/${name}.js`, injectionPoint: WebEngineScript.DocumentReady, worldId: webChannelWorld };
+    }
+    /// Does something in the page. `done` gets what it said once the view shows it, or nothing.
+    function step(script: string, done: var): void {
+        // The page may never answer the one before.
+        tells.did(steps, null);
+        if (loading) {
+            done(null);
+            return;
+        }
+        stepped = done;
+        ++steps;
+        runJavaScript(`(async () => {
+            let said;
+            try { said = await ${script}; } catch {}
+            ${shows}
+            tellStep(${steps}, said ?? null);
+        })()`, webChannelWorld);
+    }
+    /// Takes a picture of what the view shows below this height, in every pixel of the screen. `done` gets it with the
+    /// line at its top and what hangs over it, or nothing.
+    function still(from: real, top: real, over: var, done: var): void {
+        const dots = Screen.devicePixelRatio;
+        const size = Qt.size(Math.round(width * dots), Math.round(height * dots));
+        if (!grabToImage(result => Models.CanvasFiles.makeStill(result.image, Math.round(from * dots),
+                (mime, data) => done(mime && { mime: mime, data: data, top: top, over: over })), size))
+            done();
     }
     function cancelDialog(request: var): void {
         request.accepted = true;
         request.dialogReject();
     }
+
+    onLoadingChanged: if (loading) typing = false
 
     settings.javascriptCanOpenWindows: false
     settings.javascriptCanAccessClipboard: false

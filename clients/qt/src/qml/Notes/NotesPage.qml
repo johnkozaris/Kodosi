@@ -22,7 +22,7 @@ EditorWebView {
           const pick = (markdown, most) => (last = last.then(() => new Promise((resolve) => { answer = resolve; page.pick(markdown, most); })));
           const host = window.notesView.hosted(
             {
-              theme: page.look, language: page.language, dates: page.dates, scale: page.scale,
+              theme: app.look, language: app.language, dates: page.dates, scale: app.scale,
               ready: () => page.ready(), copy: (text) => page.copy(text),
               openChat: (session) => new Promise((resolve) => page.openChat(session ?? "", resolve)),
               newSession: () => page.newSession(),
@@ -39,8 +39,8 @@ EditorWebView {
           page.raised.connect(host.show);
           page.lowered.connect(host.hide);
           page.reopened.connect(host.reopen);
-          page.lookChanged.connect(() => host.restyle(page.look));
-          page.scaleChanged.connect(() => host.rescale(page.scale));
+          app.lookChanged.connect(() => host.restyle(app.look));
+          app.scaleChanged.connect(() => host.rescale(app.scale));
           app.finishing.connect(() => host.save().then(() => app.finished()));
           page.started();
         });`
@@ -76,10 +76,7 @@ EditorWebView {
     pageBridge: QtObject {
         id: bridge
 
-        readonly property string language: Models.DesktopSettings.currentLanguage
         readonly property string dates: Qt.locale().name.replace("_", "-")
-        readonly property real scale: KodosiTheme.textScale
-        readonly property var look: KodosiTheme.viewLook
 
         signal received(string frame)
         signal raised()
