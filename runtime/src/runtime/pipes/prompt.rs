@@ -148,8 +148,24 @@ pub(in crate::runtime) async fn answer(
     prompt: &str,
 ) -> Option<(Spoken, Vec<String>)> {
     let id = prompt.to_owned();
-    let waits = serde_json::to_vec(&ChatRequest::AwaitAnswer { id }).ok()?;
-    chat.sender.send(waits).await.ok()?;
+    ask_about(chat, prompt, ChatRequest::AwaitAnswer { id }).await
+}
+
+/// Tells the chat that nobody waits for an answer to these words any more, and waits until it knows that. Nothing
+/// comes when the connection went before.
+pub(in crate::runtime) async fn let_go(chat: &mut PipeEnds, prompt: &str) -> Option<()> {
+    let id = prompt.to_owned();
+    let told = ask_about(chat, prompt, ChatRequest::LetGo { id }).await;
+    told.map(drop)
+}
+
+async fn ask_about(
+    chat: &mut PipeEnds,
+    prompt: &str,
+    request: ChatRequest,
+) -> Option<(Spoken, Vec<String>)> {
+    let request = serde_json::to_vec(&request).ok()?;
+    chat.sender.send(request).await.ok()?;
     heard(&mut chat.receiver, |frame| match frame {
         Frame::Answered {
             id,
@@ -160,15 +176,6 @@ pub(in crate::runtime) async fn answer(
         _ => None,
     })
     .await
-}
-
-/// Takes back what the agent does not have yet, and waits until its chat knows that. Nothing comes when the
-/// connection went before.
-pub(in crate::runtime) async fn take_back(chat: &mut PipeEnds, prompt: &str) -> Option<()> {
-    let id = prompt.to_owned();
-    let back = serde_json::to_vec(&ChatRequest::Unqueue { id }).ok()?;
-    chat.sender.send(back).await.ok()?;
-    answer(chat, prompt).await.map(drop)
 }
 
 fn away() -> Error {

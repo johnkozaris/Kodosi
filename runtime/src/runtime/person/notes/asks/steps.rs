@@ -17,7 +17,7 @@ use super::{Step, Words, chat_of, failed};
 use crate::runtime::{
     Runtime,
     person::dosi::ForDosi,
-    pipes::{Missed, Prompt, answer, give, linked, take_back},
+    pipes::{Missed, Prompt, answer, give, let_go, linked},
 };
 use crate::{
     Error, Result,
@@ -58,9 +58,10 @@ async fn converse(
         Ok(attached) => attached,
         Err(error) => return refused(error.text()),
     };
+    let destination = words.conversation.get_or_init(|| Some(shown)).clone()?;
     let prompt = Prompt {
         id: words.name.clone(),
-        destination: words.conversation.get_or_init(|| shown).clone(),
+        destination,
         agent,
         text: question.text,
         attached,
@@ -117,13 +118,13 @@ impl Runtime {
     /// The time of a question is over.
     fn ask_late(&mut self, id: &str, step: Step) {
         match step {
-            Step::TakeBack => self.asks.forget(id),
-            Step::Drawing { text, .. } => self.ask_ended(id, answered(text, None)),
+            Step::LetGo => self.asks.forget(id),
+            Step::Drawing { text, .. } => self.ask_over(id, answered(text, None)),
             // Nobody knows whether the agent has the words, so another try goes on with them.
             Step::Answer | Step::Turn(_) => {
                 let name = self.asks.find(id).map_or_default(|ask| ask.name.clone());
                 let why = text!("Kodosi could not reach {name}. Try again.", name = name);
-                self.end_ask(id, failed(&why));
+                self.stop_asking(id, failed(&why));
             }
         }
     }
@@ -137,9 +138,9 @@ impl Runtime {
             return;
         };
         let words = Arc::clone(&ask.words);
-        if matches!(step, Step::TakeBack) {
-            let taking = async move { take_back(&mut opening.await.ok()?, &words.name).await };
-            return self.work_for(id, taking, |runtime, id, ()| runtime.asks.forget(id));
+        if matches!(step, Step::LetGo) {
+            let telling = async move { let_go(&mut opening.await.ok()?, &words.name).await };
+            return self.work_for(id, telling, |runtime, id, ()| runtime.asks.forget(id));
         }
         let talk = converse(opening, ask.question.clone(), words, agent, until);
         self.work_for(id, talk, |runtime, id, (said, shown)| {
@@ -221,7 +222,7 @@ impl Runtime {
     fn dosi_asked(&mut self, id: &str, turn: Result<String>) {
         match (turn, self.asks.find(id)) {
             (Ok(turn), Some(ask)) => ask.step = Step::Turn(turn),
-            (Err(error), _) => self.ask_ended(id, failed(&error.text())),
+            (Err(error), _) => self.ask_over(id, failed(&error.text())),
             _ => {}
         }
     }
@@ -245,14 +246,14 @@ impl Runtime {
 
     fn ask_answered(&mut self, id: &str, said: Spoken, keys: Vec<String>) {
         match (said, self.asks.find(id)) {
-            (Err(why), _) => self.ask_ended(id, failed(&why)),
+            (Err(why), _) => self.ask_over(id, failed(&why)),
             (Ok(text), Some(ask)) if !keys.is_empty() => {
                 ask.step = Step::Drawing { text, keys };
                 if let Some(going) = &mut ask.going {
                     going.go_on(CANVAS_WAIT);
                 }
             }
-            (Ok(text), _) => self.ask_ended(id, answered(text, None)),
+            (Ok(text), _) => self.ask_over(id, answered(text, None)),
         }
     }
 
@@ -267,13 +268,45 @@ impl Runtime {
         // A canvas that just came back can still show an older one.
         let reading = choice.and_then(|choice| self.read_picture(choice));
         let (Some(artwork), Some(reading)) = (artwork, reading) else {
-            return self.ask_ended(id, answered(text, None));
+            return self.ask_over(id, answered(text, None));
         };
         self.work_for(id, reading, move |runtime, id, bytes| {
             if let Some(ask) = runtime.asks.find(id) {
                 ask.picture = Some((artwork.id.clone(), bytes));
             }
-            runtime.ask_ended(id, answered(text, Some(artwork)));
+            runtime.ask_over(id, answered(text, Some(artwork)));
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+    use tokio::sync::mpsc;
+
+    use super::*;
+    use crate::runtime::{person::notes::asks::Ask, pipes::WAY, tests::registry_fixture};
+
+    /// The picture of a question can be ready in the moment in which the person puts the question away.
+    #[tokio::test]
+    async fn words_that_the_person_took_back_first_do_not_go_out() {
+        let (mut runtime, _root) = registry_fixture();
+        let question = json!({"view":"v","id":"whale","leaf":"whale","target":"studio","text":"What is this?"});
+        let ask = Ask::new(serde_json::from_value(question).unwrap());
+        let (question, words) = (ask.question.clone(), Arc::clone(&ask.words));
+        runtime.let_go(ask);
+
+        let (chat, receiver) = mpsc::channel(1);
+        let shown = json!({"snapshot":{"destination":"first","facts":{"agent":"copilot"}}});
+        chat.send(serde_json::to_vec(&shown).unwrap())
+            .await
+            .unwrap();
+        drop(chat);
+        let (sender, mut heard) = mpsc::channel(1);
+        let opening = Box::pin(async { Ok(PipeEnds { sender, receiver }) });
+        let until = Instant::now() + WAY;
+        let said = converse(opening, question, words, Agent::Copilot, until).await;
+        assert!(said.is_none());
+        assert_eq!(heard.recv().await, None, "the chat hears nothing");
     }
 }

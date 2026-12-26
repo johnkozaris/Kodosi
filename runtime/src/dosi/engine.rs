@@ -494,12 +494,15 @@ impl Engine {
         self.chat.unqueue(id)
     }
 
-    /// Takes back what waits for its turn, and returns its words. A turn that runs goes on.
-    pub(crate) fn take_back(&mut self, turn: &str) -> Result<Option<String>> {
-        match self.left_queue(turn) {
-            Some(message) => Ok(Some(message.text)),
-            None => self.chat.take_back(turn),
+    /// Nobody waits for the answer in this turn any more. It never begins, or it stops.
+    pub(crate) fn let_go(&mut self, turn: &str) -> Result<()> {
+        let running = self.unfinished();
+        if running.is_some_and(|(running, _)| running == turn) {
+            self.stop();
+        } else if self.left_queue(turn).is_none() {
+            self.chat.let_go(turn)?;
         }
+        Ok(())
     }
 
     fn left_queue(&mut self, id: &str) -> Option<DosiQueued> {

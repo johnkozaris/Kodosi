@@ -205,6 +205,33 @@ async fn a_turn_on_another_computer_holds_new_messages_and_stops_from_here() {
     assert_eq!(laptop.heard("What needs me?"), 1);
 }
 
+#[tokio::test]
+async fn a_message_that_nobody_waits_for_never_begins_or_stops_wherever_it_runs() {
+    let (net, mut studio, phone) = person();
+    let mut laptop = Rig::shared(&net, phone.user, "Laptop");
+    for stops_there in [true, false] {
+        studio.busy().await;
+        let runs = studio.engine.turn().unwrap().to_owned();
+        let waits = studio.engine.send("later", vec![], None, None, None);
+        studio.engine.let_go(&waits.unwrap()).unwrap();
+        studio.tend();
+        assert_eq!((studio.queued(), studio.state()), (0, DosiState::Working));
+
+        laptop.nudge();
+        let rig = if stops_there {
+            &mut laptop
+        } else {
+            &mut studio
+        };
+        rig.engine.let_go(&runs).unwrap();
+        rig.tend();
+        assert_eq!(rig.state(), DosiState::Stopping);
+        studio.catch_up().await;
+    }
+    assert_eq!(notices(&studio.items(), DosiTone::Stopped), 2);
+    assert_eq!(studio.heard("later"), 0);
+}
+
 /// The canvas knows what a command shows, whatever that looks like.
 #[tokio::test]
 async fn every_file_that_dosi_shows_comes_with_the_answer_on_every_device() {

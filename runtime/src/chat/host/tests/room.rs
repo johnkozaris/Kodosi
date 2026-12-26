@@ -1,4 +1,4 @@
-use std::{path::PathBuf, sync::Arc, time::Duration};
+use std::{path::PathBuf, slice, sync::Arc, time::Duration};
 
 use base64::Engine as _;
 use tokio::sync::{mpsc, oneshot, watch};
@@ -352,7 +352,7 @@ async fn one_who_waits_for_an_answer_hears_the_last_words_of_the_turn_that_read_
 
     asks(&mut room, "back", "And this?").await;
     assert_eq!(room.seen().await.queued.len(), 1);
-    send(&room.sam, &ChatRequest::Unqueue { id: "back".into() }).await;
+    send(&room.sam, &ChatRequest::LetGo { id: "back".into() }).await;
     let (id, text, failure) = heard(&mut room).await;
     assert_eq!((id.as_str(), text.as_str()), ("back", ""));
     assert!(room.seen().await.queued.is_empty());
@@ -420,42 +420,62 @@ async fn two_questions_at_once_get_their_own_answers_and_their_own_drawings() {
     }
 }
 
+/// Nobody waits for the answer to this message any more.
+async fn let_go(ends: &mut PipeEnds, id: &str) {
+    send(ends, &ChatRequest::LetGo { id: id.into() }).await;
+    let (answered, text, _, failure) = answered(ends).await;
+    assert_eq!((answered.as_str(), text.as_str()), (id, ""));
+    assert!(failure.is_some(), "no answer comes");
+}
+
 #[tokio::test]
 async fn a_question_that_was_taken_back_goes_nowhere_also_when_it_comes_later() {
     let mut room = Room::of("copilot").await;
     let destination = room.seen().await.destination;
     let mut pat = room.chat.attach("pat".into(), "Pat".into()).await.unwrap();
-    let gone = async |pat: &mut PipeEnds, id: &str| {
-        send(pat, &ChatRequest::Unqueue { id: id.into() }).await;
-        send(pat, &ChatRequest::AwaitAnswer { id: id.into() }).await;
-        let (answered, text, _, failure) = answered(pat).await;
-        assert_eq!((answered.as_str(), text.as_str()), (id, ""));
-        assert!(failure.is_some(), "no answer comes");
-    };
-
     // Its picture took longer than the way of the next connection.
-    gone(&mut pat, "late").await;
+    let_go(&mut pat, "late").await;
     let late = question(&destination, "late", "What is this?");
     assert_eq!(room.sends(&late).await, None);
     assert!(room.seen().await.queued.is_empty());
+}
 
-    assert_eq!(
-        room.sends(&question(&destination, "read", "And this?"))
-            .await,
-        None
-    );
-    assert_eq!(room.commands().await[0]["text"], "And this?");
-    room.hears(vec![copilot(
-        "user.message",
-        json!({"content":"And this?"}),
-    )])
-    .await;
-    gone(&mut pat, "read").await;
-    assert_eq!(
-        room.seen().await.items.len(),
-        1,
-        "the agent goes on with it"
-    );
+#[tokio::test]
+async fn a_turn_ends_with_the_question_that_it_is_about_unless_a_person_wrote_in_it() {
+    let reads = |text: &str| vec![copilot("user.message", json!({"content":text}))];
+    let stop = json!({"do":"stop","back":[]});
+    for has_read in [true, false] {
+        let mut room = Room::of("copilot").await;
+        let whale = question(&room.seen().await.destination, "whale", "What is this?");
+        assert_eq!(room.sends(&whale).await, None);
+        assert_eq!(room.commands().await[0]["text"], "What is this?");
+        if has_read {
+            room.hears(reads("What is this?")).await;
+        }
+        let_go(&mut room.sam, "whale").await;
+        if !has_read {
+            room.hears(reads("What is this?")).await;
+        }
+        assert_eq!(room.commands().await, slice::from_ref(&stop));
+    }
+    for has_read in [true, false] {
+        let mut room = Room::of("copilot").await;
+        let whale = question(&room.seen().await.destination, "whale", "What is this?");
+        assert_eq!(room.sends(&whale).await, None);
+        room.commands().await;
+        room.hears(reads("What is this?")).await;
+        room.says("And the boat?").await;
+        assert_eq!(room.commands().await[0]["text"], "And the boat?");
+        if has_read {
+            room.hears(reads("And the boat?")).await;
+        }
+        let_go(&mut room.sam, "whale").await;
+        if !has_read {
+            room.hears(reads("And the boat?")).await;
+        }
+        room.says("And the sea?").await;
+        assert_eq!(room.commands().await[0]["text"], "And the sea?");
+    }
 }
 
 #[tokio::test]

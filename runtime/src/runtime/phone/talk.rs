@@ -313,14 +313,10 @@ impl Runtime {
                     }
                 }
                 Do::Cut { turn } => {
-                    if self.dosi.works_on(&turn) {
-                        self.dosi.stop();
-                        stopped = true;
-                    } else {
-                        match self.dosi.take_back(&turn) {
-                            Ok(text) => taken_back.extend(text),
-                            Err(error) => self.talk_show(Some(error.text())),
-                        }
+                    stopped |= self.dosi.works_on(&turn);
+                    match self.dosi.let_go(&turn) {
+                        Ok(text) => taken_back.extend(text),
+                        Err(error) => self.talk_show(Some(error.text())),
                     }
                 }
                 Do::Finish { last } => self.emit(EventBody::TalkFinish { last }),
