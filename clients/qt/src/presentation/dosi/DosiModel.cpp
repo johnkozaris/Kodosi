@@ -40,7 +40,7 @@ QString conversationOf(const QJsonObject& snapshot)
 /// Before the runtime says how Dosi is.
 QVariantMap unknownStatus()
 {
-    return { { u"state"_s, u"connecting"_s }, { u"mood"_s, u"resting"_s }, { u"line"_s, QString {} }, { u"pending"_s, false },
+    return { { u"state"_s, u"off"_s }, { u"mood"_s, u"off"_s }, { u"line"_s, QString {} }, { u"pending"_s, false },
         { u"questions"_s, 0 }, { u"news"_s, false }, { u"takesMessages"_s, false } };
 }
 

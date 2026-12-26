@@ -51,22 +51,24 @@ private extension TerminalAppearance.TextSize {
 }
 
 struct BarSection: View {
+    @Environment(AppModel.self) private var model
     @Environment(\.theme) private var theme
     @AppStorage(BarLayout.storageKey) private var layout = BarLayout()
     private static let noPlace = String(localized: "None (bar)", defaultValue: "None")
 
     var body: some View {
+        let choices = BarPlace.allCases.filter { model.dosi.status.on || $0 != .dosi }
         ListGroup(title: "Next to Sessions") {
             HStack(spacing: 8) {
                 face(MainTab.sessions.barKey)
                     .foregroundStyle(theme.colors.inkFaint)
                     .accessibilityLabel(Text(verbatim: MainTab.sessions.title))
                 ForEach(layout.slots.indices, id: \.self) { slot in
-                    let place = layout.slots[slot]
+                    let place = layout.slots[slot].flatMap { choices.contains($0) ? $0 : nil }
                     Menu {
                         Picker(selection: Binding(get: { place }, set: { put($0, in: slot) })) {
                             Label(Self.noPlace, icon: .empty).tag(BarPlace?.none)
-                            ForEach(BarPlace.allCases, id: \.self) { choice in
+                            ForEach(choices, id: \.self) { choice in
                                 Label(choice.title, icon: choice.symbol).tag(BarPlace?.some(choice))
                             }
                         } label: {

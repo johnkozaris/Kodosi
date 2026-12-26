@@ -360,3 +360,16 @@ fn marks_keep_old_turns_settled_after_they_let_their_ids_go() {
     assert!(turns.iter().all(|turn| marks.settled(turn)));
     assert!(!marks.settled(&Uuid::now_v7().to_string()));
 }
+
+#[test]
+fn an_unchosen_device_follows_the_kept_conversation() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = kodosi_os::fs::canonicalize(dir.path()).unwrap();
+    let mut chat = super::Chat::load(&root);
+    assert!(!chat.is_on());
+    chat.renew().unwrap();
+    let mut restored = super::Chat::load(&root);
+    assert!(restored.is_on());
+    restored.turn_on(false).unwrap();
+    assert!(!super::Chat::load(&root).is_on());
+}

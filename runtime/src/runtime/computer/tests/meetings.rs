@@ -3,6 +3,7 @@ use super::*;
 #[tokio::test]
 async fn only_the_recording_app_writes_the_meeting_and_its_exit_ends_the_call() {
     let (mut runtime, _root) = registry_fixture();
+    runtime.dosi.turn_on(true).unwrap();
     let mut events = runtime.clients.listen();
     let owner = Client::new(Origin::App);
     let mut answer = |runtime: &mut Runtime, command: Command, origin: Origin| {
@@ -194,7 +195,7 @@ async fn a_shared_agent_meeting_without_dosi_cannot_follow_a_replacement_or_anot
         speech::{ListenSide, ListenWord},
     };
     let (mut runtime, root) = registry_fixture();
-    runtime.dosi.turn_on(false);
+    runtime.dosi.turn_on(false).unwrap();
     let (id, terminal, _) = shared_agent(&mut runtime, root.path()).await;
     let owner = joined(&mut runtime, Origin::App);
     let other = joined(&mut runtime, Origin::App);

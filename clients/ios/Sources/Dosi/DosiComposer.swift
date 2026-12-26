@@ -38,7 +38,7 @@ struct DosiComposer: View {
                             .disabled(talks || dosi.sending)
                             .transition(.opacity)
                     } else {
-                        Label("Open Kodosi on one of your computers to talk with Dosi.", icon: .machines)
+                        Label("Turn on Dosi in Kodosi Settings on one of your computers.", icon: .machines)
                             .appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
                             .padding(.horizontal, 12).padding(.vertical, 9)
                             .raised(Radius.md, fill: theme.colors.raised)

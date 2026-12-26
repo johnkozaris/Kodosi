@@ -62,12 +62,11 @@ pub(in crate::dosi) struct ProviderConversation {
     pub retired: bool,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(in crate::dosi) struct Saved {
     pub setup: AgentChoice,
     pub conversations: Vec<ProviderConversation>,
-    pub on: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mirrored_soul: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -91,19 +90,6 @@ impl Saved {
             .filter(|s| s.conversation == conversation)
             .filter_map(|s| s.last_turn.as_mut())
             .max_by_key(|t| (t.began, t.active))
-    }
-}
-
-impl Default for Saved {
-    fn default() -> Self {
-        Self {
-            setup: AgentChoice::default(),
-            conversations: Vec::new(),
-            on: true,
-            mirrored_soul: None,
-            mirrored_memory: None,
-            mirrored_user: None,
-        }
     }
 }
 

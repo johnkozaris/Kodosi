@@ -27,6 +27,7 @@ fn notes_send(notebook: u64, message: &Value) -> Command {
 #[tokio::test]
 async fn notes_can_only_pick_a_current_picture_from_the_owners_canvas() {
     let (mut runtime, root) = registry_fixture();
+    runtime.dosi.turn_on(true).unwrap();
     runtime.notes_account();
     let notebook = runtime.notes.state().unwrap();
     runtime.notes_send(
@@ -567,6 +568,7 @@ async fn an_agent_that_began_anew_gets_a_question_only_when_the_person_sends_it_
 #[tokio::test]
 async fn a_question_with_a_drawing_goes_into_the_conversation_that_dosi_has_by_then() {
     let mut asking = Asking::new().await;
+    asking.runtime.dosi.turn_on(true).unwrap();
     asking.runtime.keep_dosi_canvas();
     asking.runtime.tell_dosi_status(true);
     asking.runtime.dosi.renew().unwrap();
@@ -596,6 +598,7 @@ async fn a_question_with_a_drawing_goes_into_the_conversation_that_dosi_has_by_t
 async fn dosi_gets_all_of_a_long_note_as_a_file_and_its_views_beside_it_with_the_name_of_the_note()
 {
     let mut asking = Asking::new().await;
+    asking.runtime.dosi.turn_on(true).unwrap();
     asking.runtime.keep_dosi_canvas();
     asking.runtime.tell_dosi_status(true);
     asking.runtime.dosi.renew().unwrap();

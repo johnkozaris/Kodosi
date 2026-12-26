@@ -754,4 +754,7 @@
     </plurals>
     <string name="markup">Σήμανση</string>
     <string name="marks_wait">Υπάρχουν σημάνσεις εδώ</string>
+    <string name="use_dosi">Χρήση του Dosi</string>
+    <string name="dosi_about">Το Dosi είναι ο προσωπικός σου βοηθός με πλήρη πρόσβαση σε έναν από τους υπολογιστές σου. Εκεί χρησιμοποιεί τον πράκτορα που επιλέγεις και το πρόγραμμά του.</string>
+    <string name="dosi_enable_computer">Ενεργοποίησε το Dosi στις ρυθμίσεις του Kodosi σε έναν από τους υπολογιστές σου.</string>
 </resources>

@@ -86,7 +86,8 @@ ColumnLayout {
             title: modelData
 
             Repeater {
-                model: Models.Shortcuts.rows.filter(row => row.group === group.index)
+                model: Models.Shortcuts.rows.filter(row => row.group === group.index
+                    && (Models.Dosi.on || (row.action !== "dosi" && row.action !== "stopDosi")))
 
                 ListRow {
                     id: row

@@ -27,7 +27,7 @@ ColumnLayout {
     Models.AgentsLook {
         launcher: Models.Launcher
         models: root.agent
-        active: root.visible
+        active: root.visible && Models.Dosi.on
     }
     Connections {
         function onSaved() {
@@ -43,47 +43,24 @@ ColumnLayout {
         onTriggered: root.saved = false
     }
 
-    RowLayout {
-        Layout.fillWidth: true
-        spacing: 14
-
-        DosiFace {
-            size: 52
-            mood: Models.Dosi.status.mood
-        }
-        ColumnLayout {
-            Layout.fillWidth: true
-            spacing: 4
-
-            PlainLabel {
-                text: "Dosi"
-                font.pixelSize: KodosiTheme.fontTitle
-                font.weight: Font.DemiBold
-            }
-            Footnote {
-                Layout.fillWidth: true
-                text: qsTr("Your personal assistant in Kodosi")
-            }
-        }
-        SegmentedPill {
-            visible: Models.Dosi.on && root.installed.length > 1
-            compact: true
-            options: root.installed.map(entry => ({ value: entry, label: Models.Agents.label(entry) }))
-            currentValue: root.agent
-            onActivated: value => Models.Dosi.choose({ type: "tab", agent: value })
-        }
-    }
     ListGroup {
         Layout.fillWidth: true
+        footer: qsTr("Dosi is your personal assistant with full access to one of your computers. It runs there with the agent you choose and uses that agent’s plan.")
 
         SwitchRow {
             iconName: "dosi"
             tint: KodosiTheme.tileOrange
             title: qsTr("Use Dosi")
-            subtitle: qsTr("On this computer")
             on: Models.Dosi.on
             onSwitched: wanted => Models.Dosi.use(wanted)
         }
+    }
+    SegmentedPill {
+        visible: Models.Dosi.on && root.installed.length > 1
+        compact: true
+        options: root.installed.map(entry => ({ value: entry, label: Models.Agents.label(entry) }))
+        currentValue: root.agent
+        onActivated: value => Models.Dosi.choose({ type: "tab", agent: value })
     }
     ColumnLayout {
         Layout.fillWidth: true

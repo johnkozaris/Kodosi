@@ -100,7 +100,7 @@ impl Wakes {
         self.told = None;
     }
 
-    fn is_online(&self, device: &str) -> bool {
+    pub(super) fn is_online(&self, device: &str) -> bool {
         self.hosts.borrow().online.contains(device)
     }
 

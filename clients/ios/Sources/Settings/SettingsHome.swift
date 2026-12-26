@@ -27,6 +27,7 @@ struct SettingsHome: View {
                 }
                 TerminalSection()
                 AgentsSection()
+                DosiSetting(model.dosi)
                 if account.isReady { SpeechSettings(symbol: .mic).id(account.userId) }
                 VStack(alignment: .leading, spacing: 8) {
                     ListHeader(title: "Documents").padding(.leading, 4)

@@ -52,8 +52,8 @@ struct BarLayout: RawRepresentable, Equatable {
         slots.compactMap(\.self)
     }
 
-    var rest: [BarPlace] {
-        BarPlace.allCases.filter { !slots.contains($0) }
+    func rest(dosi: Bool) -> [BarPlace] {
+        BarPlace.allCases.filter { !slots.contains($0) && (dosi || $0 != .dosi) }
     }
 
     mutating func put(_ place: BarPlace?, in slot: Int) {

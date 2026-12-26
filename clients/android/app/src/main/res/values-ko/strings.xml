@@ -734,4 +734,7 @@
     </plurals>
     <string name="markup">마크업</string>
     <string name="marks_wait">마크업이 있습니다</string>
+    <string name="use_dosi">Dosi 사용</string>
+    <string name="dosi_about">Dosi는 컴퓨터 한 대에 전체 접근 권한을 가진 개인 비서입니다. 그 컴퓨터에서 선택한 에이전트와 해당 요금제를 사용합니다.</string>
+    <string name="dosi_enable_computer">컴퓨터 한 대에서 Kodosi 설정을 열어 Dosi를 켜세요.</string>
 </resources>

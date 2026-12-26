@@ -46,6 +46,10 @@ extension AppDependencies {
         return workbench.keyboard.stageTakesKeys && !window.hasKodosiOverlay && !(window.firstResponder is NSText)
     }
 
+    func showsShortcut(_ action: AppShortcut) -> Bool {
+        dosi.status.on || (action != .dosi && action != .stopDosi)
+    }
+
     func canPerform(_ action: AppShortcut) -> Bool {
         // A sheet in front keeps the window. Only the launcher gives way, and its words wait in its draft.
         guard accountKnown, !action.opensOver || [nil, .opened(.launcher)].contains(sheet) else { return false }

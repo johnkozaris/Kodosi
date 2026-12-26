@@ -210,6 +210,7 @@ impl Rig {
             agent,
             _root: root,
         };
+        rig.engine.turn_on(true).unwrap();
         let tab = AgentChoiceChange::Tab { agent: Some(agent) };
         rig.engine.configure(tab).unwrap();
         rig

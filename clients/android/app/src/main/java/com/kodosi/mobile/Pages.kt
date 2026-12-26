@@ -68,20 +68,23 @@ internal class Pages(
     private val stacks: List<NavBackStack<NavKey>>,
     private val chosen: MutableIntState,
     private val compact: Boolean,
-    private val bar: BarLayout
+    private val bar: BarLayout,
+    private val dosiOn: Boolean
 ) {
+    private fun List<Place>.shown() = if (dosiOn) this else this - Place.DOSI
+
     /** The places with a key of their own. */
     val keys: List<Place> = if (compact) {
-        listOf(Place.SESSIONS) + bar.keyed + bar.last
+        listOf(Place.SESSIONS) + bar.keyed.shown() + bar.last
     } else {
-        listOf(Place.SESSIONS, Place.PROJECTS, Place.DOSI, Place.NOTES, Place.MACHINES, Place.SETTINGS)
+        listOf(Place.SESSIONS, Place.PROJECTS, Place.DOSI, Place.NOTES, Place.MACHINES, Place.SETTINGS).shown()
     }
 
     /** The places that the last key of the bar lists. */
-    val rest: List<Place> = if (compact) bar.rest else emptyList()
+    val rest: List<Place> = if (compact) bar.rest.shown() else emptyList()
 
     val place: Place
-        get() = Place.entries[chosen.intValue].takeIf { compact || it != Place.MORE } ?: Place.SESSIONS
+        get() = Place.entries[chosen.intValue].takeIf { it in keys || it in rest } ?: Place.SESSIONS
 
     private val stack: NavBackStack<NavKey> get() = stacks[place.ordinal]
 
@@ -136,8 +139,8 @@ internal class Pages(
 }
 
 @Composable
-internal fun rememberPages(compact: Boolean, bar: BarLayout): Pages {
+internal fun rememberPages(compact: Boolean, bar: BarLayout, dosiOn: Boolean): Pages {
     val stacks = Place.entries.map { rememberNavBackStack(Page.Root(it)) }
     val chosen = rememberSaveable { mutableIntStateOf(Place.SESSIONS.ordinal) }
-    return remember(compact, bar) { Pages(stacks, chosen, compact, bar) }
+    return remember(compact, bar, dosiOn) { Pages(stacks, chosen, compact, bar, dosiOn) }
 }

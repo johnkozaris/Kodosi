@@ -32,9 +32,10 @@ struct RestPlaces: View {
     @AppStorage(BarLayout.storageKey) private var layout = BarLayout()
 
     var body: some View {
-        if !layout.rest.isEmpty {
+        let rest = layout.rest(dosi: model.dosi.status.on)
+        if !rest.isEmpty {
             ListGroup {
-                ForEach(layout.rest, id: \.self) { item in
+                ForEach(rest, id: \.self) { item in
                     PlaceRow(title: item.title, count: item.place.map(model.calls) ?? 0, identifier: "more.\(item.rawValue)", open: {
                         if let place = item.place {
                             openRoute(place)

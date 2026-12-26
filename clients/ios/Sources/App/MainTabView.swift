@@ -57,6 +57,11 @@ struct MainTabView: View {
     }
 
     private var keys: [BarKey] {
+        let places = allKeys
+        return model.dosi.status.on ? places : places.filter { $0 != .place(.dosi) }
+    }
+
+    private var allKeys: [BarKey] {
         guard narrow else {
             return [.place(.sessions), .place(.projects), .place(.dosi), .notes, .place(.machines), .place(.settings)]
         }
@@ -83,7 +88,7 @@ struct MainTabView: View {
             if let target = model.sessions.entries.notificationTarget(id) { return .session(target.id) }
             return model.sessions.complete ? .sessions : nil
         case let .place(.session(id)): return .session(id)
-        case .place(.dosi), .talk: return .dosi
+        case .place(.dosi), .talk: return model.dosi.status.on ? .dosi : nil
         case .invite: return .people
         case .join, .shares, nil: return nil
         }
@@ -121,6 +126,12 @@ struct MainTabView: View {
                 model.asked = nil
             } else if key == .notes {
                 show(.sessions)
+            }
+        }
+        .onChange(of: model.dosi.status.on) { _, on in
+            if !on {
+                if key == .place(.dosi) { show(.sessions) }
+                if !layout.keyed.contains(.dosi) { paths[last] = nil }
             }
         }
         .onChange(of: narrow) { _, _ in settle() }
@@ -222,7 +233,7 @@ struct MainTabView: View {
     }
 
     private var restCalls: Int {
-        layout.rest.compactMap(\.place).reduce(0) { $0 + model.calls($1) }
+        layout.rest(dosi: model.dosi.status.on).compactMap(\.place).reduce(0) { $0 + model.calls($1) }
     }
 
     private func settle() {

@@ -150,7 +150,7 @@ impl Engine {
     /// Says whether a message was taken. One that names files waits until they were looked at,
     /// because the person can take it back until then.
     fn begin_next(&mut self) -> bool {
-        let queued = self.queue.front().filter(|_| self.saved.on).cloned();
+        let queued = self.queue.front().filter(|_| self.chat.is_on()).cloned();
         let from_here = queued.is_some();
         let Some((message, context)) = queued.or_else(|| self.chat.asked_here()) else {
             return self.wake();
@@ -188,7 +188,7 @@ impl Engine {
 
     /// Continues without a new message, after an answer of the person.
     fn wake(&mut self) -> bool {
-        let Some(agent) = self.agent().filter(|_| self.saved.on && self.wake) else {
+        let Some(agent) = self.agent().filter(|_| self.chat.is_on() && self.wake) else {
             return false;
         };
         self.sync_local_files();
@@ -378,7 +378,7 @@ impl Engine {
     /// The person answered a question. The answer goes to the terminal that it is about, and to
     /// the agent with its next message or, if only the agent can go on from it, at once.
     pub(super) fn go_on(&mut self, answered: DosiItem) {
-        if !self.saved.on {
+        if !self.chat.is_on() {
             return;
         }
         let DosiBody::Question {

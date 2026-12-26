@@ -754,4 +754,7 @@
     </plurals>
     <string name="markup">Markieren</string>
     <string name="marks_wait">Hier ist etwas markiert</string>
+    <string name="use_dosi">Dosi verwenden</string>
+    <string name="dosi_about">Dosi ist dein persönlicher Assistent mit vollem Zugriff auf einen deiner Computer. Dort nutzt Dosi den Agenten deiner Wahl und dessen Kontingent.</string>
+    <string name="dosi_enable_computer">Aktiviere Dosi in den Kodosi-Einstellungen auf einem deiner Computer.</string>
 </resources>

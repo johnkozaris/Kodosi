@@ -18,7 +18,8 @@ extension AppModel {
 
     var dosiComputers: [DosiComputer] {
         // Dosi hears a person's voice, so a computer counts only while the list of devices trusts it.
-        var computers = power.startable.compactMap { trustedDosiComputer($0.deviceId) }
+        guard dosi.status.on else { return [] }
+        var computers = dosi.canvases.compactMap { $0.hostDeviceId.flatMap(trustedDosiComputer) }
         if let computer = dosiComputer, !computers.contains(where: { $0.device == computer.device }) {
             computers.append(computer)
         }

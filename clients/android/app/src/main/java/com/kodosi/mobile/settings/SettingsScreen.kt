@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -79,6 +80,8 @@ internal fun SettingsScreen(
     computer: (String) -> Unit
 ) {
     val account by model.account.state.collectAsStateWithLifecycle()
+    val dosi = model.dosi.state.collectAsStateWithLifecycle()
+    val dosiOn by remember { derivedStateOf { dosi.value.status.on } }
     val people by model.people.state.collectAsStateWithLifecycle()
     val preferences by model.preferences.state.collectAsStateWithLifecycle()
     val launchers = account.computers.map { model.launcher(it.deviceId) }
@@ -131,12 +134,22 @@ internal fun SettingsScreen(
                 if (account.isReady) {
                     item { key(account.userId) { SpeechSettings(model.speech) } }
                 }
+                item {
+                    ListGroup(footer = stringResource(R.string.dosi_about)) {
+                        SwitchRow(
+                            stringResource(R.string.use_dosi),
+                            dosiOn,
+                            model.dosi::use,
+                            leading = { IconTile(AppSymbol.DOSI, TileTint.orange) }
+                        )
+                    }
+                }
                 item { LockSettings(model, preferences.lock) }
                 item { DocumentSettings(model, preferences) }
                 if (narrow) {
                     item {
                         ListGroup(title = stringResource(R.string.next_to_sessions)) {
-                            BarKeys(BarLayout.of(preferences.barLayout)) { next ->
+                            BarKeys(BarLayout.of(preferences.barLayout), dosiOn) { next ->
                                 model.preferences.update { it.copy(barLayout = next.saved) }
                             }
                         }

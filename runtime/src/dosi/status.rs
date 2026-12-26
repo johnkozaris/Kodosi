@@ -140,7 +140,7 @@ impl Chat {
             pending: state == DosiState::Working && work.step.is_none() && questions == 0,
             questions: u32::try_from(questions).unwrap_or(u32::MAX),
             news,
-            takes_messages: self.book_user().is_some() && self.ready(),
+            takes_messages: self.is_on() && self.book_user().is_some() && self.ready(),
             computer: None,
         }
     }

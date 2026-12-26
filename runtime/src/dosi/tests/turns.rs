@@ -594,11 +594,11 @@ async fn messages_after_a_night_share_one_fresh_conversation_of_the_agent() {
     std::fs::remove_file(studio.base.join(log)).unwrap();
     studio.restart();
     studio.engine.check_fresh();
-    studio.engine.turn_on(false);
+    studio.engine.turn_on(false).unwrap();
     phone.nudge();
     phone.ask("While Studio is off", &studio);
     studio.nudge();
-    studio.engine.turn_on(true);
+    studio.engine.turn_on(true).unwrap();
     studio.tend();
     assert_eq!(studio.file("arguments"), first_launch);
 

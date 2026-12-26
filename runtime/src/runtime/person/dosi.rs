@@ -113,6 +113,8 @@ impl Runtime {
             self.drafts.follow(self.scope.user.as_deref(), &canvases);
             self.dosi_told.canvases = Some(canvases.clone());
             self.emit(EventBody::DosiCanvases { canvases });
+            #[cfg(feature = "phone")]
+            self.tell_dosi_status(true);
             self.tell_dosi_rows();
         }
     }
@@ -142,22 +144,34 @@ impl Runtime {
     /// last, else the first that can start something. Dosi hears the person there, so it is one that the list
     /// of devices trusts, and nobody takes the place of the picked one.
     pub(in crate::runtime) fn dosi_elsewhere(&self) -> Option<DosiComputer> {
-        if cfg!(feature = "host") {
+        if cfg!(feature = "host") || !self.dosi.is_on() {
             return None;
         }
         let own = self.network.identity().map(|identity| identity.device_id);
+        // An online computer publishes its Dosi canvas only while Dosi is on.
+        // Keep the last destination when it sleeps so a message can wait for it.
         let trusted = |id: &String| {
-            let mut devices = self.lists.devices().iter();
             own.as_ref() != Some(id)
-                && devices.any(|device| device.device_id == *id && !device.recovery_key)
+                && self
+                    .lists
+                    .devices()
+                    .iter()
+                    .any(|device| device.device_id == *id && !device.recovery_key)
+                && (!self.online
+                    || !self.wakes.is_online(id)
+                    || self.dosi_canvas_of(Some(id)).is_some())
         };
         let device = if let Some(picked) = &self.dosi_picked {
             Some(picked.clone()).filter(trusted)
         } else {
             let last = self.dosi_chat().last().map(|last| last.device.clone());
             last.filter(trusted).or_else(|| {
-                let able = self.computers().into_iter().filter(|there| there.can_start);
-                able.map(|there| there.device_id).find(trusted)
+                self.remotes
+                    .all()
+                    .map(|remote| &remote.listed)
+                    .filter(|listed| listed.dosi && self.owns(listed))
+                    .map(|listed| listed.host_device_id.clone())
+                    .find(trusted)
             })
         };
         Some(self.dosi_computer(&device?))
@@ -264,6 +278,9 @@ impl Runtime {
         message: &ForDosi,
         brought: Option<Brought>,
     ) -> Result<String> {
+        if !self.dosi.is_on() {
+            return Err(Error::Stale);
+        }
         let device = message.device.as_deref();
         if let Some(brought) = &brought {
             let same = self.dosi_files(device)?.0 == brought.canvas;
@@ -286,6 +303,10 @@ impl Runtime {
     pub(in crate::runtime) fn dosi_command(&mut self, command: &Command) -> Result<()> {
         let mut reply = None;
         match command {
+            Command::DosiUse { on, .. } => {
+                self.dosi.turn_on(*on)?;
+                self.keep_dosi_canvas();
+            }
             Command::DosiSend {
                 text,
                 context,

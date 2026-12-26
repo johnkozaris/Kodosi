@@ -29,7 +29,7 @@ struct ShortcutSettingsView: View {
             }
             ForEach(AppShortcut.Group.allCases, id: \.self) { group in
                 ListGroup(title: group.title) {
-                    ForEach(AppShortcut.allCases.filter { $0.group == group }) { action in
+                    ForEach(AppShortcut.allCases.filter { $0.group == group && deps.showsShortcut($0) }) { action in
                         row(action)
                     }
                 }

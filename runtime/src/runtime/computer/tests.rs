@@ -189,6 +189,9 @@ async fn a_host_with_data_of_its_own_writes_nothing_into_the_home_of_the_person(
     config.home = kodosi_os::fs::canonicalize(home.path()).unwrap();
     config.initial_shell = Some(SHELL.to_owned());
     let dosi = config.dosi_folder();
+    crate::dosi::Chat::load(&config.data_root)
+        .turn_on(true)
+        .unwrap();
     let handle = crate::runtime::start(config).await.unwrap();
     handle.snapshot().await.unwrap();
     handle.shutdown().await;

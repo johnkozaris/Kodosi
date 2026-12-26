@@ -65,11 +65,6 @@ impl Runtime {
             Command::DosiRead { item_id, .. } => Reply::DosiRead {
                 found: self.dosi.read(item_id)?,
             },
-            Command::DosiUse { on, .. } => {
-                self.dosi.turn_on(*on);
-                self.keep_dosi_canvas();
-                return Ok(None);
-            }
             Command::DosiConfigure { change, .. } => {
                 self.dosi.configure(match change.clone() {
                     // Another model can lack the effort that was chosen.

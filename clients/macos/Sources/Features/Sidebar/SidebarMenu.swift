@@ -92,7 +92,7 @@ private struct SidebarMenuList: View {
             session.kind == .local && session.hasPrivateDesktop && !deps.canvas.watchingWindow(session)
         }
         if let selected = deps.stage.selected.flatMap(deps.session), eligible(selected) { return selected }
-        return deps.dosi.canvases.first(where: eligible)
+        return deps.dosi.status.on ? deps.dosi.canvases.first(where: eligible) : nil
     }
 
     var body: some View {

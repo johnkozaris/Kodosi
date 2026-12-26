@@ -35,7 +35,7 @@ struct KodosiCommands: Commands {
             if index > 0 {
                 Divider()
             }
-            ForEach(groups[index]) { action in
+            ForEach(groups[index].filter(dependencies.showsShortcut)) { action in
                 Button(action.menuTitle) { dependencies.perform(action) }
                     .keyboardShortcut(dependencies.settings.shortcuts.keys(for: action).first?.keyboardShortcut)
                     .disabled(!dependencies.canPerform(action))

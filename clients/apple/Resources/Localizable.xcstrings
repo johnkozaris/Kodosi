@@ -27792,58 +27792,6 @@
         }
       }
     },
-    "Open Kodosi on one of your computers to talk with Dosi." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Öffne Kodosi auf einem deiner Computer, um mit Dosi zu sprechen."
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ανοίξτε το Kodosi σε έναν από τους υπολογιστές σας για να μιλήσετε με το Dosi."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Abre Kodosi en uno de tus ordenadores para hablar con Dosi."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ouvrez Kodosi sur l'un de vos ordinateurs pour parler avec Dosi."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apri Kodosi su uno dei tuoi computer per parlare con Dosi."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dosi と話すには、いずれかのコンピュータで Kodosi を開いてください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dosi와 대화하려면 내 컴퓨터 중 하나에서 Kodosi를 여세요."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在你的任一台电脑上打开 Kodosi，即可与 Dosi 交谈。"
-          }
-        }
-      }
-    },
     "Open Kodosi on one of your computers." : {
       "localizations" : {
         "de" : {
@@ -47206,58 +47154,6 @@
         }
       }
     },
-    "Your personal assistant in Kodosi" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dein persönlicher Assistent in Kodosi"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ο προσωπικός σας βοηθός στο Kodosi"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tu asistente personal en Kodosi"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Votre assistant personnel dans Kodosi"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Il tuo assistente personale in Kodosi"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kodosi のパーソナルアシスタント"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kodosi의 개인 어시스턴트"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "你在 Kodosi 中的个人助手"
-          }
-        }
-      }
-    },
     "Your phone and other computers can show this Mac's screen on the canvas." : {
       "localizations" : {
         "de" : {
@@ -48190,6 +48086,110 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "工作、个人…"
+          }
+        }
+      }
+    },
+    "Dosi is your personal assistant with full access to one of your computers. It runs there with the agent you choose and uses that agent’s plan." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dosi ist dein persönlicher Assistent mit vollem Zugriff auf einen deiner Computer. Dort nutzt Dosi den Agenten deiner Wahl und dessen Kontingent."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Το Dosi είναι ο προσωπικός σου βοηθός με πλήρη πρόσβαση σε έναν από τους υπολογιστές σου. Εκεί χρησιμοποιεί τον πράκτορα που επιλέγεις και το πρόγραμμά του."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dosi es tu asistente personal con acceso total a uno de tus ordenadores. Se ejecuta allí con el agente que elijas y usa su plan."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dosi est votre assistant personnel et dispose d’un accès complet à l’un de vos ordinateurs. Il y utilise l’agent de votre choix et son forfait."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dosi è il tuo assistente personale con accesso completo a uno dei tuoi computer. Usa l’agente che scegli e il relativo piano su quel computer."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dosi は、お使いのコンピュータの 1 台にフルアクセスできるパーソナルアシスタントです。そのコンピュータで、選んだエージェントとそのプランを使って動作します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dosi는 컴퓨터 한 대에 전체 접근 권한을 가진 개인 비서입니다. 그 컴퓨터에서 선택한 에이전트와 해당 요금제를 사용합니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dosi 是你的个人助手，拥有对你的一台电脑的完全访问权限。它在该电脑上运行，使用你选择的智能体及其套餐。"
+          }
+        }
+      }
+    },
+    "Turn on Dosi in Kodosi Settings on one of your computers." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktiviere Dosi in den Kodosi-Einstellungen auf einem deiner Computer."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ενεργοποίησε το Dosi στις ρυθμίσεις του Kodosi σε έναν από τους υπολογιστές σου."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activa Dosi en los ajustes de Kodosi en uno de tus ordenadores."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Activez Dosi dans les réglages de Kodosi sur l’un de vos ordinateurs."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Attiva Dosi nelle impostazioni di Kodosi su uno dei tuoi computer."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コンピュータのいずれかで Kodosi の設定から Dosi をオンにしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "컴퓨터 한 대에서 Kodosi 설정을 열어 Dosi를 켜세요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请在你的一台电脑上打开 Kodosi 设置并启用 Dosi。"
           }
         }
       }

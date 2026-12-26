@@ -40,9 +40,12 @@ data class DosiState(
         if (listening && status.mood == DosiMood.RESTING) DosiMood.LISTENING else status.mood
 }
 
-fun DosiState.computers(account: AccountState): List<DosiComputer> =
-    (account.computers.map { DosiComputer(it.deviceId, it.label) } + listOfNotNull(status.computer))
+fun DosiState.computers(account: AccountState): List<DosiComputer> {
+    if (!status.on) return emptyList()
+    val hosts = canvases.mapNotNull { account.otherDevice(it.hostDeviceId) }
+    return (hosts.map { DosiComputer(it.deviceId, it.label) } + listOfNotNull(status.computer))
         .distinctBy(DosiComputer::device)
+}
 
 internal fun DosiState.talkComputer(account: AccountState): DosiComputer? {
     if (!account.isReady || !account.online || !status.takesMessages) return null
@@ -113,6 +116,8 @@ class DosiStore(private val commands: CommandSink, private val scope: CoroutineS
     }
 
     /** The person wants Dosi to answer on this computer. */
+    fun use(on: Boolean) = commands.perform("dosi.use", fields("on" to on))
+
     fun pick(computer: DosiComputer) {
         state.update { it.copy(status = it.status.copy(computer = computer)) }
         commands.perform("dosi.pick", fields("device" to computer.device))

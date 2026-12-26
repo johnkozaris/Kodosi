@@ -15,7 +15,8 @@ import com.kodosi.mobile.MainActivity
 import com.kodosi.mobile.R
 
 class DosiTalkTile : TileService() {
-    private val talk get() = (application as KodosiApplication).model.dosiTalk
+    private val model get() = (application as KodosiApplication).model
+    private val talk get() = model.dosiTalk
 
     override fun onStartListening() = show()
 
@@ -32,7 +33,7 @@ class DosiTalkTile : TileService() {
         val tile = qsTile ?: return
         tile.state = when {
             talk.phase != DosiTalk.Phase.OFF -> Tile.STATE_ACTIVE
-            talk.available -> Tile.STATE_INACTIVE
+            model.dosi.state.value.status.on && talk.available -> Tile.STATE_INACTIVE
             else -> Tile.STATE_UNAVAILABLE
         }
         tile.updateTile()

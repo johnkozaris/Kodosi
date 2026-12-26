@@ -94,6 +94,7 @@ struct Seen {
 
 pub(crate) struct Chat {
     pub(super) store: Store,
+    choice: Option<bool>,
     /// What `take` tells beside what follows from the rest.
     pub(super) out: Output,
     shared: Option<Shared>,
@@ -139,8 +140,12 @@ impl DosiItem {
 
 impl Chat {
     pub(crate) fn load(data_root: &Path) -> Self {
+        let store = Store::open(data_root);
         let mut chat = Self {
-            store: Store::open(data_root),
+            choice: std::fs::read_to_string(store.root.join("use"))
+                .ok()
+                .and_then(|value| value.parse().ok()),
+            store,
             out: Output::default(),
             shared: None,
             next: 1,
@@ -155,6 +160,21 @@ impl Chat {
         };
         chat.open(None);
         chat
+    }
+
+    /// The choice belongs to the device. Until someone makes it, follow the current account's chat.
+    pub(crate) const fn is_on(&self) -> bool {
+        match self.choice {
+            Some(on) => on,
+            None => self.conversation.is_some(),
+        }
+    }
+
+    pub(crate) fn turn_on(&mut self, on: bool) -> Result<()> {
+        kodosi_os::fs::write_private(&self.store.root.join("use"), on.to_string().as_bytes())?;
+        self.choice = Some(on);
+        self.show_again();
+        Ok(())
     }
 
     pub(crate) const fn generation(&self) -> u64 {
@@ -377,6 +397,7 @@ impl Chat {
 
     pub(super) fn state(&self) -> DosiState {
         match self.remote() {
+            _ if !self.is_on() => DosiState::Off,
             Some(remote) if remote.stopping() => DosiState::Stopping,
             Some(_) => DosiState::Working,
             None if !self.ready() => DosiState::Connecting,

@@ -365,7 +365,7 @@ async fn a_message_that_waits_here_comes_back_when_it_cannot_run_any_more() {
             studio.nudge();
             assert!(!studio.engine.works());
         } else {
-            studio.engine.turn_on(false);
+            studio.engine.turn_on(false).unwrap();
         }
         for _ in 0..2 {
             assert_eq!(studio.queued(), 0);
@@ -390,7 +390,7 @@ async fn nothing_is_written_to_a_chat_that_the_server_lost() {
     assert!(studio.engine.renew().is_err());
     studio.engine.tick(Instant::now());
     assert_eq!(studio.queued(), 1);
-    studio.engine.turn_on(false);
+    studio.engine.turn_on(false).unwrap();
     studio.engine.tick(Instant::now());
     assert!(studio.engine.chat.take().write.is_none());
     assert!(studio.items().contains(&question));

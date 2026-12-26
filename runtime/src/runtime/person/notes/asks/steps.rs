@@ -379,6 +379,7 @@ mod tests {
     #[tokio::test]
     async fn an_answer_lands_on_its_note_with_the_drawing_that_came_with_it() {
         let (mut runtime, root) = registry_fixture();
+        runtime.dosi.turn_on(true).unwrap();
         runtime.notes_account();
         runtime.keep_dosi_canvas();
         let sketch = root.path().join("whale.ink.svg");

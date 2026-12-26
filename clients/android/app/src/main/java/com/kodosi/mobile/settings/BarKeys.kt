@@ -31,10 +31,11 @@ import com.kodosi.mobile.ui.MenuScope
 import com.kodosi.mobile.ui.SpacedRow
 
 @Composable
-internal fun BarKeys(layout: BarLayout, change: (BarLayout) -> Unit) {
+internal fun BarKeys(layout: BarLayout, dosiOn: Boolean, change: (BarLayout) -> Unit) {
     val colors = KodosiTheme.colors
     val sessions = stringResource(Place.SESSIONS.title)
     val none = stringResource(R.string.bar_no_place)
+    val choices = BarLayout.choices.filter { dosiOn || it != Place.DOSI }
     SpacedRow(8.dp, Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 10.dp)) {
         Box(
             Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).semantics { contentDescription = sessions },
@@ -42,7 +43,8 @@ internal fun BarKeys(layout: BarLayout, change: (BarLayout) -> Unit) {
         ) {
             AppIcon(Place.SESSIONS.key, Modifier.size(20.dp), tint = colors.inkFaint)
         }
-        layout.slots.forEachIndexed { slot, place ->
+        layout.slots.forEachIndexed { slot, saved ->
+            val place = saved?.takeIf { it in choices }
             BarKey(
                 stringResource(R.string.bar_key, slot + 2),
                 place?.key ?: AppSymbol.EMPTY,
@@ -52,7 +54,7 @@ internal fun BarKeys(layout: BarLayout, change: (BarLayout) -> Unit) {
                 Item(none, leading = { ChoiceIcon(AppSymbol.EMPTY) }, chosen = place == null) {
                     change(layout.put(null, slot))
                 }
-                BarLayout.choices.forEach { choice ->
+                choices.forEach { choice ->
                     Item(
                         stringResource(choice.title),
                         leading = { ChoiceIcon(choice.symbol) },

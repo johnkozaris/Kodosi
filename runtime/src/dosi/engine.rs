@@ -142,7 +142,7 @@ impl Engine {
     }
 
     pub(crate) fn desktop_decisions(&self) -> Option<agents::decisions::Account> {
-        let agent = self.agent().filter(|_| self.saved.on)?;
+        let agent = self.agent().filter(|_| self.chat.is_on())?;
         agents::decisions::Account::of_dosi(agent, self.saved.setup.pick(agent).account)
     }
 
@@ -253,7 +253,7 @@ impl Engine {
 
     fn state(&self) -> DosiState {
         match &self.turn {
-            _ if !self.saved.on => DosiState::Off,
+            _ if !self.chat.is_on() => DosiState::Off,
             Some(turn) if turn.stopping => DosiState::Stopping,
             Some(_) => DosiState::Working,
             None if self.checks() => DosiState::Working,
@@ -274,7 +274,7 @@ impl Engine {
             },
         );
         DosiStatus {
-            takes_messages: self.saved.on && self.agent().is_some(),
+            takes_messages: self.chat.is_on() && self.agent().is_some(),
             ..self.chat.status_in(self.state(), &work)
         }
     }
@@ -345,7 +345,7 @@ impl Engine {
     }
 
     pub(crate) const fn is_on(&self) -> bool {
-        self.saved.on
+        self.chat.is_on()
     }
 
     pub(crate) fn works(&self) -> bool {
@@ -359,7 +359,7 @@ impl Engine {
 
     /// The agent that works here. Without one it says why, with `off` if Dosi is turned off.
     fn agent_here(&self, off: Text) -> Result<Agent> {
-        if !self.saved.on {
+        if !self.chat.is_on() {
             return Err(Error::Refused(off));
         }
         self.agent().ok_or_else(|| {
@@ -421,7 +421,7 @@ impl Engine {
         if !self.is_free() || self.check_fresh() {
             return;
         }
-        let Some(agent) = self.agent().filter(|_| self.saved.on) else {
+        let Some(agent) = self.agent().filter(|_| self.chat.is_on()) else {
             return;
         };
         let key = Key {
@@ -570,12 +570,8 @@ impl Engine {
         self.chat.fail_queued(queued, reason);
     }
 
-    pub(crate) fn turn_on(&mut self, on: bool) {
-        if self.saved.on == on {
-            return;
-        }
-        self.saved.on = on;
-        self.save();
+    pub(crate) fn turn_on(&mut self, on: bool) -> Result<()> {
+        self.chat.turn_on(on)?;
         if !on {
             self.transcript = None;
             self.fail_queued(&off_here());
@@ -586,7 +582,7 @@ impl Engine {
             }
             self.chat.close_own_questions();
         }
-        self.chat.out.snapshot = true;
+        Ok(())
     }
 
     pub(crate) fn configure(&mut self, change: AgentChoiceChange) -> Result<()> {
@@ -651,7 +647,7 @@ impl Engine {
 
     /// After a night or a long silence the next turn starts a new conversation of the agent.
     fn retire_at(&mut self, now: i64) -> bool {
-        if self.turn.is_some() || !self.saved.on || self.chat.remote().is_some() {
+        if self.turn.is_some() || !self.chat.is_on() || self.chat.remote().is_some() {
             return false;
         }
         let Some(chat) = self.chat.conversation_id() else {

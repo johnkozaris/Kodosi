@@ -121,7 +121,7 @@ fun DosiScreen(
                     if (computers.isEmpty()) {
                         EmptyState(
                             stringResource(R.string.no_computer),
-                            stringResource(R.string.no_computer_message),
+                            stringResource(R.string.dosi_enable_computer),
                             AppSymbol.DOSI
                         )
                     } else if (computer == null) {

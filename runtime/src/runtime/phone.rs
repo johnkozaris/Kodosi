@@ -250,7 +250,6 @@ impl Runtime {
             | Command::DosiRead { .. }
             | Command::DosiLive { .. }
             | Command::DosiWarm { .. }
-            | Command::DosiUse { .. }
             | Command::DosiConfigure { .. }
             | Command::DosiReadFile { .. }
             | Command::DosiWriteFile { .. } => {

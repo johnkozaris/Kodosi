@@ -368,7 +368,10 @@ class AppModel(
             "dosi" -> {
                 dosi.receive(event)
                 if (event.type == "dosi.canvases") observeCanvases()
-                if (event.type == "dosi.status") checkDosiTalkAccess()
+                if (event.type == "dosi.status") {
+                    checkDosiTalkAccess()
+                    offerTalk()
+                }
             }
 
             "talk" -> dosiTalk.receive(event)
@@ -474,7 +477,7 @@ class AppModel(
         if (!dosi.state.value.mayContinueTalk(account.state.value, computer)) dosiTalk.end()
     }
 
-    private fun offerTalk() = DosiTalkStartActivity.offer(application, dosiTalk.available)
+    private fun offerTalk() = DosiTalkStartActivity.offer(application, dosi.state.value.status.on && dosiTalk.available)
 
     fun updatePush(force: Boolean = false, registered: String? = null): Deferred<Boolean>? {
         val current = account.state.value

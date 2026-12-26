@@ -22,12 +22,12 @@ data class DosiSnapshot(
 /** How Dosi is, as the runtime tells it. */
 @Serializable
 data class DosiStatus(
-    val state: State = State.CONNECTING,
+    val state: State = State.OFF,
     /** The turn that runs. */
     val turn: String? = null,
     /** The other computer on which Dosi works. */
     val workingOn: String? = null,
-    val mood: DosiMood = DosiMood.RESTING,
+    val mood: DosiMood = DosiMood.OFF,
     /** A few words for the place beside Dosi's face or name. */
     val line: String = "",
     /** Dosi works, and nothing of what it says or does shows yet. */
@@ -43,6 +43,7 @@ data class DosiStatus(
     @Serializable
     enum class State { IDLE, WORKING, STOPPING, CONNECTING, UNAVAILABLE, OFF }
 
+    val on: Boolean get() = state != State.OFF
     val busy: Boolean get() = state == State.WORKING || state == State.STOPPING
 }
 

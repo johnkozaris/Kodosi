@@ -2091,16 +2091,8 @@
 <context>
     <name>DosiSettings</name>
     <message>
-        <source>Your personal assistant in Kodosi</source>
-        <translation>Ο προσωπικός σας βοηθός στο Kodosi</translation>
-    </message>
-    <message>
         <source>Use Dosi</source>
         <translation>Χρήση του Dosi</translation>
-    </message>
-    <message>
-        <source>On this computer</source>
-        <translation>Σε αυτόν τον υπολογιστή</translation>
     </message>
     <message>
         <source>Account</source>
@@ -2221,6 +2213,10 @@
     <message>
         <source>Dosi uses all its agent&apos;s tools without asking.</source>
         <translation>Το Dosi χρησιμοποιεί όλα τα εργαλεία του agent του χωρίς να ρωτά.</translation>
+    </message>
+    <message>
+        <source>Dosi is your personal assistant with full access to one of your computers. It runs there with the agent you choose and uses that agent’s plan.</source>
+        <translation>Το Dosi είναι ο προσωπικός σου βοηθός με πλήρη πρόσβαση σε έναν από τους υπολογιστές σου. Εκεί χρησιμοποιεί τον πράκτορα που επιλέγεις και το πρόγραμμά του.</translation>
     </message>
 </context>
 <context>

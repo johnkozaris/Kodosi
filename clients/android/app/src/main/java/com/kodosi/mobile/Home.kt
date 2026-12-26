@@ -74,7 +74,9 @@ internal fun Home(model: AppModel) {
     val projects by model.projects.state.collectAsStateWithLifecycle()
     val people by model.people.state.collectAsStateWithLifecycle()
     val preferences by model.preferences.state.collectAsStateWithLifecycle()
-    val pages = rememberPages(compact, remember(preferences.barLayout) { BarLayout.of(preferences.barLayout) })
+    val dosi = model.dosi.state.collectAsStateWithLifecycle()
+    val dosiOn by remember { derivedStateOf { dosi.value.status.on } }
+    val pages = rememberPages(compact, remember(preferences.barLayout) { BarLayout.of(preferences.barLayout) }, dosiOn)
     var starting by remember { mutableStateOf<NewSessionRequest?>(null) }
     val localNetwork = rememberLocalNetworkGate(
         model.preferences,
@@ -94,6 +96,7 @@ internal fun Home(model: AppModel) {
     /** Shows a session, or Dosi without one, for something that came from outside. */
     fun visit(session: String?) {
         starting = null
+        if (session == null && !dosiOn) return
         pages.home(if (session == null) Place.DOSI else Place.SESSIONS)
         if (session != null) openSession(session)
     }
@@ -107,7 +110,6 @@ internal fun Home(model: AppModel) {
 
     // The sessions and Dosi change with every word. Only what this page needs of them draws it again.
     val sessions = model.sessions.state.collectAsStateWithLifecycle()
-    val dosi = model.dosi.state.collectAsStateWithLifecycle()
     val waiting by remember { derivedStateOf { sessions.value.waiting } }
     val dosiBadge by remember { derivedStateOf { dosi.value.status.run { questions + if (news) 1 else 0 } } }
     val dosiCanvas by remember { derivedStateOf { dosi.value.canvas(account, model.dosiTalk.computer)?.id } }

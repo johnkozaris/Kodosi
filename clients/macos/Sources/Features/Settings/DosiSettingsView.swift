@@ -1,4 +1,5 @@
 import AppKit
+import KodosiApp
 import KodosiBridge
 import KodosiDesign
 import KodosiKit
@@ -25,26 +26,14 @@ struct DosiSettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            HStack(spacing: 14) {
-                DosiFace(mood: deps.dosi.mood(), size: 52)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(verbatim: "Dosi").appTextStyle(.title).foregroundStyle(theme.colors.ink)
-                    Text("Your personal assistant in Kodosi").appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
-                }
-                Spacer()
-                if deps.dosi.status.on, installed.count > 1, let agent {
+            DosiSetting(deps.dosi)
+            if deps.dosi.status.on {
+                if installed.count > 1, let agent {
                     SegmentedPill(selection: Binding(get: { agent }, set: { choose(.tab($0)) }),
                                   options: installed.map { SegmentOption(value: $0.agent, title: AgentKind(program: $0.agent).label) },
                                   compact: true, identifier: "settings.dosi.agent")
                         .fitting(String(localized: "Agents"))
                 }
-            }
-            ListGroup {
-                SwitchRow(String(localized: "Use Dosi"), subtitle: String(localized: "On this computer"),
-                          symbol: .dosi, tint: TileTint.orange, isOn: Binding(get: { deps.dosi.status.on }, set: deps.dosi.use))
-                    .accessibilityIdentifier("settings.dosi.on")
-            }
-            if deps.dosi.status.on {
                 details
             }
         }
@@ -53,7 +42,9 @@ struct DosiSettingsView: View {
             Button("Start new chat", role: .destructive) { deps.dosi.renew() }
             Button("Cancel", role: .cancel) {}
         } message: { Text("Dosi forgets this chat, here and on your other computers.") }
-        .task(id: agent) { await deps.launcher.look(models: agent) }
+        .task(id: deps.dosi.status.on ? agent : nil) {
+            if deps.dosi.status.on { await deps.launcher.look(models: agent) }
+        }
         .task(id: saves) {
             guard saves > 0 else { return }
             withAnimation(theme.motion.snappy) { saved = true }

@@ -774,4 +774,7 @@
     </plurals>
     <string name="markup">Annoter</string>
     <string name="marks_wait">Il y a des annotations ici</string>
+    <string name="use_dosi">Utiliser Dosi</string>
+    <string name="dosi_about">Dosi est votre assistant personnel et dispose d’un accès complet à l’un de vos ordinateurs. Il y utilise l’agent de votre choix et son forfait.</string>
+    <string name="dosi_enable_computer">Activez Dosi dans les réglages de Kodosi sur l’un de vos ordinateurs.</string>
 </resources>

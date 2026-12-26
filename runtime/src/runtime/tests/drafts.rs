@@ -94,6 +94,7 @@ async fn a_message_for_a_project_is_unsent_until_it_is_there_and_the_next_words_
 #[tokio::test]
 async fn a_message_for_dosi_is_unsent_until_dosi_has_it_and_the_next_words_stay() {
     let mut desk = Desk::new(DraftPlace::Dosi);
+    desk.runtime.dosi.turn_on(true).unwrap();
     let send = |desk: &mut Desk| {
         let [id, studio] = [(); 2].map(|()| Uuid::now_v7().to_string());
         let send = json!({"type":"dosi.send","requestId":id,"text":"First","device":studio,"drafted":true});

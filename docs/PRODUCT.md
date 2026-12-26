@@ -179,6 +179,10 @@ canvas is a block of its own, and **Replace sketch** changes only the sketch's p
 person's ink.
 
 ### Dosi
+**Use Dosi** in Settings turns it on or off for this device. Until you choose, Dosi appears only
+when you already have a conversation with it. To use it from a phone, turn it on on a computer
+as well. Turning it off keeps the conversation.
+
 Dosi is your independent personal assistant in Kodosi. It runs on one of your computers with full
 access to its shell, files, web, and tools, helps with anything you ask (Kodosi-related or not),
 and inspects or acts on your sessions, agents, and projects via the `kodosi` CLI when needed,
