@@ -101,7 +101,7 @@ public struct BranchChangesKey: View {
     public var body: some View {
         Button(action: show) {
             GhostKeyFace {
-                Text(verbatim: "+\(changes.added) \u{2212}\(changes.removed)")
+                Text(verbatim: changes.short)
                     .appTextStyle(.caption).monospacedDigit().lineLimit(1)
                     .foregroundStyle(theme.colors.inkMuted)
             }

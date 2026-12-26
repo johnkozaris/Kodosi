@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
@@ -31,6 +32,7 @@ import com.kodosi.mobile.R
 import com.kodosi.mobile.account.ComputerPower
 import com.kodosi.mobile.canvas.CanvasKey
 import com.kodosi.mobile.canvas.CanvasPart
+import com.kodosi.mobile.people.Person
 import com.kodosi.mobile.people.rememberViewers
 import com.kodosi.mobile.terminal.TerminalView
 import com.kodosi.mobile.ui.ActionIcon
@@ -72,6 +74,9 @@ internal fun SessionTopRow(
 ) {
     val account by model.account.state.collectAsStateWithLifecycle()
     val here = rememberViewers(model)(session)
+    val compact = compactWindow()
+    val twoFaces = session.face != null || chatting
+    val hasCanvas = session.canvas?.isEmpty == false
     Row(
         Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -81,28 +86,28 @@ internal fun SessionTopRow(
                 session,
                 leave,
                 rename = rename,
-                // Beside visitors a phone has no room for them. They are in the menu too.
-                changes = session.changes?.takeIf { here.isEmpty() || !compactWindow() },
+                // A phone has room for one key beside the two faces, and the canvas shows the changes too.
+                changes = session.changes.takeUnless { compact && twoFaces && (hasCanvas || composes) },
                 showChanges = { showChanges(model, session, canvas) },
-                system = session.hostDeviceId?.let { account.power[it]?.system }
+                system = session.hostDeviceId?.let { account.power[it]?.system },
+                // On a phone they stand below the name, so it keeps its room, and no key moves when somebody comes.
+                here = here.takeIf { compact }.orEmpty()
             )
         }
         if (composes) ActionIcon(AppSymbol.COMPOSE, R.string.compose, compose, enabled = session.canControl)
-        if (session.face != null || chatting) FaceSwitch(chatting, pick)
-        if (here.isNotEmpty()) {
-            // On a phone they take the room of two at most: two faces, or one and how many more there are.
-            val faces = if (here.size > 2) 1 else 2
-            AvatarStack(
-                here,
-                22.dp,
-                ring = KodosiTheme.colors.surface,
-                limit = if (compactWindow()) faces else 3,
-                words = stringResource(R.string.here_now_named, here.joinToString { it.name })
-            )
-        }
-        if (session.canvas?.isEmpty == false) CanvasKey(model.canvas, session.id) { canvas(null) }
+        if (twoFaces) FaceSwitch(chatting, pick)
+        if (!compact) Visitors(here, 22.dp)
+        if (hasCanvas) CanvasKey(model.canvas, session.id) { canvas(null) }
         actions()
     }
+}
+
+/** Who else has the session open. */
+@Composable
+private fun Visitors(here: List<Person>, size: Dp) {
+    if (here.isEmpty()) return
+    val words = stringResource(R.string.here_now_named, here.joinToString { it.name })
+    AvatarStack(here, size, ring = KodosiTheme.colors.surface, words = words)
 }
 
 private fun showChanges(model: AppModel, session: RuntimeSession, canvas: (String?) -> Unit) =
@@ -124,8 +129,8 @@ internal fun SessionActions(
 ) {
     MenuKey(AppSymbol.MENU, R.string.session_actions) {
         find?.let { Item(stringResource(R.string.chat_find), choose = it) }
-        if (session.changes != null) {
-            Item(stringResource(R.string.show_changes)) { showChanges(model, session, canvas) }
+        session.changes?.let { changes ->
+            Item(stringResource(R.string.show_changes), detail = changes.short) { showChanges(model, session, canvas) }
         }
         if (session.canControl || session.canvas?.browser != null) {
             Item(stringResource(R.string.wake_browser)) { canvas("browser") }
@@ -187,7 +192,8 @@ internal fun SessionHeader(
     rename: () -> Unit,
     changes: BranchChanges?,
     showChanges: () -> Unit,
-    system: ComputerPower.System?
+    system: ComputerPower.System?,
+    here: List<Person>
 ) {
     val colors = KodosiTheme.colors
     Row(
@@ -231,10 +237,13 @@ internal fun SessionHeader(
                 place?.symbol ?: AppSymbol.FOLDER,
                 place?.name ?: session.folderName
             )
-            Crossfade(line, animationSpec = fade(), label = "line") { shown ->
-                when (shown) {
-                    is HeaderLine.Notice -> OneLine(shown.words, KodosiType.footnote, colors.caution)
-                    is HeaderLine.Place -> PlaceLine(shown)
+            SpacedRow(4.dp) {
+                Visitors(here, 14.dp)
+                Crossfade(line, animationSpec = fade(), label = "line") { shown ->
+                    when (shown) {
+                        is HeaderLine.Notice -> OneLine(shown.words, KodosiType.footnote, colors.caution)
+                        is HeaderLine.Place -> PlaceLine(shown)
+                    }
                 }
             }
         }
@@ -294,7 +303,7 @@ private fun BranchChangesKey(changes: BranchChanges, show: () -> Unit) {
             .padding(horizontal = 8.dp)
     ) {
         Text(
-            "+${changes.added} \u2212${changes.removed}",
+            changes.short,
             style = KodosiType.caption,
             color = KodosiTheme.colors.inkMuted,
             maxLines = 1

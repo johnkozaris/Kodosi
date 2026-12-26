@@ -12,7 +12,9 @@ import kotlinx.serialization.Serializable
 enum class SessionSign { HAND, QUESTION, KEY, DONE, FAILED, CHANGED }
 
 @Serializable
-data class BranchChanges(val added: Int, val removed: Int)
+data class BranchChanges(val added: Int, val removed: Int) {
+    val short get() = "+$added \u2212$removed"
+}
 
 /** Where the shell of a session works when that is not its own computer, and whether it works as root. */
 @Serializable

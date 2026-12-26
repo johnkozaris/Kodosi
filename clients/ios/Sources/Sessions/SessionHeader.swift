@@ -18,27 +18,29 @@ struct SessionBar: ToolbarContent {
         wide ? .infinity : max(60, keys - 88)
     }
 
+    private var twoFaces: Bool {
+        session.face != nil || controller.chatting
+    }
+
     var body: some ToolbarContent {
         ToolbarItem(placement: .principal) {
             AtMost(width: room) {
-                // Beside visitors an iPhone has no room for the changes. They are in the menu too.
-                SessionTitle(session: session, system: system, sign: session.sign,
+                // An iPhone has room for one key beside the two faces, and the canvas shows the changes too. The
+                // visitors stand below the name there, so it keeps its room, and no key moves when somebody comes.
+                SessionTitle(session: session, system: system, sign: session.sign, here: wide ? [] : viewers,
                              rename: session.isOwner ? { controller.prompt = .rename(session) } : nil,
-                             changes: wide || viewers.isEmpty ? session.changes : nil,
+                             changes: wide || !twoFaces || session.canvas == nil ? session.changes : nil,
                              showChanges: controller.showChanges)
             }
         }
         .sharedBackgroundVisibility(.hidden)
         ToolbarItem(placement: .topBarTrailing) {
             HStack(spacing: 12) {
-                if session.face != nil || controller.chatting {
+                if twoFaces {
                     SessionFaceSwitch(face: $controller.face, identifier: "terminal.face")
                 }
-                if !viewers.isEmpty {
-                    // On an iPhone they take the room of two at most: two faces, or one and how many more there are.
-                    AvatarStack(people: viewers, size: 22, limit: wide ? 3 : viewers.count > 2 ? 1 : 2)
-                        .accessibilityElement(children: .combine)
-                        .accessibilityLabel(Text("Here now: \(viewers.map(\.name).joined(separator: ", "))"))
+                if wide {
+                    Visitors(here: viewers, size: 22)
                 }
                 if session.canvas != nil {
                     CanvasKey(session: session, canvas: canvas, identifier: "terminal.canvas") { controller.openCanvas() }
@@ -65,11 +67,26 @@ private struct AtMost: Layout {
     }
 }
 
+/// Who else has the session open.
+private struct Visitors: View {
+    let here: [AvatarStack.Person]
+    let size: CGFloat
+
+    var body: some View {
+        if !here.isEmpty {
+            AvatarStack(people: here, size: size, limit: 3)
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(Text("Here now: \(here.map(\.name).joined(separator: ", "))"))
+        }
+    }
+}
+
 struct SessionTitle: View {
     @Environment(\.theme) private var theme
     let session: RuntimeSession
     let system: ComputerPower.System?
     let sign: StatusSign.Form?
+    let here: [AvatarStack.Person]
     let rename: (() -> Void)?
     let changes: BranchChanges?
     let showChanges: () -> Void
@@ -115,13 +132,16 @@ struct SessionTitle: View {
                         StatusSign(form: sign).transition(AnyTransition.pop)
                     }
                 }
-                ZStack(alignment: .leading) {
-                    caption(of: captionKind)
-                        .id(captionKind)
-                        .transition(.opacity)
+                HStack(spacing: 6) {
+                    Visitors(here: here, size: 15)
+                    ZStack(alignment: .leading) {
+                        caption(of: captionKind)
+                            .id(captionKind)
+                            .transition(.opacity)
+                    }
+                    .appTextStyle(.caption)
+                    .lineLimit(1)
                 }
-                .appTextStyle(.caption)
-                .lineLimit(1)
             }
         }
         .animation(theme.motion.soft, value: session.name)
@@ -218,9 +238,12 @@ struct SessionActions: View {
             Button("Find in chat", icon: .search) { controller.finding = true }
                 .accessibilityIdentifier("terminal.menu.find")
         }
-        if session.changes != nil {
-            Button(BranchChangesKey.title, icon: .diff) { controller.showChanges() }
-                .accessibilityIdentifier("terminal.menu.changes")
+        if let changes = session.changes {
+            Button(action: controller.showChanges) {
+                Label(BranchChangesKey.title, icon: .diff)
+                Text(verbatim: changes.short)
+            }
+            .accessibilityIdentifier("terminal.menu.changes")
         }
         if session.canControl {
             Section {
