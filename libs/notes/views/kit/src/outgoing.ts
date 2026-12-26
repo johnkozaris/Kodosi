@@ -3,10 +3,11 @@ import { say } from "@notes/words";
 import { base64ToBytes, bytesToBase64 } from "./book/attachments";
 import type { Book } from "./book/book";
 import { dayOf } from "./dates";
-import { inkPicture, pagePicture } from "./ink/picture";
+import { inkPicture } from "./ink/picture";
 import type { Box } from "./ink/shapes";
 import type { Editor } from "./page/editor";
 import { nameFiles, plainTextOf } from "./page/lines";
+import { pagePicture } from "./page/picture";
 import type { SharePayload } from "./share";
 
 /** What the app does with things from the notes. */
@@ -155,7 +156,7 @@ export class Outgoing {
     const { leaf } = this.editor;
     const day = leaf.startsWith("day:") ? leaf.slice(4) : dayOf(new Date());
     const name = `${fileName(this.book.page(leaf)?.name || day)}.png`;
-    const png = await inkPicture(this.editor, this.paper, strokes).catch(() => undefined);
+    const png = await inkPicture(this.editor.pad, this.paper, strokes).catch(() => undefined);
     if (png) this.save(name, "image/png", png);
     else this.tell(say("Could not save the drawing."));
     this.savingInk = false;

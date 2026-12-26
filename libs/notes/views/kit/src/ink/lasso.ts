@@ -1,24 +1,24 @@
-import type { Color, Ink, Stroke } from "@notes/contract";
-import { say } from "@notes/words";
-import { colorName, paint, swatches } from "../choices";
-import { button, label, make, painter, toolButton, trackPointer } from "../dom";
-import { type GlyphName, mark } from "../signs";
-import type { Surface } from "./drawing";
-import { inDrawing, inkSheet, type Point, scaleOf } from "./ink";
-import { type Box, boundsOf, lassoed } from "./shapes";
+import type { Color, Stroke } from "@notes/contract";
+import { leave, painter, trackPointer } from "../dom";
+import { Chosen } from "./chosen";
+import { type Surface, tall } from "./drawing";
+import { inDrawing, PAGE, type Point, reachOf, scaleOf, strokeId, WIDE } from "./ink";
+import type { Pad } from "./pad";
+import { type Box, boundsOf, lassoed, lowest, recolored, shifted } from "./shapes";
 
 const SVG = "http://www.w3.org/2000/svg";
-const FRAME_ROOM = 10;
-/** Between the frame and the keys, in pixels. */
-const KEYS_OFF = 6;
 
-interface Hooks {
-  moved(dx: number, dy: number): void;
-  duplicate(): void;
-  paint(color: Color | undefined): void;
-  save(strokes: readonly Stroke[]): void;
-  remove(): void;
-  ask(): void;
+export interface LassoHooks {
+  saveInk(strokes: readonly Stroke[]): void;
+  /** Asks an agent about what the lasso holds. */
+  askAboutInk(): void;
+  /** The lasso holds something else now, or nothing. */
+  selectionChanged(): void;
+}
+
+interface Held {
+  readonly id: string;
+  readonly strokes: ReadonlySet<number>;
 }
 
 export function loop(
@@ -60,149 +60,172 @@ export function loop(
   });
 }
 
-/** What the lasso holds: its frame, which moves it, and the keys for it. */
-export class Chosen {
-  private endDrag: (() => void) | undefined;
-  private readonly frame = document.createElementNS(SVG, "rect");
-  private readonly keys = make("div", "lasso-keys float");
-  private readonly paths: SVGPathElement[];
-  private readonly svg: SVGSVGElement | null;
-  private readonly element: HTMLElement;
-  private readonly hooks: Hooks;
+/** What the lasso holds on its pad, and what becomes of that. */
+export class Lasso {
+  private chosen: Held | undefined;
+  private marks: Chosen | undefined;
+  private readonly pad: Pad;
+  private readonly hooks: LassoHooks;
 
-  constructor(element: HTMLElement, ink: Ink, ids: ReadonlySet<number>, hooks: Hooks) {
-    this.element = element;
+  constructor(pad: Pad, hooks: LassoHooks) {
+    this.pad = pad;
     this.hooks = hooks;
-    this.svg = inkSheet(element);
-    this.paths = [
-      ...(this.svg?.querySelectorAll<SVGPathElement>("path[data-stroke]") ?? []),
-    ].filter((path) => ids.has(Number(path.dataset.stroke)));
-    const selected = ink.strokes.filter((stroke) => ids.has(stroke.id));
-    const bounds = boundsOf(selected);
-    if (!this.svg || !bounds || !this.paths.length) return;
-    element.classList.add("choosing");
-    for (const path of this.paths) path.classList.add("chosen");
-    this.frame.classList.add("frame");
-    this.frame.setAttribute("x", String(Math.round(bounds.left - FRAME_ROOM)));
-    this.frame.setAttribute("y", String(Math.round(bounds.top - FRAME_ROOM)));
-    this.frame.setAttribute(
-      "width",
-      String(Math.round(bounds.right - bounds.left + 2 * FRAME_ROOM)),
-    );
-    this.frame.setAttribute(
-      "height",
-      String(Math.round(bounds.bottom - bounds.top + 2 * FRAME_ROOM)),
-    );
-    this.svg.append(this.frame);
-    this.keys.setAttribute("role", "toolbar");
-    this.keys.setAttribute("aria-label", say("Selection"));
-    this.keys.addEventListener("click", (event) => event.stopPropagation());
-    element.append(this.keys);
-    this.offer(selected, bounds);
-    this.frame.addEventListener("pointerdown", (event) => this.drag(event));
   }
 
-  private offer(selected: readonly Stroke[], bounds: Box): void {
-    const { hooks } = this;
-    const act = (sign: GlyphName, words: string, run: () => void) => {
-      const key = toolButton("tool", sign, words);
-      key.addEventListener("click", run);
-      return key;
-    };
-    const tip = selected.every(({ tool }) => tool === "marker") ? "marker" : "pen";
-    const colors = new Set(selected.map(({ color }) => color));
-    const [color] = colors;
-    const alike = colors.size === 1;
-    const drop = make("span", "drop");
-    if (alike) paint(drop, tip, color);
-    const recolor = button("tool");
-    recolor.append(drop);
-    label(recolor, alike ? `${say("Color")} · ${colorName(color)}` : say("Color"));
-    recolor.addEventListener("click", () => {
-      this.keys.replaceChildren(swatches(tip, (one) => alike && one === color, hooks.paint));
-      this.place(bounds);
-    });
-    const ask = button("ask-key");
-    ask.append(mark(), make("span", "", say("Ask")));
-    label(ask, say("Ask about this part"));
-    ask.addEventListener("click", hooks.ask);
-    this.keys.replaceChildren(
-      act("copy", say("Duplicate"), hooks.duplicate),
-      recolor,
-      act("save", say("Save ink as PNG"), () => hooks.save(selected)),
-      act("trash", say("Remove"), hooks.remove),
-      ask,
-    );
-    this.place(bounds);
+  /** Whether it holds something in this drawing, or on the page. */
+  holds(id: string | undefined): boolean {
+    return this.chosen !== undefined && this.chosen.id === id;
   }
 
-  /** The keys float over the selection, or below it where the page has no room above. */
-  private place({ left, top, right, bottom }: Box): void {
-    const { element, keys } = this;
-    const { scale, box } = scaleOf(this.svg!);
-    const view = element.closest(".scroll")?.getBoundingClientRect() ?? box;
-    const first = Math.max(0, view.top - box.top);
-    const last = Math.min(element.clientHeight, view.bottom - box.top) - keys.offsetHeight;
-    const above = (top - FRAME_ROOM) / scale - keys.offsetHeight - KEYS_OFF;
-    const at = above >= first ? above : (bottom + FRAME_ROOM) / scale + KEYS_OFF;
-    const start = ((left + right) / scale - keys.offsetWidth) / 2;
-    keys.style.left = `${Math.max(0, Math.min(start, box.width - keys.offsetWidth))}px`;
-    keys.style.top = `${Math.max(first, Math.min(at, last))}px`;
+  /** Whether this is its frame, or one of its keys. */
+  has(target: EventTarget | null): boolean {
+    return this.marks?.holds(target) === true;
   }
 
-  holds(target: EventTarget | null): boolean {
-    return target === this.frame || this.controls(target);
-  }
-
-  controls(target: EventTarget | null): boolean {
-    return target instanceof Node && this.keys.contains(target);
+  hasKey(target: EventTarget | null): boolean {
+    return this.marks?.controls(target) === true;
   }
 
   cancelDrag(): void {
-    this.endDrag?.();
+    this.marks?.cancelDrag();
   }
 
-  clear(): void {
-    this.cancelDrag();
-    this.element.classList.remove("choosing");
-    for (const path of this.paths) {
-      path.classList.remove("chosen");
-      path.removeAttribute("transform");
+  /** Lets go of what it holds. The next time that the pad shows its ink says so. */
+  drop(): void {
+    this.chosen = undefined;
+  }
+
+  choose(id: string, strokes: readonly number[]): void {
+    this.chosen = strokes.length ? { id, strokes: new Set(strokes) } : undefined;
+    this.mark();
+    if (!this.chosen) return;
+    getSelection()?.removeAllRanges();
+    leave(document.body);
+    this.hooks.selectionChanged();
+  }
+
+  /** Says no when it holds nothing. */
+  release(): boolean {
+    if (!this.chosen) return false;
+    this.chosen = undefined;
+    this.mark();
+    this.hooks.selectionChanged();
+    return true;
+  }
+
+  /** Shows again what it holds, because the pad shows its ink anew. */
+  mark(): void {
+    this.marks?.clear();
+    this.marks = undefined;
+    this.pad.pin(undefined);
+    const { chosen } = this;
+    if (!chosen) return;
+    const element = this.pad.element(chosen.id);
+    const ink = this.pad.ink(chosen.id);
+    const strokes = new Set(
+      ink?.strokes.filter((stroke) => chosen.strokes.has(stroke.id)).map((stroke) => stroke.id),
+    );
+    if (!element || element.dataset.ink !== chosen.id || !ink || !strokes.size) {
+      this.chosen = undefined;
+      return;
     }
-    this.frame.remove();
-    this.keys.remove();
+    this.chosen = { id: chosen.id, strokes };
+    if (chosen.id === PAGE) this.pad.pin(strokes);
+    this.marks = new Chosen(element, ink, strokes, {
+      moved: (dx, dy) => this.shift(dx, dy),
+      duplicate: () => this.duplicate(),
+      paint: (color) => this.paint(color),
+      save: this.hooks.saveInk,
+      remove: () => this.discard(),
+      ask: () => this.hooks.askAboutInk(),
+    });
   }
 
-  private drag(down: PointerEvent): void {
-    if (!this.svg) return;
-    down.preventDefault();
-    down.stopPropagation();
-    if (this.endDrag) return;
-    const { scale } = scaleOf(this.svg);
-    const [x, y] = [down.clientX, down.clientY];
-    let [dx, dy] = [0, 0];
-    const frame = painter(() => {
-      const shift = `translate(${Math.round(dx)} ${Math.round(dy)})`;
-      for (const path of this.paths) path.setAttribute("transform", shift);
-      this.frame.setAttribute("transform", shift);
+  get strokes(): Stroke[] {
+    const { chosen } = this;
+    const ink = chosen && this.pad.ink(chosen.id);
+    return ink ? ink.strokes.filter((stroke) => chosen.strokes.has(stroke.id)) : [];
+  }
+
+  /** Where that is on the page, in the units of its ink. */
+  get box(): Box | undefined {
+    const { chosen } = this;
+    const box = boundsOf(this.strokes);
+    const surface = chosen && this.pad.element(chosen.id);
+    if (!box || !surface || chosen.id === PAGE) return box;
+    const page = this.pad.layer.getBoundingClientRect();
+    const { left, top, width } = surface.getBoundingClientRect();
+    const x = (at: number) => ((left - page.left) * WIDE + at * width) / page.width;
+    const y = (at: number) => ((top - page.top) * WIDE + at * width) / page.width;
+    return { left: x(box.left), top: y(box.top), right: x(box.right), bottom: y(box.bottom) };
+  }
+
+  private paint(color: Color | undefined): void {
+    this.remake((stroke) => {
+      const next = stroke.tool === "marker" ? (color ?? stroke.color) : color;
+      return next === stroke.color ? stroke : recolored(stroke, next, strokeId());
     });
-    const move = (event: PointerEvent) => {
-      [dx, dy] = [(event.clientX - x) * scale, (event.clientY - y) * scale];
-      this.keys.hidden = true;
-      frame.ask();
-    };
-    const clear = () => {
-      frame.stop();
-      this.endDrag = undefined;
-      for (const path of this.paths) path.removeAttribute("transform");
-      this.frame.removeAttribute("transform");
-      this.keys.hidden = false;
-    };
-    this.endDrag = trackPointer(this.frame, down, move, clear, (up) => {
-      if (!up) return;
-      dx = (up.clientX - x) * scale;
-      dy = (up.clientY - y) * scale;
-      if (Math.abs(dx) >= 1 || Math.abs(dy) >= 1) this.hooks.moved(dx, dy);
+  }
+
+  /** Says no when it holds nothing. */
+  discard(): boolean {
+    return this.remake(() => undefined);
+  }
+
+  private duplicate(): void {
+    const { chosen } = this;
+    const ink = chosen && this.pad.ink(chosen.id);
+    const selected = this.strokes;
+    const box = boundsOf(selected);
+    if (!ink || !box) return;
+    const reach = reachOf(chosen.id, ink.height);
+    const offset = (start: number, end: number, from: number, to: number) =>
+      end + 24 <= to ? 24 : -Math.min(24, Math.max(0, start - from));
+    const dx = offset(box.left, box.right, reach.left, reach.right);
+    const dy = offset(box.top, box.bottom, reach.top, reach.bottom);
+    const copies = selected.map((stroke) => shifted(stroke, dx, dy, strokeId()));
+    this.edit(chosen.id, [...ink.strokes, ...copies], copies);
+  }
+
+  private shift(dx: number, dy: number): void {
+    const { chosen } = this;
+    const ink = chosen && this.pad.ink(chosen.id);
+    const box = boundsOf(this.strokes);
+    if (!ink || !box) return;
+    const reach = reachOf(chosen.id, ink.height);
+    const within = (by: number, start: number, end: number, from: number, to: number) =>
+      Math.min(Math.max(by, Math.min(0, from - start)), Math.max(0, to - end));
+    const x = within(dx, box.left, box.right, reach.left, reach.right);
+    const y = within(dy, box.top, box.bottom, reach.top, reach.bottom);
+    if (Math.round(x) || Math.round(y)) this.remake((stroke) => shifted(stroke, x, y, strokeId()));
+    else this.mark();
+  }
+
+  /** Makes something else of the strokes, and then holds that. */
+  private remake(how: (stroke: Stroke) => Stroke | undefined): boolean {
+    const { chosen } = this;
+    const ink = chosen && this.pad.ink(chosen.id);
+    if (!ink) return false;
+    const made: Stroke[] = [];
+    const strokes = ink.strokes.flatMap((stroke) => {
+      if (!chosen.strokes.has(stroke.id)) return stroke;
+      const next = how(stroke);
+      if (next) made.push(next);
+      return next ?? [];
     });
+    this.edit(chosen.id, strokes, made);
+    return true;
+  }
+
+  private edit(id: string, strokes: readonly Stroke[], held: readonly Stroke[]): void {
+    const ink = this.pad.ink(id);
+    if (!ink || !this.pad.takesInk) return;
+    const step = this.pad.begin();
+    this.chosen = held.length
+      ? { id, strokes: new Set(held.map((stroke) => stroke.id)) }
+      : undefined;
+    const height = Math.max(ink.height, tall(lowest(strokes), reachOf(id, ink.height).bottom));
+    step.put(id, { ...ink, height, strokes: [...strokes] });
+    step.over();
   }
 }

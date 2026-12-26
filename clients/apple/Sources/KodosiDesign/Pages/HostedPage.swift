@@ -83,9 +83,9 @@ class HostedPage {
     }
 
     /// Waits for something that takes the page a while, two seconds at the most.
-    func finish(_ promise: String) async {
+    func wait(for promise: String) async {
         guard isHosted else { return }
-        let script = "await Promise.race([\(kind.name)Host.\(promise), new Promise((late) => setTimeout(late, 2000))])"
+        let script = "await Promise.race([\(promise), new Promise((late) => setTimeout(late, 2000))])"
         _ = try? await page.callJavaScript(script, contentWorld: .page)
     }
 

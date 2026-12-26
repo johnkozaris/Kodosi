@@ -132,10 +132,10 @@ public final class CanvasDocumentPages {
         close { _ in true }
     }
 
-    /// The app quits. The files have what was typed last once this is over.
-    public func finish() async {
-        let leaving = pages.map { entry in Task { await entry.page.finish("leave()") } }
-        for page in leaving {
+    /// The files have all that was typed once this is over.
+    public func save() async {
+        let saving = pages.map { entry in Task { await entry.page.wait(for: "documentHost.leave()") } }
+        for page in saving {
             await page.value
         }
     }

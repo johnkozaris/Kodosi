@@ -48,6 +48,13 @@ export class Blocks {
     if (this.unfilled.delete(element)) this.filler?.unobserve(element);
   }
 
+  /** What a pen does not write on. */
+  get apart(): Iterable<Element> {
+    return this.editor.root.querySelectorAll(
+      ".file-card, .file-img-bar, .code-block, .table-wrap, .hr-block",
+    );
+  }
+
   /** The drawing that shows most of itself. */
   drawingIn(view: DOMRect): string | undefined {
     let best: string | undefined;

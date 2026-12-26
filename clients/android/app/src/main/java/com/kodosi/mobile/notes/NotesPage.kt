@@ -197,7 +197,7 @@ internal class NotesPage(
             delay(LEAVE_MILLIS)
             close()
         }
-        call("finish().then(() => notesNative.postMessage('{\"type\":\"left\"}'))")
+        call("save().then(() => notesNative.postMessage('{\"type\":\"left\"}'))")
     }
 
     fun abandon() {

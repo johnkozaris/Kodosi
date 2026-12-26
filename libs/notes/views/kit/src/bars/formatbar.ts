@@ -1,5 +1,5 @@
 import { say } from "@notes/words";
-import { atCaret, iconButton, make } from "../dom";
+import { iconButton, make } from "../dom";
 import { blockKey, type InlineFormat, type InsertAction, inlineKeys } from "../page/formats";
 import type { LineKind } from "../page/lines";
 
@@ -40,8 +40,9 @@ export class FormatBar {
       sep(),
       ...blocks("ink", "file"),
     );
+    this.allKey.addEventListener("click", hooks.toggle);
     this.row.append(
-      atCaret(this.allKey, hooks.toggle),
+      this.allKey,
       ...(["open", "ul", "table", "file"] as const).map((action) =>
         blockKey("row-key", action, hooks.block),
       ),
@@ -56,6 +57,7 @@ export class FormatBar {
 
   /** What the line at the caret is. */
   mark(kind: LineKind | undefined): void {
+    if (this.root.hidden) return;
     const active = kind === "done" ? "open" : kind;
     for (const [action, key] of this.keys)
       key.setAttribute("aria-pressed", String(action === active));

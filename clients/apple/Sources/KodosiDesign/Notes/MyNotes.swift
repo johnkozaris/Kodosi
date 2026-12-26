@@ -54,9 +54,9 @@ public final class MyNotes {
         turn(to: nil)
     }
 
-    /// The app quits. The notebook has what was written last once this is over.
-    public func finish() async {
-        await page?.finish()
+    /// The notebook has all that was written once this is over.
+    public func save() async {
+        await page?.save()
     }
 
     public func add(_ words: String) {

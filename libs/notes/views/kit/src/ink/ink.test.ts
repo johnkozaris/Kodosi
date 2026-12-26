@@ -1,11 +1,11 @@
 import { expect, test } from "bun:test";
 import { changes } from "../book/changes";
 import { parse } from "../page/lines";
+import { lineRows, reanchor, rowElement } from "../page/writing";
 import { erased, finished, shapePoints } from "./drawing";
 import { PAGE, type Point, pack, unpack } from "./ink";
 import { pencil, readSketch } from "./pencil";
 import { shifted } from "./shapes";
-import { lineRows, reanchor, rowElement } from "./writing";
 
 const BLANK = { height: 240, strokes: [] };
 const pen = { width: 4 };
