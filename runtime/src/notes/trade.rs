@@ -61,31 +61,36 @@ pub(super) struct Trade {
 }
 
 impl Trade {
-    pub(super) fn start(
+    pub(super) fn new(
         network: &BackendClient,
         desk: &Arc<Desk>,
         root: &Path,
         account: Uuid,
-    ) -> DropGuard {
-        let trade = Self {
+    ) -> Self {
+        Self {
             network: network.clone(),
             account,
             heard_file: heard_file(root, &account.to_string()),
             heard: None,
             desk: Arc::clone(desk),
-        };
+        }
+    }
+
+    pub(super) fn start(self) -> DropGuard {
         let closed = CancellationToken::new();
         let ended = closed.clone();
         tokio::spawn(async move {
             tokio::select! {
                 () = ended.cancelled() => {}
-                () = trade.run() => {}
+                () = self.run() => {}
             }
         });
         closed.drop_guard()
     }
 
-    async fn run(mut self) {
+    pub(super) async fn run(mut self) {
+        let desk = Arc::clone(&self.desk);
+        let _alone = desk.syncing.lock().await;
         let file = self.heard_file.clone();
         let Ok(heard) = self
             .desk

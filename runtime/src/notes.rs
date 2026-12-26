@@ -138,7 +138,8 @@ impl Notebook {
         };
         let syncs = syncing.filter(|user| open.name == user.to_string());
         if syncs.is_some() != open.trade.is_some() {
-            open.trade = syncs.map(|user| Trade::start(network, &open.desk, &self.folder, user));
+            open.trade =
+                syncs.map(|user| Trade::new(network, &open.desk, &self.folder, user).start());
         }
         let reach = if open.name == LOCAL {
             Reach::Here

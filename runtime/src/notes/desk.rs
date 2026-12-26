@@ -88,6 +88,8 @@ pub(super) struct Desk {
     pub(super) news: Notify,
     pub(super) voice: Voice,
     unkept: Mutex<Repeats>,
+    /// Whoever syncs the notebook has this. One that ended can still give a job until it lets go.
+    pub(super) syncing: tokio::sync::Mutex<()>,
 }
 
 impl Desk {
@@ -138,6 +140,7 @@ impl Desk {
             news: Notify::new(),
             voice,
             unkept: Mutex::new(Repeats::new()),
+            syncing: tokio::sync::Mutex::default(),
         };
         Ok((desk, ended))
     }
