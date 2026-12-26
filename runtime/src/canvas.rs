@@ -239,7 +239,8 @@ pub enum CanvasRequest {
         #[check]
         intent: crate::desktop::DesktopIntent,
     },
-    /// A part of a file. For the browser, a part of a picture of what it shows as the first part is read.
+    /// A part of a file, or of its preview: the page that shows it, or a copy of a picture that fits into a note.
+    /// For the browser, a part of a picture of what it shows as the first part is read.
     Read {
         #[check(bounded(MOST_KEY))]
         key: String,

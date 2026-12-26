@@ -60,10 +60,11 @@ ending and the pencil's exact output: it doubles as the preview and the vector d
 under 160 KiB, with room in the note for handwriting. A few hundred well-placed marks usually
 read better than thousands of tiny ones. Show only material intended for that conversation.
 
-When the question came from a note, that is all: your reply and the sketch go below the person's
-writing. In any other conversation showing the drawing does not insert it. The person adds it with
-**Add from the canvas** in the **More** menu of a note. For revisions change the program, show the
-same file again and have them choose **Replace sketch** beside it. Only your paths change. Their ink
-stays. An ordinary image goes in as a picture they can draw on.
+When the question came from a note, that is all: your last message and the sketch go below the
+person's writing, so keep that message short and plain. In any other conversation showing the drawing
+does not insert it. The person adds it with **Add from the canvas** in the **More** menu of a note.
+For revisions change the program, show the same file again and have them choose **Replace sketch**
+beside it. Only your paths change. Their ink stays. An ordinary image goes in as a picture they can
+draw on.
 
 Never read or write the private notebook store.

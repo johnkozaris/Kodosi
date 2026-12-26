@@ -1,5 +1,5 @@
-//! What the person asks agents from a note. A question stays here with its words until the person puts it away.
-//! So its answer also comes when the connection broke, or when the notes were closed meanwhile.
+//! What the person asks agents from a note. A question stays here with its words until its answer is on the note,
+//! or the person puts it away. So the answer also comes when the connection broke or the notes were closed.
 
 mod steps;
 
@@ -42,8 +42,6 @@ struct Ask {
     /// What the pages hear.
     outcome: Outcome,
     going: Option<Going>,
-    /// The picture that came with the answer. Its canvas can be out of reach when a page asks for it.
-    picture: Option<(String, Vec<u8>)>,
 }
 
 /// The words on their way to the chat of an agent. They go out again under the same name to the same conversation,
@@ -90,15 +88,9 @@ impl Asks {
         self.find(id)?.going.as_mut()
     }
 
-    fn forget(&mut self, id: &str) {
-        self.open.retain(|ask| ask.question.id != id);
-    }
-
-    /// The bytes of a picture that came with an answer.
-    pub(super) fn picture(&self, id: &str) -> Option<&[u8]> {
-        let mut pictures = self.open.iter().filter_map(|ask| ask.picture.as_ref());
-        let (_, bytes) = pictures.find(|(known, _)| known == id)?;
-        Some(bytes)
+    fn take(&mut self, id: &str) -> Option<Ask> {
+        let at = self.open.iter().position(|ask| ask.question.id == id)?;
+        Some(self.open.remove(at))
     }
 
     /// When to look at them again. A connection that comes is a change, and so is a canvas.
@@ -119,7 +111,6 @@ impl Ask {
             step: Step::Answer,
             outcome: Outcome::Working,
             going: None,
-            picture: None,
         }
     }
 
@@ -188,7 +179,6 @@ impl Runtime {
                 leaf: ask.question.leaf.clone(),
                 session: chat_of(&ask.question.target).map(|(session, ..)| session.to_string()),
                 name: ask.name.clone(),
-                sketch: ask.question.sketch.clone(),
                 state: ask.outcome.clone(),
             });
             let asks = asks.collect();
@@ -226,9 +216,7 @@ impl Runtime {
 
     /// The person needs it no more.
     pub(super) fn ask_done(&mut self, id: &str) {
-        let mut open = self.asks.open.iter();
-        if let Some(at) = open.position(|ask| ask.question.id == id) {
-            let done = self.asks.open.remove(at);
+        if let Some(done) = self.asks.take(id) {
             self.let_go(done);
             self.tell_asks();
         }

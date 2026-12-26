@@ -7,6 +7,9 @@ use crate::ink::{Ink, PAGE};
 
 pub(crate) const OPEN: &str = "[ ] ";
 pub(crate) const DONE: &str = "[x] ";
+/// A line that is as tall as the ink that hangs into it from the lines above. What stands below starts under that
+/// ink on every screen.
+pub(crate) const SPACE: &str = "![](space:)";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

@@ -673,6 +673,8 @@
 "Restored": "Επαναφέρθηκε",
 "The agent did not answer.": "Ο agent δεν απάντησε.",
 "Kodosi could not reach {name}. Try again.": "Το Kodosi δεν έφτασε στο {name}. Δοκιμάστε ξανά.",
+"{name} answered, but the note is gone.": "Το {name} απάντησε, αλλά η σημείωση δεν υπάρχει πια.",
+"{name} answered, but the note has no room for it.": "Το {name} απάντησε, αλλά η σημείωση δεν έχει χώρο για την απάντηση.",
 "This text is too long to keep for later. Send it now or make it shorter.": "Αυτό το κείμενο είναι πολύ μεγάλο για να κρατηθεί για αργότερα. Στείλτε το τώρα ή κάντε το πιο σύντομο.",
 "The canvas cannot show {name}. It shows text, pages, pictures, documents, sheets, presentations and PDFs.": "Το canvas δεν μπορεί να εμφανίσει το {name}. Εμφανίζει κείμενο, σελίδες, εικόνες, έγγραφα, φύλλα, παρουσιάσεις και PDF.",
 "There is no file {name}.": "Δεν υπάρχει αρχείο {name}.",

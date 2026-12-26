@@ -1,6 +1,6 @@
 use std::io;
 
-use super::{Notes, search::summarize};
+use super::Notes;
 use crate::{
     body::Body,
     book,
@@ -134,14 +134,10 @@ impl Notes {
         if merged == now {
             return Ok(());
         }
-        let is_day = leaf.starts_with("day:");
         if others {
-            out.push(ToView::Leaf(self.state(leaf)?));
+            out.push(ToView::Leaf(self.state(leaf.clone())?));
         }
-        if is_day && (merged.is_blank() != now.is_blank() || summarize(&merged) != summarize(&now))
-        {
-            out.push(ToView::Days { days: self.days() });
-        }
+        self.tell_days(&leaf, &now, &merged, out);
         Ok(())
     }
 

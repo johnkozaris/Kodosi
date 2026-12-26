@@ -4,6 +4,8 @@ use tokio::sync::mpsc;
 
 use super::*;
 
+const DAY: &str = "day:2026-11-28";
+
 async fn notes_frames(runtime: &mut Runtime) -> Vec<Value> {
     timeout(Duration::from_secs(20), runtime.notes.said())
         .await
@@ -75,30 +77,36 @@ async fn notes_can_only_pick_a_current_picture_from_the_owners_canvas() {
     assert_eq!(gallery["items"][0]["name"], "studio.ink.svg", "{gallery}");
     assert!(!gallery.to_string().contains(root.path().to_str().unwrap()));
     let item = gallery["items"][0]["id"].as_str().unwrap();
+    let file = json!({"name":"studio.ink.svg","mime":"image/svg+xml","size":6,"data":"PHN2Zy8+"});
     assert_eq!(
         ask(&mut runtime, Some(item)).await,
-        json!({"type":"artwork","to":"v","request":23,"data":"PHN2Zy8+"})
+        json!({"type":"artwork","to":"v","request":23,"file":file})
     );
     assert_eq!(
-        ask(&mut runtime, sketch.to_str()).await["data"],
+        ask(&mut runtime, sketch.to_str()).await["file"],
         Value::Null
     );
     std::fs::write(&sketch, "<svg>different revision</svg>").unwrap();
     show(&mut runtime, &sketch).await;
-    assert_eq!(ask(&mut runtime, Some(item)).await["data"], Value::Null);
+    assert_eq!(ask(&mut runtime, Some(item)).await["file"], Value::Null);
 
     let photo = root.path().join("photo.png");
-    let bytes = (0..2_000_000u32).map(|at| at as u8).collect::<Vec<_>>();
-    std::fs::write(&photo, &bytes).unwrap();
+    let grain = |x: u32, y: u32| (x / 8 + (x * 7919 + y * 104_729) % 7) as u8;
+    let picture = image::RgbImage::from_fn(1600, 1200, |x, y| image::Rgb([grain(x, y); 3]));
+    picture.save(&photo).unwrap();
     show(&mut runtime, &photo).await;
     let gallery = ask(&mut runtime, None).await;
     let items = gallery["items"].as_array().unwrap();
     let item = items.iter().find(|item| item["name"] == "photo.png");
     let item = item.unwrap()["id"].as_str().unwrap();
-    assert!(
-        ask(&mut runtime, Some(item)).await["data"] == *crate::pipe::BASE64.encode(&bytes),
-        "a large picture arrives whole"
-    );
+    let mut file = ask(&mut runtime, Some(item)).await["file"].take();
+    let copy = crate::pipe::BASE64.decode(file["data"].take().as_str().unwrap());
+    let copy = copy.unwrap();
+    assert!(copy.len() <= ::notes::MOST_FILE_BYTES, "it fits a note");
+    let copy = image::load_from_memory(&copy).unwrap();
+    assert_eq!(copy.width() * 3, copy.height() * 4);
+    let named = json!({"name":"photo.jpg","mime":"image/jpeg","size":file["size"],"data":null});
+    assert_eq!(file, named);
     runtime.here.dosi_canvas.stop().await;
     runtime.notes.shutdown().await;
 }
@@ -182,8 +190,12 @@ impl Asking {
     }
 
     async fn ask(&mut self, id: &str) {
+        self.ask_from(DAY, id).await;
+    }
+
+    async fn ask_from(&mut self, leaf: &str, id: &str) {
         let target = self.target();
-        self.page(json!({"type":"ask","id":id,"leaf":id,"target":target,"text":"What is this?"}))
+        self.page(json!({"type":"ask","id":id,"leaf":leaf,"target":target,"text":"What is this?"}))
             .await;
     }
 
@@ -195,12 +207,32 @@ impl Asking {
 
     /// What a page that opens now hears of the questions.
     async fn told(&mut self) -> Value {
-        self.page(json!({"type":"open"})).await;
+        self.opened().await.1
+    }
+
+    /// What stands on the day of the questions.
+    async fn text(&mut self) -> Value {
+        self.opened().await.0["leaves"][0]["body"]["text"].clone()
+    }
+
+    /// The notebook and the questions, as a page that opens now has them.
+    async fn opened(&mut self) -> (Value, Value) {
+        let notebook = self.runtime.notes.state().unwrap();
+        let open = json!({"type":"open","view":"v","today":"2026-11-28"});
+        self.runtime.notes_send(notebook, &open.to_string());
+        let mut book = Value::Null;
         loop {
-            let frames = notes_frames(&mut self.runtime).await;
-            if let Some(told) = frames.into_iter().find(|frame| frame["type"] == "asks") {
-                return told["asks"].clone();
+            let said = timeout(Duration::from_secs(20), self.runtime.notes.said()).await;
+            let mut said = said.unwrap();
+            for frame in said.frames.drain(..) {
+                let mut frame = serde_json::from_str::<Value>(&frame).unwrap();
+                match frame["type"].as_str() {
+                    Some("book") => book = frame,
+                    Some("asks") if !book.is_null() => return (book, frame["asks"].take()),
+                    _ => {}
+                }
             }
+            self.runtime.notes_answer(said);
         }
     }
 
@@ -281,12 +313,32 @@ async fn a_question_reaches_its_conversation_once_and_the_answer_comes_over_a_la
     chat.says(json!({"answered":{"id":sent["id"],"text":"A whale."}}))
         .await;
     asking.settle().await;
+    assert_eq!(asking.told().await, json!([]));
+    assert_eq!(asking.text().await, "> A whale.\n");
+    asking.runtime.notes.shutdown().await;
+}
+
+/// The note was removed while the agent worked.
+#[tokio::test]
+async fn an_answer_without_a_note_stays_in_the_chat() {
+    let mut asking = Asking::new().await;
+    asking.ask_from("page:gone", "whale").await;
+    let chat = asking.chat().await;
+    chat.shows("first").await;
+    let sent = asking.heard().await;
+    chat.says(json!({"sent":{"id":sent["id"]}})).await;
+    asking.heard().await;
+    chat.says(json!({"answered":{"id":sent["id"],"text":"A whale."}}))
+        .await;
+    asking.settle().await;
     let session = asking.remote.id.to_string();
+    let why = "Remote answered, but the note is gone.";
     assert_eq!(
         asking.told().await,
-        json!([{"id":"whale","leaf":"whale","session":session,"name":"Remote","state":"answered","text":"A whale."}]),
-        "a page that opens later gets the answer too"
+        json!([{"id":"whale","leaf":"page:gone","session":session,"name":"Remote","state":"inChat","why":why}])
     );
+    asking.page(json!({"type":"askDone","id":"whale"})).await;
+    assert_eq!(asking.told().await, json!([]));
     asking.runtime.notes.shutdown().await;
 }
 
@@ -407,7 +459,7 @@ async fn a_question_with_a_drawing_goes_into_the_conversation_that_dosi_has_by_t
     asking.runtime.tell_dosi_status(true);
     asking.runtime.dosi.renew().unwrap();
     let ink = crate::pipe::BASE64.encode(crate::files::picture_fixtures::SCREENSHOT);
-    asking.page(json!({"type":"ask","id":"whale","leaf":"whale","target":"dosi","text":"What is this?","ink":ink}))
+    asking.page(json!({"type":"ask","id":"whale","leaf":DAY,"target":"dosi","text":"What is this?","ink":ink}))
         .await;
     assert_eq!(asking.state().await, "working");
     asking.runtime.dosi.renew().unwrap();

@@ -48,15 +48,22 @@ struct Snapshot {
 }
 
 impl Snapshot {
-    async fn preview(&mut self, name: String) -> Result<&Bytes, Text> {
+    async fn preview(&mut self, item: &CanvasItem) -> Result<&Bytes, Text> {
         if let Some(ref bytes) = self.preview {
             return Ok(bytes);
         }
-        let source = self.source.clone();
-        let rendered = tokio::task::spawn_blocking(move || page::page(&name, &source))
-            .await
-            .map_err(|_| text!("The canvas could not read the file."))?;
-        Ok(self.preview.insert(rendered.into()))
+        let (source, name, written) = (self.source.clone(), item.name.clone(), item.has_preview);
+        let making = move || {
+            if written {
+                return Ok(page::page(&name, &source).into());
+            }
+            crate::files::copy_within(&source, notes::MOST_FILE_BYTES)
+        };
+        let made = tokio::task::spawn_blocking(making).await;
+        let made = made.map_err(|_| text!("The canvas could not read the file."))?;
+        Ok(self
+            .preview
+            .insert(made.map_err(|error| error.text())?.into()))
     }
 }
 
@@ -276,8 +283,9 @@ impl Files {
             .as_mut()
             .ok_or_else(|| text!("The canvas could not read the file."))?;
         snapshot.used = tokio::time::Instant::now();
-        let bytes = if preview && item.listed.has_preview {
-            snapshot.preview(item.listed.name.clone()).await?
+        let has_preview = item.listed.has_preview || item.listed.kind == CanvasKind::Picture;
+        let bytes = if preview && has_preview {
+            snapshot.preview(&item.listed).await?
         } else {
             &snapshot.source
         };

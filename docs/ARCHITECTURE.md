@@ -624,14 +624,16 @@ pages who can be asked, gives the words once to that agent in that run of its se
 that its chat shows then, and waits for the answer to them, also over lost connections. A question gets a
 turn of its own: the chat holds it until the agent rests, so no two questions share an answer or a drawing.
 What people write in the chat still goes into the turn that runs, so the chat says where the answer ends and
-which files the agent showed for it. A drawing or a picture among them stays with the question, because the
-canvas can be out of reach when the page wants it. Words that cannot go out within half a minute stay here
-until the person sends them on or puts them away. The same agent gets them under the same name then, so they
-arrive once. When the person stops a question or sends it to another agent, the words come back from the
-first one if it does not have them yet, and a turn that is about nothing else stops. A turn in which
-somebody wrote words of their own goes on. Its chat hears that also when its computer is away for a moment.
-Every open page hears how far each question is, so an answer finds its note after the page was closed. A new
-start of the runtime forgets the questions, and the chat still has the answers.
+which files the agent showed for it. The runtime writes the answer into the notebook as one edit, below
+everything on the note and with a drawing or a picture among those files, so every device gets it and no
+page has to be open. Words that cannot go out within half a minute stay here until the person sends them on
+or puts them away. The same agent gets them under the same name then, so they arrive once. When the person
+stops a question or sends it to another agent, the words come back from the first one if it does not have
+them yet, and a turn that is about nothing else stops. A turn in which somebody wrote words of their own
+goes on. Its chat hears that also when its computer is away for a moment. Every open page hears how far each
+question is, and whose answer came. Undo takes that answer off the note again, and nothing that was written
+since. When the note is gone or has no room, the answer stays in the chat, and the pages say so. A new start
+of the runtime forgets the questions, and the chat still has the answers.
 
 On a phone the runtime also decides which computer Dosi answers on: the one that the person picked,
 else where Dosi answered last, else the first that can start something. The apps show it and pass a
@@ -639,12 +641,16 @@ pick on, and a question from a note goes to the same one.
 
 The pencil module produces a path-only `.ink.svg` preview. When the person picks a drawing from
 their own canvas, the runtime reads that revision and the editor copies its curves and fills into
-the sketch, below the pen strokes. Neither the source program nor SVG markup runs in the notebook.
-Ordinary images remain attachments; `file:<id>` in the ink map holds only their annotations.
-The `page:` layer holds the paper and freehand marks without adding blocks to Markdown. A mark
-anchored to a paragraph stores its vertical offset from that Markdown row. Text edits move the
-anchor, not the points, and each view projects it onto its own layout. How the person left the pens
-stays in the notebook's folder on the device and does not sync.
+the sketch, below the pen strokes. The notebook does the same with a drawing that comes with an
+answer. Neither the source program nor SVG markup runs in the notebook. Ordinary images remain
+attachments, and the computer whose canvas shows them makes the small copy for the note, because a
+phone cannot; `file:<id>` in the ink map holds only their annotations. The `page:` layer holds the
+paper and freehand marks without adding blocks to Markdown. A mark anchored to a paragraph stores
+its vertical offset from that Markdown row. Text edits move the anchor, not the points, and each
+view projects it onto its own layout. So only a view knows how far ink hangs below the last line,
+and what the notebook writes there starts after `![](space:)`, a line that each view makes as tall
+as that ink. How the person left the pens stays in the notebook's folder on the device and does not
+sync.
 
 The notebook packs stroke samples as binary deltas. A page keeps a short tail of new ink and
 ordered ranges into immutable blocks. Each block is saved and synced before the page that names

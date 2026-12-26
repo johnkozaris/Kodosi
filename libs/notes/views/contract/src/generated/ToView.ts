@@ -4,6 +4,7 @@ import type { Asked } from "./Asked";
 import type { Body } from "./Body";
 import type { Book } from "./Book";
 import type { DayEntry } from "./DayEntry";
+import type { File } from "./File";
 import type { LeafState } from "./LeafState";
 import type { PageEntry } from "./PageEntry";
 import type { SyncState } from "./SyncState";
@@ -25,8 +26,8 @@ seen: number, } | { "type": "pages", epoch: string, rev: number,
 /**
  * The view whose list this answers.
  */
-by?: string, pages: Array<PageEntry>, categories: Array<string>, } | { "type": "days", days: Array<DayEntry>, } | { "type": "file", to: string, id: string, name: string, mime: string, size: number, data: string, } | { "type": "gallery", to: string, request: number, items: Array<Artwork>, } | { "type": "artwork", to: string, request: number, data: string | null, } | { "type": "targets", targets: Array<Target>, 
+by?: string, pages: Array<PageEntry>, categories: Array<string>, } | { "type": "days", days: Array<DayEntry>, } | { "type": "file", to: string, id: string, name: string, mime: string, size: number, data: string, } | { "type": "gallery", to: string, request: number, items: Array<Artwork>, } | { "type": "artwork", to: string, request: number, file: File | null, } | { "type": "targets", targets: Array<Target>, 
 /**
  * Whom the person asked last, if that one can be asked now.
  */
-last?: string, } | { "type": "asks", asks: Array<Asked>, } | { "type": "fileChanged", id: string, } | { "type": "searchResult", to: string, query: string, leaves: Array<string>, } | { "type": "room", full: boolean, } | { "type": "sync" } & SyncState;
+last?: string, } | { "type": "asks", asks: Array<Asked>, } | { "type": "answered", leaf: string, rev: number, name: string, } | { "type": "fileChanged", id: string, } | { "type": "searchResult", to: string, query: string, leaves: Array<string>, } | { "type": "room", full: boolean, } | { "type": "sync" } & SyncState;

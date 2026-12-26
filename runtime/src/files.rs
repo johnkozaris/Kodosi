@@ -20,7 +20,7 @@ pub use picture::{
 };
 pub(crate) use picture::{PictureFormat, is_picture_name, keep_within, mark_used};
 #[cfg(feature = "host")]
-pub(crate) use picture::{picture_part, pictures_root, read_picture, save_picture};
+pub(crate) use picture::{copy_within, picture_part, pictures_root, read_picture, save_picture};
 
 pub const MOST_FILE_BYTES: usize = 32 * 1024 * 1024;
 pub const MOST_PASTED_FILES: usize = 8;

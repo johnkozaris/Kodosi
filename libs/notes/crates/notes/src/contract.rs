@@ -100,13 +100,9 @@ pub struct Question {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub ink: Option<String>,
-    /// The sketch on the page that the answer can replace.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub sketch: Option<String>,
 }
 
-/// A question, and how far it is.
+/// A question whose answer is not on its page.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct Asked {
     pub id: String,
@@ -116,9 +112,6 @@ pub struct Asked {
     pub session: Option<String>,
     /// The name of the agent.
     pub name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[ts(optional)]
-    pub sketch: Option<String>,
     #[serde(flatten)]
     pub state: Outcome,
 }
@@ -127,14 +120,12 @@ pub struct Asked {
 #[serde(tag = "state", rename_all = "camelCase")]
 pub enum Outcome {
     Working,
-    Answered {
-        text: String,
-        /// What it drew for the answer.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        #[ts(optional)]
-        artwork: Option<Artwork>,
-    },
+    /// Nobody answered it, so it can go out again.
     Failed {
+        why: String,
+    },
+    /// The page cannot have the answer, so only the chat has it.
+    InChat {
         why: String,
     },
 }
@@ -305,9 +296,14 @@ pub enum ToNotes {
         id: String,
         target: String,
     },
-    /// The page needs the question and its answer no more.
+    /// Nobody needs the question any more.
     AskDone {
         id: String,
+    },
+    /// Takes an answer off its page again. The page had it from `rev` on.
+    TakeOff {
+        leaf: String,
+        rev: u32,
     },
     Search {
         view: String,
@@ -393,7 +389,7 @@ pub enum ToView {
     Artwork {
         to: String,
         request: u32,
-        data: Option<String>,
+        file: Option<File>,
     },
     Targets {
         targets: Vec<Target>,
@@ -405,6 +401,12 @@ pub enum ToView {
     /// Every question that some page waits for, the oldest first.
     Asks {
         asks: Vec<Asked>,
+    },
+    /// An agent answered, and the page has that from `rev` on.
+    Answered {
+        leaf: String,
+        rev: u32,
+        name: String,
     },
     FileChanged {
         id: String,

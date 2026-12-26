@@ -11,7 +11,7 @@ mod kept;
 mod metadata;
 
 #[cfg(feature = "host")]
-pub(crate) use kept::{part as picture_part, read as read_picture};
+pub(crate) use kept::{copy_within, part as picture_part, read as read_picture};
 
 pub const MOST_PICTURE_SIDE: u32 = 2048;
 pub const MOST_KEPT_PICTURE_BYTES: u64 = 3 * 1024 * 1024;
@@ -72,7 +72,6 @@ impl PictureFormat {
         }
     }
 
-    #[cfg(feature = "host")]
     pub(crate) const fn media_type(self) -> &'static str {
         match self {
             Self::Png => "image/png",
