@@ -2,6 +2,7 @@ package com.kodosi.mobile.chat.dock
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -111,7 +112,8 @@ private fun FactsLine(
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (model != null) {
             ChatModelKey(
-                facts.modelName ?: models?.models?.firstOrNull { it.id == model }?.label ?: model,
+                models?.models?.firstOrNull { it.id == model }?.label?.takeIf { it.isNotBlank() && it != model }
+                    ?: facts.modelName ?: model,
                 facts.effort,
                 models?.levels(model).orEmpty(),
                 mode,
@@ -260,7 +262,7 @@ internal fun ChatModelKey(
         return
     }
     Box(modifier) {
-        FactKey({ setOpen(true) }, open) {
+        FactKey({ setOpen(true) }, open, boxed = true) {
             ModelFace(name, effort, levels, mode, form)
             KeyChevron(open)
         }
@@ -273,6 +275,7 @@ internal fun FactKey(
     onClick: (() -> Unit)?,
     open: Boolean,
     modifier: Modifier = Modifier,
+    boxed: Boolean = false,
     content: @Composable RowScope.() -> Unit
 ) {
     val colors = KodosiTheme.colors
@@ -283,7 +286,12 @@ internal fun FactKey(
     } else {
         Modifier.clickable(touch.source, null, role = Role.Button, onClick = onClick)
     }
-    val face = if (lit) Modifier.bezel(colors, CircleShape, colors.litLift, quiet = true) else Modifier
+    val shape = if (boxed) RoundedCornerShape(Radius.sm) else CircleShape
+    val face = when {
+        lit -> Modifier.bezel(colors, shape, colors.litLift, quiet = true)
+        boxed -> Modifier.background(colors.ink.copy(alpha = 0.06f), shape)
+        else -> Modifier
+    }
     CompositionLocalProvider(LocalContentColor provides if (lit) colors.ink else colors.inkMuted) {
         Box(modifier.heightIn(min = 48.dp).then(pressable), contentAlignment = Alignment.Center) {
             Row(

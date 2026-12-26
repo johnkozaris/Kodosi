@@ -178,7 +178,7 @@ private struct ChatModelMenu: View {
         let face = ChatModelFace(facts: facts, models: launcher?.agent(session.agent.rawValue)?.models, opens: session.changesAgent)
         if let controls = AgentControls(session, launcher: launcher) {
             Button { open = true } label: { face }
-                .buttonStyle(.factKey(open: open))
+                .buttonStyle(.factKey(open: open, boxed: true))
                 .loadsAgentModels(of: session)
                 .factSheet(Text("Model"), isPresented: $open, detents: [.medium, .large], identifier: "chat.model") {
                     ScrollView {
@@ -186,7 +186,7 @@ private struct ChatModelMenu: View {
                     }
                 }
                 .accessibilityLabel(Text("Model"))
-                .accessibilityValue(Text(verbatim: face.title))
+                .accessibilityValue(Text(verbatim: face.spoken))
                 .accessibilityIdentifier("terminal.chat.model")
         } else {
             face.factKey()

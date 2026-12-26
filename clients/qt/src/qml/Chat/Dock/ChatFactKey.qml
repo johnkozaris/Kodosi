@@ -7,6 +7,7 @@ KKey {
 
     required property Look look
     property Component menu: null
+    property bool boxed: false
     property bool opens: menu !== null
     readonly property bool open: shown.opened
     readonly property bool lit: opens && (hovered || down || open)
@@ -42,13 +43,19 @@ KKey {
 
     background: Bezel {
         visible: root.lit
-        radius: height / 2
+        radius: root.boxed ? 8 : height / 2
         quiet: true
         look: root.look
         pressed: root.down
         fill: root.look.buttonFace(true)
     }
     contentItem: Item {
+        Rectangle {
+            anchors.fill: parent
+            visible: root.boxed && !root.lit
+            radius: 8
+            color: KodosiTheme.alpha(root.look.ink, 0.06)
+        }
         Row {
             id: row
 

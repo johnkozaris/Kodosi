@@ -17,7 +17,10 @@ ChatFactKey {
     readonly property var launcher: works.launcher
     readonly property var models: launcher?.agents.find(entry => entry.agent === agent)?.models ?? null
     readonly property string model: facts.model || ""
-    readonly property string modelName: facts.modelName || models?.models.find(option => option.id === model)?.label || model
+    readonly property string modelName: {
+        const label = models?.models.find(option => option.id === model)?.label;
+        return label && label !== model ? label : facts.modelName || model;
+    }
     readonly property var levels: models ? Models.Launcher.efforts(models, model) : []
     readonly property int level: levels.indexOf(facts.effort)
     readonly property string effortWords: level >= 0 ? Models.Agents.effort(facts.effort) : facts.effort || ""
@@ -26,6 +29,7 @@ ChatFactKey {
 
     visible: model.length > 0 || modeWords.length > 0
     opens: model.length > 0 && works.changes
+    boxed: opens
     Accessible.name: model.length > 0 ? qsTr("Model") : modeWords
     Accessible.description: [modelName, effortWords, modeWords].filter(part => part.length > 0).join(", ")
     tip: open ? "" : barsHover.hovered ? effortWords : modeHover.hovered && !named ? modeWords : opens ? qsTr("Model") : ""

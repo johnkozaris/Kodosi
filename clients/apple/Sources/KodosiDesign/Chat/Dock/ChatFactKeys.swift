@@ -246,7 +246,15 @@ public struct ChatModelFace: View {
 
     public var title: String {
         let listed = models?.models.first { $0.id == facts.model }
-        return facts.modelName ?? listed?.label ?? facts.model ?? ""
+        if let listed, !listed.label.isEmpty, listed.label != listed.id { return listed.label }
+        return facts.modelName ?? facts.model ?? ""
+    }
+
+    public var spoken: String {
+        let effort = facts.effort.map { id in
+            models?.efforts(for: facts.model).first { $0.id == id }?.label ?? id
+        }
+        return [title, effort, facts.mode.map(ChatWords.mode)].compactMap(\.self).joined(separator: ", ")
     }
 
     public var body: some View {
