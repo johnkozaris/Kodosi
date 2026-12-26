@@ -273,8 +273,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
 
     func applicationShouldTerminateAfterLastWindowClosed(_: NSApplication) -> Bool {
         if asksToKeepRunning {
-            DispatchQueue.main.async { [weak self] in self?.askToKeepRunning() }
-            return false
+            askToKeepRunning()
         }
         return !dependencies.settings.keepRunning
     }
@@ -304,11 +303,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         let keeps = alert.runModal() == .alertFirstButtonReturn
         dependencies.settings.keepRunning = keeps
         dependencies.settings.keepRunningChosen = true
-        if !keeps {
-            quitChosen = true
-            defer { quitChosen = false }
-            NSApp.terminate(nil)
-        }
+        quitChosen = !keeps
     }
 
     func application(_: NSApplication, open urls: [URL]) {
