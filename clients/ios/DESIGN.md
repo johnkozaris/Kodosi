@@ -22,6 +22,9 @@ navigation:
   its name on one lifted capsule under the canvas key. The capsule is the key that opens it, so it
   has no Open key and no close key; a swipe sends it away, and it goes back into the canvas key by
   itself, which keeps a dot.
+- Mark up has its key in the bar of the canvas, on iPhone as an icon. The key stays there while the
+  marks are open, because it also puts them away. When you write about them, only their own bar rises
+  above the keyboard, and the picture keeps its place.
 - In chat, tasks, helpers and queued messages take only the space they need above the composer.
   Long lists scroll in place, with a shorter limit while a question needs an answer. Long
   questions scroll too and leave room for the draft. The keyboard stays when a question comes, so

@@ -28,9 +28,9 @@ out. The sidebar's menu, **Go to**, the menu bar and a shortcut open it, and the
 it. Only you close it: a copied prompt and Escape leave it where it is.
 On a prompt page, drag its copy key to paste the whole prompt without sending.
 The pin at its top keeps it above your other windows. While you are in it, you are away from your
-sessions: Kodosi's keys that open something, such as a new session, **Go to** or Settings, take you
-back to the main window, its keys that act on a session do nothing, and a session or a project that
-an agent shows waits in the main window, as it does while you work in another app.
+sessions: ⌘N makes a note, Kodosi's keys that open something, such as **Go to** or Settings, take
+you back to the main window, its keys that act on a session do nothing, and a session or a project
+that an agent shows waits in the main window, as it does while you work in another app.
 
 Hover over one of your computers in the sidebar to open its settings or, if it is asleep and can
 be woken, wake it. **Machines** also opens from the sidebar menu or a right click on the computer.
@@ -86,6 +86,12 @@ the selected recognizer is available.
 
 The canvas opens beside its session and can expand to take over the main stage while keeping the
 session live in a small corner tile.
+
+**Mark up** in the canvas's header draws over [what the canvas shows](../../docs/PRODUCT.md#canvas).
+When you open it, the keyboard is in the box for a few words, so you can draw and type at once.
+Escape or the same key puts the marks away, and your session or Dosi has the keyboard again. While
+the canvas has the main stage, the small session steps behind the marks, because it would cover
+their keys.
 
 On a session of another of your Macs, the canvas can show that Mac's screen: pick a display or a
 window, pinch to zoom, and point, click, and type there. The Mac's pointer shape becomes your own

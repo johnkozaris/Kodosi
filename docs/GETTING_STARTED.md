@@ -285,9 +285,8 @@ copper dot whenever something is new:
 - Choose **More room for the canvas** in the session's actions menu to let the canvas take over the
   stage while shrinking the session into a corner. **Side by side** in the same menu, or a click on
   the small session, brings it back.
-- On iPhone, the canvas button lives in the session bar, and a banner announces new or updated
-  items with an **Open** button. There, close a panel with the `×` on its button and reopen it with
-  `+`, which also opens the browser or adds a file.
+- On iPhone, iPad and Android, the canvas button is in the session's bar, and a banner names each
+  new or updated item. Tap the banner to open the item.
 
 ### Live documents and pages
 
@@ -303,6 +302,12 @@ copper dot whenever something is new:
 - Highlight text on a page or in a document and click **Ask about this** to send the file name and
   selected text straight into the terminal, or into your next message in chat view, so you can type
   your question.
+- To show an agent what you mean, click **Mark up** at the top of the canvas (a pencil on a phone)
+  and draw on the page, document, picture or shared browser in front of you. Everyone who looks at
+  the same thing sees your red marks and can draw too. Add a few words if you like and click
+  **Ask**: the agent gets pictures of what you marked. On a phone or tablet, one finger draws and
+  two move the page. Click **Mark up** again, or press Escape, to put the marks away on your device
+  only. A dot on the button means that marks are waiting there.
 - Right-click a file tab (or long-press on mobile) to save a copy, remove that file or all files
   from the canvas, or move the file to the host computer's Trash.
 
@@ -328,8 +333,8 @@ you only want the transcript.
   pages and logins, and the output of its next browser command tells it that you used the browser.
 - Right-click selected text in the shared browser (or long-press it on mobile) and choose
   **Save to Notes** to add it at the end of today's page in Notes.
-- After 10 minutes of inactivity, the browser sleeps and reopens its last page when you or the
-  agent use it again. The very first time you open a shared browser on a computer, Kodosi
+- After 10 minutes of inactivity, the browser sleeps, and its tabs open again when you or the
+  agent use it. The very first time you open a shared browser on a computer, Kodosi
   downloads Kodosi Browser automatically, so it takes a moment.
 - To reuse your existing browser logins in private sessions, click **Copy…** next to a browser in
   **Settings › Browser**. Click **Remove** to clear what you copied, or **Remove All** to wipe all

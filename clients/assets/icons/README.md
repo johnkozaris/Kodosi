@@ -59,7 +59,7 @@ such as a status sign.
 | Grid and single | `grid`, `single` | solid when selected | All open sessions as tiles, or one at a time |
 | Sidebar | `sidebar` | | Shows or hides the sidebar |
 | Details | `info` | | Details of a session or a project |
-| Edit | `edit` | | Changes a name or a file; the Edits mode |
+| Edit | `edit` | | Changes a name or a file, or marks what the canvas shows; the Edits mode |
 | Write | `compose` | | Writes a new message, chat or file |
 | Share | `share` | | Shares with other people |
 | Shared | `shared` | mark in a row | Something that people share, and with whom |
