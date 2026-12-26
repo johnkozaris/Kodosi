@@ -235,13 +235,10 @@ export class Sheet {
         return plainTextOf(forAgent);
       },
       ink: () => {
-        const selection = this.editor.hand.selectedStrokes();
-        const strokes = selection.length ? selection : this.editor.writing.ink.strokes;
-        if (!strokes.length) return;
-        return {
-          selected: selection.length > 0,
-          load: (most) => this.outgoing.image(strokes, most),
-        };
+        const { hand, pictured } = this.editor;
+        const part = hand.selection;
+        if (!part && !pictured) return;
+        return { selected: !!part, load: (most) => this.outgoing.picture(most, part) };
       },
       targets: () => this.targets,
       last: () => this.lastAsked,

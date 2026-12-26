@@ -3,7 +3,8 @@ import { say } from "@notes/words";
 import { base64ToBytes, bytesToBase64 } from "./book/attachments";
 import type { Book } from "./book/book";
 import { dayOf } from "./dates";
-import { inkImage } from "./ink/image";
+import { inkPicture, pagePicture } from "./ink/picture";
+import type { Box } from "./ink/shapes";
 import type { Editor } from "./page/editor";
 import { nameFiles, plainTextOf } from "./page/lines";
 import type { SharePayload } from "./share";
@@ -29,7 +30,6 @@ export interface Sink {
 
 const LOWERS_AFTER = 320;
 const COPIED_FOR = 1200;
-const MOST_PIXELS = 4 * 1024 * 1024;
 
 /** A name that every system takes for a file. */
 function fileName(title: string): string {
@@ -159,14 +159,9 @@ export class Outgoing {
       this.tell(say("This file is not on this computer."));
   }
 
-  /** Strokes as a PNG in base64, smaller when it would have more letters than that. */
-  async image(strokes: readonly Stroke[], most = Infinity): Promise<string> {
-    for (let pixels = MOST_PIXELS; pixels > 1; pixels /= 2) {
-      const png = await inkImage(strokes, this.paper, pixels);
-      if (!png) break;
-      if (png.length <= most) return png;
-    }
-    throw new Error();
+  /** The page as the person sees it, or a part of it, as a PNG in base64 of at most so many letters. */
+  picture(most: number, part?: Box): Promise<string | undefined> {
+    return pagePicture(this.editor, this.paper, most, part);
   }
 
   async saveInk(strokes: readonly Stroke[]): Promise<void> {
@@ -175,13 +170,10 @@ export class Outgoing {
     const { leaf } = this.editor;
     const day = leaf.startsWith("day:") ? leaf.slice(4) : dayOf(new Date());
     const name = `${fileName(this.book.page(leaf)?.name || day)}.png`;
-    try {
-      this.save(name, "image/png", await this.image(strokes));
-    } catch {
-      this.tell(say("Could not save the drawing."));
-    } finally {
-      this.savingInk = false;
-    }
+    const png = await inkPicture(this.editor, this.paper, strokes).catch(() => undefined);
+    if (png) this.save(name, "image/png", png);
+    else this.tell(say("Could not save the drawing."));
+    this.savingInk = false;
   }
 
   /** Copies, and then lets the app put the notes away. */

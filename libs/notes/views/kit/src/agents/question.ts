@@ -2,11 +2,11 @@ import { MOST_FRAME_BYTES, type Target } from "@notes/contract";
 import { say } from "@notes/words";
 import { button, icon, label, make } from "../dom";
 
-/** The handwriting that can go with a question. */
+/** The page as the person sees it, or the part in the lasso, which can go with a question. */
 export interface InkReference {
   readonly selected: boolean;
   /** It as a PNG in base64 of at most so many letters. */
-  load(most: number): Promise<string>;
+  load(most: number): Promise<string | undefined>;
 }
 
 /** What the person asks an agent, or begins to write in its chat. */

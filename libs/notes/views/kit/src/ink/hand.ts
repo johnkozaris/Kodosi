@@ -27,7 +27,7 @@ import {
 } from "./ink";
 import { Chosen, loop } from "./lasso";
 import { DEFAULT_PRESETS, ERASERS, type Mode, nibOf, type ShapeKind } from "./pens";
-import { boundsOf, lowest, recolored, shifted } from "./shapes";
+import { type Box, boundsOf, lowest, recolored, shifted } from "./shapes";
 
 export interface HandHooks {
   erased(): void;
@@ -358,6 +358,19 @@ export class Hand {
     const { chosen } = this;
     const ink = chosen && this.visibleInk(chosen.id);
     return ink ? ink.strokes.filter((stroke) => chosen.strokes.has(stroke.id)) : [];
+  }
+
+  /** Where on the page the lasso holds something, in the units of its ink. */
+  get selection(): Box | undefined {
+    const { chosen } = this;
+    const box = boundsOf(this.selectedStrokes());
+    const surface = chosen && this.surfaceFor(chosen.id);
+    if (!box || !surface || chosen.id === PAGE) return box;
+    const page = this.editor.writing.layer.getBoundingClientRect();
+    const { left, top, width } = surface.getBoundingClientRect();
+    const x = (at: number) => ((left - page.left) * WIDE + at * width) / page.width;
+    const y = (at: number) => ((top - page.top) * WIDE + at * width) / page.width;
+    return { left: x(box.left), top: y(box.top), right: x(box.right), bottom: y(box.bottom) };
   }
 
   /** Says no when the lasso holds nothing that could take a color. */

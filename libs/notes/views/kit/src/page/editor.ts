@@ -1,4 +1,5 @@
 import type { Body, Kind, Paper } from "@notes/contract";
+import { isImageMime } from "../book/attachments";
 import { arrange, leave, make } from "../dom";
 import { Hand, type HandHooks } from "../ink/hand";
 import { PAGE, WIDE } from "../ink/ink";
@@ -124,6 +125,15 @@ export class Editor {
 
   get files(): Page["files"] {
     return this.page.files;
+  }
+
+  /** Whether the page shows more than words: handwriting, sketches or pictures. */
+  get pictured(): boolean {
+    const { inks, files } = this.page;
+    return (
+      Object.values(inks).some(({ strokes, sketch }) => strokes.length > 0 || sketch) ||
+      Object.values(files).some(({ mime, name }) => isImageMime(mime, name))
+    );
   }
 
   get writable(): boolean {
