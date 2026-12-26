@@ -98,9 +98,10 @@ impl Drawing {
         self.strokes.push(drawn);
     }
 
-    fn take_off(&mut self, id: StrokeId) {
-        self.gone.insert(id);
-        self.strokes.retain(|drawn| drawn.stroke.id != id);
+    fn take_off(&mut self, strokes: Vec<StrokeId>) {
+        self.gone.extend(strokes);
+        self.strokes
+            .retain(|drawn| !self.gone.contains(&drawn.stroke.id));
     }
 
     fn told_to(&self, person: &Person) -> Sheet {
@@ -212,8 +213,9 @@ impl Table {
         };
         let added = add.iter().map(|drawn| drawn.stroke.id);
         let named: Vec<_> = added.chain(drop.iter().copied()).collect();
+        // What goes makes room for what comes.
+        drawing.take_off(drop);
         add.into_iter().for_each(|drawn| drawing.put(drawn));
-        drop.into_iter().for_each(|id| drawing.take_off(id));
         if drawing.strokes.is_empty() {
             self.sheet = None;
             return self.show(|_| Some(0));
