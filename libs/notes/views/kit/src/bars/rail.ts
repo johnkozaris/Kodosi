@@ -12,7 +12,7 @@ import {
   toolButton,
   trackPointer,
 } from "../dom";
-import { pack, preview, WIDE } from "../ink/ink";
+import { type Point, pack, preview, WIDE } from "../ink/ink";
 import {
   ERASERS,
   type InHand,
@@ -59,14 +59,22 @@ const PAPERS: readonly Paper[] = [
   "calendar",
 ];
 
-/** A line of a hand that tries a pen, pressed hardest in its middle. */
-const TRIAL = Array.from({ length: 25 }, (_, at) => ({
-  x: 60 + (880 * at) / 24,
-  y: 74 - 36 * Math.sin((2.7 * Math.PI * at) / 24),
-  p: 0.3 + 0.35 * Math.sin((Math.PI * at) / 24),
-}));
 /** Where a person tries a pen, a page is that much smaller than on the paper. */
 const CLOSER = 3.4;
+const TRIAL_HEIGHT = 148;
+
+/** A line of a hand that tries a pen, pressed hardest in its middle. A broad one waves less, or it would be cut. */
+function trialOf(width: number, pressed: boolean): Point[] {
+  const middle = TRIAL_HEIGHT / 2;
+  const edge = width / 2 + 4;
+  const wave = Math.max(0, Math.min(36, middle - edge));
+  const start = Math.max(60, edge);
+  return Array.from({ length: 25 }, (_, at) => ({
+    x: start + ((WIDE - 2 * start) * at) / 24,
+    y: middle - wave * Math.sin((2.7 * Math.PI * at) / 24),
+    p: pressed ? 0.3 + 0.35 * Math.sin((Math.PI * at) / 24) : 0,
+  }));
+}
 
 function tipName(tip: Tip): string {
   switch (tip) {
@@ -366,11 +374,11 @@ export class Rail {
   /** A line that this pen really draws. */
   private trial(pen: Pen): HTMLElement {
     const nib = nibOf(pen);
-    const line = pen.tip === "pen" ? TRIAL : TRIAL.map((point) => ({ ...point, p: 0 }));
+    const width = CLOSER * nib.width;
     const svg = document.createElementNS(SVG, "svg");
-    svg.setAttribute("viewBox", `0 0 ${WIDE} 148`);
+    svg.setAttribute("viewBox", `0 0 ${WIDE} ${TRIAL_HEIGHT}`);
     svg.classList.add(nib.tool ? "marks" : "pens");
-    svg.append(preview(pack(0, { ...nib, width: CLOSER * nib.width }, line)));
+    svg.append(preview(pack(0, { ...nib, width }, trialOf(width, pen.tip === "pen"))));
     const box = make("div", "trial");
     box.setAttribute("aria-hidden", "true");
     box.append(svg);
