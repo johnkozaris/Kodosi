@@ -5,6 +5,8 @@ struct FindHit: Equatable {
     let target: String
     var matchesLabel = false
     var filePath: String?
+    /// The words stand in the note that a message is about, which opens for them.
+    var inNote = false
 }
 
 struct FindSelection: Equatable {
