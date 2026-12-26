@@ -43,10 +43,11 @@ internal object NativeRuntime {
     @JvmStatic external fun canvasStep(view: ByteArray, action: ByteArray): ByteArray?
 
     /**
-     * The start of a question about a thing on the canvas: its key, the address of the browser's page
-     * when it is the browser, and the words a person selected, which may be empty.
+     * The start of a question about a thing on the canvas: the folder of the session, the key of the thing, the
+     * address of the browser's page when it is the browser, and the words a person selected, which may be empty.
      */
-    @JvmStatic external fun canvasQuestion(key: ByteArray, address: ByteArray, words: ByteArray): ByteArray?
+    @JvmStatic
+    external fun canvasQuestion(folder: ByteArray, key: ByteArray, address: ByteArray, words: ByteArray): ByteArray?
 
     /** What a person has not sent yet, after one action on it. */
     @JvmStatic external fun draftStep(draft: ByteArray, action: ByteArray): ByteArray?

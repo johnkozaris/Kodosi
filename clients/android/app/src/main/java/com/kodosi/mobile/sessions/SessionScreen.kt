@@ -42,7 +42,6 @@ import com.kodosi.mobile.ui.KodosiButton
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.PageHeader
 import com.kodosi.mobile.ui.ProgressCaption
-import com.kodosi.mobile.ui.ReconnectingNotice
 import com.kodosi.mobile.ui.colors
 import com.kodosi.mobile.ui.compactIme
 import com.kodosi.mobile.ui.rememberHideKeyboard
@@ -137,7 +136,12 @@ fun SessionScreen(
             chatShown -> Box(Modifier.weight(1f).fillMaxWidth()) {
                 CanvasArrival(model.canvas, session) { canvas(it) }
                 SessionChatView(model, session, terminal, canvas, finding, { finding = false }, Modifier.fillMaxSize())
-                ReconnectingNotice(session.waitsForConnection, Modifier.align(Alignment.TopCenter).padding(10.dp))
+                ConnectionNotice(
+                    session,
+                    session.waitsForConnection,
+                    model.account::retryConnection,
+                    Modifier.align(Alignment.TopCenter).padding(10.dp)
+                )
             }
 
             else -> SessionTerminal(

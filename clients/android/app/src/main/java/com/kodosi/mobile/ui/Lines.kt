@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -18,6 +19,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import java.text.NumberFormat
 
@@ -25,6 +27,18 @@ import java.text.NumberFormat
 @Composable
 fun SpacedRow(gap: Dp, modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
     Row(modifier, Arrangement.spacedBy(gap), Alignment.CenterVertically, content)
+}
+
+/** The first of these lines that has room as a whole, or none of them. */
+@Composable
+fun FirstThatFits(lines: List<@Composable () -> Unit>, modifier: Modifier = Modifier) {
+    Layout(lines, modifier) { choices, constraints ->
+        val free = constraints.copy(minWidth = 0, maxWidth = Constraints.Infinity)
+        val line = choices.firstNotNullOfOrNull { (line) ->
+            line.measure(free).takeIf { it.width <= constraints.maxWidth }
+        }
+        layout(line?.width ?: 0, line?.height ?: 0) { line?.placeRelative(0, 0) }
+    }
 }
 
 /** Words that never take a second line. What does not fit is cut off where [cut] says. */

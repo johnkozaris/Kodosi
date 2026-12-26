@@ -1,8 +1,9 @@
 //! What the apps ask, and what they hear of it.
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use serde_json::json;
+use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
 use super::{
@@ -11,9 +12,13 @@ use super::{
 use crate::{
     Command, EventBody,
     identity::qr_code,
-    network::{AccountNews, Answered, BackendReply, Error, NetworkEvent, Result},
+    network::{AccountNews, Answered, BackendReply, Error, NetworkEvent, Result, WAY, not_sent},
+    projects::Action,
     protocol::{DeviceLinkOutcome, Reply},
 };
+
+/// Between two tries of the same words.
+const PAUSE: Duration = Duration::from_secs(1);
 
 /// What a command did: news for the engine, and its answer.
 pub(super) struct Done {
@@ -78,7 +83,7 @@ impl BackendClient {
         person: Option<&str>,
     ) -> Result<BackendReply> {
         let account = self.account();
-        match self.dispatch(command, person, &account).await {
+        match self.carry_out(command, person, &account).await {
             // The apps hear of it as the end of their sign-in, not as something that failed.
             Err(error) if Over::of(&error).is_some() && account.pass.over().is_some() => {
                 account.lifetime.cancelled().await;
@@ -92,6 +97,31 @@ impl BackendClient {
                 Err(Error::Text(sign_in::sign_in_cancelled()))
             }
             result => result,
+        }
+    }
+
+    /// A message to a project waits for a server that is out of reach, and comes back to the person after a while. It
+    /// goes out under the id of its request each time, so it arrives once.
+    async fn carry_out(
+        &self,
+        command: &Command,
+        person: Option<&str>,
+        account: &Arc<Account>,
+    ) -> Result<BackendReply> {
+        let until = Instant::now() + WAY;
+        loop {
+            let done = self.dispatch(command, person, account).await;
+            let away = done.as_ref().is_err_and(Error::unanswered);
+            if !(away && is_message(command)) {
+                return done;
+            }
+            if Instant::now() >= until {
+                return Err(not_sent().into());
+            }
+            tokio::select! {
+                () = account.lifetime.cancelled() => return done,
+                () = tokio::time::sleep(PAUSE) => {}
+            }
         }
     }
 
@@ -309,6 +339,16 @@ impl BackendClient {
             _ => return Err(unsupported()),
         })
     }
+}
+
+const fn is_message(command: &Command) -> bool {
+    matches!(
+        command,
+        Command::ActInProject {
+            action: Action::Post { .. },
+            ..
+        }
+    )
 }
 
 fn runs_beside_others(command: &Command) -> bool {

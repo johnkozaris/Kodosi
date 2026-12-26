@@ -486,6 +486,7 @@ impl Runtime {
         self.drafts.saved().await;
         self.order.saved().await;
         self.wakes.saved().await;
+        self.asks.saved().await;
         notes.await;
         self.network.shutdown().await;
     }

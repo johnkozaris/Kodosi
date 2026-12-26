@@ -167,6 +167,8 @@
 "Open Kodosi on this computer to approve, or start the action in Kodosi on another of your devices.": "Apri Kodosi su questo computer per approvare o avvia l’azione in Kodosi su un altro dei tuoi dispositivi.",
 "Other requests wait for your OK in the Kodosi app. Answer them first.": "Altre richieste aspettano il tuo OK nell'app Kodosi. Rispondi prima a quelle.",
 "Others": "Altri",
+"Picture": "Immagine",
+"Picture {number}": "Immagine {number}",
 "Process termination was not confirmed in time.": "La chiusura del processo non è stata confermata in tempo.",
 "Project keys are missing.": "Mancano le chiavi del progetto.",
 "This changed somewhere else at the same time. Try again.": "Questo è cambiato altrove nello stesso momento. Riprova.",

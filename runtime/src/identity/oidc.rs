@@ -162,12 +162,9 @@ impl Oidc {
     }
 }
 
-/// Someone who signs in can only try again, so an answer that never came is a server out of reach.
 async fn send(request: RequestBuilder) -> Result<Response> {
-    match request.send().await.map_err(Error::from) {
-        Err(Error::Timeout | Error::Dropped) => Err(Error::Unreachable),
-        sent => sent,
-    }
+    let sent = request.send().await.map_err(Error::from);
+    sent.map_err(Error::only_asked)
 }
 
 fn challenge(verifier: &str) -> String {

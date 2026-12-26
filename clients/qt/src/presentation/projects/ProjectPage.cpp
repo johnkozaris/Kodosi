@@ -8,6 +8,8 @@ ProjectPage::ProjectPage(CommandSink& commands, QObject* parent)
     : QObject(parent)
     , m_message(commands)
 {
+    connect(&m_message, &UnsentWords::changed, this, &ProjectPage::returnedChanged);
+    connect(this, &ProjectPage::postingChanged, this, &ProjectPage::returnedChanged);
 }
 
 void ProjectPage::showSession(const QString& id)
@@ -45,6 +47,7 @@ void ProjectPage::setFailure(const QString& failure)
 void ProjectPage::beginPost(const QVariantMap& message)
 {
     m_post = message;
+    m_refusal.clear();
     m_reading.clear();
     emit postingChanged();
     emit readingChanged();
@@ -54,6 +57,13 @@ void ProjectPage::endPost()
 {
     if (!std::exchange(m_post, {}).isEmpty())
         emit postingChanged();
+}
+
+void ProjectPage::returnPost(const MessageWords& message, const QString& reason)
+{
+    m_refusal = reason;
+    m_message.returned(message);
+    endPost();
 }
 
 void ProjectPage::added(const Task& sent)

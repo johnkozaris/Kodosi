@@ -2,9 +2,8 @@ import { MOST_FRAME_BYTES, MOST_QUESTION_CHARS, type Question } from "@notes/con
 import { say } from "@notes/words";
 import type { Outgoing } from "../outgoing";
 import type { Editor } from "../page/editor";
+import { MOST_TYPED } from "./askline";
 
-/** The most that a person can type for one question. */
-export const MOST_TYPED = 4000;
 /** There stays room for what the person types, and for what the engine says about the note. */
 const MOST_WORDS = MOST_QUESTION_CHARS - 2 * MOST_TYPED;
 /** What a question has around its words and its picture, in bytes. */

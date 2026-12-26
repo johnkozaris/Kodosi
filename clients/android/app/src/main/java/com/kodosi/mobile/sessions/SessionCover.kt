@@ -6,21 +6,31 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.R
 import com.kodosi.mobile.account.ComputerPower
 import com.kodosi.mobile.terminal.TerminalConnection
+import com.kodosi.mobile.ui.ButtonKind
+import com.kodosi.mobile.ui.ButtonSize
+import com.kodosi.mobile.ui.Elevation
 import com.kodosi.mobile.ui.Fading
 import com.kodosi.mobile.ui.KodosiButton
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.ProgressCaption
+import com.kodosi.mobile.ui.ReconnectingNotice
+import com.kodosi.mobile.ui.SpacedRow
+import com.kodosi.mobile.ui.raised
 
 internal sealed interface Cover {
     data object KeptScreen : Cover
@@ -113,6 +123,28 @@ internal fun CoverLayer(cover: Cover.Card?, connect: () -> Unit, reconnect: () -
                 }
             }
         }
+    }
+}
+
+/** Over a chat or a screen that stays in sight: its session comes back, or waits for the key that tries again. */
+@Composable
+internal fun ConnectionNotice(session: RuntimeSession, waiting: Boolean, retry: () -> Unit, modifier: Modifier) {
+    if (!session.isConnected || !session.unreachable) return ReconnectingNotice(waiting, modifier)
+    val colors = KodosiTheme.colors
+    val shape = RoundedCornerShape(percent = 50)
+    SpacedRow(
+        10.dp,
+        modifier.raised(colors, shape, fill = colors.lifted, elevation = Elevation.FLOATING)
+            .semantics { liveRegion = LiveRegionMode.Polite }
+            .padding(start = 14.dp, end = 6.dp)
+    ) {
+        Text(stringResource(R.string.offline), style = KodosiType.footnote, color = colors.caution)
+        KodosiButton(
+            stringResource(R.string.try_again),
+            onClick = retry,
+            kind = ButtonKind.TINTED,
+            size = ButtonSize.SMALL
+        )
     }
 }
 

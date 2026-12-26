@@ -31,10 +31,12 @@ pub unsafe extern "C" fn kodosi_canvas_step(
     }
 }
 
-/// The start of a question about a thing on the canvas: its key, the address of the browser's
-/// page when it is the browser, and the words a person selected, which may be empty.
+/// The start of a question about a thing on the canvas: the folder of the session, the key of the thing, the
+/// address of the browser's page when it is the browser, and the words a person selected, which may be empty.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kodosi_canvas_question(
+    folder: *const u8,
+    folder_length: usize,
     key: *const u8,
     key_length: usize,
     address: *const u8,
@@ -47,6 +49,7 @@ pub unsafe extern "C" fn kodosi_canvas_question(
     unsafe {
         answered(out, capacity, || {
             let asked = question(
+                said(folder, folder_length)?,
                 said(key, key_length)?,
                 said(address, address_length)?,
                 said(words, words_length)?,

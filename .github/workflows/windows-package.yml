@@ -50,13 +50,19 @@ jobs:
           ./scripts/release/bundle-msix.sh "build/release/Kodosi-$version.msixbundle" build/release/kodosi-"$version"-windows-*.msix
           KODOSI_SIGNING_CERTIFICATE="$(cygpath -u "$RUNNER_TEMP")/certificate/Kodosi.cer" \
             ./scripts/release/sign-msix.sh "build/release/Kodosi-$version.msixbundle"
-      - name: Trust the certificate, install the bundle and run kodosi
+      - name: Trust the certificate and install the bundle
+        timeout-minutes: 10
         shell: pwsh
         run: |
           Import-Certificate -FilePath "$env:RUNNER_TEMP\certificate\Kodosi.cer" `
             -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
           $version = (Get-Content VERSION).Trim()
           Add-AppxPackage -Path (Resolve-Path "clients\qt\build\release\Kodosi-$version.msixbundle").Path
+      - name: Run kodosi from the package and remove it
+        timeout-minutes: 10
+        shell: pwsh
+        run: |
+          $version = (Get-Content VERSION).Trim()
           $output = & "$env:LOCALAPPDATA\Microsoft\WindowsApps\kodosi.exe" --version
           if ($LASTEXITCODE -ne 0 -or "$output" -notmatch [regex]::Escape($version)) {
             throw "kodosi --version printed '$output'"

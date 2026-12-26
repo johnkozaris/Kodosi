@@ -303,7 +303,9 @@ int64_t kodosi_canvas_step(const uint8_t *view,
 ;
 
 
-int64_t kodosi_canvas_question(const uint8_t *key,
+int64_t kodosi_canvas_question(const uint8_t *folder,
+                               uintptr_t folder_length,
+                               const uint8_t *key,
                                uintptr_t key_length,
                                const uint8_t *address,
                                uintptr_t address_length,

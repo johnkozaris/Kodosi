@@ -13,13 +13,14 @@ internal class ProjectDraft(val unsent: UnsentWords) {
     var pending by mutableStateOf<ProjectMessage?>(null)
         private set
 
-    /** Why the last message came back into the box. */
-    var failure by mutableStateOf<String?>(null)
-        private set
+    private var refusal by mutableStateOf<String?>(null)
+
+    /** Why the last message came back, for as long as the person has it in the box. */
+    val returned: String? get() = refusal?.takeIf { pending == null && words.text.isNotBlank() }
 
     fun begin(message: ProjectMessage) {
         pending = message
-        failure = null
+        refusal = null
     }
 
     fun finish(request: String): Boolean {
@@ -30,7 +31,7 @@ internal class ProjectDraft(val unsent: UnsentWords) {
 
     fun fail(request: String, message: MessageWords, why: String) {
         if (!finish(request)) return
-        failure = why
+        refusal = why
         unsent.returned(message)
     }
 }

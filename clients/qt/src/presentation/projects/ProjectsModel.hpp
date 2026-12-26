@@ -139,6 +139,7 @@ private:
     QString askAct(const QVariantMap& action, CommandSink::Answered answered);
     void submit(const QVariantMap& action, std::function<void(ProjectPage& page)> done);
     void read(quint64 before);
+    void readEarlier(quint64 before);
     void loadIssues(const QString& repository);
     void applyCatalog(const QJsonObject& event);
     void applyNews(const QJsonArray& news);

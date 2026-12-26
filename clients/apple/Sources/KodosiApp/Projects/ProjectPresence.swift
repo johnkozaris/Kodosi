@@ -4,6 +4,6 @@ import SwiftUI
 
 public extension View {
     func showsProject(_ projectId: String, in projects: ProjectStore) -> some View {
-        task(id: projectId) { await projects.read(projectId) }
+        task(id: projectId) { await projects.open(projectId) }
     }
 }

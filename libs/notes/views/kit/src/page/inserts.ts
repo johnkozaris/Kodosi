@@ -77,19 +77,14 @@ export class Inserts {
   ): void {
     const { editor } = this;
     const change = setLineKind(lines, at, kind, editor.tasks);
-    if (change.lines === editor.lines) return;
-    const code = change.lines[at]?.kind === "code";
-    editor.apply(code ? { lines: change.lines } : change);
-    if (code) editor.focusCode(at);
+    if (change.lines !== editor.lines) editor.apply(change);
   }
 
   private table(base: readonly Line[], at: number): void {
     const cells = Array.from({ length: 3 }, () => ["", "", ""]);
     const rows = printTable(cells).map((text): Line => ({ kind: "table", text }));
     const { lines, caret } = insertBlock(base, at, ...rows);
-    this.editor.apply({ lines });
-    const table = this.editor.lineAt(caret.line - 1);
-    requestAnimationFrame(() => table?.querySelector("th")?.focus());
+    this.editor.apply({ lines, caret: { line: caret.line - rows.length, at: 0 } });
   }
 
   private stamp(lines: readonly Line[], index: number, caret: number | undefined): void {

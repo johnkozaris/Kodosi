@@ -144,26 +144,34 @@ public final class ProjectStore {
         _ = try? await commands.request("project.list")
     }
 
-    public func read(_ projectId: String, before: UInt64? = nil) async {
+    /// Shows the project. What is here already stays as it is, and what changes later comes by itself. So only a page
+    /// with nothing on it says why.
+    public func open(_ projectId: String) async {
+        let member = membership(projectId)
+        let state = view(projectId)
+        state.failure = nil
+        do {
+            try await read(projectId)
+        } catch is CancellationError {
+            return
+        } catch {
+            guard snapshots[projectId] == nil, memberships[projectId] === member else { return }
+            state.failure = error.localizedDescription
+        }
+    }
+
+    public func read(_ projectId: String, before: UInt64? = nil) async throws {
         guard let member = membership(projectId) else { return }
         let state = view(projectId)
         guard !state.loading else { return }
         state.loading = true
-        state.readFailure = nil
         member.readsEarlier = before != nil
         defer {
             member.readsEarlier = false
             if memberships[projectId] === member { state.loading = false }
         }
-        do {
-            try await act(projectId, ProjectAction.read(before: before))
-            if snapshots[projectId] == nil { throw RuntimeError.unavailable }
-        } catch is CancellationError {
-            return
-        } catch {
-            guard memberships[projectId] === member else { return }
-            state.readFailure = error.localizedDescription
-        }
+        try await act(projectId, ProjectAction.read(before: before))
+        if snapshots[projectId] == nil { throw RuntimeError.unavailable }
     }
 
     @discardableResult
@@ -195,7 +203,7 @@ public final class ProjectStore {
             memberships[project] = nil
             if let state = views[project] {
                 state.loading = false
-                state.readFailure = nil
+                state.failure = nil
                 state.readingMessage = nil
                 state.repositoryFilter = nil
                 state.issues = [:]
@@ -216,6 +224,7 @@ public final class ProjectStore {
         }
         guard let previous = snapshots[projectId] else {
             snapshots[projectId] = news
+            state.failure = nil
             return
         }
         snapshots[projectId] = previous.with(news)

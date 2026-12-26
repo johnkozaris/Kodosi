@@ -54,6 +54,8 @@ export class Sheet {
   private readonly front: Front;
   private readonly popovers: readonly HTMLElement[];
   private covered = false;
+  /** The answers that nobody has seen yet, by the page that they stand on. */
+  private readonly unseen = new Map<string, Answered>();
   private readonly week: Week;
   private readonly rail: Rail;
   readonly pen: Handover | undefined;
@@ -77,10 +79,12 @@ export class Sheet {
     this.book = new Book(post, {
       opened: (replaced) => {
         if (replaced) {
+          this.unseen.clear();
           this.noteMenu.hide(false);
           this.openPicker?.hidePopover();
           this.said.quiet();
         }
+        this.shell.dataset.ready = "";
         this.front.opened();
       },
       listed: () => this.front.listed(),
@@ -92,7 +96,10 @@ export class Sheet {
       asked: (asks) => this.dock.take(asks),
       answered: async (answer) => {
         // The answer shows once the notebook has what the person writes at the moment, however long that is.
-        if (await this.book.drafts.saved(answer.leaf, Infinity)) this.answered(answer);
+        if (!(await this.book.drafts.saved(answer.leaf, Infinity))) return;
+        this.unseen.set(answer.leaf, answer);
+        this.sawAnswer();
+        this.said.rest();
       },
       tools: (tools) => {
         this.dock.sketch = tools.sketch;
@@ -102,6 +109,7 @@ export class Sheet {
     });
     this.said = new Said(this.book, {
       leaf: () => this.front.leaf,
+      news: () => this.news,
       copy: () => void this.outgoing.toClipboard(this.outgoing.note().text),
       changed: () => this.pen?.update(),
     });
@@ -337,6 +345,7 @@ export class Sheet {
       changed: () => {
         this.dock.refresh();
         this.pen?.update();
+        this.sawAnswer();
       },
     });
     this.build();
@@ -402,31 +411,34 @@ export class Sheet {
     this.overlayChanged();
   }
 
-  /** Says whose answer stands on a page now. The person can look at it, and take it off from there. */
-  private answered(answer: Answered): void {
+  /** The last answer that nobody has seen, as the line below the page says it. */
+  private get news() {
+    const answer = [...this.unseen.values()].findLast(
+      ({ leaf }) => leaf.startsWith("day:") || this.book.page(leaf),
+    );
+    if (!answer) return undefined;
     const { leaf, name } = answer;
-    const show = {
-      label: say("Show"),
-      run: () => {
-        this.front.select(leaf);
-        this.editor.showAnswer();
-        this.answered(answer);
-      },
+    const run = () => {
+      this.front.select(leaf);
+      this.editor.showAnswer();
     };
-    if (leaf !== this.front.leaf) {
-      const note = this.outgoing.title(leaf);
-      this.said.tell(say("{name} answered in “{note}”", { name, note }), show);
-      return;
-    }
-    const undo = {
-      label: say("Undo"),
-      run: () => {
-        this.editor.letGo();
-        this.book.takeOff(answer);
-      },
+    const words =
+      leaf === this.front.leaf
+        ? say("{name} answered", { name })
+        : say("{name} answered in “{note}”", { name, note: this.outgoing.title(leaf) });
+    return { words, show: { label: say("Show"), run } };
+  }
+
+  /** An answer that the person has before them is no news any more. For a moment they can take it off again. */
+  private sawAnswer(): void {
+    const answer = this.unseen.get(this.front.leaf);
+    if (!answer || this.covered || this.shell.inert || !this.editor.answerShows) return;
+    this.unseen.delete(answer.leaf);
+    const run = () => {
+      this.editor.letGo();
+      this.book.takeOff(answer);
     };
-    const acts = this.editor.answerShows ? [undo] : [show, undo];
-    this.said.tell(say("{name} answered", { name }), ...acts);
+    this.said.tell(say("{name} answered", { name: answer.name }), { label: say("Undo"), run });
   }
 
   private get openPicker(): HTMLElement | undefined {
@@ -445,6 +457,7 @@ export class Sheet {
       this.host.overlay?.(covered);
     }
     this.pen?.update();
+    this.sawAnswer();
   }
 
   dismiss(): void {
@@ -465,6 +478,7 @@ export class Sheet {
       this.editor.rest,
       this.editor.writing.layer,
       this.margin.root,
+      this.bubble.root,
     );
     this.sheetInner.append(this.head.root, column);
     this.scroll.append(this.sheetInner);
@@ -485,7 +499,6 @@ export class Sheet {
       this.topbar.root,
       this.rail.root,
       this.foot,
-      this.bubble.root,
       this.slash.root,
       this.dropOverlay,
     );
@@ -502,6 +515,7 @@ export class Sheet {
     document.body.append(this.shell, ...this.incoming.fields, ...this.popovers, this.noteMenu.root);
 
     this.scroll.addEventListener("scroll", () => this.noteMenu.hide(), { passive: true });
+    this.scroll.addEventListener("scroll", () => this.sawAnswer(), { passive: true });
     this.scroll.addEventListener(
       "pointerdown",
       (event) => {
@@ -551,9 +565,7 @@ export class Sheet {
       this.front.dress();
       this.pen?.update();
     }).observe(this.editor.root);
-    new ResizeObserver(() => {
-      this.paper.style.setProperty("--foot", `${this.foot.offsetHeight}px`);
-    }).observe(this.foot);
+    new ResizeObserver(() => this.fitFoot()).observe(this.foot);
     new ResizeObserver(() => {
       this.dock.fit();
       const active = document.activeElement;
@@ -626,8 +638,17 @@ export class Sheet {
     this.layout.openList(!this.layout.listOpen);
   }
 
+  /** The page ends where its foot begins. */
+  private fitFoot(): void {
+    this.paper.style.setProperty("--foot", `${this.foot.offsetHeight}px`);
+  }
+
+  /** The line that the person writes makes room for the bar that opens. */
   private toggleFormat(): void {
-    this.layout.setFormatOpen(!this.layout.formatOpen);
+    const open = !this.layout.formatOpen;
+    this.layout.setFormatOpen(open);
+    this.fitFoot();
+    if (open) this.editor.caret.reveal();
   }
 
   private runBlockAction(action: InsertAction, stripSlash: boolean): void {
@@ -646,7 +667,8 @@ export class Sheet {
     const { caret } = this.editor;
     this.formatBar.mark(this.editor.activeKind());
     const chosen = caret.selectedText().trim() !== "";
-    this.bubble.position(chosen ? caret.selectionRect() : undefined, this.paper);
+    const words = chosen ? caret.selectionRect() : undefined;
+    this.bubble.position(words, this.topbar.root, this.foot);
     if (!this.dock.hasKeyboard) this.subject.select();
     this.dock.refresh();
   }

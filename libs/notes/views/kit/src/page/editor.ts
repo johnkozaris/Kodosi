@@ -275,9 +275,7 @@ export class Editor {
     if (again && !locks && kept) return;
     if (locks) this.lasso.drop();
     // What a person selected stays selected when they put the keyboard away.
-    const writes = again && this.root.contains(document.activeElement);
-    const selected = writes ? this.caret.selected() : undefined;
-    const caret = selected?.to;
+    const caret = again ? this.caret.typing() : undefined;
     // Nothing above an answer moves when it comes or goes, so what the person does there goes on.
     if (again && !locks && answered(clean, this.page) && (caret?.line ?? 0) < clean.lines.length) {
       this.remember();
@@ -295,8 +293,8 @@ export class Editor {
     this.render(0, held);
     if (!caret) return;
     const { activeLine: line } = this;
-    if (selected?.collapsed && this.elements[line] === held) this.caret.reveal();
-    else this.caret.put({ line, at: Math.min(caret.at, clean.lines[line]?.text.length ?? 0) });
+    if (getSelection()?.isCollapsed && this.elements[line] === held) this.caret.reveal();
+    else this.caret.put({ ...caret, line });
   }
 
   /** What the last answer has on the page, from its first block to its last. */
@@ -308,8 +306,8 @@ export class Editor {
 
   /** Whether the person sees where the last answer begins. */
   get answerShows(): boolean {
-    const { answer, scroller } = this;
-    if (!answer || !scroller) return false;
+    const { answer, scroller, writable } = this;
+    if (!answer || !scroller || !writable) return false;
     const view = scroller.getBoundingClientRect();
     const { top } = answer[0].getBoundingClientRect();
     const padding = Number.parseFloat(getComputedStyle(scroller).scrollPaddingBottom) || 0;
@@ -575,7 +573,10 @@ export class Editor {
     const from = this.lineOf(block);
     if (from < 0) return;
     const count = this.elements.lastIndexOf(block) + 1 - from;
-    if (step || lines.length !== count) this.remember();
+    if (step) {
+      this.remember();
+      this.typing.pause();
+    }
     this.replaceLines(this.lines.toSpliced(from, count, ...lines));
     this.elements.splice(from, count, ...lines.map(() => block));
     this.layoutWriting();
@@ -593,28 +594,22 @@ export class Editor {
     });
   }
 
-  /** The next line in one direction that the caret can be on. */
-  beside(line: number, by: -1 | 1): number {
-    const next = line + by;
-    return this.lines[next]?.kind === "space" ? next + by : next;
+  /** The caret goes on beside a line, at the near end of what is there. Nobody writes in the room above an answer. */
+  goBeside(from: number, by: -1 | 1): void {
+    const next = from + by;
+    const line = Math.max(0, this.lines[next]?.kind === "space" ? next + by : next);
+    const end = by < 0 ? Infinity : 0;
+    if (line < this.lines.length) this.caret.put({ line, at: end, cell: end });
+    else this.apply({ lines: [...this.lines, BLANK], caret: { line, at: 0 } });
   }
 
   leaveBlock(block: HTMLElement, by: -1 | 1): void {
     const from = this.lineOf(block);
-    if (from < 0) return;
-    const last = by < 0 ? from : this.elements.lastIndexOf(block);
-    const line = Math.max(0, this.beside(last, by));
-    if (line < this.lines.length)
-      this.caret.put({ line, at: by < 0 ? this.lines[line]!.text.length : 0 });
-    else this.apply({ lines: [...this.lines, BLANK], caret: { line, at: 0 } });
+    if (from >= 0) this.goBeside(by < 0 ? from : this.elements.lastIndexOf(block), by);
   }
 
   now(): Moment {
-    const line = this.caret.current();
-    return {
-      page: this.page,
-      caret: this.caret.selected()?.to ?? (line === undefined ? undefined : { line, at: 0 }),
-    };
+    return { page: this.page, caret: this.caret.place() };
   }
 
   remember(moment = this.now()): void {
@@ -648,12 +643,8 @@ export class Editor {
     this.render();
     const caret = moment.caret ?? here.caret;
     if (writes && caret)
-      this.caret.put({ line: Math.min(caret.line, this.lines.length - 1), at: caret.at });
+      this.caret.put({ ...caret, line: Math.min(caret.line, this.lines.length - 1) });
     this.hooks.changed();
-  }
-
-  focusCode(line: number): void {
-    this.lineAt(line)?.querySelector<HTMLElement>(".code-body")?.focus();
   }
 
   private writeOn(y: number): void {

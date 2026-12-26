@@ -1,10 +1,7 @@
 //! What happens next for a question from a note: the agent gets the words, then its answer comes, and then what it
 //! drew for that.
 
-use std::{
-    sync::{Arc, atomic::Ordering},
-    time::Duration,
-};
+use std::time::Duration;
 
 use base64::Engine as _;
 use bytes::Bytes;
@@ -13,7 +10,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{Step, Words, chat_of, failed};
+use super::{Step, chat_of, failed};
 use crate::runtime::{
     Runtime,
     person::dosi::ForDosi,
@@ -23,9 +20,9 @@ use crate::{
     Error, Result,
     agents::{Agent, Spoken, no_answer},
     chat::FromNote,
-    files::Attached,
+    dosi::MAX_MESSAGE_BYTES,
+    files::{Attached, SentFile, titled},
     pipe::{BASE64, PipeEnds},
-    terminal,
     text::language,
 };
 
@@ -51,39 +48,18 @@ async fn attached(ink: Option<String>) -> Result<Attached> {
     reading.await.map_err(unread)?
 }
 
-/// Gives the agent the words over one connection to its chat, unless that has them already, and hears its answer.
-/// Nothing comes when the connection went.
-async fn converse(
-    opening: terminal::Answer<PipeEnds>,
-    mut question: Question,
-    words: Arc<Words>,
-    agent: Agent,
-    until: Instant,
-) -> Option<(Spoken, Vec<String>)> {
-    let refused = |why| Some((Err(why), Vec::new()));
-    if words.arrived.load(Ordering::Acquire) {
-        return answer(&mut opening.await.ok()?, &words.name).await;
-    }
-    let (mut chat, shown) = linked(opening, agent, until).await.ok()?;
-    let attached = match attached(question.ink.take()).await {
-        Ok(attached) => attached,
-        Err(error) => return refused(error.text()),
-    };
-    let destination = words.conversation.get_or_init(|| Some(shown)).clone()?;
-    let prompt = Prompt {
-        id: words.name.clone(),
-        destination,
-        agent,
-        text: asked(&question),
-        attached,
-        waits: true,
-    };
-    match give(&mut chat, &prompt).await {
-        Ok(()) => words.arrived.store(true, Ordering::Release),
-        Err(Missed::Refused(why)) => return refused(why),
-        Err(Missed::Unsent | Missed::Unconfirmed) => return None,
-    }
-    answer(&mut chat, &words.name).await
+/// The files that go to Dosi with a question. They have the name of its note.
+async fn named_files(note: String, ink: Option<String>, words: Option<String>) -> Result<Attached> {
+    let ink = attached(ink).await?.pictures.into_iter();
+    let ink = ink.map(|ink| SentFile {
+        name: titled(&note, ink.format.extension()),
+        ..ink.into_file()
+    });
+    let words = words.map(|words| SentFile::new(words.into(), titled(&note, "md")));
+    Ok(Attached {
+        files: ink.map(Ok).chain(words).collect::<Result<_>>()?,
+        ..Attached::default()
+    })
 }
 
 impl Runtime {
@@ -103,12 +79,13 @@ impl Runtime {
         let Some(until) = ask.going.as_ref().map(|going| going.until) else {
             return;
         };
-        let (step, hears, chat) = (ask.step.clone(), ask.hears(), chat_of(&ask.question.target));
-        // The words are for this run of the session.
+        let (step, chat) = (ask.step.clone(), chat_of(&ask.question.target));
+        // The words are for this run of the session. After a start the list of sessions still has to come.
         let found = |(session, run, _)| self.check_incarnation(session, run).is_ok();
         let there = chat.is_none_or(found);
+        let answers = matches!(step, Step::Answer) && (there || !self.lists_all());
         match (step, chat) {
-            (step, _) if until <= now && !(hears && there) => self.ask_late(id, step),
+            (step, _) if until <= now && !answers => self.ask_late(id, step),
             (Step::Drawing { text, keys }, _) => self.bring_drawing(id, text, &keys),
             (_, None) => self.ask_dosi(id),
             (step, Some((session, _, agent))) if there => {
@@ -122,13 +99,14 @@ impl Runtime {
     /// The time of a question is over.
     fn ask_late(&mut self, id: &str, step: Step) {
         match step {
-            Step::LetGo => drop(self.asks.take(id)),
+            Step::LetGo => self.ask_done(id),
             Step::Drawing { text, .. } => self.write_answer(id, text, None),
             // Nobody knows whether the agent has the words, so another try goes on with them.
-            Step::Answer | Step::Turn(_) => {
-                let name = self.asks.find(id).map_or_default(|ask| ask.name.clone());
-                let why = text!("Kodosi could not reach {name}. Try again.", name = name);
-                self.stop_asking(id, failed(&why));
+            Step::Words | Step::Answer | Step::Turn(_) => {
+                if let Some(ask) = self.asks.find(id) {
+                    ask.going = None;
+                }
+                self.asks_changed();
             }
         }
     }
@@ -141,13 +119,77 @@ impl Runtime {
         let (Ok(opening), Some(ask)) = (opening, self.asks.find(id)) else {
             return;
         };
-        let words = Arc::clone(&ask.words);
-        if matches!(step, Step::LetGo) {
-            let telling = async move { let_go(&mut opening.await.ok()?, &words.name).await };
-            return self.work_for(id, telling, |runtime, id, ()| drop(runtime.asks.take(id)));
+        let words = ask.words.clone();
+        match step {
+            Step::LetGo => {
+                let telling = async move { let_go(&mut opening.await.ok()?, &words).await };
+                self.work_for(id, telling, |runtime, id, ()| runtime.ask_done(id));
+            }
+            Step::Answer => {
+                let opening = async move { opening.await.ok() };
+                self.work_for(id, opening, Self::hear_answer);
+            }
+            _ => {
+                let linking = async move { linked(opening, agent, until).await.ok() };
+                self.work_for(id, linking, move |runtime, id, (chat, shown)| {
+                    runtime.give_words(id, agent, chat, shown);
+                });
+            }
         }
-        let talk = converse(opening, ask.question.clone(), words, agent, until);
-        self.work_for(id, talk, |runtime, id, (said, shown)| {
+    }
+
+    /// Hands the words to the agent, in the conversation that its chat showed first.
+    fn give_words(&mut self, id: &str, agent: Agent, mut chat: PipeEnds, shown: String) {
+        let Some(ask) = self.asks.find(id) else {
+            return;
+        };
+        let destination = ask.conversation.get_or_insert(shown).clone();
+        let (id_of_words, question) = (ask.words.clone(), ask.question.clone());
+        self.asks.save();
+        let giving = async move {
+            let text = asked(&question);
+            let attached = match attached(question.ink).await {
+                Ok(attached) => attached,
+                Err(error) => return Some(Err(error.text())),
+            };
+            let prompt = Prompt {
+                id: id_of_words,
+                destination,
+                agent,
+                text,
+                attached,
+                waits: true,
+            };
+            match give(&mut chat, &prompt).await {
+                Ok(()) => Some(Ok(chat)),
+                Err(Missed::Refused(why)) => Some(Err(why)),
+                Err(Missed::Unsent | Missed::Unconfirmed) => None,
+            }
+        };
+        self.work_for(id, giving, |runtime, id, given| match given {
+            Ok(chat) => {
+                runtime.words_arrived(id, Step::Answer);
+                runtime.hear_answer(id, chat);
+            }
+            Err(why) => runtime.ask_over(id, failed(&why)),
+        });
+    }
+
+    fn words_arrived(&mut self, id: &str, step: Step) {
+        if let Some(ask) = self.asks.find(id) {
+            ask.step = step;
+        }
+        self.asks.save();
+    }
+
+    /// The agent answers over this connection or over a later one.
+    fn hear_answer(&mut self, id: &str, mut chat: PipeEnds) {
+        let Some(ask) = self.asks.find(id) else {
+            return;
+        };
+        let words = ask.words.clone();
+        let hearing = async move { answer(&mut chat, &words).await };
+        self.work_for(id, hearing, |runtime, id, (said, shown)| {
             runtime.ask_answered(id, said, shown);
         });
     }
@@ -196,19 +238,23 @@ impl Runtime {
         let Some(ask) = self.asks.find(id) else {
             return;
         };
-        let ink = ask.question.ink.clone();
+        let mut question = ask.question.clone();
+        // A message to Dosi has no room for more. Longer words go along as a file, as the ink does.
+        let long = asked(&question).len() > MAX_MESSAGE_BYTES;
+        let words = long.then(|| std::mem::take(&mut question.words));
         let message = ForDosi {
-            text: asked(&ask.question),
+            text: asked(&question),
             context: None,
             device,
             drafted: false,
         };
-        if ink.is_none() {
+        if question.ink.is_none() && words.is_none() {
             let turn = self.send_to_dosi(&message, None);
             return self.dosi_asked(id, turn);
         }
+        let files = named_files(question.note, question.ink, words);
         // Without a connection it goes on waiting.
-        let Ok(bringing) = self.bring_to_dosi(message.device.as_deref(), attached(ink)) else {
+        let Ok(bringing) = self.bring_to_dosi(message.device.as_deref(), files) else {
             return;
         };
         let bringing = async move {
@@ -224,19 +270,14 @@ impl Runtime {
     }
 
     fn dosi_asked(&mut self, id: &str, turn: Result<String>) {
-        match (turn, self.asks.find(id)) {
-            (Ok(turn), Some(ask)) => ask.step = Step::Turn(turn),
-            (Err(error), _) => self.ask_over(id, failed(&error.text())),
-            _ => {}
+        match turn {
+            Ok(turn) => self.words_arrived(id, Step::Turn(turn)),
+            Err(error) => self.ask_over(id, failed(&error.text())),
         }
     }
 
     /// Something in the conversation with Dosi changed, so an answer can be there.
     pub(in crate::runtime) fn hear_dosi(&mut self) {
-        // The computer that answers a phone writes into the log of the account.
-        if cfg!(feature = "phone") && self.dosi_chat().book_user().is_none() {
-            return;
-        }
         let turns = self.asks.open.iter().filter_map(|ask| {
             let Step::Turn(turn) = &ask.step else {
                 return None;
@@ -305,33 +346,31 @@ impl Runtime {
             let why = why.in_language(language());
             (ask.going, ask.outcome) = (None, Outcome::InChat { why });
             runtime.asks.open.push(ask);
-            runtime.tell_asks();
+            runtime.asks_changed();
         });
-        self.tell_asks();
+        self.asks_changed();
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "host"))]
 mod tests {
     use serde_json::json;
-    use tokio::sync::mpsc;
 
-    use super::*;
-    use crate::runtime::{person::notes::asks::Ask, pipes::WAY, tests::registry_fixture};
+    use crate::{
+        canvas::{CanvasAnswer, CanvasRequest},
+        runtime::{
+            person::notes::asks::{Ask, Going},
+            tests::{complete_next_job, registry_fixture},
+        },
+    };
 
-    /// The page that asked is closed, and Dosi drew something for the answer on the canvas of this computer.
-    #[cfg(feature = "host")]
-    #[tokio::test]
-    async fn an_answer_lands_on_its_note_with_the_drawing_that_came_with_it() {
-        use crate::{
-            canvas::{CanvasAnswer, CanvasRequest},
-            runtime::{person::notes::asks::Going, tests::complete_next_job},
-        };
-
-        const SKETCH: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="260" viewBox="0 0 1000 260" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    const SKETCH: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="260" viewBox="0 0 1000 260" fill="none" stroke-linecap="round" stroke-linejoin="round">
 <path d="M10 10L20 20" stroke="#282523" stroke-width="1.5"/>
 </svg>"##;
 
+    /// The page that asked is closed, and Dosi drew something for the answer on the canvas of this computer.
+    #[tokio::test]
+    async fn an_answer_lands_on_its_note_with_the_drawing_that_came_with_it() {
         let (mut runtime, root) = registry_fixture();
         runtime.notes_account();
         runtime.keep_dosi_canvas();
@@ -368,29 +407,5 @@ mod tests {
         let id = text.strip_circumfix("> A whale.\n![](ink:", ")\n").unwrap();
         assert_eq!(page["ink"][id]["sketch"][0]["d"], "M10 10L20 20");
         runtime.stop(false).await;
-    }
-
-    /// The picture of a question can be ready in the moment in which the person puts the question away.
-    #[tokio::test]
-    async fn words_that_the_person_took_back_first_do_not_go_out() {
-        let (mut runtime, _root) = registry_fixture();
-        let question = json!({"view":"v","id":"whale","leaf":"whale","target":"studio",
-            "text":"What is this?","note":"Whales","words":"It sings.","sketch":false});
-        let ask = Ask::new(serde_json::from_value(question).unwrap());
-        let (question, words) = (ask.question.clone(), Arc::clone(&ask.words));
-        runtime.let_go(ask);
-
-        let (chat, receiver) = mpsc::channel(1);
-        let shown = json!({"snapshot":{"destination":"first","facts":{"agent":"copilot"}}});
-        chat.send(serde_json::to_vec(&shown).unwrap())
-            .await
-            .unwrap();
-        drop(chat);
-        let (sender, mut heard) = mpsc::channel(1);
-        let opening = Box::pin(async { Ok(PipeEnds { sender, receiver }) });
-        let until = Instant::now() + WAY;
-        let said = converse(opening, question, words, Agent::Copilot, until).await;
-        assert!(said.is_none());
-        assert_eq!(heard.recv().await, None, "the chat hears nothing");
     }
 }

@@ -78,18 +78,21 @@ public struct BubbleShape: InsettableShape {
 }
 
 public extension View {
-    func bubble() -> some View {
-        modifier(Bubble())
+    func bubble(ofOthers: Bool = false) -> some View {
+        modifier(Bubble(ofOthers: ofOthers))
     }
 }
 
 private struct Bubble: ViewModifier {
     @Environment(\.theme) private var theme
+    let ofOthers: Bool
 
     func body(content: Content) -> some View {
         content
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
-            .background { RaisedBackground(shape: BubbleShape(), fill: theme.colors.lifted, elevation: .resting) }
+            .background {
+                RaisedBackground(shape: BubbleShape(), fill: ofOthers ? theme.colors.raised : theme.colors.lifted, elevation: .resting)
+            }
     }
 }

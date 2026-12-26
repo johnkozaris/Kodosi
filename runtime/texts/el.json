@@ -167,6 +167,8 @@
 "Open Kodosi on this computer to approve, or start the action in Kodosi on another of your devices.": "Ανοίξτε το Kodosi σε αυτόν τον υπολογιστή για έγκριση ή ξεκινήστε την ενέργεια στο Kodosi σε άλλη συσκευή σας.",
 "Other requests wait for your OK in the Kodosi app. Answer them first.": "Άλλα αιτήματα περιμένουν την έγκρισή σας στην εφαρμογή Kodosi. Απαντήστε πρώτα σε αυτά.",
 "Others": "Οι άλλοι",
+"Picture": "Εικόνα",
+"Picture {number}": "Εικόνα {number}",
 "Process termination was not confirmed in time.": "Ο τερματισμός της διεργασίας δεν επιβεβαιώθηκε εγκαίρως.",
 "Project keys are missing.": "Λείπουν τα κλειδιά του έργου.",
 "This changed somewhere else at the same time. Try again.": "Αυτό άλλαξε ταυτόχρονα και αλλού. Δοκιμάστε ξανά.",

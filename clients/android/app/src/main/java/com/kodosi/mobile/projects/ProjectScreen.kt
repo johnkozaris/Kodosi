@@ -142,7 +142,8 @@ fun ProjectScreen(
                 }
             }
         }
-        Unfolding(reading.failure) { message ->
+        // What is here stays as it is, and the rest comes by itself. So only a page with nothing on it says why.
+        Unfolding(reading.failure.takeIf { snapshot == null }) { message ->
             Row(verticalAlignment = Alignment.CenterVertically) {
                 ErrorNote(message, Modifier.weight(1f))
                 KodosiTextButton(stringResource(R.string.try_again), onClick = reading::again)

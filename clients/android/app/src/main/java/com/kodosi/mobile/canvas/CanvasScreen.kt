@@ -207,6 +207,7 @@ private fun EmptyCanvas(add: (() -> Unit)?, ofFiles: Boolean) {
 private suspend fun AppModel.askAbout(session: RuntimeSession, key: String?, selected: suspend () -> String?) {
     val address = session.canvas?.browser?.tabs?.firstOrNull { it.active }?.url.orEmpty()
     val question = NativeRuntime.canvasQuestion(
+        session.workingDir.orEmpty().encodeToByteArray(),
         (key ?: CanvasPart.BROWSER.key).encodeToByteArray(),
         address.encodeToByteArray(),
         selected().orEmpty().encodeToByteArray()

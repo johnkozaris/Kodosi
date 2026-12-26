@@ -35,7 +35,7 @@ pub const VERSION: u32 = 175;
 pub const APPROVAL_WAIT: std::time::Duration = std::time::Duration::from_mins(5);
 pub const APPROVAL_READ: std::time::Duration = std::time::Duration::from_secs(5);
 pub(crate) const REPORT_NOTE_BYTES: usize = 1000;
-pub(crate) const MARK_NOTE_BYTES: usize = 4096;
+pub(crate) const MARK_NOTE_BYTES: usize = 16 * 1024;
 
 /// Where a person writes words that are not sent yet.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type, Checked)]
@@ -240,7 +240,7 @@ pub fn answer_time(operation: &str) -> std::time::Duration {
     match operation {
         "auth.login.start" => crate::network::SIGN_IN_LIFE + std::time::Duration::from_mins(1),
         "auth.deleteAccount" => crate::network::DELETION_LIFE + std::time::Duration::from_mins(1),
-        "project.act" => std::time::Duration::from_mins(1),
+        "project.act" => crate::network::WAY + std::time::Duration::from_mins(1),
         "canvas.browser" | "canvas.document" | "canvas.desktop" => {
             std::time::Duration::from_mins(3)
         }

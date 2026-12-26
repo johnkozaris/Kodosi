@@ -149,14 +149,14 @@ internal fun ProjectConversation(
                 }
             }
             loadingRow(reading.busy && snapshot == null)
-            emptyRow(!reading.busy && reading.failure == null && displayed.isEmpty()) {
+            emptyRow(snapshot != null && displayed.isEmpty()) {
                 EmptyState(stringResource(R.string.no_messages))
             }
         }
         LatestKey({ !following }, Modifier.align(Alignment.CenterHorizontally), project?.newMessages ?: 0) {
             scroll.animateScrollToItem(0)
         }
-        Unfolding(draft.failure) { ErrorNote(it, Modifier.padding(horizontal = 12.dp)) }
+        Unfolding(draft.returned) { ErrorNote(it, Modifier.padding(horizontal = 12.dp)) }
         MessageComposer(
             draft.words,
             busy = pending != null,

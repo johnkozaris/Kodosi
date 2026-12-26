@@ -217,7 +217,7 @@ public struct CanvasContent: View {
                 words = await frames.selectedWords(of: item.key)
                 if words == nil { words = await app.documentPages.selectedWords(of: item.key, in: session.id) }
             }
-            let question = shown.question(about: words)
+            let question = shown.question(about: words, in: session.workingDir)
             if session.isDosi {
                 app.dosi.ask(about: question)
             } else if session.chats {

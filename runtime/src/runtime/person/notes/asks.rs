@@ -1,63 +1,63 @@
 //! What the person asks agents from a note. A question stays here with its words until its answer is on the note,
-//! or the person puts it away. So the answer also comes when the connection broke or the notes were closed.
+//! or the person puts it away. So the answer also comes when the connection broke, the notes were closed or the app
+//! ended meanwhile.
 
 mod steps;
 
-use std::{
-    sync::{
-        Arc, OnceLock,
-        atomic::{AtomicBool, Ordering},
-    },
-    time::Duration,
-};
+use std::{path::PathBuf, time::Duration};
 
-use notes::{Asked, Outcome, Question, ToView};
+use notes::{Asked, MOST_FRAME_BYTES, Outcome, Question, ToView};
+use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
 use tokio_util::sync::DropGuard;
 use uuid::Uuid;
 
 use super::targets::chat_of;
-use crate::runtime::{
-    Client, Lease, Origin, Runtime,
-    pipes::{WAY, retry_wait},
-};
+use crate::runtime::{Client, Lease, Origin, Runtime, pipes::retry_wait};
 use crate::{
     Error,
-    network::STABLE_CONNECTION,
+    network::{STABLE_CONNECTION, WAY},
+    saver::{Saver, read_json},
     text::{Text, language},
 };
 
 const MOST_ASKS: usize = 16;
+/// Each question came in one frame.
+const MOST_BYTES: usize = 2 * MOST_ASKS * MOST_FRAME_BYTES;
 
-#[derive(Default)]
+/// The questions from the notebook that is open, kept beside it for the next run.
+#[derive(Default, Serialize, Deserialize)]
 pub(in crate::runtime) struct Asks {
     open: Vec<Ask>,
+    /// Whom the person asked last.
+    pub(super) last: Option<String>,
+    #[serde(skip)]
+    file: Option<Saver>,
 }
 
+#[derive(Serialize, Deserialize)]
 struct Ask {
     question: Question,
     name: String,
-    words: Arc<Words>,
+    /// What the chat of an agent knows the words by. They go out again under this name and to the same conversation,
+    /// so they arrive once and nowhere else.
+    words: String,
+    /// That conversation, as soon as the words are on their way there.
+    conversation: Option<String>,
     step: Step,
-    /// What the pages hear.
+    /// What came of it.
     outcome: Outcome,
+    /// What it needs while it goes on. One that rests before anything came of it waits for the person.
+    #[serde(skip)]
     going: Option<Going>,
 }
 
-/// The words on their way to the chat of an agent. They go out again under the same name to the same conversation,
-/// so they arrive once and nowhere else.
-struct Words {
-    name: String,
-    /// The conversation that they are for, or none when the person took them back before they left. Whoever comes
-    /// first decides that.
-    conversation: OnceLock<Option<String>>,
-    arrived: AtomicBool,
-}
-
 /// What a question waits for.
-#[derive(Clone)]
+#[derive(Clone, Serialize, Deserialize)]
 enum Step {
-    /// The agent gets the words and answers them.
+    /// The words have to get to the agent.
+    Words,
+    /// The agent has them. Its answer can take as long as it needs.
     Answer,
     /// Dosi answers in this turn.
     Turn(String),
@@ -80,6 +80,32 @@ struct Going {
 }
 
 impl Asks {
+    /// Each goes on where it was in the last run. Words that did not reach their agent then wait for the person.
+    pub(super) fn load(file: Option<PathBuf>) -> Self {
+        let kept = file
+            .as_deref()
+            .and_then(|file| read_json(file, MOST_BYTES).ok());
+        let mut asks: Self = kept.unwrap_or_default();
+        for ask in &mut asks.open {
+            let goes_on = ask.outcome == Outcome::Working && !matches!(ask.step, Step::Words);
+            ask.going = goes_on.then(Going::begin);
+        }
+        asks.file = file.map(|file| Saver::file(file, "the questions from the notes"));
+        asks
+    }
+
+    fn save(&self) {
+        if let (Some(file), Ok(asks)) = (&self.file, serde_json::to_vec(self)) {
+            file.save(asks);
+        }
+    }
+
+    pub(in crate::runtime) async fn saved(&self) {
+        if let Some(file) = &self.file {
+            file.saved().await;
+        }
+    }
+
     fn find(&mut self, id: &str) -> Option<&mut Ask> {
         self.open.iter_mut().find(|ask| ask.question.id == id)
     }
@@ -107,10 +133,22 @@ impl Ask {
         Self {
             question,
             name: String::new(),
-            words: Words::new(),
-            step: Step::Answer,
+            words: Uuid::now_v7().to_string(),
+            conversation: None,
+            step: Step::Words,
             outcome: Outcome::Working,
             going: None,
+        }
+    }
+
+    /// What the pages hear.
+    fn state(&self) -> Outcome {
+        match &self.outcome {
+            Outcome::Working if self.going.is_none() => failed(&text!(
+                "Kodosi could not reach {name}. Try again.",
+                name = &self.name
+            )),
+            outcome => outcome.clone(),
         }
     }
 
@@ -122,24 +160,9 @@ impl Ask {
 
     /// Whether it can go on or end now. The next try can wait, but the end cannot.
     fn is_due(&self, now: Instant) -> bool {
-        let late = |going: &Going| going.until <= now && !self.hears();
+        let late = |going: &Going| going.until <= now && !matches!(self.step, Step::Answer);
         let waiting = self.waiting();
         waiting.is_some_and(|going| going.from <= now || late(going))
-    }
-
-    /// The agent has the words. Its answer can take as long as it needs.
-    fn hears(&self) -> bool {
-        matches!(self.step, Step::Answer) && self.words.arrived.load(Ordering::Acquire)
-    }
-}
-
-impl Words {
-    fn new() -> Arc<Self> {
-        Arc::new(Self {
-            name: Uuid::now_v7().to_string(),
-            conversation: OnceLock::new(),
-            arrived: AtomicBool::new(false),
-        })
     }
 }
 
@@ -179,11 +202,16 @@ impl Runtime {
                 leaf: ask.question.leaf.clone(),
                 session: chat_of(&ask.question.target).map(|(session, ..)| session.to_string()),
                 name: ask.name.clone(),
-                state: ask.outcome.clone(),
+                state: ask.state(),
             });
             let asks = asks.collect();
             self.notes.tell(notebook, ToView::Asks { asks });
         }
+    }
+
+    fn asks_changed(&self) {
+        self.tell_asks();
+        self.asks.save();
     }
 
     pub(super) fn ask_from_note(&mut self, question: Question) {
@@ -218,7 +246,7 @@ impl Runtime {
     pub(super) fn ask_done(&mut self, id: &str) {
         if let Some(done) = self.asks.take(id) {
             self.let_go(done);
-            self.tell_asks();
+            self.asks_changed();
         }
     }
 
@@ -228,7 +256,6 @@ impl Runtime {
         let Some(ask) = self.asks.find(id) else {
             return;
         };
-        self.note_targets.last = Some(ask.question.target.clone());
         if let Some(target) = self.note_targets.find(&ask.question.target) {
             ask.name.clone_from(&target.name);
         }
@@ -240,16 +267,19 @@ impl Runtime {
         } else {
             (ask.going, ask.outcome) = (Some(Going::begin()), Outcome::Working);
         }
-        self.tell_asks();
+        self.asks.last = Some(ask.question.target.clone());
+        self.asks_changed();
     }
 
     /// Words that the agent does not have yet come back, and what it does for them alone stops.
     fn let_go(&mut self, mut ask: Ask) {
         match &ask.step {
+            // They did not leave yet.
+            Step::Words if ask.conversation.is_none() => {}
             // A chat can have them, and has to hear that. Another agent can get the question under its own name.
-            Step::Answer if ask.words.conversation.get_or_init(|| None).is_some() => {
-                ask.question.id.clone_from(&ask.words.name);
-                ask.step = Step::LetGo;
+            Step::Words | Step::Answer => {
+                ask.question.id.clone_from(&ask.words);
+                (ask.step, ask.outcome) = (Step::LetGo, Outcome::Working);
                 ask.going.get_or_insert_with(Going::begin).go_on(WAY);
                 self.asks.open.push(ask);
             }
@@ -258,7 +288,7 @@ impl Runtime {
                     tracing::debug!(%error, "a question from a note was not taken back");
                 }
             }
-            _ => {}
+            Step::Drawing { .. } | Step::LetGo => {}
         }
     }
 
@@ -273,17 +303,11 @@ impl Runtime {
     /// The agent answered or refused the words, so another try needs new ones.
     fn ask_over(&mut self, id: &str, outcome: Outcome) {
         if let Some(ask) = self.asks.find(id) {
-            (ask.step, ask.words) = (Step::Answer, Words::new());
-        }
-        self.stop_asking(id, outcome);
-    }
-
-    /// Another try goes on with the same words.
-    fn stop_asking(&mut self, id: &str, outcome: Outcome) {
-        if let Some(ask) = self.asks.find(id) {
+            let words = Uuid::now_v7().to_string();
+            (ask.step, ask.words, ask.conversation) = (Step::Words, words, None);
             (ask.going, ask.outcome) = (None, outcome);
         }
-        self.tell_asks();
+        self.asks_changed();
     }
 }
 

@@ -1,5 +1,5 @@
 import { inkSheet, WIDE } from "../ink/ink";
-import { MOST_PIXELS_READ, Painter, picture } from "../ink/picture";
+import { aired, MOST_PIXELS_READ, Painter, picture } from "../ink/picture";
 import { type Box, boundsOf } from "../ink/shapes";
 import type { Editor } from "./editor";
 
@@ -22,8 +22,8 @@ function written({ lines, elements, writing }: Editor): Box | undefined {
 class PagePainter extends Painter {
   private readonly editor: Editor;
 
-  constructor(editor: Editor, paper: HTMLElement, around: Box, pixels: number) {
-    super(editor.pad, paper, around, pixels);
+  constructor(editor: Editor, paper: HTMLElement, area: Box, pixels: number) {
+    super(editor.pad, paper, area, pixels);
     this.editor = editor;
   }
 
@@ -160,7 +160,7 @@ export async function pagePicture(
 ): Promise<string | undefined> {
   if (!part) return undefined;
   return picture(
-    (pixels) => new PagePainter(editor, paper, part, pixels),
+    (pixels) => new PagePainter(editor, paper, aired(part), pixels),
     (painter) => painter.all(),
     MOST_PIXELS_READ,
     letters,

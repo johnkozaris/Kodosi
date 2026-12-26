@@ -12,16 +12,11 @@ use tokio::time::Instant;
 use tokio_util::task::AbortOnDropHandle;
 use uuid::Uuid;
 
-use super::desk::Desk;
+use super::{HEARD, beside, desk::Desk};
 use crate::{
     diagnostics::Repeats,
     network::{self, BackendClient, Backoff, NoteWrite, NotesPage},
 };
-
-/// Where a device keeps how far it has read the notes of a person on the server.
-pub(super) fn heard_file(root: &Path, name: &str) -> PathBuf {
-    root.join(format!("{name}.heard.json"))
-}
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 struct Heard {
@@ -70,7 +65,7 @@ impl Trade {
         let trade = Self {
             network: network.clone(),
             account,
-            heard_file: heard_file(root, &account.to_string()),
+            heard_file: beside(root, &account.to_string(), HEARD),
             heard: None,
             desk: Arc::clone(desk),
         };

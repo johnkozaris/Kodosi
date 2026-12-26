@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 
 use super::CanvasOpen;
 use crate::{
+    paths::Place,
     pipe::{BROWSER_PIPE, SCREEN_PIPE},
     text::{Arg, is_hidden, language, written_out},
 };
@@ -405,12 +406,16 @@ impl View {
     }
 }
 
-/// The start of a question about a thing on the canvas, as an app writes it for an agent. The
-/// agent may read it in a terminal, so it is one line with nothing hidden in it: a hidden
+/// The start of a question about a thing on the canvas, as an app writes it for an agent that works in this folder.
+/// The agent may read it in a terminal, so it is one line with nothing hidden in it: a hidden
 /// character of the place is written out, and one in the quoted words becomes a space.
-pub fn question(key: &str, address: &str, words: &str) -> String {
+pub fn question(folder: &str, key: &str, address: &str, words: &str) -> String {
     let place = match Kind::of(key) {
-        Kind::Files => Arg::from(written_out(key)),
+        Kind::Files => {
+            let file = Place::rooted(key).zip(Place::rooted(folder));
+            let way = file.and_then(|(file, folder)| file.way_from(&folder));
+            Arg::from(written_out(way.as_deref().unwrap_or(key)))
+        }
         Kind::Browser if !address.is_empty() => Arg::from(written_out(address)),
         Kind::Browser => Arg::from(crate::text!("the shared browser")),
         Kind::Screen => Arg::from(crate::text!("the screen of this computer")),

@@ -92,28 +92,6 @@ RowLayout {
             anchors.verticalCenter: parent.verticalCenter
         }
     }
-    KIconButton {
-        glyph: "warning"
-        glyphColor: KodosiTheme.caution
-        visible: root.page.failure.length > 0
-        Accessible.name: qsTr("Project action failed")
-        onClicked: failure.toggle()
-
-        KeyPopup {
-            id: failure
-            trailing: true
-            gap: 8
-            sourceComponent: KPopover {
-                width: 320
-                padding: 16
-                contentItem: ColumnLayout {
-                    spacing: 12
-                    KReadOnlyText { Layout.fillWidth: true; text: root.page.failure }
-                    KButton { text: qsTr("Try again"); compact: true; onClicked: { Models.Projects.act({ type: "read" }); failure.close(); } }
-                }
-            }
-        }
-    }
     ProjectPeople {
         owner: root.owner
     }
@@ -133,11 +111,11 @@ RowLayout {
 
         visible: !root.page.showsChat
         implicitHeight: 30
-        implicitWidth: keyRow.implicitWidth + (root.unread > 0 ? 14 : 10)
+        implicitWidth: keyRow.implicitWidth + (root.unread > 0 || root.page.returned.length > 0 ? 14 : 10)
         radius: height / 2
         give: 0.96
         Accessible.name: qsTr("Show chat")
-        Accessible.description: root.unread > 0 ? qsTr("%n new messages", "", root.unread) : ""
+        Accessible.description: root.page.returned || (root.unread > 0 ? qsTr("%n new messages", "", root.unread) : "")
         background: Raised {
             radius: height / 2
             fill: conversationKey.hovered ? KodosiTheme.lifted : KodosiTheme.raised
@@ -170,8 +148,9 @@ RowLayout {
                     name: "chats"
                     color: KodosiTheme.inkMuted
                 }
+                NewDot { visible: root.page.returned.length > 0; size: 6; color: KodosiTheme.caution }
                 RollingText {
-                    visible: root.unread > 0
+                    visible: root.unread > 0 && root.page.returned.length === 0
                     text: String(root.unread)
                     color: KodosiTheme.accentStrong
                     font.pixelSize: KodosiTheme.fontCaption

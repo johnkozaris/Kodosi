@@ -53,6 +53,13 @@ export function trackPointer(
   return stop;
 }
 
+/** Whether something may move by itself. It may not where a person wants it calm, nor on e-paper. */
+export function mayMove(): boolean {
+  const { motion, paper } = document.documentElement.dataset;
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  return !calm && motion !== "reduce" && paper !== "on";
+}
+
 /** Draws at most once for each picture that the screen shows. */
 export function painter(draw: () => void): { ask(): void; stop(): void } {
   let frame: number | undefined;

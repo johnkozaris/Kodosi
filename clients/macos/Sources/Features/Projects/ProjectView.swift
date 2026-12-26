@@ -87,9 +87,9 @@ private struct ProjectContentView: View {
             if workspace.part == .sessions {
                 ProjectSessions(projectId: projectId, workspace: workspace)
             } else if projects.snapshots[projectId] == nil {
-                if let failure = state.readFailure {
+                if let failure = state.failure {
                     if !workspace.conversationVisible {
-                        ProjectRecovery(message: failure) { Task { await projects.read(projectId) } }
+                        ProjectRecovery(message: failure) { Task { await projects.open(projectId) } }
                     }
                 } else {
                     ProjectSkeleton()
