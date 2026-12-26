@@ -3,14 +3,14 @@ import KodosiBridge
 import KodosiDesign
 
 nonisolated enum Provider: String, Decodable, CaseIterable, Sendable {
-    case claude, copilot
+    case claude, codex, copilot
 
     var name: String {
-        self == .claude ? "Claude" : "Copilot"
+        rawValue.capitalized
     }
 
     var agent: AgentKind {
-        self == .claude ? .claude : .copilot
+        AgentKind(program: rawValue)
     }
 }
 
@@ -50,7 +50,7 @@ nonisolated struct ConversationEntry: Decodable, Equatable, Sendable {
 
 nonisolated struct ConversationEntries: Decodable, Sendable {
     let entries: [ConversationEntry]
-    let nextBeforeByte: UInt64?
-    let sourceFileBytes: UInt64
+    let nextBefore: String?
+    let sourceFileBytes: UInt64?
     let degradedReason: String?
 }

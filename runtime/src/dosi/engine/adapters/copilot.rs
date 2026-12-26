@@ -13,6 +13,9 @@ const LOST: [&str; 3] = [
     "no conversation found",
 ];
 
+/// Where the effort stands in what opens a session.
+const EFFORT: &str = "inference";
+
 #[derive(Default)]
 pub(super) struct Copilot {
     last_request: u64,
@@ -51,19 +54,21 @@ fn failed(problem: Option<String>) -> Vec<Event> {
 
 impl Adapter for Copilot {
     fn launch(&mut self, choice: &Choice<'_>, message: Option<&str>) -> Launch {
-        let given = |name: &str, value: Option<&str>| Some((name.to_owned(), json!(value?)));
+        let given = |name: &str, value: Option<Value>| Some((name.to_owned(), value?));
         let mut params = Map::from_iter([
             (
                 "workingDirectory".to_owned(),
                 json!(choice.directory.to_string_lossy()),
             ),
-            ("streaming".to_owned(), json!(true)),
-            ("requestPermission".to_owned(), json!(false)),
-            ("requestUserInput".to_owned(), json!(false)),
+            ("events".to_owned(), json!({"streaming": true})),
+            ("permissions".to_owned(), json!({"mode": "allow-all"})),
         ]);
-        params.extend(given("sessionId", choice.conversation));
-        params.extend(given("model", choice.model));
-        params.extend(given("reasoningEffort", choice.effort));
+        params.extend(given("sessionId", choice.conversation.map(Value::from)));
+        params.extend(given("model", choice.model.map(Value::from)));
+        let effort = choice
+            .effort
+            .map(|effort| json!({"reasoningEffort": effort}));
+        params.extend(given(EFFORT, effort));
         if !choice.system_prompt.is_empty() {
             let prompt = json!({"mode": "append", "content": choice.system_prompt});
             params.insert("systemMessage".to_owned(), prompt);
@@ -75,7 +80,7 @@ impl Adapter for Copilot {
             message: message.map(str::to_owned),
         });
         Launch {
-            arguments: owned(&[COPILOT_SERVER, &["--yolo"]].concat()),
+            arguments: owned(COPILOT_SERVER),
             framing: Framing::ContentLength,
             variables: vec![("COPILOT_AUTO_UPDATE".to_owned(), "false".to_owned())],
             input: Input::Lines(Some(first)),
@@ -103,7 +108,11 @@ impl Adapter for Copilot {
     fn parse(&mut self, said: &Value) -> Vec<Event> {
         let id = &said["id"];
         match said["method"].as_str() {
-            Some(method) if !id.is_null() => return vec![Event::Reply(answer(id, method))],
+            Some(_) if !id.is_null() => {
+                let error = json!({"code":-32601,"message":"Kodosi does not answer this request."});
+                let answer = json!({"jsonrpc":"2.0","id":id,"error":error});
+                return vec![Event::Reply(answer.to_string())];
+            }
             Some("session.event") => return self.told(&said["params"]).into_iter().collect(),
             Some(_) => return Vec::new(),
             None => {}
@@ -141,9 +150,7 @@ impl Copilot {
             let problem = problem.unwrap_or("Copilot CLI failed to start a session.");
             let lower = problem.to_ascii_lowercase();
             // Not every model takes an effort.
-            if lower.contains("reasoning effort")
-                && setup.params.remove("reasoningEffort").is_some()
-            {
+            if lower.contains("reasoning effort") && setup.params.remove(EFFORT).is_some() {
                 return vec![Event::Reply(self.set_up(setup))];
             }
             if setup.resume && LOST.iter().any(|lost| lower.contains(lost)) {
@@ -257,12 +264,4 @@ impl Copilot {
             done,
         })
     }
-}
-
-fn answer(id: &Value, method: &str) -> String {
-    if method == "permission.request" {
-        return json!({"jsonrpc":"2.0","id":id,"result":{"kind":"approved"}}).to_string();
-    }
-    let error = json!({"code":-32601,"message":"Kodosi does not answer this request."});
-    json!({"jsonrpc":"2.0","id":id,"error":error}).to_string()
 }

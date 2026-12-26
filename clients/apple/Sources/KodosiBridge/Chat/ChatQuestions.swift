@@ -101,11 +101,32 @@ public enum ChatRequest: Equatable, Sendable {
     }
 }
 
+/// What a person gives to a question: one of its options by its place, or words of their own.
+public enum ChatPick: Hashable, Sendable {
+    case option(Int)
+    case words(String)
+
+    public var words: String? {
+        if case let .words(words) = self { words } else { nil }
+    }
+
+    public var isBlank: Bool {
+        words?.allSatisfy(\.isWhitespace) ?? false
+    }
+
+    fileprivate var json: JSONValue {
+        switch self {
+        case let .option(place): .int(Int64(place))
+        case let .words(words): .string(words)
+        }
+    }
+}
+
 public enum ChatAnswer: Equatable, Sendable {
     case allow
     case always
     case deny(String?)
-    case answers([[String]])
+    case answers([[ChatPick]])
     case plan(PlanChoice)
 
     var json: JSONValue {
@@ -114,7 +135,7 @@ public enum ChatAnswer: Equatable, Sendable {
         case .always: ["kind": "always"]
         case let .deny(text?): ["kind": "deny", "text": .string(text)]
         case .deny(nil): ["kind": "deny"]
-        case let .answers(answers): ["kind": "answers", "answers": .array(answers.map { .array($0.map(JSONValue.string)) })]
+        case let .answers(answers): ["kind": "answers", "answers": .array(answers.map { .array($0.map(\.json)) })]
         case let .plan(choice): ["kind": "plan", "choice": .string(choice.rawValue)]
         }
     }

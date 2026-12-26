@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::{is_zero, steps::ChatTool};
+use crate::text::Text;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -83,7 +84,7 @@ pub enum ChatNote {
         text: String,
     },
     Failed {
-        error: String,
+        error: Text,
         #[serde(default, skip_serializing_if = "String::is_empty")]
         text: String,
     },
@@ -161,7 +162,7 @@ pub struct ChatQueued {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub by: Option<ChatPerson>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub refused: Option<String>,
+    pub refused: Option<Text>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub terminal: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]

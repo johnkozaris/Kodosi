@@ -291,12 +291,12 @@ public final class SessionChat {
         }
     }
 
-    public func picks(for ask: ChatAsk) -> [Int: [String]] {
+    public func picks(for ask: ChatAsk) -> [Int: [ChatPick]] {
         replies.picks(for: ask)
     }
 
-    public func pick(_ values: [String], at index: Int, for ask: ChatAsk) {
-        replies.pick(values, at: index, for: ask)
+    public func pick(_ picks: [ChatPick], at index: Int, for ask: ChatAsk) {
+        replies.pick(picks, at: index, for: ask)
     }
 
     @discardableResult

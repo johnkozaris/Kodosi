@@ -9,7 +9,7 @@ use crate::{
     dosi::DosiState,
     protocol::{SessionEntry, SessionStatus},
     terminal::Waiting,
-    text::Text,
+    text::language,
 };
 
 const DOSI: &str = "dosi";
@@ -52,7 +52,8 @@ fn target(entry: &SessionEntry) -> Option<Target> {
     if !entry.is_owner || entry.hidden || !chats || !runs || entry.shown.unreachable {
         return None;
     }
-    let computer = entry.shown.host_label.iter().map(Text::to_string);
+    let computer = entry.shown.host_label.iter();
+    let computer = computer.map(|label| label.in_language(language()));
     let about = std::iter::once(agent.label().to_owned()).chain(computer);
     Some(Target {
         id: chat_id(entry, agent),
@@ -85,7 +86,7 @@ impl Runtime {
             id: DOSI.to_owned(),
             session: None,
             name: "Dosi".to_owned(),
-            about: status.line.to_string(),
+            about: status.line.in_language(language()),
             doing: match status.state {
                 _ if status.questions > 0 => Doing::Waits,
                 DosiState::Working => Doing::Works,

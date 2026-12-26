@@ -105,7 +105,8 @@ impl Page<'_> {
                 self.paragraph(&format!("{}, recap: {text}", self.agent));
             }
             ChatNote::Failed { error, text } => {
-                let known = [error, text].into_iter().find(|why| !why.trim().is_empty());
+                let why = [error.to_string(), text.clone()];
+                let known = why.into_iter().find(|why| !why.trim().is_empty());
                 if let Some(why) = known {
                     self.step(&format!("(failed: {why})"));
                 }

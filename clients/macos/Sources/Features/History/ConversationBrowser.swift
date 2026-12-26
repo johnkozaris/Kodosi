@@ -10,11 +10,11 @@ final class ConversationBrowser {
     private(set) var selected: ProviderConversation?
     private(set) var entries: [ConversationEntry] = []
     private(set) var nextCursor: String?
-    private(set) var nextBeforeByte: UInt64?
-    private(set) var sourceFileBytes: UInt64 = 0
+    private(set) var nextBefore: String?
+    private(set) var sourceFileBytes: UInt64?
     var message: String?
 
-    private var pageEnds: [UInt64?] = [nil]
+    private var pageEnds: [String?] = [nil]
     var pageNumber: Int { pageEnds.count }
     var canReadNewer: Bool { pageNumber > 1 }
 
@@ -76,11 +76,11 @@ final class ConversationBrowser {
 
     func read(_ direction: Direction) {
         guard let selected, !reading else { return }
-        let end: UInt64?
+        let end: String?
         switch direction {
         case .older:
-            guard let nextBeforeByte else { return }
-            end = nextBeforeByte
+            guard let nextBefore else { return }
+            end = nextBefore
         case .newer:
             guard canReadNewer else { return }
             end = pageEnds[pageNumber - 2]
@@ -89,7 +89,7 @@ final class ConversationBrowser {
         }
         let fields: JSONValue = [
             "provider": .string(selected.provider.rawValue), "workingDirectory": .string(selected.workingDirectory),
-            "nativeConversationId": .string(selected.nativeConversationId), "beforeByte": end.map(JSONValue.uint),
+            "nativeConversationId": .string(selected.nativeConversationId), "before": end.map(JSONValue.string),
         ]
         readTask = Task { [weak self, commands] in
             defer { if !Task.isCancelled { self?.readTask = nil } }
@@ -103,7 +103,7 @@ final class ConversationBrowser {
                 }
                 entries = page.entries
                 sourceFileBytes = page.sourceFileBytes
-                nextBeforeByte = page.nextBeforeByte
+                nextBefore = page.nextBefore
                 message = page.degradedReason
             } catch {
                 if !Task.isCancelled { self?.message = error.localizedDescription }
@@ -122,8 +122,8 @@ final class ConversationBrowser {
         readTask = nil
         selected = nil
         entries.removeAll()
-        nextBeforeByte = nil
-        sourceFileBytes = 0
+        nextBefore = nil
+        sourceFileBytes = nil
         pageEnds = [nil]
     }
 }

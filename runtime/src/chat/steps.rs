@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use super::{items::ChatPicture, questions::ChatQuestion};
+use crate::text::Text;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -88,7 +89,7 @@ pub enum ToolDetail {
     Question {
         questions: Vec<ChatQuestion>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        answers: Vec<String>,
+        answers: Vec<Text>,
     },
     Plan {
         text: String,

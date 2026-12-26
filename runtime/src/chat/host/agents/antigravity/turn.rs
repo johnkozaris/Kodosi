@@ -8,6 +8,7 @@ use crate::{
     chat::{
         facts::ChatNow,
         host::{
+            agents::bodies::own_words,
             command::slash,
             json::{text, words},
             mention::{picture, pictured, with_pictures},
@@ -141,14 +142,15 @@ impl Antigravity {
                                 chat.ran(&queued, at);
                             }
                             Err(error) => {
-                                let reason = words(error, "message")
-                                    .unwrap_or_else(|| invalid_choice().to_string());
+                                let reason = words(error, "message");
+                                let reason = reason.map(|words| own_words(&words));
+                                let reason = reason.unwrap_or_else(invalid_choice);
                                 chat.queue.give_back(&queued, reason);
                             }
                         });
                     return;
                 }
-                Err(error) => chat.queue.give_back(&queued, error.to_string()),
+                Err(error) => chat.queue.give_back(&queued, error),
             }
         }
     }

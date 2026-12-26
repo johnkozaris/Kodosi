@@ -89,6 +89,19 @@ internal sealed interface ChatRequest {
     }
 }
 
+/** What a person gives to a question: one of its options by its place, or words of their own. */
+sealed interface ChatPick {
+    val field: Any
+
+    data class Option(val place: Int) : ChatPick {
+        override val field get() = place
+    }
+
+    data class Words(val words: String) : ChatPick {
+        override val field get() = words
+    }
+}
+
 sealed interface ChatAnswer {
     data object Allow : ChatAnswer
 
@@ -96,7 +109,7 @@ sealed interface ChatAnswer {
 
     data class Deny(val text: String?) : ChatAnswer
 
-    data class Answers(val answers: List<List<String>>) : ChatAnswer
+    data class Answers(val answers: List<List<ChatPick>>) : ChatAnswer
 
     data class Plan(val choice: PlanChoice) : ChatAnswer
 
@@ -104,7 +117,7 @@ sealed interface ChatAnswer {
         Allow -> fields("kind" to "allow")
         Always -> fields("kind" to "always")
         is Deny -> if (text == null) fields("kind" to "deny") else fields("kind" to "deny", "text" to text)
-        is Answers -> fields("kind" to "answers", "answers" to answers)
+        is Answers -> fields("kind" to "answers", "answers" to answers.map { it.map(ChatPick::field) })
         is Plan -> fields("kind" to "plan", "choice" to choice)
     }
 }

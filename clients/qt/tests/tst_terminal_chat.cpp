@@ -253,7 +253,7 @@ private slots:
         const auto where = open.question();
         open.chat->pick(where, 0, { u"Zürich"_s });
         open.show(7, { form(u"Where?"_s) });
-        QCOMPARE(open.chat->picks().value(u"0"_s).toStringList(), QStringList { u"Zürich"_s });
+        QCOMPARE(open.chat->picks().value(u"0"_s).toList(), QVariantList { u"Zürich"_s });
         open.show(7, { form(u"When?"_s) });
         open.chat->pick(where, 0, { u"stale"_s });
         QVERIFY(open.chat->picks().isEmpty());

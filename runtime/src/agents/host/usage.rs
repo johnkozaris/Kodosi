@@ -5,7 +5,13 @@ use std::time::{Duration, Instant};
 use futures_util::{StreamExt as _, stream};
 use serde_json::Value;
 
-use super::{Launcher, accounts::AgentHere, runner, server::Process, shell};
+use super::{
+    Launcher,
+    accounts::AgentHere,
+    runner,
+    server::{Process, in_time},
+    shell,
+};
 use crate::{
     agents::{Agent, AgentAccount, PlanUsage, UsageLevel, UsageLimit},
     clock::now_ms,
@@ -15,7 +21,6 @@ use crate::{
 /// What was read of a plan is good for this long, and so is what a session said of it.
 pub(super) const PLAN_LIFE: Duration = Duration::from_mins(1);
 const READS_AT_ONCE: usize = 3;
-const READ_TIME: Duration = Duration::from_secs(20);
 const MOST_SCOPE_CHARS: usize = 32;
 pub(super) const MOST_ACCOUNT_CHARS: usize = 256;
 const NEAR: u8 = 80;
@@ -135,9 +140,7 @@ impl Launcher {
             .ok_or_else(|| agent.not_installed().to_string())?;
         let mut process =
             Process::start(agent, &runner, &self.home, plan.arguments, plan.is_asked)?;
-        let limits = tokio::time::timeout(READ_TIME, (plan.read)(&mut process))
-            .await
-            .map_err(|_| format!("{label} did not report its usage in time."))??;
+        let limits = in_time(agent, (plan.read)(&mut process)).await?;
         process.finish().await;
         Ok(limits)
     }
