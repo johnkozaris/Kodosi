@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,6 +47,7 @@ import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.rememberTouch
+import kotlinx.coroutines.flow.collectLatest
 
 @Composable
 internal fun CanvasTab(
@@ -110,17 +112,20 @@ private fun RemoveKey(@StringRes label: Int, enabled: Boolean, close: () -> Unit
     }
 }
 
+/** Brings a tab into view, and again when the strip gets another width, as on a phone that is turned. */
 internal suspend fun LazyListState.keepInView(index: Int) {
-    withFrameNanos {}
-    val info = layoutInfo
-    val tab = info.visibleItemsInfo.firstOrNull { it.index == index }
-    when {
-        tab == null -> if (info.visibleItemsInfo.isEmpty()) scrollToItem(index) else animateScrollToItem(index)
+    snapshotFlow { layoutInfo.viewportSize.width }.collectLatest {
+        withFrameNanos {}
+        val info = layoutInfo
+        val tab = info.visibleItemsInfo.firstOrNull { it.index == index }
+        when {
+            tab == null -> if (info.visibleItemsInfo.isEmpty()) scrollToItem(index) else animateScrollToItem(index)
 
-        tab.offset < info.viewportStartOffset -> animateScrollBy((tab.offset - info.viewportStartOffset).toFloat())
+            tab.offset < info.viewportStartOffset -> animateScrollBy((tab.offset - info.viewportStartOffset).toFloat())
 
-        tab.offset + tab.size > info.viewportEndOffset ->
-            animateScrollBy((tab.offset + tab.size - info.viewportEndOffset).toFloat())
+            tab.offset + tab.size > info.viewportEndOffset ->
+                animateScrollBy((tab.offset + tab.size - info.viewportEndOffset).toFloat())
+        }
     }
 }
 
