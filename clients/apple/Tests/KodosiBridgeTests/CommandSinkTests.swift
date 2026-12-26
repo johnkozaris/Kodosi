@@ -64,10 +64,10 @@ import Testing
     #expect(state.displayedMessages(confirmed).map(\.text) == ["First\nmessage", "Second message"])
 
     try answer("command.error", second)
-    #expect(!state.sending && state.message == "Second message" && state.failure == "Offline")
+    #expect(!state.sending && state.message == "Second message" && state.returned == "Offline")
     let third = try post("  Third\nmessage\n", next: "New words")
     try answer("command.error", third)
-    #expect(state.message == pieces("  Third\nmessage\n", "New words") && state.failure == "Offline")
+    #expect(state.message == pieces("  Third\nmessage\n", "New words") && state.returned == "Offline")
     #expect(kept() == state.message)
 }
 
