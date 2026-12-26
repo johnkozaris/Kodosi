@@ -84,7 +84,7 @@ Column {
             Item {
                 visible: root.own
                 Layout.fillWidth: true
-                Layout.minimumWidth: 44
+                Layout.minimumWidth: 44 - row.spacing
                 KIcon {
                     visible: root.pending
                     anchors.right: parent.right

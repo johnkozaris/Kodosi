@@ -21,15 +21,20 @@ TextEdit {
     selectionColor: root.look.accent
     selectedTextColor: root.look.accentInk
 
+    /// Where a letter stands. The words can wrap at another width later, so it asks again then.
+    function placeOf(letter: int): rect {
+        const laidOut = root.length > 0 && root.width > 0 && root.contentHeight > 0
+        return laidOut ? root.positionToRectangle(letter) : Qt.rect(0, 0, 0, 0)
+    }
+
     HoverHandler { cursorShape: root.hoveredLink.length > 0 ? Qt.PointingHandCursor : Qt.IBeamCursor }
     Repeater {
         model: root.chips
 
         Rectangle {
             required property var modelData
-            readonly property bool laidOut: root.length > 0 && root.width > 0 && root.contentHeight > 0
-            readonly property rect head: laidOut ? root.positionToRectangle(modelData.start) : Qt.rect(0, 0, 0, 0)
-            readonly property rect tail: laidOut ? root.positionToRectangle(modelData.end) : Qt.rect(0, 0, 0, 0)
+            readonly property rect head: root.placeOf(modelData.start)
+            readonly property rect tail: root.placeOf(modelData.end)
 
             z: -1
             x: head.x - 3
