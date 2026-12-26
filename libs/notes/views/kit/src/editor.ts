@@ -418,11 +418,18 @@ export class Editor {
   private element(line: Line, index: number): HTMLElement {
     const element = document.createElement("div");
     element.className = "ln";
-    element.dataset.kind = line.kind;
-    if (line.indent) element.dataset.indent = String(line.indent);
-    if (line.kind === "ol") element.dataset.ordinal = String(line.ordinal ?? 1);
+    this.mark(element, line);
     this.dressLine(element, line, index === this.activeLine);
     return element;
+  }
+
+  /** Gives an element the look of its line. */
+  mark({ dataset }: HTMLElement, { kind, indent, ordinal = 1 }: Line): void {
+    dataset.kind = kind;
+    if (indent) dataset.indent = String(indent);
+    else delete dataset.indent;
+    if (kind === "ol") dataset.ordinal = String(ordinal);
+    else delete dataset.ordinal;
   }
 
   /** Gives a block other lines, while its element stays as it is. */
