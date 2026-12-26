@@ -583,7 +583,9 @@ fn kept_pages(tabs: &[shared_browser::Tab]) -> Option<Pages> {
         if tab.active {
             pages.front = pages.addresses.len();
         }
-        if tab.address.starts_with("http") && tab.address.len() <= MOST_KEPT_ADDRESS {
+        let mut kinds = ["http://", "https://", "file://"].iter();
+        let opens = kinds.any(|kind| tab.address.starts_with(kind));
+        if opens && tab.address.len() <= MOST_KEPT_ADDRESS {
             pages.addresses.push(tab.address.clone());
         }
     }
