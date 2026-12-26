@@ -403,15 +403,13 @@ impl Engine {
         Ok(turn)
     }
 
-    /// What Dosi answered in a turn that is over, or why it did not, and the keys of what it showed for that.
+    /// What Dosi answered in a turn from here that is over, or why it did not, and the keys of what it showed for
+    /// that.
     pub(crate) fn said_in(&self, turn: &str) -> Option<(crate::agents::Spoken, Vec<String>)> {
         let queued = self.queue.iter().any(|(message, _)| message.id == turn);
-        let runs = self
-            .unfinished()
-            .is_some_and(|(running, _)| running == turn);
-        (!queued && !runs)
-            .then(|| self.chat.said_in(turn))
-            .flatten()
+        // The book of the account opens with its sign-in.
+        let there = self.saved.mirrored_user == self.chat.book_user();
+        (there && !queued && self.turn() != Some(turn)).then(|| self.chat.said(turn))
     }
 
     pub(crate) fn input_folder(&self) -> PathBuf {

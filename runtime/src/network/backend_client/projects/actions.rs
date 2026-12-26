@@ -73,7 +73,20 @@ impl Act<'_> {
             agent,
             terminal_id,
         };
-        self.write(self.request, 0, message).await
+        let written = self.write(self.request, 0, message).await;
+        // An earlier try can have arrived, and only its answer got lost.
+        if matches!(written, Err(Error::Backend { status: 409, .. })) && self.is_posted().await? {
+            return Ok(Acted::nothing_new(self.request.to_owned()));
+        }
+        written
+    }
+
+    async fn is_posted(&self) -> Result<bool> {
+        self.backend
+            .sync_project(self.credentials, self.project, None)
+            .await?;
+        let cache = self.credentials.projects().await?;
+        Ok(cache.message(self.project, self.request).is_some())
     }
 
     async fn delete_message(&self, message_id: String) -> Result<Acted> {

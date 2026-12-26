@@ -73,6 +73,7 @@ export class Dock {
   private last: string | undefined;
   /** Whom the person sees on the bar. When that agent is gone, nobody else gets the question. */
   private chosen: Target | undefined;
+  private picked = false;
   /** Who could be asked before the person started a session from here. The next new one is theirs. */
   private before: ReadonlySet<string> | undefined;
   private asks: readonly Asked[] = [];
@@ -149,14 +150,18 @@ export class Dock {
     const started = before && targets.find(({ id }) => !before.has(id));
     if (started) this.before = undefined;
     [this.targets, this.last] = [targets, last];
-    this.chosen = started ?? this.find(chosen?.id) ?? chosen ?? this.usual;
+    // After a start the one asked last can come later than the others. Whom the person picked or writes to stays.
+    const late = this.picked || this.line.words.value ? undefined : this.find(last);
+    this.picked ||= !!started;
+    this.chosen = started ?? late ?? this.find(chosen?.id) ?? chosen ?? this.usual;
     if (isOpen(this.agents)) this.drawAgents();
     this.draw();
   }
 
   /** A person who comes back finds an agent that is there. */
   renew(): void {
-    this.choose(this.target ?? this.usual);
+    this.chosen = this.target ?? this.usual;
+    this.draw();
   }
 
   /** Another page is in front. */
@@ -186,8 +191,8 @@ export class Dock {
     return this.find(this.chosen?.id);
   }
 
-  private choose(target: Target | undefined): void {
-    this.chosen = target;
+  private pick(target: Target): void {
+    [this.chosen, this.picked] = [target, true];
     this.draw();
   }
 
@@ -244,7 +249,7 @@ export class Dock {
     const rows = this.targets.map((target) => {
       const { name, about, session, doing } = target;
       const sign = icon(session ? "terminal" : "dosi");
-      const row = pickRow(sign, name, about, () => this.choose(target));
+      const row = pickRow(sign, name, about, () => this.pick(target));
       if (doing !== "nothing") row.append(make("span", `pick-dot ${doing}`));
       if (target === this.target) row.append(icon("check"));
       row.setAttribute("aria-current", String(target === this.target));

@@ -200,7 +200,7 @@ impl Runtime {
     /// Whether no session is missing. Those of this computer are back after a start, and the server
     /// named the others on the connection that this computer has now, or nobody is signed in who
     /// could have others.
-    fn lists_all(&self) -> bool {
+    pub(in crate::runtime) fn lists_all(&self) -> bool {
         let others = if self.is_trusted() {
             self.remotes.is_listed_on(self.network.link().connection())
         } else {

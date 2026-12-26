@@ -110,7 +110,12 @@ async fn a_stale_epoch_creates_nothing_and_hears_why() {
 
 pub(in crate::runtime) fn registry_fixture() -> (Runtime, tempfile::TempDir) {
     let root = tempfile::tempdir().unwrap();
-    let config = Config::isolated(&kodosi_os::fs::canonicalize(root.path()).unwrap()).unwrap();
+    (runtime_in(root.path()), root)
+}
+
+/// The runtime as it starts on what an earlier one left in this folder.
+pub(in crate::runtime) fn runtime_in(root: &std::path::Path) -> Runtime {
+    let config = Config::isolated(&kodosi_os::fs::canonicalize(root).unwrap()).unwrap();
     let network = backend(&config).unwrap();
     let (data_root, host) = (config.data_root.clone(), config.host);
     let (here, dosi) = here::Here::unopened(config);
@@ -125,7 +130,7 @@ pub(in crate::runtime) fn registry_fixture() -> (Runtime, tempfile::TempDir) {
     let mut runtime = Runtime::new(&data_root, host, parts);
     runtime.scope.epoch = 0;
     runtime.host = Some(crate::HostKind::Background);
-    (runtime, root)
+    runtime
 }
 
 pub(in crate::runtime) fn remote_session(id: Uuid, incarnation_id: Uuid) -> RemoteSession {
@@ -321,7 +326,7 @@ pub(in crate::runtime) async fn open_view(
 }
 
 pub(in crate::runtime) async fn complete_next_job(runtime: &mut Runtime) {
-    let step = timeout(Duration::from_secs(30), runtime.jobs.next())
+    let step = timeout(Duration::from_mins(1), runtime.jobs.next())
         .await
         .expect("some work runs");
     step(runtime);

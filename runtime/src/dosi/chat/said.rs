@@ -1,6 +1,8 @@
 //! What Dosi said to one message.
 
 use super::Chat;
+#[cfg(any(test, feature = "phone"))]
+use crate::dosi::shared::Shared;
 use crate::{
     agents::{Said, Spoken, last_words, no_answer},
     dosi::{DosiBody, DosiTone},
@@ -8,21 +10,20 @@ use crate::{
 };
 
 impl Chat {
-    /// The answer of a turn that is over, or why there is none, and the keys of what Dosi showed on its
-    /// canvas for it. Nothing while it waits or runs.
+    /// What another computer answered in a turn, once the log says to its end that it does not wait or run.
+    #[cfg(any(test, feature = "phone"))]
     pub(crate) fn said_in(&self, turn: &str) -> Option<(Spoken, Vec<String>)> {
+        let read = self.shared.as_ref().is_some_and(Shared::is_read);
         let waits = self.waiting().any(|(item, _)| item.turn == turn);
-        let runs = self.remote().is_some_and(|remote| remote.turn == turn);
-        if waits || runs {
-            return None;
-        }
+        (read && !waits && !self.works_on(turn)).then(|| self.said(turn))
+    }
+
+    /// The answer of a turn that is over, or why there is none, and the keys of what Dosi showed on its
+    /// canvas for it.
+    pub(in crate::dosi) fn said(&self, turn: &str) -> (Spoken, Vec<String>) {
         let items = self.items();
         let said = items.iter().filter(|item| item.turn == turn);
         let said = said.map(|item| &item.body).collect::<Vec<_>>();
-        // Another computer took it, and its first words are still on the way.
-        if matches!(said[..], [DosiBody::Person { .. }]) {
-            return None;
-        }
         let text = last_words(said.iter().map(|body| match body {
             DosiBody::Text { text, .. } => Said::Words(text),
             // Dosi asks something back.
@@ -46,7 +47,7 @@ impl Chat {
             None if said.is_empty() => Err(no_answer()),
             _ => Ok(text),
         };
-        Some((answer, self.shown_in(turn)))
+        (answer, self.shown_in(turn))
     }
 
     fn shown_in(&self, turn: &str) -> Vec<String> {

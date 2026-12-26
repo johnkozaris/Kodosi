@@ -61,9 +61,7 @@ struct ChatRowView: View, Equatable {
         switch row.kind {
         case let .person(said, by):
             let targets = said.targets(in: peers)
-            let fromNote = said.fromNote.map {
-                FromNoteLine(note: $0, reveal: findTarget == FromNoteLine.target(in: row.id), hold: hold)
-            }
+            let fromNote = said.fromNote.map { FromNoteLine(note: $0, hold: hold) }
             if let relay = said.relay {
                 ChatRelayMessage(said: said, relay: relay, targets: targets, peers: peers, time: row.date)
                     .copiesMessage(said.text.isEmpty ? nil : said.text)

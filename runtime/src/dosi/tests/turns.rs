@@ -323,6 +323,69 @@ async fn a_phone_that_slept_reads_the_log_before_it_gives_a_turn_up() {
     }
 }
 
+/// A question from a note waits for its turn, and its device can start again meanwhile.
+#[tokio::test]
+async fn a_new_start_says_what_became_of_a_turn_once_it_has_the_log() {
+    let (net, mut studio, mut phone) = person();
+    phone.ask("What is this?", &studio);
+    let turn = phone.items()[0].turn.clone();
+    let conversation = phone.chat.conversation_id().unwrap().to_owned();
+    let computer = studio.shared.as_ref().unwrap().2;
+    let long_ago = crate::clock::now_signed_ms() - 60 * 60 * 1000;
+    let begins = |open: bool| DosiRecord::Turn {
+        conversation: conversation.clone(),
+        turn: turn.clone(),
+        open,
+        computer: "Studio".into(),
+        at: long_ago,
+    };
+    let says = |text: &str| DosiRecord::Item {
+        conversation: conversation.clone(),
+        item: DosiItem {
+            id: Uuid::now_v7().to_string(),
+            turn: turn.clone(),
+            at: long_ago,
+            body: DosiBody::Text {
+                text: text.into(),
+                live: false,
+                emotion: None,
+            },
+            computer: None,
+        },
+    };
+    for record in [begins(true), says("I look at it.")] {
+        net.lock().write(computer, record);
+    }
+    phone.nudge();
+    for record in [says("A whale."), begins(false)] {
+        net.lock().write(computer, record);
+    }
+    phone.reopen();
+    assert_eq!(phone.chat.said_in(&turn), None, "the log can know more");
+    phone.tend();
+    let (said, _) = phone.chat.said_in(&turn).unwrap();
+    assert_eq!(said.unwrap(), "I look at it.\n\nA whale.");
+
+    studio.send("What needs me?");
+    let turn = studio.engine.turn().unwrap().to_owned();
+    studio.idle().await;
+    studio.reopen();
+    assert_eq!(studio.engine.said_in(&turn), None, "nobody signed in yet");
+    studio.join();
+    let (said, _) = studio.engine.said_in(&turn).unwrap();
+    assert_eq!(said.unwrap(), "Two need you.");
+
+    studio.send("slow please");
+    let turn = studio.engine.turn().unwrap().to_owned();
+    studio.restart();
+    let nothing = Some((Ok(String::new()), Vec::new()));
+    assert_eq!(
+        studio.engine.said_in(&turn),
+        nothing,
+        "it ended with the app"
+    );
+}
+
 #[tokio::test]
 async fn a_request_runs_once_on_the_computer_that_it_was_for() {
     let (net, mut studio, mut phone) = person();

@@ -1,6 +1,7 @@
 import type { LeafSummary, PageEntry } from "@notes/contract";
 import { say } from "@notes/words";
 import type { Book } from "../book/book";
+import { changedAt } from "../book/list";
 import {
   bucketLabel,
   type DateRange,
@@ -162,8 +163,7 @@ export class NoteList {
       const [title = "", preview = ""] = [page.name.trim(), said?.title, said?.preview].filter(
         (words, at, all) => words && all.indexOf(words) === at,
       );
-      const { createdAt, updatedAt } = page;
-      const at = choices.sort === "created" ? createdAt || updatedAt : updatedAt || createdAt;
+      const at = (choices.sort === "created" && page.createdAt) || changedAt(page);
       return { leaf, page, said, title: title || say("New note"), preview, at };
     });
     for (const leaf of this.rows.keys()) if (!leaves.has(leaf)) this.rows.delete(leaf);
@@ -176,7 +176,7 @@ export class NoteList {
       .filter(
         (note) =>
           (category === undefined || note.page.category === category) &&
-          matchesDateRange(note.page.updatedAt || note.page.createdAt, choices.date, today) &&
+          matchesDateRange(changedAt(note.page), choices.date, today) &&
           SHOWS[choices.content](note) &&
           (!needle || found.has(note.leaf) || says(note)),
       )
