@@ -65,7 +65,9 @@ impl Adapter for Copilot {
         ]);
         params.extend(given("sessionId", choice.conversation.map(Value::from)));
         params.extend(given("model", choice.model.map(Value::from)));
-        let effort = choice.effort.map(|effort| json!({"reasoningEffort": effort}));
+        let effort = choice
+            .effort
+            .map(|effort| json!({"reasoningEffort": effort}));
         params.extend(given(EFFORT, effort));
         if !choice.system_prompt.is_empty() {
             let prompt = json!({"mode": "append", "content": choice.system_prompt});
