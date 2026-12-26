@@ -307,22 +307,21 @@ mod tests {
     use tokio::sync::mpsc;
 
     use super::*;
-    use crate::{
-        canvas::{CanvasAnswer, CanvasRequest},
-        runtime::{
-            person::notes::asks::{Ask, Going},
-            pipes::WAY,
-            tests::{complete_next_job, registry_fixture},
-        },
-    };
+    use crate::runtime::{person::notes::asks::Ask, pipes::WAY, tests::registry_fixture};
 
-    const SKETCH: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="260" viewBox="0 0 1000 260" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    /// The page that asked is closed, and Dosi drew something for the answer on the canvas of this computer.
+    #[cfg(feature = "host")]
+    #[tokio::test]
+    async fn an_answer_lands_on_its_note_with_the_drawing_that_came_with_it() {
+        use crate::{
+            canvas::{CanvasAnswer, CanvasRequest},
+            runtime::{person::notes::asks::Going, tests::complete_next_job},
+        };
+
+        const SKETCH: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="260" viewBox="0 0 1000 260" fill="none" stroke-linecap="round" stroke-linejoin="round">
 <path d="M10 10L20 20" stroke="#282523" stroke-width="1.5"/>
 </svg>"##;
 
-    /// The page that asked is closed, and Dosi drew something for the answer.
-    #[tokio::test]
-    async fn an_answer_lands_on_its_note_with_the_drawing_that_came_with_it() {
         let (mut runtime, root) = registry_fixture();
         runtime.notes_account();
         runtime.keep_dosi_canvas();
