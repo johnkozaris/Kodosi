@@ -1,7 +1,7 @@
-use std::time::Duration;
+use std::{collections::HashMap, time::Duration};
 
 use notes::{FromSheet, Mark, Place, Sheet, Shows, Still, Stroke, StrokeId, ToSheet};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use super::super::tests::canvas;
 use crate::{
@@ -122,6 +122,38 @@ fn changed(sheet: &str, add: &[(u64, Option<&str>)], drop: &[u64]) -> FromSheet 
 }
 
 const NOTHING: FromSheet = FromSheet::Sheet { sheet: None };
+
+/// The page of the marks plays the same conversation in its own test, so both sides keep the same rules.
+const TWO_DEVICES: &str =
+    include_str!("../../../../../libs/notes/views/kit/src/markup/two-devices.jsonl");
+
+#[tokio::test]
+async fn the_sheet_says_to_two_devices_what_their_page_expects() {
+    let folder = tempfile::tempdir().unwrap();
+    let (canvas, keys) = shows(folder.path(), &["plan.png"]).await;
+    let mut devices = HashMap::new();
+    for line in TWO_DEVICES.lines().filter(|line| line.starts_with('[')) {
+        let step: Vec<Value> = serde_json::from_str(line).unwrap();
+        let [who, how] = [&step[0], &step[1]].map(|word| word.as_str().unwrap());
+        match how {
+            "opens" => {
+                let device = Device::of(who, &canvas, &keys[0]).await;
+                devices.insert(who.to_owned(), device);
+            }
+            "leaves" => drop(devices.remove(who)),
+            "says" => {
+                let said = serde_json::from_value(step[2].clone()).unwrap();
+                devices[who].says(said).await;
+            }
+            "hears" => {
+                let expected: FromSheet = serde_json::from_value(step[2].clone()).unwrap();
+                let heard = devices.get_mut(who).unwrap().hears().await;
+                assert_eq!(heard, expected, "{line}");
+            }
+            _ => {}
+        }
+    }
+}
 
 #[tokio::test]
 async fn people_draw_on_the_sheet_of_whoever_was_first_and_it_ends_with_its_last_stroke() {

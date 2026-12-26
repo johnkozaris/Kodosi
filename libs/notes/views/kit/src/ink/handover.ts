@@ -17,7 +17,7 @@ interface Parts {
   readonly scroll: HTMLElement;
   /** Where the pen does not draw: what floats over the paper, and what on it is for the keyboard. */
   apart(): Iterable<Element>;
-  covered(): boolean;
+  covered?(): boolean;
 }
 
 type Rect = readonly [number, number, number, number];
@@ -103,7 +103,7 @@ export class Handover {
     if (
       document.documentElement.dataset.shown === undefined ||
       !pad.takesInk ||
-      this.parts.covered() ||
+      this.parts.covered?.() ||
       scroll.closest("[inert]")
     ) {
       return { areas: [] };

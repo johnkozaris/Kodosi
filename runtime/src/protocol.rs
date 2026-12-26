@@ -35,7 +35,7 @@ pub const VERSION: u32 = 175;
 pub const APPROVAL_WAIT: std::time::Duration = std::time::Duration::from_mins(5);
 pub const APPROVAL_READ: std::time::Duration = std::time::Duration::from_secs(5);
 pub(crate) const REPORT_NOTE_BYTES: usize = 1000;
-pub(crate) const MARK_NOTE_BYTES: usize = 4096;
+pub(crate) const MARK_NOTE_BYTES: usize = 16 * 1024;
 
 /// Where a person writes words that are not sent yet.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type, Checked)]

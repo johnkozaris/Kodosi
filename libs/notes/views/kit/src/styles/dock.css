@@ -43,11 +43,9 @@
 }
 
 .dock[data-wide] .dock-bar .sep {
-  display: none;
-}
-
-.dock[data-wide] .dock-sketch {
-  margin-inline-start: auto;
+  display: block;
+  flex: 1;
+  background: none;
 }
 
 .dock button:active:not(:disabled) {
