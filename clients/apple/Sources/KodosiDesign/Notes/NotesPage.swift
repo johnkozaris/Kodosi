@@ -1,6 +1,7 @@
 #if os(macOS)
     import AppKit
 #endif
+import KodosiBridge
 import SwiftUI
 import WebKit
 
