@@ -85,7 +85,6 @@
   "Inline code": "Inline-Code",
   "Insert": "Einfügen",
   "Italic": "Kursiv",
-  "Just now": "Gerade eben",
   "Keyboard": "Tastatur",
   "Lasso": "Lasso",
   "Last 30 days": "Letzte 30 Tage",
@@ -105,7 +104,6 @@
   "No matching notes": "Keine passenden Notizen",
   "No notes yet": "Noch keine Notizen",
   "Note": "Notiz",
-  "Note info": "Notizinfo",
   "Note removed": "Notiz entfernt",
   "Discard edits": "Änderungen verwerfen",
   "Still saving {name}…": "„{name}“ wird noch gespeichert…",
@@ -231,5 +229,9 @@
   "Return to the pen after erasing": "Nach dem Radieren zurück zum Stift",
   "Shapes": "Formen",
   "Wide": "Weit",
-  "Ask {name}": "{name} fragen"
+  "Ask {name}": "{name} fragen",
+  "Only the page": "Nur die Seite",
+  "Show the tools": "Werkzeuge anzeigen",
+  "The day after": "Der Tag danach",
+  "The day before": "Der Tag davor"
 }

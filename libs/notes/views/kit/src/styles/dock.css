@@ -21,17 +21,10 @@
 }
 
 .dock-bar {
-  --key: 2.125rem;
   display: flex;
   align-items: flex-end;
   gap: 0.4375rem;
   padding: 0.4375rem 0.5rem 0.4375rem 0.75rem;
-}
-
-@media (pointer: coarse) {
-  .dock-bar {
-    --key: 2.75rem;
-  }
 }
 
 .dock-bar .sep {

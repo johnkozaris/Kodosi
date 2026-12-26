@@ -1,20 +1,13 @@
 /* What a mouse finds: keys light up under it, and some keys show only then. */
 @media (hover: hover) and (pointer: fine) {
-  :is(.stamp-btn, .list-btn, .list-import-btn, .row-act, .head-cat, .code-btn):hover,
-  .bar-btn:not([aria-pressed="true"]):hover {
+  :is(.list-btn, .list-import-btn, .row-act, .head-cat, .code-btn):hover {
     background: var(--raised);
     color: var(--ink);
   }
 
-  :is(.cal-nav-btn, .table-btn, .file-btn, .bubble-btn):hover,
-  .fmt-btn:not([aria-pressed="true"]):hover {
+  :is(.cal-nav-btn, .table-btn, .file-btn, .bubble-btn):hover {
     background: var(--lifted);
     color: var(--ink);
-  }
-
-  .bar-btn.share-btn:hover {
-    background: var(--lifted);
-    color: var(--accent);
   }
 
   .day:hover,
@@ -41,7 +34,7 @@
   }
 
   :is(.cat-menu-main, .share-action):not(.is-chosen):hover,
-  :is(.tool, .choice, .switch, .pick-row, .pick-other, .dock-agent, .dock-sketch):not(
+  :is(.tool, .fmt-btn, .choice, .switch, .pick-row, .pick-other, .dock-agent, .dock-sketch):not(
     :disabled,
     [aria-pressed="true"],
     [aria-checked="true"]:not(.switch)

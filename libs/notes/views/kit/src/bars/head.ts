@@ -29,7 +29,7 @@ export class Head {
 
   constructor(hooks: Hooks) {
     this.hooks = hooks;
-    this.editable = true;
+    this.name.contentEditable = "plaintext-only";
     this.name.setAttribute("role", "textbox");
     this.name.setAttribute("aria-label", say("Title"));
     this.name.dataset.hint = say("Title");
@@ -52,11 +52,6 @@ export class Head {
     this.name.addEventListener("compositionend", () => this.rename());
 
     this.catBtn.setAttribute("popovertarget", this.categoryPopover.id);
-  }
-
-  set editable(enabled: boolean) {
-    if (!enabled) this.name.blur();
-    this.name.contentEditable = enabled ? "plaintext-only" : "false";
   }
 
   private rename(): void {
@@ -122,7 +117,7 @@ export class Head {
     const name = this.currentCategory || say("Add category");
     label(this.catBtn, name);
     this.catBtn.replaceChildren(
-      icon(this.currentCategory || this.root.closest(".topbar") ? "tag" : "plus"),
+      icon(this.currentCategory ? "tag" : "plus"),
       make("span", "", name),
     );
   }

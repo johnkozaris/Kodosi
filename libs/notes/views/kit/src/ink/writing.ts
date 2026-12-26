@@ -8,6 +8,8 @@ import { boundsOf, lowest, shifted, strokeBox } from "./shapes";
 
 const EMPTY: Ink = { height: WIDE, strokes: [] };
 const MOST_RUNWAY = 24_000;
+/** The papers whose lines are for words. */
+const RULED: ReadonlySet<Paper> = new Set(["ruled", "thin", "narrow", "wide", "dotted"]);
 
 function crosses(stroke: Stroke, top: number, bottom: number): boolean {
   const box = strokeBox(stroke);
@@ -111,6 +113,7 @@ export class Writing {
     this.text = text;
     this.rest = rest;
     this.background.setAttribute("aria-hidden", "true");
+    this.background.style.setProperty("--reach", String(BLEED / WIDE));
     this.layer.dataset.ink = PAGE;
     this.layer.setAttribute("role", "group");
     this.layer.setAttribute("aria-label", say("Ink"));
@@ -172,6 +175,7 @@ export class Writing {
     if (!column || (paper === column.dataset.template && this.day === day)) return;
     this.day = day;
     column.dataset.template = paper;
+    column.toggleAttribute("data-ruled", RULED.has(paper));
     this.background.dataset.template = paper;
     this.background.replaceChildren();
     if (paper === "calendar") this.background.append(calendar(day));

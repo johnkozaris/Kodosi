@@ -13,9 +13,8 @@ interface Parts {
   /** What the person took. */
   inHand(): InHand;
   readonly scroll: HTMLElement;
-  readonly said: HTMLElement;
   /** What floats over the paper, where the pen does not draw. */
-  readonly floating: readonly HTMLElement[];
+  readonly floating: readonly Element[];
   covered(): boolean;
 }
 
@@ -99,7 +98,7 @@ export class Handover {
   }
 
   private state(): object {
-    const { editor, scroll, said, floating } = this.parts;
+    const { editor, scroll, floating } = this.parts;
     if (
       document.documentElement.dataset.shown === undefined ||
       !editor.writable ||
@@ -118,7 +117,6 @@ export class Handover {
     if (!area) return { areas: [] };
     const holes: Rect[] = [];
     for (const control of [
-      ...(said.querySelector(".act") ? [said] : []),
       ...floating,
       ...editor.root.querySelectorAll(
         ".file-card, .file-img-bar, .code-block, .table-wrap, .hr-block",

@@ -17,12 +17,12 @@
   pointer-events: none;
 }
 
-/* The paper goes on to the edges. Its pattern begins where the words do. */
+/* The paper goes as far as the pen does, and up behind the head of the page. Its pattern begins with the words. */
 .stationery {
-  inset: 0;
-  padding-inline: var(--inset) var(--inset-end);
+  --beside: calc(var(--reach) * var(--wide));
+  inset: -20rem max(0px, var(--inset-end) - var(--beside)) 0 max(0px, var(--inset) - var(--beside));
+  padding: 20rem min(var(--inset-end), var(--beside)) 0 min(var(--inset), var(--beside));
   background-origin: content-box;
-  overflow: clip;
 }
 
 .page-ink {
@@ -38,7 +38,8 @@
 }
 
 :is(.column, .paper-sample) {
-  --guide: color-mix(in srgb, var(--ink-soft) 23%, transparent);
+  --guide: color-mix(in srgb, var(--ink-soft) 20%, transparent);
+  --dots: color-mix(in srgb, var(--ink-soft) 28%, transparent);
   --step: var(--leading);
   --weight: 1px;
   --rule: linear-gradient(to top, var(--guide) var(--weight), transparent var(--weight));
@@ -74,15 +75,23 @@
   background-size: var(--repeat-width, 100%) var(--step);
 }
 
-.column:is(
-    [data-template="ruled"],
-    [data-template="narrow"],
-    [data-template="wide"],
-    [data-template="thin"],
-    [data-template="dotted"]
-  )
-  .text
-  > .ln {
+/* On ruled paper each line of words stands on a rule, so the rules go on beside them. */
+.column[data-ruled] .ln {
+  margin-block: 0;
+  padding-block: 0;
+  line-height: var(--leading);
+}
+
+.column[data-ruled] .ln[data-kind="h1"] {
+  line-height: calc(2 * var(--leading));
+}
+
+/* A block between them has a height of its own, and the rules beside it would not meet those below it. */
+.column[data-ruled]:has(.lines > :not(.text)) .stationery {
+  background-clip: content-box;
+}
+
+.column[data-ruled] .text > .ln {
   background-color: var(--canvas);
   background-image: var(--ruling);
   background-position: left bottom;
@@ -90,13 +99,9 @@
 }
 
 :is(.stationery, .paper-sample)[data-template="dots"] {
-  background-image: radial-gradient(
-    circle,
-    color-mix(in srgb, var(--ink-soft) 50%, transparent) 1px,
-    transparent 1.2px
-  );
+  --step: calc(var(--leading) * 0.8);
+  background-image: radial-gradient(circle, var(--dots) 0.85px, transparent 1.1px);
   background-size: var(--step) var(--step);
-  background-position: calc(var(--step) / 2) calc(var(--step) / 2);
 }
 
 :is(.stationery, .paper-sample):is([data-template="grid"], [data-template="graph"]) {
