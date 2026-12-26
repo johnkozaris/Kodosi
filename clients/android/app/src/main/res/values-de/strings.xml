@@ -755,6 +755,6 @@
     <string name="markup">Markieren</string>
     <string name="marks_wait">Hier ist etwas markiert</string>
     <string name="use_dosi">Dosi verwenden</string>
-    <string name="dosi_about">Dosi ist dein persönlicher Assistent mit vollem Zugriff auf einen deiner Computer. Dort nutzt Dosi den Agenten deiner Wahl und dessen Kontingent.</string>
+    <string name="dosi_about">Dein persönlicher Assistent. Frag ihn von jedem deiner Geräte aus, was du willst: Er schaut in deine Sessions und Projekte und erledigt Arbeit für dich. Er läuft mit vollem Zugriff auf einem deiner Computer und nutzt den Tarif des Agents, den du wählst.</string>
     <string name="dosi_enable_computer">Aktiviere Dosi in den Kodosi-Einstellungen auf einem deiner Computer.</string>
 </resources>

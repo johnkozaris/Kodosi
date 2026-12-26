@@ -735,6 +735,6 @@
     <string name="markup">マークアップ</string>
     <string name="marks_wait">マークアップがあります</string>
     <string name="use_dosi">Dosi を使う</string>
-    <string name="dosi_about">Dosi は、お使いのコンピュータの 1 台にフルアクセスできるパーソナルアシスタントです。そのコンピュータで、選んだエージェントとそのプランを使って動作します。</string>
+    <string name="dosi_about">あなたのパーソナルアシスタントです。どのデバイスからでも何でも頼めます。セッションやプロジェクトを確認し、代わりに作業します。お使いのコンピュータの 1 台でフルアクセスで動き、選んだエージェントのプランを使います。</string>
     <string name="dosi_enable_computer">コンピュータのいずれかで Kodosi の設定から Dosi をオンにしてください。</string>
 </resources>

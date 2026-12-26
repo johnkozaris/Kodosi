@@ -2228,8 +2228,8 @@
         <translation>Dosi は確認なしでエージェントのすべてのツールを使います。</translation>
     </message>
     <message>
-        <source>Dosi is your personal assistant with full access to one of your computers. It runs there with the agent you choose and uses that agent’s plan.</source>
-        <translation>Dosi は、お使いのコンピュータの 1 台にフルアクセスできるパーソナルアシスタントです。そのコンピュータで、選んだエージェントとそのプランを使って動作します。</translation>
+        <source>Your personal assistant. Ask it anything from any of your devices: it looks into your sessions and projects and does work for you. It runs on one of your computers with full access and uses the plan of the agent you choose.</source>
+        <translation>あなたのパーソナルアシスタントです。どのデバイスからでも何でも頼めます。セッションやプロジェクトを確認し、代わりに作業します。お使いのコンピュータの 1 台でフルアクセスで動き、選んだエージェントのプランを使います。</translation>
     </message>
 </context>
 <context>

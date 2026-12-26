@@ -775,6 +775,6 @@
     <string name="markup">Annota</string>
     <string name="marks_wait">Ci sono annotazioni qui</string>
     <string name="use_dosi">Usa Dosi</string>
-    <string name="dosi_about">Dosi è il tuo assistente personale con accesso completo a uno dei tuoi computer. Usa l’agente che scegli e il relativo piano su quel computer.</string>
+    <string name="dosi_about">Il tuo assistente personale. Chiedigli quello che vuoi da qualsiasi tuo dispositivo: consulta le tue sessioni e i tuoi progetti e lavora per te. Funziona su uno dei tuoi computer con accesso completo e usa il piano dell’agente che scegli.</string>
     <string name="dosi_enable_computer">Attiva Dosi nelle impostazioni di Kodosi su uno dei tuoi computer.</string>
 </resources>

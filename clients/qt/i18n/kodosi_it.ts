@@ -2243,8 +2243,8 @@
         <translation>Dosi usa tutti gli strumenti del suo agente senza chiedere.</translation>
     </message>
     <message>
-        <source>Dosi is your personal assistant with full access to one of your computers. It runs there with the agent you choose and uses that agent’s plan.</source>
-        <translation>Dosi è il tuo assistente personale con accesso completo a uno dei tuoi computer. Usa l’agente che scegli e il relativo piano su quel computer.</translation>
+        <source>Your personal assistant. Ask it anything from any of your devices: it looks into your sessions and projects and does work for you. It runs on one of your computers with full access and uses the plan of the agent you choose.</source>
+        <translation>Il tuo assistente personale. Chiedigli quello che vuoi da qualsiasi tuo dispositivo: consulta le tue sessioni e i tuoi progetti e lavora per te. Funziona su uno dei tuoi computer con accesso completo e usa il piano dell’agente che scegli.</translation>
     </message>
 </context>
 <context>

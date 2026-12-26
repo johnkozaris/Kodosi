@@ -393,7 +393,7 @@
     <string name="screen_display">Οθόνη %1$d</string>
     <string name="screen_window">Παράθυρο</string>
     <string name="takeover_opt_in">Copilot</string>
-    <string name="takeover_disclosure">Το Copilot λαμβάνει φράσεις που δεν αναγνωρίστηκαν και ονόματα στοιχείων ελέγχου. Χρησιμοποιεί το πρόγραμμά σου.</string>
+    <string name="takeover_disclosure">Το Copilot λαμβάνει φράσεις που δεν αναγνωρίστηκαν και ονόματα στοιχείων ελέγχου. Χρησιμοποιεί το πρόγραμμά σας.</string>
     <string name="takeover_no_match">Δεν βρέθηκε αντίστοιχο στοιχείο</string>
     <string name="control_stop">Διακοπή ελέγχου</string>
     <string name="control_sent">Η εντολή στάλθηκε</string>
@@ -755,6 +755,6 @@
     <string name="markup">Σήμανση</string>
     <string name="marks_wait">Υπάρχουν σημάνσεις εδώ</string>
     <string name="use_dosi">Χρήση του Dosi</string>
-    <string name="dosi_about">Το Dosi είναι ο προσωπικός σου βοηθός με πλήρη πρόσβαση σε έναν από τους υπολογιστές σου. Εκεί χρησιμοποιεί τον πράκτορα που επιλέγεις και το πρόγραμμά του.</string>
-    <string name="dosi_enable_computer">Ενεργοποίησε το Dosi στις ρυθμίσεις του Kodosi σε έναν από τους υπολογιστές σου.</string>
+    <string name="dosi_about">Ο προσωπικός σας βοηθός. Ρωτήστε ό,τι θέλετε από οποιαδήποτε συσκευή σας: κοιτάζει τις συνεδρίες και τα έργα σας και δουλεύει για εσάς. Τρέχει σε έναν από τους υπολογιστές σας με πλήρη πρόσβαση και χρησιμοποιεί το πρόγραμμα του agent που επιλέγετε.</string>
+    <string name="dosi_enable_computer">Ενεργοποιήστε το Dosi στις Ρυθμίσεις του Kodosi σε έναν από τους υπολογιστές σας.</string>
 </resources>

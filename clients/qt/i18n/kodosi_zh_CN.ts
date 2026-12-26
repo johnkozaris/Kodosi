@@ -2228,8 +2228,8 @@
         <translation>Dosi 会直接使用其 Agent 的所有工具，无需询问。</translation>
     </message>
     <message>
-        <source>Dosi is your personal assistant with full access to one of your computers. It runs there with the agent you choose and uses that agent’s plan.</source>
-        <translation>Dosi 是你的个人助手，拥有对你的一台电脑的完全访问权限。它在该电脑上运行，使用你选择的智能体及其套餐。</translation>
+        <source>Your personal assistant. Ask it anything from any of your devices: it looks into your sessions and projects and does work for you. It runs on one of your computers with full access and uses the plan of the agent you choose.</source>
+        <translation>你的个人助手。可以从你的任何设备向它提问：它会查看你的会话和项目，并替你完成工作。它在你的一台电脑上运行，拥有完全访问权限，并使用你所选 Agent 的套餐。</translation>
     </message>
 </context>
 <context>

@@ -2243,8 +2243,8 @@
         <translation>Το Dosi χρησιμοποιεί όλα τα εργαλεία του agent του χωρίς να ρωτά.</translation>
     </message>
     <message>
-        <source>Dosi is your personal assistant with full access to one of your computers. It runs there with the agent you choose and uses that agent’s plan.</source>
-        <translation>Το Dosi είναι ο προσωπικός σου βοηθός με πλήρη πρόσβαση σε έναν από τους υπολογιστές σου. Εκεί χρησιμοποιεί τον πράκτορα που επιλέγεις και το πρόγραμμά του.</translation>
+        <source>Your personal assistant. Ask it anything from any of your devices: it looks into your sessions and projects and does work for you. It runs on one of your computers with full access and uses the plan of the agent you choose.</source>
+        <translation>Ο προσωπικός σας βοηθός. Ρωτήστε ό,τι θέλετε από οποιαδήποτε συσκευή σας: κοιτάζει τις συνεδρίες και τα έργα σας και δουλεύει για εσάς. Τρέχει σε έναν από τους υπολογιστές σας με πλήρη πρόσβαση και χρησιμοποιεί το πρόγραμμα του agent που επιλέγετε.</translation>
     </message>
 </context>
 <context>

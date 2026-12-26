@@ -45,12 +45,13 @@ ColumnLayout {
 
     ListGroup {
         Layout.fillWidth: true
-        footer: qsTr("Dosi is your personal assistant with full access to one of your computers. It runs there with the agent you choose and uses that agent’s plan.")
 
         SwitchRow {
             iconName: "dosi"
             tint: KodosiTheme.tileOrange
             title: qsTr("Use Dosi")
+            subtitle: qsTr("Your personal assistant. Ask it anything from any of your devices: it looks into your sessions and projects and does work for you. It runs on one of your computers with full access and uses the plan of the agent you choose.")
+            wholeSubtitle: true
             on: Models.Dosi.on
             onSwitched: wanted => Models.Dosi.use(wanted)
         }

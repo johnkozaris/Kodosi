@@ -2228,8 +2228,8 @@
         <translation>Dosi는 묻지 않고 에이전트의 모든 도구를 써요.</translation>
     </message>
     <message>
-        <source>Dosi is your personal assistant with full access to one of your computers. It runs there with the agent you choose and uses that agent’s plan.</source>
-        <translation>Dosi는 컴퓨터 한 대에 전체 접근 권한을 가진 개인 비서입니다. 그 컴퓨터에서 선택한 에이전트와 해당 요금제를 사용합니다.</translation>
+        <source>Your personal assistant. Ask it anything from any of your devices: it looks into your sessions and projects and does work for you. It runs on one of your computers with full access and uses the plan of the agent you choose.</source>
+        <translation>나의 개인 어시스턴트예요. 내 기기 어디서든 무엇이든 물어보세요. 세션과 프로젝트를 살펴보고 대신 작업해요. 내 컴퓨터 한 대에서 전체 접근 권한으로 실행되고, 선택한 에이전트의 요금제를 사용해요.</translation>
     </message>
 </context>
 <context>

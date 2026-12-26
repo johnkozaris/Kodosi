@@ -735,6 +735,6 @@
     <string name="markup">标注</string>
     <string name="marks_wait">这里有标注</string>
     <string name="use_dosi">使用 Dosi</string>
-    <string name="dosi_about">Dosi 是你的个人助手，拥有对你的一台电脑的完全访问权限。它在该电脑上运行，使用你选择的智能体及其套餐。</string>
+    <string name="dosi_about">你的个人助手。可以从你的任何设备向它提问：它会查看你的会话和项目，并替你完成工作。它在你的一台电脑上运行，拥有完全访问权限，并使用你所选 Agent 的套餐。</string>
     <string name="dosi_enable_computer">请在你的一台电脑上打开 Kodosi 设置并启用 Dosi。</string>
 </resources>

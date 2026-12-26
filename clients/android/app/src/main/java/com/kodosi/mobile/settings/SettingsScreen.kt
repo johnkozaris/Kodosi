@@ -135,12 +135,13 @@ internal fun SettingsScreen(
                     item { key(account.userId) { SpeechSettings(model.speech) } }
                 }
                 item {
-                    ListGroup(footer = stringResource(R.string.dosi_about)) {
+                    ListGroup {
                         SwitchRow(
                             stringResource(R.string.use_dosi),
                             dosiOn,
                             model.dosi::use,
-                            leading = { IconTile(AppSymbol.DOSI, TileTint.orange) }
+                            leading = { IconTile(AppSymbol.DOSI, TileTint.orange) },
+                            subtitle = stringResource(R.string.dosi_about)
                         )
                     }
                 }
