@@ -72,6 +72,8 @@ pub(in crate::runtime) struct Watch {
 /// What the apps last heard of Dosi.
 #[derive(Default)]
 pub(in crate::runtime) struct Told {
+    /// Whose chat it is, and with it whether Dosi is on when the person did not choose.
+    known: bool,
     status: Option<DosiStatus>,
     canvases: Option<Vec<SessionEntry>>,
     rows: Vec<DosiRow>,
@@ -357,18 +359,16 @@ impl Runtime {
     }
 
     pub(in crate::runtime) fn dosi_account(&mut self, new_scope: bool) {
-        if new_scope || self.knows_dosi_account() {
-            let account = self.approved_account();
+        let account = self.approved_account();
+        // A saved sign-in can still bring its account back.
+        let known = account.is_some() || self.network.saved_sign_in() == SavedSignIn::Settled;
+        if new_scope || known {
             self.share_dosi(account);
         }
         if new_scope {
             self.dosi_chat_mut().show_again();
         }
-    }
-
-    /// Whose chat it is shows once the saved sign-in is back, or when there is none.
-    fn knows_dosi_account(&self) -> bool {
-        self.approved_account().is_some() || self.network.saved_sign_in() == SavedSignIn::Settled
+        self.dosi_told.known |= known;
     }
 
     pub(in crate::runtime) fn dosi_computer(&self, device: &str) -> DosiComputer {
@@ -392,8 +392,7 @@ impl Runtime {
     pub(in crate::runtime) fn tell_dosi_status(&mut self, changed: bool) {
         let due = match &self.dosi_told.status {
             Some(told) => changed || (told.news && self.looks_at_dosi()),
-            // Without a choice of the person, the chat says whether Dosi is on.
-            None => self.dosi_chat().is_chosen() || self.knows_dosi_account(),
+            None => self.dosi_told.known || self.dosi_chat().is_chosen(),
         };
         if !due {
             return;
