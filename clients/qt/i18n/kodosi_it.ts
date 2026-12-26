@@ -1217,29 +1217,6 @@
     </message>
 </context>
 <context>
-    <name>ChatPeerMessage</name>
-    <message>
-        <source>%1: %2</source>
-        <translation>%1: %2</translation>
-    </message>
-    <message>
-        <source>Sent by</source>
-        <translation>Inviato da</translation>
-    </message>
-    <message>
-        <source>Sent by %1’s</source>
-        <translation>Inviato da quello di %1</translation>
-    </message>
-    <message>
-        <source>Sent by your</source>
-        <translation>Inviato dal tuo</translation>
-    </message>
-    <message>
-        <source>%1 messages in %2</source>
-        <translation>%1 messaggi in %2</translation>
-    </message>
-</context>
-<context>
     <name>ChatPictureViewer</name>
     <message>
         <source>Copied</source>
@@ -3498,6 +3475,29 @@
     <message>
         <source>Remove</source>
         <translation>Rimuovi</translation>
+    </message>
+</context>
+<context>
+    <name>PersonBubble</name>
+    <message>
+        <source>%1: %2</source>
+        <translation>%1: %2</translation>
+    </message>
+    <message>
+        <source>Sent by</source>
+        <translation>Inviato da</translation>
+    </message>
+    <message>
+        <source>Sent by %1’s</source>
+        <translation>Inviato da quello di %1</translation>
+    </message>
+    <message>
+        <source>Sent by your</source>
+        <translation>Inviato dal tuo</translation>
+    </message>
+    <message>
+        <source>%1 messages in %2</source>
+        <translation>%1 messaggi in %2</translation>
     </message>
 </context>
 <context>

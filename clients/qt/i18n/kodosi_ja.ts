@@ -1210,29 +1210,6 @@
     </message>
 </context>
 <context>
-    <name>ChatPeerMessage</name>
-    <message>
-        <source>%1: %2</source>
-        <translation>%1: %2</translation>
-    </message>
-    <message>
-        <source>Sent by</source>
-        <translation>送信者:</translation>
-    </message>
-    <message>
-        <source>Sent by %1’s</source>
-        <translation>%1の</translation>
-    </message>
-    <message>
-        <source>Sent by your</source>
-        <translation>あなたの</translation>
-    </message>
-    <message>
-        <source>%1 messages in %2</source>
-        <translation>%2に%1件のメッセージ</translation>
-    </message>
-</context>
-<context>
     <name>ChatPictureViewer</name>
     <message>
         <source>Copied</source>
@@ -3481,6 +3458,29 @@
     <message>
         <source>Remove</source>
         <translation>削除</translation>
+    </message>
+</context>
+<context>
+    <name>PersonBubble</name>
+    <message>
+        <source>%1: %2</source>
+        <translation>%1: %2</translation>
+    </message>
+    <message>
+        <source>Sent by</source>
+        <translation>送信者:</translation>
+    </message>
+    <message>
+        <source>Sent by %1’s</source>
+        <translation>%1の</translation>
+    </message>
+    <message>
+        <source>Sent by your</source>
+        <translation>あなたの</translation>
+    </message>
+    <message>
+        <source>%1 messages in %2</source>
+        <translation>%2に%1件のメッセージ</translation>
     </message>
 </context>
 <context>

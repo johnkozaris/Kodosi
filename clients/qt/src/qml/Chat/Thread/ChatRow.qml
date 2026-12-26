@@ -30,16 +30,11 @@ ChatEntry {
     signal fileRequested(string key)
     signal pictureOpened(string name)
 
-    function toggleNote(): void {
-        root.held()
-        root.chat.thread.toggle(root.noteKey)
-    }
-
     z: pointed ? 2 : 1
     words: (kind === "answer" || kind === "plan" || kind === "person") && !line.live ? line.text || "" : ""
     gap: kind === "day" ? 14 : kind === "person" ? (mine ? 18 : 16) : agents ? (lead ? 16 : 0) : 10
     view: kind === "day" ? dayView
-        : kind === "person" ? (mine ? mineView : peerView)
+        : kind === "person" ? personView
         : agents ? agentView : line.note === "reverted" ? revertedView : compactedView
 
     component TurnFoot: Row {
@@ -83,47 +78,32 @@ ChatEntry {
         }
     }
     Component {
-        id: mineView
+        id: personView
 
         PersonBubble {
             id: bubble
 
-            text: root.line.text || ""
-            parts: Mentions.said(text, root.line.mentions || [])
-            handoff: root.line.handoff || null
-            fromNote: root.line.fromNote || null
+            line: root.line
+            mine: root.mine
             noteOpen: root.chat.thread.opened.includes(root.noteKey)
-            pictures: root.line.pictures || []
-            files: root.line.files || []
             chat: root.chat
             look: root.look
             onLinkActivated: link => root.linkActivated(link)
-            onNoteToggled: root.toggleNote()
+            onNoteToggled: {
+                root.held()
+                root.chat.thread.toggle(root.noteKey)
+            }
             onPictureOpened: name => root.pictureOpened(name)
 
             CopyKey {
                 x: bubble.bubbleStart - width - 6
                 y: bubble.height - height - 5
                 size: 22
-                enabled: !root.line.handoff && bubble.text.length > 0
-                message: bubble.text
+                enabled: root.words.length > 0
+                message: root.words
                 shown: root.pointed
                 terminalLook: root.look
             }
-        }
-    }
-    Component {
-        id: peerView
-
-        ChatPeerMessage {
-            line: root.line
-            noteOpen: root.chat.thread.opened.includes(root.noteKey)
-            chat: root.chat
-            look: root.look
-            pointed: root.pointed
-            onLinkActivated: link => root.linkActivated(link)
-            onNoteToggled: root.toggleNote()
-            onPictureOpened: name => root.pictureOpened(name)
         }
     }
     Component {

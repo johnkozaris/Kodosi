@@ -59,10 +59,8 @@ ChatEntry {
                 id: bubble
 
                 width: parent.width
-                text: root.row.text || ""
-                fromNote: root.row.fromNote || null
+                line: root.row
                 noteOpen: Models.Dosi.thread.opened.includes(root.row.id + ".note")
-                files: root.row.files || []
                 onLinkActivated: link => root.linkActivated(link)
                 onNoteToggled: {
                     root.held()
