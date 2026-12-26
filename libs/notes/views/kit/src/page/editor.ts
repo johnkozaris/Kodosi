@@ -93,9 +93,7 @@ export class Editor {
   scroller: HTMLElement | undefined;
   private accepting: Input = "mixed";
   private penned = false;
-  private readonly resting = new Soon(() => {
-    if (!this.hand.busy && !this.typing.composes) this.hooks.held(false);
-  });
+  private readonly resting = new Soon(() => this.release());
 
   constructor(hooks: Hooks) {
     this.hooks = hooks;
@@ -341,6 +339,16 @@ export class Editor {
   /** What came from elsewhere can show once the hand rests. An answer does not come between two words of ink. */
   free(): void {
     this.resting.in(RESTS, Infinity);
+  }
+
+  /** Ends the word that the keyboard still composes, so that the person sees at once what becomes of the page. */
+  endWord(): void {
+    if (this.typing.composes) this.typing.composed();
+    this.release();
+  }
+
+  private release(): void {
+    if (!this.hand.busy && !this.typing.composes) this.hooks.held(false);
   }
 
   /** Goes on below everything, also the handwriting. */

@@ -245,6 +245,15 @@ test("news waits while something is under the person's hands", () => {
   expect(desk.book.body(LEAF).text).toBe("The last plan");
 });
 
+test("an answer that was taken off does not come back with what the person writes", () => {
+  const desk = new Desk(words("Plan\n![](space:)\n> Three birds.\n"));
+  desk.book.drafts.hold(LEAF);
+  desk.book.takeOff({ type: "answered", leaf: LEAF, rev: 5, name: "Dosi" });
+  desk.say({ type: "leaf", leaf: LEAF, rev: 6, body: words("Plan") });
+  desk.write(words("Plan B\n![](space:)\n> Three birds.\n"));
+  expect(desk.last).toMatchObject({ base: 5, change: { text: { at: 4, insert: " B" } } });
+});
+
 test("the list keeps what was done here, whatever comes from elsewhere", () => {
   const desk = new Desk();
   const { book } = desk;
