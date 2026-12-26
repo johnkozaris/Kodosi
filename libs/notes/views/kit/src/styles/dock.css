@@ -343,11 +343,6 @@
   font: 400 0.8125rem / 1.35 var(--sans);
 }
 
-/* Android moves the page by the room at its edges for every letter that a person types into the bar over it. */
-.shell:has(.dock-words:focus) .scroll {
-  scroll-padding-block: 0;
-}
-
 /* While the person types on a phone, the keyboard has the room of the bar. */
 .shell[data-narrow="true"] .paper:has(.scroll [contenteditable]:focus) .dock {
   display: none;

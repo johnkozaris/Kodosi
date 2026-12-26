@@ -6,6 +6,9 @@
   padding: var(--kept-top) var(--kept-right) var(--kept-bottom) var(--kept-left);
   background: var(--canvas);
   isolation: isolate;
+  /* Android takes what scrolls and fills the window for the whole page, unless something around it clips. Then it
+     moves the note for every field over it that a person types into. */
+  overflow: clip;
 }
 
 .shell[data-narrow="true"] {
