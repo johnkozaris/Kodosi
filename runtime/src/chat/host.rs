@@ -15,6 +15,7 @@ mod private;
 mod queue;
 pub(crate) mod relay;
 mod room;
+mod senders;
 mod state;
 #[cfg(test)]
 mod tests;

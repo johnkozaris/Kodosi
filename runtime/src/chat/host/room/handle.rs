@@ -22,7 +22,7 @@ use crate::{
     chat::{
         ChatAgent,
         frames::ChatRequest,
-        host::{mention::Peers, pictures::Cache, state::Chat},
+        host::{mention::Peers, pictures::Cache, senders::Senders, state::Chat},
         items::ChatPerson,
     },
     files::Attached,
@@ -77,6 +77,7 @@ impl ChatHandle {
         peers: Option<watch::Receiver<Peers>>,
         files: Option<PathBuf>,
         pictures: Option<Arc<Cache>>,
+        senders: Arc<Senders>,
     ) -> Self {
         let (steps, waiting) = mpsc::channel(STEPS);
         let (linked, linking) = watch::channel(None);
@@ -87,6 +88,7 @@ impl ChatHandle {
             plan: planning,
         };
         let home = kodosi_os::fs::home_dir().ok();
+        let home = home.and_then(|home| home.into_os_string().into_string().ok());
         let mut room = Room {
             id,
             peers,
@@ -95,7 +97,7 @@ impl ChatHandle {
             handle: handle.downgrade(),
             linked,
             plan,
-            chat: Chat::at_home(home.and_then(|home| home.into_os_string().into_string().ok())),
+            chat: Chat::at_home(home, senders),
             agent: None,
             link: None,
             retired: VecDeque::new(),
@@ -235,8 +237,9 @@ impl ChatHandle {
         self.ask(move |room| room.change(&line)).await == Some(true)
     }
 
-    pub(crate) async fn attach(&self, id: String, name: String) -> Result<PipeEnds, Text> {
-        self.ask(move |room| room.attach(ChatPerson { id, name }))
+    /// Shows the chat to a visitor, or to the owner of the session.
+    pub(crate) async fn attach(&self, visitor: Option<ChatPerson>) -> Result<PipeEnds, Text> {
+        self.ask(move |room| room.attach(visitor))
             .await
             .ok_or_else(|| text!("The session of this chat closed."))
     }

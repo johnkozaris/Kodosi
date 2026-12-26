@@ -7,7 +7,10 @@ mod rows;
 mod said;
 mod status;
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::{
+    collections::{HashMap, HashSet, VecDeque},
+    sync::Arc,
+};
 
 use super::{
     MOST_COMMANDS, MOST_OUTPUT,
@@ -16,6 +19,7 @@ use super::{
     mention::{Message, picture},
     places::Places,
     queue::{Queue, Waiting},
+    senders::Senders,
 };
 use crate::chat::{
     MOST_MESSAGE,
@@ -50,6 +54,7 @@ pub(super) struct Chat {
     items: Vec<ChatItem>,
     pub(super) asks: Asks,
     pub(super) queue: Queue,
+    pub(super) senders: Arc<Senders>,
     pub(super) tasks: Vec<ChatTask>,
     commands: Vec<ChatCommand>,
     pub(super) settings: Vec<ChatSetting>,
@@ -93,7 +98,7 @@ impl From<ChatNote> for ChatBody {
 }
 
 impl Chat {
-    pub(super) fn at_home(home: Option<String>) -> Self {
+    pub(super) fn at_home(home: Option<String>, senders: Arc<Senders>) -> Self {
         let destination = uuid::Uuid::now_v7().to_string();
         Self {
             told: ChatSnapshot {
@@ -102,6 +107,7 @@ impl Chat {
             },
             destination,
             home,
+            senders,
             ..Self::default()
         }
     }
@@ -408,12 +414,12 @@ impl Chat {
     }
 
     /// Has the agent hear these words of a person as the next message.
-    pub(super) fn say_next(&mut self, words: &str, by: &ChatPerson) -> bool {
+    pub(super) fn say_next(&mut self, words: &str, by: Option<&ChatPerson>) -> bool {
         let fits = !words.trim().is_empty() && words.len() <= MOST_MESSAGE;
         if fits {
             let message = words.to_owned().into();
             self.queue
-                .add_first(Waiting::new(message, Some(by.clone()), true));
+                .add_first(Waiting::new(message, by.cloned(), true));
         }
         fits
     }
@@ -424,16 +430,25 @@ impl Chat {
         self.queue.give(id, given, starts);
     }
 
-    /// The agent read a message, which becomes part of the conversation under its own name.
-    pub(super) fn read(
+    /// A person said this. The agent calls it `id`, also in its record of the conversation, or has no name for it.
+    /// The chat knows who wrote a message that waited here, and keeps its name for it.
+    pub(super) fn said(
         &mut self,
         id: &str,
+        queued: Option<String>,
         at: u64,
         body: impl FnOnce(Option<ChatPerson>) -> ChatBody,
-    ) {
-        let message = self.queue.remove(id);
-        let body = body(message.and_then(|message| message.shown.by));
-        self.push_named(id.to_owned(), at, body);
+    ) -> String {
+        let Some(queued) = queued else {
+            self.queue.rests = false;
+            let by = self.senders.who(id);
+            return self.push(at, body(by));
+        };
+        let message = self.queue.remove(&queued);
+        let by = message.and_then(|message| message.shown.by);
+        self.senders.note(id, by.as_ref());
+        self.push_named(queued.clone(), at, body(by));
+        queued
     }
 
     /// The agent ran a command, which becomes part of the conversation as it was written.

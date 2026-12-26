@@ -45,8 +45,8 @@ pub enum Frame<Snapshot, Update> {
 }
 
 impl ChatFrame {
-    /// Words without a known sender are the owner's: the first prompt, what they typed in the terminal, and a
-    /// conversation from before others came. Says whether there are some.
+    /// The host names only visitors, so words of a person without a name are the owner's. Says whether there are
+    /// some.
     pub(crate) fn sign(&mut self, owner: &ChatPerson) -> bool {
         fn sender(item: &mut ChatItem) -> Option<&mut Option<ChatPerson>> {
             match &mut item.body {

@@ -63,7 +63,7 @@ impl Room {
         let Some(source) = self.viewers.get(&viewer) else {
             return;
         };
-        let by = source.person.clone();
+        let by = source.visitor.clone();
         let Ok(receipt) = source.frames.clone().try_reserve_owned() else {
             self.viewers.remove(&viewer);
             return;
@@ -85,7 +85,7 @@ impl Room {
             (_, Err(refusal), _) => Err(refusal),
             (_, Ok(attached), only) => {
                 let literal = literal || only.is_some();
-                let taken = self.message(Some(by), &text, attached, literal, only).await;
+                let taken = self.message(by, &text, attached, literal, only).await;
                 if let (true, Ok(Some(name))) = (waits, &taken) {
                     self.chat.queue.goes_alone(name);
                 }
@@ -183,17 +183,21 @@ impl Room {
 
     /// The app has already moved on to the new conversation, so the chat shows the message with
     /// the others that were waiting when the old one ended.
-    async fn keep_unsent(&mut self, by: ChatPerson, text: &str, attached: Attached, literal: bool) {
+    async fn keep_unsent(
+        &mut self,
+        by: Option<ChatPerson>,
+        text: &str,
+        attached: Attached,
+        literal: bool,
+    ) {
         if self.chat.queue.is_full() {
             return;
         }
-        let mut kept = self
-            .enqueue(Some(by.clone()), text, attached, literal)
-            .await;
+        let mut kept = self.enqueue(by.clone(), text, attached, literal).await;
         if kept.is_err() {
             // The words still count when their files cannot be kept.
             let nothing = Attached::default();
-            kept = self.enqueue(Some(by), text, nothing, literal).await;
+            kept = self.enqueue(by, text, nothing, literal).await;
         }
         if let Ok(Some(id)) = kept {
             self.chat.queue.give_back(&id, other_conversation());
@@ -225,14 +229,14 @@ impl Room {
             .ok_or_else(full)
     }
 
-    pub(super) fn hand_off(&mut self, by: ChatPerson, terminal: &str) {
+    pub(super) fn hand_off(&mut self, by: Option<ChatPerson>, terminal: &str) {
         self.resume = None;
         let mut peers = self.peers().into_iter();
         if let Some(peer) = peers.find(|peer| peer.shown.terminal == terminal)
             && self.chat.linked
         {
             let message = Message::handing(&peer);
-            self.chat.enqueue(message, Some(by), Vec::new(), false);
+            self.chat.enqueue(message, by, Vec::new(), false);
         }
     }
 }
