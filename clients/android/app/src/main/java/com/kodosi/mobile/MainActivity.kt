@@ -16,10 +16,12 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.MotionDurationScale
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.createLifecycleAwareWindowRecomposer
 import androidx.compose.ui.unit.Density
+import androidx.core.graphics.drawable.toDrawable
 import androidx.core.net.toUri
 import androidx.core.view.doOnAttach
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -69,13 +71,6 @@ class MainActivity : ComponentActivity() {
                 Appearance.LIGHT -> false
                 Appearance.SYSTEM -> !epaper && isSystemInDarkTheme()
             }
-            SideEffect(dark) {
-                val light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
-                    WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
-                window.decorView.doOnAttach { view ->
-                    view.windowInsetsController?.setSystemBarsAppearance(if (dark) 0 else light, light)
-                }
-            }
             val system = LocalDensity.current
             val reader = epaper && EpaperMaker.device != null && LocalConfiguration.current.smallestScreenWidthDp >= 600
             val density = remember(system, reader, preferences.appTextIncrease) {
@@ -87,6 +82,16 @@ class MainActivity : ComponentActivity() {
             }
             CompositionLocalProvider(LocalEpaper provides epaper, LocalDensity provides density) {
                 KodosiTheme(dark) {
+                    val ground = KodosiTheme.colors.surface.toArgb()
+                    SideEffect(dark, ground) {
+                        // The bar with the phone's own keys takes its color from the window.
+                        window.setBackgroundDrawable(ground.toDrawable())
+                        val light = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS or
+                            WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+                        window.decorView.doOnAttach { view ->
+                            view.windowInsetsController?.setSystemBarsAppearance(if (dark) 0 else light, light)
+                        }
+                    }
                     if (epaper) {
                         ScreenRefresh { App(model, openSignIn = ::openSignIn) }
                     } else {
