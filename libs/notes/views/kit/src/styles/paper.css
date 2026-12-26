@@ -104,7 +104,7 @@
 }
 
 /* A block between them has a height of its own, and the rules beside it would not meet those below it. */
-.column[data-ruled]:has(.lines > :not(.text)) .stationery {
+.column[data-ruled]:has(.lines > :not(.text, .space)) .stationery {
   background-clip: content-box;
 }
 

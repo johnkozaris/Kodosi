@@ -14,7 +14,8 @@ export type LineKind =
   | "code"
   | "table"
   | "ink"
-  | "file";
+  | "file"
+  | "space";
 
 export interface Line {
   readonly kind: LineKind;
@@ -36,6 +37,8 @@ export interface Change {
 
 const OPEN = "[ ] ";
 const DONE = "[x] ";
+/** An empty line that is as tall as the ink that hangs into it. The notebook puts it above an answer. */
+const SPACE = "![](space:)";
 const DRAWING = /^!\[\]\(ink:([A-Za-z0-9-]+)\)$/;
 const ATTACHMENT = /^!\[\]\(file:([A-Za-z0-9-]+)\)$/;
 const TASK = /^(?:[-*] )?\[([ xX]?)\] /;
@@ -91,6 +94,7 @@ function parseSingleLine(raw: string, tasks: boolean): Line {
   if (drawing?.[1]) return { kind: "ink", text: drawing[1] };
   const file = ATTACHMENT.exec(raw);
   if (file?.[1]) return { kind: "file", text: file[1] };
+  if (raw === SPACE) return { kind: "space", text: "" };
   if (HR_LINE.test(raw.trim())) return { kind: "hr", text: "" };
   if (TABLE_ROW.test(raw)) return { kind: "table", text: raw.trim() };
   return prefixed(raw, tasks, false) ?? { kind: "text", text: raw };
@@ -109,6 +113,8 @@ function printSingleLine(line: Line): string {
       return `${pad}${line.ordinal ?? 1}. ${line.text}`;
     case "hr":
       return "---";
+    case "space":
+      return SPACE;
     case "ink":
       return `![](ink:${line.text})`;
     case "file":
@@ -142,7 +148,8 @@ export function print(lines: readonly Line[]): string {
 }
 
 export function isNonEditableBlock(line: Line | undefined): boolean {
-  return line?.kind === "ink" || line?.kind === "file" || line?.kind === "hr";
+  const kind = line?.kind;
+  return kind === "ink" || kind === "file" || kind === "hr" || kind === "space";
 }
 
 export function isTextLine(line: Line): boolean {
@@ -429,6 +436,7 @@ const PLAIN_MARKS: Partial<Record<LineKind, string>> = { ul: "• ", open: "☐ 
 export function nameFiles(text: string, name: (id: string) => string | undefined): string {
   const lines = text.split("\n").flatMap((raw) => {
     if (DRAWING.test(raw)) return [];
+    if (raw === SPACE) return "";
     const id = ATTACHMENT.exec(raw)?.[1];
     return id ? (name(id) ?? []) : raw;
   });

@@ -77,6 +77,8 @@ export class Blocks {
         return this.codeBlock(line);
       case "table":
         return this.tableBlock(rows);
+      case "space":
+        return this.space();
       default:
         return this.divider();
     }
@@ -214,6 +216,17 @@ export class Blocks {
       onExit: (by) => this.editor.leaveBlock(block, by),
     });
     return block;
+  }
+
+  /** The room for ink above an answer. Who clicks there goes on with the words above it. */
+  private space(): HTMLElement {
+    const space = make("div", "space");
+    space.dataset.kind = "space";
+    space.addEventListener("click", ({ pointerType }) => {
+      if (pointerType !== "pen" && !this.editor.hand.drawWithPointer)
+        this.editor.leaveBlock(space, -1);
+    });
+    return space;
   }
 
   private divider(): HTMLElement {

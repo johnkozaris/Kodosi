@@ -626,12 +626,14 @@ turn of its own: the chat holds it until the agent rests, so no two questions sh
 What people write in the chat still goes into the turn that runs, so the chat says where the answer ends and
 which files the agent showed for it. The runtime writes the answer into the notebook as one edit, below
 everything on the note and with a drawing or a picture among those files, so every device gets it and no
-page has to be open. Words that cannot go out within half a minute stay here until the person sends them on
-or puts them away. The same agent gets them under the same name then, so they arrive once. When the person
-stops a question or sends it to another agent, the words come back from the first one if it does not have
-them yet, and a turn that is about nothing else stops. A turn in which somebody wrote words of their own
-goes on. Its chat hears that also when its computer is away for a moment. Every open page hears how far each
-question is, and whose answer came. Undo takes that answer off the note again, and nothing that was written
+page has to be open. An edit from a page that does not know of the answer yet goes above it. Words that
+cannot go out within half a minute stay here until the person sends them on or puts them away. The same
+agent gets them under the same name then, so they arrive once. When the person stops a question or sends it
+to another agent, the words come back from the first one if it does not have them yet, and a turn that is
+about nothing else stops. A turn in which somebody wrote words of their own goes on. Its chat hears that
+also when its computer is away for a moment. Every open page hears how far each question is, and whose
+answer came. The page in front draws only what is below the last line then, so the caret stays where it is,
+and it waits until a pen rests. Undo takes that answer off the note again, and nothing that was written
 since. When the note is gone or has no room, the answer stays in the chat, and the pages say so. A new start
 of the runtime forgets the questions, and the chat still has the answers.
 

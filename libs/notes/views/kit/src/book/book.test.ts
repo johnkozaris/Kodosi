@@ -42,6 +42,7 @@ class Desk {
     fileLoaded: () => {},
     targets: () => {},
     asked: () => {},
+    answered: () => {},
     tools: () => {},
     searched: () => {},
   });
@@ -237,6 +238,11 @@ test("news waits while something is under the person's hands", () => {
   expect(desk.all("edit")).toHaveLength(1);
   expect(desk.changed).toEqual([LEAF, LEAF]);
   expect(desk.book.body(LEAF).text).toBe("Another plan");
+  // The person goes on with another page before this one is free.
+  drafts.hold(LEAF);
+  drafts.hold(DAY);
+  desk.say({ type: "leaf", leaf: LEAF, rev: 9, body: words("The last plan") });
+  expect(desk.book.body(LEAF).text).toBe("The last plan");
 });
 
 test("the list keeps what was done here, whatever comes from elsewhere", () => {

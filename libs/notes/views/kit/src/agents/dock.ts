@@ -1,11 +1,8 @@
 import type { Asked, Target } from "@notes/contract";
 import { say } from "@notes/words";
 import { button, composingKey, isOpen, label, make, pickRow, popover, toolButton } from "../dom";
-import { plainTextOf } from "../page/lines";
 import { glyph, icon, mark } from "../signs";
 import { MOST_TYPED, type Subject } from "./subject";
-
-export type Answered = Extract<Asked, { state: "answered" }>;
 
 interface Hooks {
   /** Sends a question. Says whether it is on its way. */
@@ -14,10 +11,6 @@ interface Hooks {
   again(id: string, target: string): void;
   /** The person needs a question no more. */
   done(id: string): void;
-  /** Puts an answer below everything on the page. */
-  append(ask: Answered): Promise<void>;
-  /** An answer came for another page than the one in front. */
-  answered(ask: Answered): void;
   open?: ((ask: Asked) => void) | undefined;
   newSession?: (() => void) | undefined;
   /** The person wants another kind of answer from now on. */
@@ -25,9 +18,9 @@ interface Hooks {
   changed(): void;
 }
 
-type Phase = "working" | "waits" | "answered" | "failed";
+type Phase = "working" | "waits" | "failed";
 
-/** A question of the page in front, and what is said of it. */
+/** A question, and what is said of it. */
 interface Row {
   readonly ask: Asked;
   readonly phase: Phase;
@@ -46,10 +39,7 @@ function rowOf(ask: Asked, agent: Target | undefined, other: Target | undefined)
     const words = agent || !other ? say("Try again") : say("Ask {name}", { name: other.name });
     return { ask, phase: "failed", words: ask.why, again: { words, target: (agent ?? other)?.id } };
   }
-  if (ask.state === "answered") {
-    const words = `${say("{name} answered", { name })}\n${plainTextOf(ask.text)}`;
-    return { ask, phase: "answered", words: words.trim().replace(/\n+/g, "\n") };
-  }
+  if (ask.state === "inChat") return { ask, phase: "failed", words: ask.why };
   if (doing === "waits") return { ask, phase: "waits", words: say("{name} needs you", { name }) };
   // An agent that does nothing now has not read the question yet.
   const works = doing === "works";
@@ -186,12 +176,7 @@ export class Dock {
 
   /** Takes the questions that are open, about all pages. */
   take(asks: readonly Asked[]): void {
-    const before = new Map(this.asks.map((ask) => [ask.id, ask.state]));
     this.asks = asks;
-    for (const ask of asks) {
-      if (ask.state === "answered" && before.get(ask.id) === "working" && ask.leaf !== this.leaf)
-        this.hooks.answered(ask);
-    }
     this.draw();
   }
 
@@ -322,8 +307,9 @@ export class Dock {
   }
 
   private drawAsks(): void {
+    // An answer that has no page tells so on every one.
     const rows = this.asks
-      .filter(({ leaf }) => leaf === this.leaf)
+      .filter(({ leaf, state }) => leaf === this.leaf || state === "inChat")
       .map((ask) => {
         const agent = this.targets.find(({ session }) => session === ask.session);
         return rowOf(ask, agent, this.target);
@@ -335,9 +321,7 @@ export class Dock {
     this.list.replaceChildren(...rows.map((row) => this.row(row)));
     // Folded away, the K tells what needs the person most.
     const phases = new Set(rows.map(({ phase }) => phase));
-    const worst = (["failed", "waits", "answered", "working"] as const).find((phase) =>
-      phases.has(phase),
-    );
+    const worst = (["failed", "waits", "working"] as const).find((phase) => phases.has(phase));
     if (worst) this.openKey.dataset.phase = worst;
     else delete this.openKey.dataset.phase;
     this.hooks.changed();
@@ -349,23 +333,18 @@ export class Dock {
     row.dataset.phase = phase;
     row.setAttribute("role", "status");
     row.append(make("span", "dock-state"), make("span", "dock-said", words));
-    const act = (name: string, run: (key: HTMLButtonElement) => void) => {
+    const act = (name: string, run: () => void) => {
       const key = button("dock-act", name);
-      key.addEventListener("click", () => run(key));
+      key.addEventListener("click", run);
       row.append(key);
       return key;
     };
-    const { open, append, done } = this.hooks;
+    const { open, done } = this.hooks;
     if (open) act(say("Open chat"), () => open(ask));
     if (again) {
       const { target } = again;
       act(again.words, () => target && this.hooks.again(id, target)).disabled = !target;
-    } else if (state === "answered")
-      act(say("Append below"), async (key) => {
-        key.disabled = true;
-        await append(ask);
-        key.disabled = false;
-      });
+    }
     const stop =
       state === "working"
         ? toolButton("tool dock-stop", "stop", say("Stop"))

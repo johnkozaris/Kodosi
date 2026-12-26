@@ -50,6 +50,11 @@ export function tidy(element: HTMLElement): boolean {
   return only instanceof HTMLElement && only.tagName === "BR";
 }
 
+/** Whether one press takes this away: a divider, or the empty line above an answer. */
+function goesAtOnce(line: Line | undefined): boolean {
+  return line?.kind === "hr" || line?.kind === "space";
+}
+
 /** The keys on the page: what is typed, composed, pasted and dropped. */
 export class Typing {
   private line: number | undefined;
@@ -150,7 +155,7 @@ export class Typing {
       }
       if (type.endsWith("Forward") && at === (lines[line]?.text.length ?? 0)) {
         event.preventDefault();
-        if (lines[line + 1]?.kind === "hr") {
+        if (goesAtOnce(lines[line + 1])) {
           this.editor.apply({ lines: lines.toSpliced(line + 1, 1), caret: { line, at } });
           return;
         }
@@ -368,7 +373,8 @@ export class Typing {
 
   private leave(event: KeyboardEvent, line: number): void {
     const by = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
-    const next = this.editor.lines[line + by];
+    const { lines } = this.editor;
+    const next = lines[line + by];
     if (!by || !next || isTextLine(next)) return;
     const sel = getSelection();
     const caret = sel?.rangeCount ? sel.getRangeAt(0).getClientRects()[0] : undefined;
@@ -378,7 +384,8 @@ export class Typing {
       if (room > caret.height / 2) return;
     }
     event.preventDefault();
-    this.editor.caret.put({ line: line + by, at: 0 });
+    const to = this.editor.beside(line, by);
+    this.editor.caret.put({ line: to, at: by < 0 ? (lines[to]?.text.length ?? 0) : 0 });
   }
 
   private keyOnBlock(event: KeyboardEvent, block: HTMLElement): void {
@@ -404,7 +411,7 @@ export class Typing {
     if (joined) {
       this.editor.apply(joined);
     } else if (
-      lines[line - 1]?.kind === "hr" ||
+      goesAtOnce(lines[line - 1]) ||
       (isNonEditableBlock(lines[line - 1]) && this.armed === line - 1)
     ) {
       this.editor.apply({ lines: lines.toSpliced(line - 1, 1), caret: { line: line - 1, at: 0 } });

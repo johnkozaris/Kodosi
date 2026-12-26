@@ -7,6 +7,7 @@ export type { DayEntry } from "./generated/DayEntry";
 export type { Edit } from "./generated/Edit";
 export type { EditBase } from "./generated/EditBase";
 export type { Eraser } from "./generated/Eraser";
+export type { File } from "./generated/File";
 export type { FileMeta } from "./generated/FileMeta";
 export type { Ink } from "./generated/Ink";
 export type { InkChange } from "./generated/InkChange";

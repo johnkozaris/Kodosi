@@ -1,4 +1,4 @@
-import type { Artwork } from "@notes/contract";
+import type { Artwork, File } from "@notes/contract";
 import { say } from "@notes/words";
 import { button, isOpen, make, pickerHeading, pickRow, popover } from "../dom";
 import { isSketch } from "../ink/pencil";
@@ -9,8 +9,8 @@ interface Hooks {
   drawing(): { readonly surface: string | undefined; readonly sketched: boolean };
   /** The pictures on the canvases of the person, and what one of them holds. */
   pictures(): Promise<readonly Artwork[] | undefined>;
-  picture(id: string): Promise<string | undefined>;
-  place(surface: string | undefined, item: Artwork, data: string | undefined): void;
+  picture(id: string): Promise<File | undefined>;
+  place(surface: string | undefined, name: string, picture: File | undefined): void;
   remove(surface: string): void;
 }
 
@@ -81,10 +81,10 @@ export class Gallery {
     const { opening, surface } = this;
     if (this.root.hasAttribute("aria-busy")) return;
     this.root.setAttribute("aria-busy", "true");
-    const data = await this.hooks.picture(item.id);
+    const picture = await this.hooks.picture(item.id);
     if (opening !== this.opening || !isOpen(this.root)) return;
     this.root.hidePopover();
     // A sketch gets a place of its own, unless it takes that of another one.
-    this.hooks.place(isSketch(item.name) && !replaces ? undefined : surface, item, data);
+    this.hooks.place(isSketch(item.name) && !replaces ? undefined : surface, item.name, picture);
   }
 }

@@ -1,3 +1,8 @@
+/* The room for ink above an answer. */
+.space {
+  min-block-size: var(--leading);
+}
+
 .hr-block {
   position: relative;
   display: flex;

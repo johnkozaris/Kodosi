@@ -49,7 +49,7 @@ export class Waits<T = boolean> {
         if (!all.size) this.waiting.delete(name);
         resolve(answer);
       };
-      const timer = setTimeout(() => done(), patience);
+      const timer = Number.isFinite(patience) ? setTimeout(() => done(), patience) : undefined;
       this.waiting.set(name, all.add(done));
     });
   }

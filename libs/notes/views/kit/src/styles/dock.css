@@ -258,11 +258,6 @@
   animation: working 1.6s ease-in-out infinite;
 }
 
-.dock-k[data-phase="answered"]::after,
-.dock-row[data-phase="answered"] .dock-state {
-  background: var(--done);
-}
-
 .dock-k[data-phase="failed"]::after,
 .dock-row[data-phase="failed"] .dock-state {
   background: var(--danger);
@@ -318,16 +313,16 @@
   --glyph: 1.125rem;
 }
 
-/* A reason or an answer is longer than the other words, so on a small page it has lines of its own. */
+/* A reason is longer than the other words, so on a small page it has lines of its own. */
 @container (inline-size < 30rem) {
-  .dock-row:is([data-phase="failed"], [data-phase="answered"]) {
+  .dock-row[data-phase="failed"] {
     flex-wrap: wrap;
     justify-content: flex-end;
     row-gap: 0;
     padding-block-start: 0.625rem;
   }
 
-  .dock-row:is([data-phase="failed"], [data-phase="answered"]) .dock-said {
+  .dock-row[data-phase="failed"] .dock-said {
     flex-basis: calc(100% - 1.5rem);
   }
 }
