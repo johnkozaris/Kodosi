@@ -142,16 +142,17 @@ still at its end straightens, the lasso moves, duplicates, recolors, or removes 
 surrounds, and a tap of two fingers undoes, of three redoes. The page's ink or a lasso selection
 can be saved as a PNG without the typed text or paper template.
 
-**AI agents** opens a one-step Ask popover that previews and includes the page's or selection's
-ink by default, remembers your last target (Dosi or a running agent chat), and sends in place
-without leaving Notes while keeping **Draft in chat** as an option. An inline bar tracks status,
-retry, and the reply strictly for that originating request and note so you can keep writing in
-place and never mix replies across chats or notes. **Append below** adds the answer (text and any
-`.ink.svg` sketch or picture) as a new section below all existing handwriting in one undoable edit
-without covering ink. An agent that waits for you shows **Needs your answer** there. When the agent you
-picked goes away, the question waits for your next pick instead of going to another one. **New session…**
-opens the launcher without passing it the draft; the new chat becomes a choice, not an automatic recipient. Picking a sketch or picture from the canvas inserts a
-separate block, and **Replace sketch** changes only the selected sketch's paths, never your ink.
+**AI agents** opens a one-step Ask popover that previews and includes the page's or selection's ink
+by default, remembers your last target (Dosi or a running agent chat), and sends in place without
+leaving Notes while keeping **Draft in chat** as an option. An inline bar tracks status, retry, and
+the reply strictly for that originating request and note so you can keep writing in place and never
+mix replies across chats or notes. **Append below** adds the answer (text and any `.ink.svg` sketch
+or picture) as a new section below all existing handwriting in one undoable edit without covering
+ink. An agent that waits for you shows **Needs your answer** there. When the agent you picked goes
+away, the question waits for your next pick instead of going to another one. **New session…** opens
+the launcher without passing it the draft; the new chat becomes a choice, not an automatic
+recipient. Picking a sketch or picture from the canvas inserts a separate block, and **Replace
+sketch** changes only the selected sketch's paths, never your ink.
 
 ### Dosi
 Dosi is your independent personal assistant in Kodosi. It runs on one of your computers with full
