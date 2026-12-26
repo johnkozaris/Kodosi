@@ -23,7 +23,6 @@ pub(super) struct Kept {
     pub(super) text: String,
     pub(super) pictures: Vec<String>,
     pub(super) files: Vec<String>,
-    pub(super) sizes: Vec<(String, (u32, u32))>,
 }
 
 impl Kept {
@@ -53,7 +52,6 @@ impl Kept {
         let folder = folder.ok_or_else(unkept)?;
         let keeping = tokio::task::spawn_blocking(move || {
             for picture in attached.pictures {
-                kept.sizes.push((picture.name(), picture.size()));
                 kept.pictures.push(keep(&folder, &picture.into_file())?);
             }
             for file in &attached.files {

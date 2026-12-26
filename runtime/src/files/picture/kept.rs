@@ -45,6 +45,11 @@ pub(crate) fn size_of(bytes: &[u8]) -> Option<(u32, u32)> {
     })
 }
 
+/// How large the picture in this file is.
+pub(crate) fn size_at(file: &Path) -> Option<(u32, u32)> {
+    size_of(&read(file).ok()?)
+}
+
 pub(crate) fn small_copy(bytes: &[u8], side: u32) -> Result<Vec<u8>> {
     let picture = decoded(bytes, side)?;
     let mut copy = Cursor::new(Vec::new());

@@ -9,7 +9,6 @@ mod viewer;
 
 use std::{
     collections::{HashMap, VecDeque},
-    path::PathBuf,
     sync::Arc,
     time::Duration,
 };
@@ -102,7 +101,6 @@ enum Stop {
 struct Room {
     id: String,
     peers: Option<watch::Receiver<Peers>>,
-    files: Option<PathBuf>,
     pictures: Option<Arc<Cache>>,
     handle: WeakChat,
     linked: watch::Sender<Option<ChatAgent>>,
@@ -439,7 +437,7 @@ impl Room {
         self.made += 1;
         let pictures = Pictures {
             shown: self.pictures.clone(),
-            sent: self.files.clone(),
+            sent: self.chat.files.clone(),
         };
         let first = ChatFrame::Snapshot(Box::new(self.chat.snapshot()));
         let room = self.handle.clone();

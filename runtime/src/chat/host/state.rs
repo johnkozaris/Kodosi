@@ -9,6 +9,7 @@ mod status;
 
 use std::{
     collections::{HashMap, HashSet, VecDeque},
+    path::PathBuf,
     sync::Arc,
 };
 
@@ -21,12 +22,17 @@ use super::{
     queue::{Queue, Waiting},
     senders::Senders,
 };
-use crate::chat::{
-    MOST_MESSAGE,
-    facts::{ChatCommand, ChatFacts, ChatPeer, ChatSetting, ChatState},
-    frames::{ChatClip, ChatSnapshot},
-    items::{ChatBody, ChatGiven, ChatItem, ChatNote, ChatPerson, ChatPicture, ChatSource},
-    steps::{ChatChild, ChatStep, ChatTask, ChatTool, FileChange, ToolDetail, ToolKind, ToolState},
+use crate::{
+    chat::{
+        MOST_MESSAGE,
+        facts::{ChatCommand, ChatFacts, ChatPeer, ChatSetting, ChatState},
+        frames::{ChatClip, ChatSnapshot},
+        items::{ChatBody, ChatGiven, ChatItem, ChatNote, ChatPerson, ChatPicture, ChatSource},
+        steps::{
+            ChatChild, ChatStep, ChatTask, ChatTool, FileChange, ToolDetail, ToolKind, ToolState,
+        },
+    },
+    files::{is_picture_name, picture_size},
 };
 
 use news::News;
@@ -37,7 +43,6 @@ pub(super) use rows::rows;
 pub(super) use status::Doing;
 
 const MOST_SETTINGS: usize = 256;
-const MOST_SIZES: usize = 1024;
 const MOST_SHOWS: usize = 64;
 
 #[derive(Default)]
@@ -65,9 +70,10 @@ pub(super) struct Chat {
     gaps: Vec<(usize, usize)>,
     made: u64,
     home: Option<String>,
+    /// Where the files that people sent are kept.
+    pub(super) files: Option<PathBuf>,
     /// Each time that a file was shown on the canvas: the last item then, and the key of the file.
     shows: VecDeque<(String, String)>,
-    sizes: HashMap<String, (u32, u32)>,
     /// The chat as its viewers know it. Of the items it only knows what is new to them.
     told: ChatSnapshot,
     news: HashMap<String, News>,
@@ -98,7 +104,11 @@ impl From<ChatNote> for ChatBody {
 }
 
 impl Chat {
-    pub(super) fn at_home(home: Option<String>, senders: Arc<Senders>) -> Self {
+    pub(super) fn at_home(
+        home: Option<String>,
+        files: Option<PathBuf>,
+        senders: Arc<Senders>,
+    ) -> Self {
         let destination = uuid::Uuid::now_v7().to_string();
         Self {
             told: ChatSnapshot {
@@ -107,6 +117,7 @@ impl Chat {
             },
             destination,
             home,
+            files,
             senders,
             ..Self::default()
         }
@@ -459,22 +470,17 @@ impl Chat {
         }
     }
 
-    /// Remembers the size of a picture that a person sent. The agent only tells its name.
-    pub(super) fn know_size(&mut self, name: String, size: (u32, u32)) {
-        if self.sizes.len() >= MOST_SIZES {
-            self.sizes.clear();
-        }
-        self.sizes.insert(name, size);
-    }
-
+    /// An agent only tells the name of a picture that a person sent, so its size comes from the kept file.
     fn sized_picture(&self, picture: ChatPicture) -> ChatPicture {
-        match self.sizes.get(&picture.name) {
-            Some(&(width, height)) if picture.width == 0 && picture.height == 0 => ChatPicture {
-                width,
-                height,
-                ..picture
-            },
-            _ => picture,
+        let files = self.files.as_ref().filter(|_| picture.width == 0);
+        let size = files
+            .filter(|_| is_picture_name(&picture.name))
+            .and_then(|files| picture_size(&files.join(&picture.name)));
+        let (width, height) = size.unwrap_or((picture.width, picture.height));
+        ChatPicture {
+            width,
+            height,
+            ..picture
         }
     }
 

@@ -211,12 +211,9 @@ impl Room {
         attached: Attached,
         literal: bool,
     ) -> Result<Option<String>, Text> {
-        let kept = Kept::new(self.files.clone(), text, attached).await?;
+        let kept = Kept::new(self.chat.files.clone(), text, attached).await?;
         if kept.is_empty() {
             return Ok(None);
-        }
-        for (name, size) in kept.sizes {
-            self.chat.know_size(name, size);
         }
         let message = if literal {
             Message::from(kept.text)

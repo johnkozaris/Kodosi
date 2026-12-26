@@ -92,12 +92,11 @@ impl ChatHandle {
         let mut room = Room {
             id,
             peers,
-            files,
             pictures,
             handle: handle.downgrade(),
             linked,
             plan,
-            chat: Chat::at_home(home, senders),
+            chat: Chat::at_home(home, files, senders),
             agent: None,
             link: None,
             retired: VecDeque::new(),

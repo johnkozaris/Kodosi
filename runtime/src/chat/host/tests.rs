@@ -175,7 +175,7 @@ fn an_answer_ends_where_the_agent_reads_another_message_after_its_words() {
     };
     let answer = |words: &str| Some(Ok(words.to_owned()));
     let said_to = |chat: &Chat, message: &str| Some(chat.said_to(message, true)?.0);
-    let mut chat = Chat::at_home(None, Arc::default());
+    let mut chat = Chat::at_home(None, None, Arc::default());
     chat.linked = true;
 
     let end = || ChatBody::Turn {
@@ -219,7 +219,7 @@ fn an_answer_ends_where_the_agent_reads_another_message_after_its_words() {
 
 #[test]
 fn an_answer_names_the_files_that_were_shown_for_it() {
-    let mut chat = Chat::at_home(None, Arc::default());
+    let mut chat = Chat::at_home(None, None, Arc::default());
     chat.linked = true;
     let show = |chat: &mut Chat, name: &str| chat.showed(format!("/{name}"), name.to_owned());
     let end = || ChatBody::Turn {

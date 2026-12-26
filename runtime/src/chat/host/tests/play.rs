@@ -26,7 +26,7 @@ impl Play {
     }
 
     fn beside(name: &str, senders: Arc<Senders>) -> Self {
-        let chat = Chat::at_home(Some("/home/sam".to_owned()), senders);
+        let chat = Chat::at_home(Some("/home/sam".to_owned()), None, senders);
         Self {
             view: chat.snapshot(),
             chat,
