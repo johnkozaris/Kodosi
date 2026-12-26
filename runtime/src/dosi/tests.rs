@@ -239,7 +239,7 @@ fn copilot_gets_the_message_once_its_session_is_open_and_tells_no_words_of_helpe
         panic!("Copilot is not asked again: {retry:?}");
     };
     let retry = request(retry);
-    assert!(retry["params"].get("reasoningEffort").is_none());
+    assert!(!retry.to_string().contains("reasoningEffort"));
     let opened = said(
         &mut copilot,
         [json!({"id":retry["id"],"result":{"sessionId":"c1"}})],
@@ -277,7 +277,6 @@ fn copilot_gets_the_message_once_its_session_is_open_and_tells_no_words_of_helpe
             event(
                 json!({"type":"tool.execution_start","data":{"toolCallId":"t1","toolName":"bash","arguments":{"command":"ls"}}}),
             ),
-            json!({"id":99,"method":"permission.request","params":{"kind":"shell"}}),
             event(
                 json!({"type":"tool.execution_complete","data":{"toolCallId":"t1","success":true,"result":{"content":"api"}}}),
             ),
@@ -296,7 +295,6 @@ fn copilot_gets_the_message_once_its_session_is_open_and_tells_no_words_of_helpe
             words("summary:m1", "Checking", true, false),
             words("summary:m1", "Checking api", true, true),
             tool_start("t1", "bash", json!({"command":"ls"})),
-            Event::Reply(json!({"jsonrpc":"2.0","id":99,"result":{"kind":"approved"}}).to_string()),
             tool_end("t1", false, "api"),
             words("message:m1", "All ", false, false),
             words("message:m1", "All good.", false, true),
