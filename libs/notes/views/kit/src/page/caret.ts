@@ -14,6 +14,23 @@ export function isBlockElement(node: unknown): boolean {
   return k === "ink" || k === "file" || k === "hr" || k === "code" || k === "table-block";
 }
 
+/** What one writes in inside of a block: the cells of a table, or the body of some code. */
+function fieldsOf(block: Element): HTMLElement[] {
+  return [...block.querySelectorAll<HTMLElement>("[contenteditable]")];
+}
+
+/** How many letters of an element stand before a place in it. */
+function lettersTo(element: Node, node: Node, offset: number): number {
+  const before = document.createRange();
+  before.selectNodeContents(element);
+  try {
+    before.setEnd(node, offset);
+  } catch {
+    return 0;
+  }
+  return before.toString().length;
+}
+
 /** Where the person is in the text of an editor, by line and letter. */
 export class Caret {
   private readonly editor: Editor;
@@ -55,34 +72,48 @@ export class Caret {
     const line = this.editor.lineOf(inside);
     if (line < 0) return undefined;
     if (isBlockElement(inside)) return { line, at: 0 };
-    const before = document.createRange();
-    before.selectNodeContents(inside);
-    try {
-      before.setEnd(node, offset);
-    } catch {
-      return { line, at: 0 };
-    }
-    const at = before.toString().length;
+    const at = lettersTo(inside, node, offset);
     return { line, at: inside.dataset.preview ? written(lines[line]?.text ?? "", at) : at };
   }
 
-  put(place: Place, reveal = true): void {
-    if (!this.editor.canType) return;
-    const element = this.editor.elements[place.line];
-    if (!element) return;
-    this.editor.setActiveLine(place.line);
-    const selection = getSelection();
-    if (isBlockElement(element)) {
-      selection?.removeAllRanges();
-      element.focus({ preventScroll: true });
-    } else {
-      const run = element.parentElement;
-      if (run !== document.activeElement) run?.focus({ preventScroll: true });
-      const text = element.firstChild instanceof Text ? element.firstChild : undefined;
-      if (text) selection?.collapse(text, Math.min(place.at, text.length));
-      else selection?.collapse(element, 0);
+  /** Where the person is, also in a table or in code. */
+  place(): Place | undefined {
+    const { activeElement: active } = document;
+    const block = active?.closest<HTMLElement>(".table-wrap, .code-block");
+    if (!active || !block) {
+      const line = this.current();
+      return this.selected()?.to ?? (line === undefined ? undefined : { line, at: 0 });
     }
-    if (reveal) element.scrollIntoView({ block: "nearest" });
+    const { focusNode, focusOffset = 0 } = getSelection() ?? {};
+    return {
+      line: this.editor.lineOf(block),
+      at: focusNode ? lettersTo(active, focusNode, focusOffset) : 0,
+      cell: Math.max(0, fieldsOf(block).indexOf(active as HTMLElement)),
+    };
+  }
+
+  /** Puts the caret at a place, or as near to it as there are letters and cells. */
+  put({ line, at, cell = 0 }: Place, reveal = true): void {
+    if (!this.editor.canType) return;
+    const element = this.editor.elements[line];
+    if (!element) return;
+    this.editor.setActiveLine(line);
+    const selection = getSelection();
+    const fields = fieldsOf(element);
+    const words = fields[Math.min(cell, fields.length - 1)] ?? element;
+    if (isBlockElement(words)) {
+      selection?.removeAllRanges();
+      words.focus({ preventScroll: true });
+    } else {
+      const run = words.closest<HTMLElement>("[contenteditable]");
+      if (run !== document.activeElement) run?.focus({ preventScroll: true });
+      const text = words.firstChild instanceof Text ? words.firstChild : undefined;
+      if (text) selection?.collapse(text, Math.min(at, text.length));
+      else selection?.collapse(words, 0);
+    }
+    // Code can be taller than what shows of it.
+    if (reveal && element.matches(".code-block")) this.reveal();
+    else if (reveal) words.scrollIntoView({ block: "nearest" });
   }
 
   clampCaretIntoLine(): void {
@@ -100,10 +131,11 @@ export class Caret {
     if (lineIndex >= 0) this.put({ line: lineIndex, at: 0 }, false);
   }
 
+  /** Where the person writes, if the keyboard is on the page. */
   typing(): Place | undefined {
-    const active = document.activeElement;
-    const run = active?.parentElement === this.editor.root && active.classList.contains("text");
-    return run ? this.selected()?.to : undefined;
+    const { activeElement: active } = document;
+    const writes = active instanceof HTMLElement && active.isContentEditable;
+    return writes && this.editor.root.contains(active) ? this.place() : undefined;
   }
 
   current(): number | undefined {

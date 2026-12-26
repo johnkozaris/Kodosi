@@ -28,6 +28,8 @@ export interface Line {
 export interface Place {
   readonly line: number;
   readonly at: number;
+  /** Which cell of a table it is in. */
+  readonly cell?: number;
 }
 
 export interface Change {

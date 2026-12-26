@@ -91,6 +91,6 @@ export class PagePad implements Pad {
     editor.replaceLines(editor.lines.toSpliced(line, 1));
     editor.render();
     if (!caret) return;
-    editor.caret.put({ line: caret.line - (caret.line > line ? 1 : 0), at: caret.at }, false);
+    editor.caret.put({ ...caret, line: caret.line - (caret.line > line ? 1 : 0) }, false);
   }
 }
