@@ -80,8 +80,10 @@ async fn a_message_for_a_project_is_unsent_until_it_is_there_and_the_next_words_
             });
             assert_eq!(desk.kept().await, "Second");
         }
-        // Nobody answers for the server, so the command fails.
+        // Nobody answers for the server, so the command fails when its time is over.
+        tokio::time::pause();
         complete_next_job(&mut desk.runtime).await;
+        tokio::time::resume();
         let rest = if arrives { "Second" } else { "First\nSecond" };
         assert_eq!(desk.kept().await, rest);
         desk.write("Third");

@@ -680,8 +680,10 @@ syncs there; on a phone the notebook opens with that account.
 Devices encrypt and sign project messages, tasks, and repository links. The backend stores the
 ciphertext, orders it, and tells members when something changed. A client hears the messages that are
 new or changed, and all tasks and repositories. Older messages come as news for the one who asked for
-them. Repository actions run on the person's computer with their own Git or CLI credentials. See
-[Security](SECURITY.md) and the [encryption design](CRYPTOGRAPHY.md).
+them. A message waits up to half a minute for a server that is out of reach. It goes out under the id of
+its request each time, so it arrives once. After that time it goes back into the box. Repository actions
+run on the person's computer with their own Git or CLI credentials. See [Security](SECURITY.md) and the
+[encryption design](CRYPTOGRAPHY.md).
 
 ## Localization
 
