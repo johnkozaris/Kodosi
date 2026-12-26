@@ -31,7 +31,7 @@ struct DosiRowView: View, Equatable {
                 let waiting = place.dosi.waiting(item)
                 let fromNote = note.map { FromNoteLine(note: $0, hold: hold) }
                 VStack(alignment: .trailing, spacing: 4) {
-                    PersonBubble(text: text, fromNote: fromNote, files: attachments.map(\.name))
+                    PersonBubble(said: PersonSaid(text: text, fromNote: fromNote, files: attachments.map(\.name)))
                     if let waiting {
                         DosiWaiting(item: item, ask: waiting).transition(AnyTransition.rise)
                     }

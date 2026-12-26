@@ -159,6 +159,15 @@ impl Error {
         matches!(self, Self::Backend { status: 401, .. })
     }
 
+    /// Whoever only asked for something can ask again, and nothing changed by it. So an answer that never came is a
+    /// server out of reach.
+    pub(crate) fn only_asked(self) -> Self {
+        match self {
+            Self::Timeout | Self::Dropped => Self::Unreachable,
+            error => error,
+        }
+    }
+
     pub(crate) fn unanswered(&self) -> bool {
         matches!(
             self,

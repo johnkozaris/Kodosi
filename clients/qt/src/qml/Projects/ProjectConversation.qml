@@ -86,6 +86,7 @@ Item {
                 width: parent.width - 48
                 visible: !root.content.projectId && root.page.failure.length > 0 && root.messages.length === 0
                 title: qsTr("The chat did not load")
+                message: root.page.failure
                 KButton { text: qsTr("Try again"); variant: KButton.Primary; onClicked: Models.Projects.act({ type: "read" }) }
             }
             ColumnLayout {
