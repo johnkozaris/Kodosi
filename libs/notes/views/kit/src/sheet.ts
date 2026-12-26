@@ -414,12 +414,17 @@ export class Sheet {
       },
     };
     if (leaf !== this.front.leaf) {
-      const page = this.book.page(leaf);
-      const note = page ? page.name || say("New note") : say("Daily note");
+      const note = this.outgoing.title(leaf);
       this.said.tell(say("{name} answered in “{note}”", { name, note }), show);
       return;
     }
-    const undo = { label: say("Undo"), run: () => this.book.takeOff(answer) };
+    const undo = {
+      label: say("Undo"),
+      run: () => {
+        this.editor.letGo();
+        this.book.takeOff(answer);
+      },
+    };
     const acts = this.editor.answerShows ? [undo] : [show, undo];
     this.said.tell(say("{name} answered", { name }), ...acts);
   }

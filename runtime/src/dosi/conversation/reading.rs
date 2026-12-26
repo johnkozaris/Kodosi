@@ -33,9 +33,9 @@ impl Conversation {
     fn messages(&self) -> impl DoubleEndedIterator<Item = (&DosiItem, bool, Cow<'_, str>)> {
         self.items().filter_map(|item| {
             let (person, text) = match &item.body {
-                DosiBody::Person { text, attachments } => {
-                    (true, DosiAttachment::words(text, attachments))
-                }
+                DosiBody::Person {
+                    text, attachments, ..
+                } => (true, DosiAttachment::words(text, attachments)),
                 DosiBody::Text {
                     text, live: false, ..
                 } => (false, Cow::Borrowed(text.as_str())),

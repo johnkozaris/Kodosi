@@ -22,6 +22,7 @@ use crate::runtime::{
 use crate::{
     Error, Result,
     agents::{Agent, Spoken, no_answer},
+    chat::FromNote,
     files::Attached,
     pipe::{BASE64, PipeEnds},
     terminal,
@@ -30,6 +31,15 @@ use crate::{
 
 /// How long the canvas of an agent has to come after an answer for which it showed something.
 const CANVAS_WAIT: Duration = Duration::from_secs(10);
+
+/// The question as an agent reads it, with the note below.
+fn asked(question: &Question) -> String {
+    let note = FromNote {
+        name: question.note.clone(),
+        text: question.words.clone(),
+    };
+    note.asked(&question.text, question.sketch)
+}
 
 async fn attached(ink: Option<String>) -> Result<Attached> {
     let reading = tokio::task::spawn_blocking(move || {
@@ -45,7 +55,7 @@ async fn attached(ink: Option<String>) -> Result<Attached> {
 /// Nothing comes when the connection went.
 async fn converse(
     opening: terminal::Answer<PipeEnds>,
-    question: Question,
+    mut question: Question,
     words: Arc<Words>,
     agent: Agent,
     until: Instant,
@@ -55,7 +65,7 @@ async fn converse(
         return answer(&mut opening.await.ok()?, &words.name).await;
     }
     let (mut chat, shown) = linked(opening, agent, until).await.ok()?;
-    let attached = match attached(question.ink).await {
+    let attached = match attached(question.ink.take()).await {
         Ok(attached) => attached,
         Err(error) => return refused(error.text()),
     };
@@ -64,7 +74,7 @@ async fn converse(
         id: words.name.clone(),
         destination,
         agent,
-        text: question.text,
+        text: asked(&question),
         attached,
         waits: true,
     };
@@ -186,9 +196,9 @@ impl Runtime {
         let Some(ask) = self.asks.find(id) else {
             return;
         };
-        let Question { text, ink, .. } = ask.question.clone();
+        let ink = ask.question.ink.clone();
         let message = ForDosi {
-            text,
+            text: asked(&ask.question),
             context: None,
             device,
             drafted: false,
@@ -338,7 +348,8 @@ mod tests {
             tokio::task::yield_now().await;
         }
 
-        let question = json!({"view":"v","id":"whale","leaf":"day:2026-11-28","target":"dosi","text":"What is this?"});
+        let question = json!({"view":"v","id":"whale","leaf":"day:2026-11-28","target":"dosi",
+            "text":"What is this?","note":"Whales","words":"It sings.","sketch":true});
         let mut ask = Ask::new(serde_json::from_value(question).unwrap());
         ask.going = Some(Going::begin());
         runtime.asks.open.push(ask);
@@ -363,7 +374,8 @@ mod tests {
     #[tokio::test]
     async fn words_that_the_person_took_back_first_do_not_go_out() {
         let (mut runtime, _root) = registry_fixture();
-        let question = json!({"view":"v","id":"whale","leaf":"whale","target":"studio","text":"What is this?"});
+        let question = json!({"view":"v","id":"whale","leaf":"whale","target":"studio",
+            "text":"What is this?","note":"Whales","words":"It sings.","sketch":false});
         let ask = Ask::new(serde_json::from_value(question).unwrap());
         let (question, words) = (ask.question.clone(), Arc::clone(&ask.words));
         runtime.let_go(ask);

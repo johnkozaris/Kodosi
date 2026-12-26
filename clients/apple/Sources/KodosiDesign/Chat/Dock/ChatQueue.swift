@@ -39,8 +39,9 @@ struct ChatQueuedRow: View {
                             }
                             .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 4 }
                         }
-                        if !queued.said.files.isEmpty {
-                            MessageFiles(files: queued.said.files.map(\.name), size: 24)
+                        let names = [queued.said.fromNote?.name].compactMap(\.self) + queued.said.files.map(\.name)
+                        if !names.isEmpty {
+                            MessageFiles(files: names, size: 24)
                         }
                     }
                 }

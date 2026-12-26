@@ -51,12 +51,16 @@ impl Chat {
                 && ask.computer.device == self.device
                 && self.current_device(&ask.from)
         })?;
-        let DosiBody::Person { text, attachments } = &item.body else {
+        let DosiBody::Person {
+            text, attachments, ..
+        } = &item.body
+        else {
             return None;
         };
         let request = DosiQueued {
             id: item.turn.clone(),
             text: text.clone(),
+            from_note: None,
             attachments: attachments.clone(),
             voice: ask.voice,
         };
@@ -103,6 +107,7 @@ impl Chat {
                 turn: message.id,
                 body: DosiBody::Person {
                     text: message.text,
+                    from_note: None,
                     attachments: message.attachments,
                 },
                 computer: None,

@@ -1,13 +1,16 @@
-import { MOST_FRAME_BYTES, MOST_QUESTION_CHARS } from "@notes/contract";
+import { MOST_FRAME_BYTES, MOST_QUESTION_CHARS, type Question } from "@notes/contract";
 import { say } from "@notes/words";
 import type { Outgoing } from "../outgoing";
 import type { Editor } from "../page/editor";
 import { MOST_TYPED } from "./askline";
 
-/** There stays room for what the person types, and for a wish. */
+/** There stays room for what the person types, and for what the engine says about the note. */
 const MOST_WORDS = MOST_QUESTION_CHARS - 2 * MOST_TYPED;
 /** What a question has around its words and its picture, in bytes. */
 const ENVELOPE = 1024;
+
+/** What the person asks, with what it is about. */
+type Asks = Pick<Question, "text" | "note" | "words" | "sketch" | "ink">;
 
 /** What a question is about: the page in front, or the part of it that the person selected. */
 export class Subject {
@@ -54,16 +57,16 @@ export class Subject {
   }
 
   /** The question as it goes out. There is none when the picture of the page did not work out. */
-  async ask(typed: string, sketch: boolean): Promise<{ text: string; ink?: string } | undefined> {
+  async ask(typed: string, sketch: boolean): Promise<Asks | undefined> {
     const { lasso, pictured } = this.editor;
     const part = lasso.box;
-    const wish = sketch ? say("Make a sketch for Notes and show it on the canvas.") : "";
     const whole = say("Read this page and answer it.");
-    const asks = typed || (this.isPart ? say("What do you make of this?") : whole);
-    const text = [wish, asks, this.words.slice(0, MOST_WORDS)].filter(Boolean).join("\n\n");
-    if (this.chosen || !(part || pictured)) return { text };
-    const taken = new TextEncoder().encode(JSON.stringify(text)).length + ENVELOPE;
+    const text = typed || (this.isPart ? say("What do you make of this?") : whole);
+    const words = this.words.slice(0, MOST_WORDS);
+    const question = { text, note: this.outgoing.title(), words, sketch };
+    if (this.chosen || !(part || pictured)) return question;
+    const taken = new TextEncoder().encode(JSON.stringify(question)).length + ENVELOPE;
     const ink = await this.outgoing.picture(MOST_FRAME_BYTES - taken, part).catch(() => undefined);
-    return ink ? { text, ink } : undefined;
+    return ink ? { ...question, ink } : undefined;
   }
 }

@@ -1074,6 +1074,13 @@
     </message>
 </context>
 <context>
+    <name>ChatFromNote</name>
+    <message>
+        <source>From the note %1</source>
+        <translation>来自笔记 %1</translation>
+    </message>
+</context>
+<context>
     <name>ChatHandOff</name>
     <message>
         <source>Hand-off from %1</source>

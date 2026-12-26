@@ -263,6 +263,7 @@ struct PersonBubble: View {
     let text: String
     var targets: [MentionTarget] = []
     var pictures: [ChatPicture] = []
+    var fromNote: FromNoteLine?
     var files: [String] = []
     var copies = false
 
@@ -277,6 +278,7 @@ struct PersonBubble: View {
                     MessageText(text: text, targets: targets)
                         .appTextStyle(.body).lineSpacing(2).foregroundStyle(theme.colors.ink).messageTextSelection()
                 }
+                fromNote
                 if !files.isEmpty {
                     MessageFiles(files: files)
                 }

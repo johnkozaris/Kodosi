@@ -110,7 +110,8 @@ void install(QCoreApplication& app, const QString& chosen)
     }
     g_current = tag;
     const QLocale locale(qtName(tag));
-    QLocale::setDefault(locale);
+    // Dates and numbers look as in the region of the person, whatever the language of the app is.
+    QLocale::setDefault(QLocale(locale.language(), locale.script(), QLocale::system().territory()));
     g_own = new QTranslator(&app);
     if (g_own->load(u":/i18n/kodosi_%1.qm"_s.arg(qtName(tag))))
         QCoreApplication::installTranslator(g_own);

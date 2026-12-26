@@ -74,6 +74,8 @@ QVariantMap DosiModel::row(const QJsonObject& item, bool starts, const QVariantM
         for (const auto& attachment : content["attachments"_L1].toArray())
             files.append(attachment["name"_L1].toString());
         shown.insert(u"files"_s, files);
+        if (const auto note = content["fromNote"_L1]; note.isObject())
+            shown.insert(u"fromNote"_s, note.toVariant());
         for (const auto& ask : m_snapshot["asks"_L1].toArray()) {
             if (ask["item"_L1].toString() == id)
                 shown.insert({ { u"waiting"_s, ask["computer"_L1]["name"_L1].toString() },
@@ -241,6 +243,8 @@ void DosiModel::showRows(const QVariantList& rows)
         if (kind == "text"_L1) {
             prose.insert(id);
             m_thread.show(id, row.value(u"text"_s).toString());
+        } else if (kind == "person"_L1) {
+            parts.insert(id + u".note"_s);
         } else if (kind == "work"_L1) {
             for (const auto part : { ".rail"_L1, ".thought"_L1, ".decisions"_L1, ".files"_L1 })
                 parts.insert(id + part);

@@ -30,7 +30,6 @@ import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.canvas.rememberSessionLinks
 import com.kodosi.mobile.canvas.screen.WindowControls
 import com.kodosi.mobile.chat.dock.ChatDock
-import com.kodosi.mobile.chat.dock.MentionSessions
 import com.kodosi.mobile.chat.draft.ChatDraft
 import com.kodosi.mobile.chat.draft.LocalDraftActions
 import com.kodosi.mobile.chat.draft.messageActions
@@ -41,6 +40,7 @@ import com.kodosi.mobile.chat.pictures.viewedPictures
 import com.kodosi.mobile.chat.prose.LocalProseFolder
 import com.kodosi.mobile.chat.prose.LocalProseShown
 import com.kodosi.mobile.chat.thread.ChatThread
+import com.kodosi.mobile.chat.thread.MentionSessions
 import com.kodosi.mobile.launcher.AgentSettingsSection
 import com.kodosi.mobile.launcher.changesAgent
 import com.kodosi.mobile.launcher.rememberAgentModels

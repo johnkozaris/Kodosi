@@ -22,7 +22,7 @@ EditorWebView {
           const pick = (markdown, most) => (last = last.then(() => new Promise((resolve) => { answer = resolve; page.pick(markdown, most); })));
           const host = window.notesView.hosted(
             {
-              theme: page.look, language: page.language, scale: page.scale,
+              theme: page.look, language: page.language, dates: page.dates, scale: page.scale,
               ready: () => page.ready(), copy: (text) => page.copy(text),
               openChat: (session) => new Promise((resolve) => page.openChat(session ?? "", resolve)),
               newSession: () => page.newSession(),
@@ -77,6 +77,7 @@ EditorWebView {
         id: bridge
 
         readonly property string language: Models.DesktopSettings.currentLanguage
+        readonly property string dates: Qt.locale().name.replace("_", "-")
         readonly property real scale: KodosiTheme.textScale
         readonly property var look: KodosiTheme.viewLook
 

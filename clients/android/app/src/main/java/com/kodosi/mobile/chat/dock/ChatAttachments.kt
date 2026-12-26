@@ -14,11 +14,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -35,7 +33,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.painter.BitmapPainter
@@ -55,7 +52,6 @@ import com.kodosi.mobile.BuildConfig.KODOSI_MESSAGE_MAX_BYTES
 import com.kodosi.mobile.BuildConfig.KODOSI_MESSAGE_MAX_FILES
 import com.kodosi.mobile.R
 import com.kodosi.mobile.SentFiles
-import com.kodosi.mobile.chat.ChatFile
 import com.kodosi.mobile.chat.draft.DraftAttachments
 import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.scale
@@ -273,27 +269,6 @@ private fun Removable(index: Int, remove: () -> Unit, content: @Composable () ->
                 contentAlignment = Alignment.Center
             ) {
                 AppIcon(AppSymbol.CLOSE, Modifier.size(10.dp), tint = colors.ink)
-            }
-        }
-    }
-}
-
-private val Tile = 24.dp
-private val FileTileWidth = 180.dp
-
-@Composable
-internal fun FileTiles(files: List<ChatFile>, fill: Color) {
-    val colors = KodosiTheme.colors
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        files.forEach { file ->
-            SpacedRow(
-                4.dp,
-                Modifier.heightIn(min = Tile).widthIn(max = FileTileWidth)
-                    .background(lerp(fill, colors.ink, 0.08f), RoundedCornerShape(Radius.xs))
-                    .padding(start = 5.dp, end = 7.dp)
-            ) {
-                AppIcon(AppSymbol.FILE, Modifier.size(13.dp), tint = colors.inkMuted)
-                OneLine(file.name, KodosiType.caption, colors.inkMuted, cut = TextOverflow.MiddleEllipsis)
             }
         }
     }

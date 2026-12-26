@@ -3,6 +3,7 @@
 package com.kodosi.mobile.dosi
 
 import com.kodosi.mobile.chat.ChatFile
+import com.kodosi.mobile.chat.FromNote
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -75,7 +76,8 @@ sealed interface DosiBody {
 
     @Serializable
     @SerialName("person")
-    data class Person(val text: String, val attachments: List<ChatFile> = emptyList()) : DosiBody
+    data class Person(val text: String, val fromNote: FromNote? = null, val attachments: List<ChatFile> = emptyList()) :
+        DosiBody
 
     @Serializable
     @SerialName("text")

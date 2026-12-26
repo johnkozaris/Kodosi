@@ -28,6 +28,13 @@ public enum AppLanguage {
         Bundle.main.preferredLocalizations.first ?? "en"
     }
 
+    /// How this person writes dates, for a page: in the language of the app, with the region and the clock of the device.
+    public static var dates: String {
+        let device = Locale.current
+        let place = [current, device.region?.identifier].compactMap(\.self).joined(separator: "-")
+        return "\(place)-u-hc-\(device.hourCycle.rawValue)"
+    }
+
     public static func chosen(in defaults: UserDefaults) -> String? {
         defaults.string(forKey: choiceKey).flatMap { choice(for: $0)?.tag }
     }

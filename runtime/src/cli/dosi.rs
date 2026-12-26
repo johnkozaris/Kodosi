@@ -199,10 +199,16 @@ const fn settled(body: &DosiBody) -> bool {
 
 fn line(body: &DosiBody) -> Option<String> {
     Some(match body {
-        DosiBody::Person { text, attachments } => format!(
-            "You: {}",
-            crate::dosi::DosiAttachment::words(text, attachments)
-        ),
+        DosiBody::Person {
+            text,
+            from_note,
+            attachments,
+        } => {
+            let asked = from_note.as_ref().map(|note| note.plain(text));
+            let words =
+                crate::dosi::DosiAttachment::words(asked.as_ref().unwrap_or(text), attachments);
+            format!("You: {words}")
+        }
         DosiBody::Text { text, .. } => format!("Dosi: {text}"),
         DosiBody::Tool { status, .. } => {
             let failed = if *status == DosiToolStatus::Failed {

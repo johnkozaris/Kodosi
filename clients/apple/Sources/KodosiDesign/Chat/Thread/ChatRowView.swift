@@ -61,12 +61,15 @@ struct ChatRowView: View, Equatable {
         switch row.kind {
         case let .person(said, by):
             let targets = said.targets(in: peers)
+            let fromNote = said.fromNote.map {
+                FromNoteLine(note: $0, reveal: findTarget == FromNoteLine.target(in: row.id), hold: hold)
+            }
             if let relay = said.relay {
                 ChatRelayMessage(said: said, relay: relay, targets: targets, peers: peers, time: row.date)
                     .copiesMessage(said.text.isEmpty ? nil : said.text)
                     .padding(.top, 16)
             } else if let by, let me, by.id != me {
-                ChatOtherPerson(said: said, targets: targets, person: by, time: row.date)
+                ChatOtherPerson(said: said, fromNote: fromNote, targets: targets, person: by, time: row.date)
                     .copiesMessage(said.handoff == nil ? said.text : nil).padding(.top, 16)
             } else if let handoff = said.handoff {
                 HStack(spacing: 0) {
@@ -75,8 +78,8 @@ struct ChatRowView: View, Equatable {
                 }
                 .padding(.top, 18)
             } else {
-                PersonBubble(text: said.text, targets: targets, pictures: said.pictures, files: said.files.map(\.name),
-                             copies: true)
+                PersonBubble(text: said.text, targets: targets, pictures: said.pictures, fromNote: fromNote,
+                             files: said.files.map(\.name), copies: true)
                     .padding(.top, 18)
             }
         case let .answer(text, live, end):

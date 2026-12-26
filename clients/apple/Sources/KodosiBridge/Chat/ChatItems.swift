@@ -122,11 +122,18 @@ public struct ChatRelay: Decodable, Equatable, Sendable {
 
 public struct ChatSaid: Decodable, Equatable, Sendable {
     public let text: String
+    public let fromNote: FromNote?
     public let relay: ChatRelay?
     @OrEmpty public private(set) var mentions: [ChatMention]
     public let handoff: ChatMention?
     @OrEmpty public private(set) var pictures: [ChatPicture]
     @OrEmpty public private(set) var files: [ChatFile]
+}
+
+/// The note that a person asks about, apart from their words.
+public struct FromNote: Decodable, Equatable, Sendable {
+    public let name: String
+    @OrEmpty public private(set) var text: String
 }
 
 public struct ChatFile: Decodable, Equatable, Sendable {

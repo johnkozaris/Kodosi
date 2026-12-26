@@ -41,6 +41,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     agents::{Agent, AgentChoice},
+    chat::FromNote,
     deeds::{Deed, DeedTarget},
 };
 
@@ -118,6 +119,9 @@ pub struct DosiConversation {
 pub struct DosiQueued {
     pub id: String,
     pub text: String,
+    /// The note that the person asks about, apart from the words. Only an app gets it so.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_note: Option<FromNote>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachments: Vec<DosiAttachment>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -193,6 +197,9 @@ pub struct DosiLiveItem {
 pub enum DosiBody {
     Person {
         text: String,
+        /// The note that the person asks about, apart from the words. Only an app gets it so, never the log.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from_note: Option<FromNote>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         attachments: Vec<DosiAttachment>,
     },

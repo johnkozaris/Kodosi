@@ -20,9 +20,11 @@ ThreadView {
         const hits = []
         const topWords = row.kind === "work"
             ? []
-            : [row.text, row.name, row.question, row.answered, ...(row.files || []), ...(row.options || []), ...(row.outputs || [])]
+            : [row.text, row.name, row.fromNote?.name, row.question, row.answered, ...(row.files || []), ...(row.options || []), ...(row.outputs || [])]
         if (topWords.some(has))
             hits.push(row.id || "")
+        else if (has(row.fromNote?.text))
+            hits.push(row.id + ".note")
         if ((row.thoughts || []).some(has))
             hits.push(row.id + ".thought")
         for (const step of row.steps || []) {

@@ -168,6 +168,7 @@ impl Chat {
             at: crate::clock::now_signed_ms(),
             body: DosiBody::Person {
                 text: text.trim().to_owned(),
+                from_note: None,
                 attachments,
             },
             computer: None,
@@ -276,6 +277,7 @@ impl Chat {
                 at: crate::clock::now_signed_ms(),
                 body: DosiBody::Person {
                     text: choices.join("\n"),
+                    from_note: None,
                     attachments: Vec::new(),
                 },
                 computer: None,

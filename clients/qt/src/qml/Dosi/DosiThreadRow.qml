@@ -60,8 +60,14 @@ ChatEntry {
 
                 width: parent.width
                 text: root.row.text || ""
+                fromNote: root.row.fromNote || null
+                noteOpen: Models.Dosi.thread.opened.includes(root.row.id + ".note")
                 files: root.row.files || []
                 onLinkActivated: link => root.linkActivated(link)
+                onNoteToggled: {
+                    root.held()
+                    Models.Dosi.thread.toggle(root.row.id + ".note")
+                }
             }
             Row {
                 id: waiting

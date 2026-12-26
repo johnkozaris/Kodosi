@@ -24,12 +24,15 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.R
+import com.kodosi.mobile.chat.ChatFile
 import com.kodosi.mobile.chat.ChatGiven
 import com.kodosi.mobile.chat.ChatQueued
 import com.kodosi.mobile.chat.SessionChat
 import com.kodosi.mobile.chat.pictures.QueuedPictures
+import com.kodosi.mobile.chat.thread.FileTiles
 import com.kodosi.mobile.chat.thread.MessageActions
 import com.kodosi.mobile.chat.thread.MineShape
+import com.kodosi.mobile.chat.thread.handOffWords
 import com.kodosi.mobile.sessions.AgentKind
 import com.kodosi.mobile.sessions.SessionSign
 import com.kodosi.mobile.ui.ActionIcon
@@ -46,6 +49,7 @@ import com.kodosi.mobile.ui.raised
 @Composable
 internal fun Queued(chat: SessionChat, queued: ChatQueued, agent: AgentKind, showTerminal: () -> Unit) {
     val colors = KodosiTheme.colors
+    val files = listOfNotNull(queued.fromNote?.let { ChatFile(it.name) }) + queued.files
     Column(
         Modifier.fillMaxWidth().padding(start = 48.dp, end = 14.dp),
         horizontalAlignment = Alignment.End
@@ -76,7 +80,7 @@ internal fun Queued(chat: SessionChat, queued: ChatQueued, agent: AgentKind, sho
                             }
                             if (queued.pictures.isNotEmpty()) QueuedPictures(queued.pictures, colors.lifted)
                         }
-                        if (queued.files.isNotEmpty()) FileTiles(queued.files, colors.lifted)
+                        if (files.isNotEmpty()) FileTiles(files, colors.lifted)
                     }
                 }
             }

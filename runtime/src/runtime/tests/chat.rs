@@ -4,6 +4,7 @@ use super::*;
 use crate::{protocol::DraftPlace, text::Text};
 
 struct RemoteChat {
+    session: Uuid,
     pipe: OpenPipe,
     requests: mpsc::Receiver<crate::network::TestRemoteRequest>,
     frames: mpsc::Sender<Vec<u8>>,
@@ -20,6 +21,7 @@ async fn open_chat(runtime: &mut Runtime) -> RemoteChat {
     let frames = pipe_opened(&mut requests).await;
     assert_eq!(heard(&mut pipe).await.event.kind(), "pipe.opened");
     RemoteChat {
+        session: remote.id,
         pipe,
         requests,
         frames,
@@ -425,6 +427,61 @@ async fn chat_frame(chat: &mut OpenPipe) -> Value {
     match chat.direct.recv().await.unwrap() {
         Direct::Frame(pipe, frame) if pipe == chat.pipe => serde_json::from_slice(&frame).unwrap(),
         other => panic!("expected a frame of the chat, not {other:?}"),
+    }
+}
+
+/// The first prompt has no sender, and neither has what somebody types in the terminal or said before others came.
+#[tokio::test]
+async fn words_without_a_sender_are_the_owners_in_the_session_of_somebody_else() {
+    let (mut runtime, _root) = registry_fixture();
+    let mut chat = open_chat(&mut runtime).await;
+    let owner = &runtime
+        .remotes
+        .get(chat.session)
+        .unwrap()
+        .listed
+        .owner_user_id;
+    let owner = json!({"id": owner, "name": "Friend"});
+    let ben = json!({"id": "ben", "name": "Ben"});
+    let said = |id: &str, more: Value| {
+        let mut body = json!({"kind": "person", "text": "Look at it."});
+        body.as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        json!({"id": id, "at": 1, "body": body})
+    };
+    let relayed = json!({"relay": {"person": "Sam", "agent": "codex"}});
+    let items = [
+        said("1", json!({})),
+        said("2", json!({"by": ben})),
+        said("3", relayed),
+    ];
+    let waits = json!({"id": "4", "text": "And this."});
+    for frame in [
+        json!({"snapshot": {"destination": "first", "revision": 0, "state": "idle",
+            "facts": {"draftKey": null}, "items": items, "queued": [waits]}}),
+        json!({"update": {"revision": 1, "changes": [{"change": "insert", "index": 0, "items": items}]}}),
+        json!({"update": {"revision": 2, "changes": [{"change": "item", "item": items[0]}]}}),
+        json!({"update": {"revision": 3, "changes": [{"change": "queued", "queued": [waits]}]}}),
+    ] {
+        chat.frames
+            .send(serde_json::to_vec(&frame).unwrap())
+            .await
+            .unwrap();
+        let shown = chat_frame(&mut chat.pipe).await;
+        let mut whole = frame.clone();
+        for place in [
+            "/snapshot/items/0/body",
+            "/snapshot/queued/0",
+            "/update/changes/0/items/0/body",
+            "/update/changes/0/item/body",
+            "/update/changes/0/queued/0",
+        ] {
+            if let Some(unsigned) = whole.pointer_mut(place) {
+                unsigned["by"] = owner.clone();
+            }
+        }
+        assert_eq!(shown, whole);
     }
 }
 

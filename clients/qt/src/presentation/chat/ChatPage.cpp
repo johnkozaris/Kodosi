@@ -219,6 +219,7 @@ void ChatPage::addRow(const QJsonObject& row, const QList<QJsonObject>& items)
 void ChatPage::addMessage(const QString& id, qint64 at, const QJsonObject& message)
 {
     auto line = begin(id, u"person"_s, at, false);
+    expandable.insert(id + u".note"_s);
     const auto by = message.value(u"by"_s).toObject();
     line.insert(contents(message, id));
     line.insert({ { u"byId"_s, text(by, "id") }, { u"byName"_s, text(by, "name") } });
@@ -270,8 +271,10 @@ QVariantMap ChatPage::contents(const QJsonObject& message, const QString& place)
     }
     QVariantMap contents { { u"text"_s, text(message, "text") }, { u"pictures"_s, pictures }, { u"files"_s, files },
         { u"mentions"_s, mentions } };
-    if (const auto handoff = message.value(u"handoff"_s).toObject(); !handoff.isEmpty())
-        contents.insert(u"handoff"_s, handoff.toVariantMap());
+    for (const auto part : { "handoff"_L1, "fromNote"_L1 }) {
+        if (const auto value = message.value(part).toObject(); !value.isEmpty())
+            contents.insert(QString(part), value.toVariantMap());
+    }
     return contents;
 }
 

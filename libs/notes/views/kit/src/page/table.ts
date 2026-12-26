@@ -53,8 +53,7 @@ export function renderTableBlock(
   const rows = parseTable(lines);
   const table = make("table", "md-table");
 
-  const focus = (r: number, c: number) =>
-    requestAnimationFrame(() => table.rows[r]?.cells[c]?.focus());
+  const focus = (r: number, c: number) => table.rows[r]?.cells[c]?.focus();
   const change = (r: number, c: number) => {
     hooks.onChange(printTable(rows), true);
     draw();

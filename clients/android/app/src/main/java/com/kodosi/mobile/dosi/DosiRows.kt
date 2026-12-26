@@ -1,6 +1,7 @@
 package com.kodosi.mobile.dosi
 
 import com.kodosi.mobile.chat.thread.ChatFindHit
+import com.kodosi.mobile.chat.thread.noteOf
 import com.kodosi.mobile.projects.Project
 import com.kodosi.mobile.sessions.RuntimeSession
 import kotlinx.serialization.Serializable
@@ -65,14 +66,20 @@ sealed interface DosiRow {
 
 internal fun DosiRow.findCandidates(index: Int, query: String, store: DosiStore): List<ChatFindHit> {
     val hits = items.filter { store.writing(it.id) != null || it.matches(query) }.map { ChatFindHit(index, it.id) }
-    val named = this is DosiRow.File && shown.name?.contains(query, ignoreCase = true) == true
-    return hits.ifEmpty { if (named) listOf(ChatFindHit(index, key)) else emptyList() }
+    if (hits.isNotEmpty()) return hits
+    fun String?.has() = this?.contains(query, ignoreCase = true) == true
+    val note = ((this as? DosiRow.One)?.item?.body as? DosiBody.Person)?.fromNote
+    return when {
+        this is DosiRow.File && shown.name.has() -> listOf(ChatFindHit(index, key))
+        note?.text.has() -> listOf(ChatFindHit(index, noteOf(items.first().id)))
+        else -> emptyList()
+    }
 }
 
 private fun DosiItem.matches(query: String): Boolean {
     fun String?.has() = this?.contains(query, ignoreCase = true) == true
     return when (body) {
-        is DosiBody.Person -> body.text.has() || body.attachments.any { it.name.has() }
+        is DosiBody.Person -> body.text.has() || body.fromNote?.name.has() || body.attachments.any { it.name.has() }
         is DosiBody.Text -> body.text.has()
         is DosiBody.Reasoning -> body.text.has()
         is DosiBody.Tool -> body.text.has() || body.output.has() || body.target?.value.has()

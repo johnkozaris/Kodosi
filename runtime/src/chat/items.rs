@@ -2,7 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::{is_zero, steps::ChatTool};
+use super::{from_note::FromNote, is_zero, steps::ChatTool};
 use crate::text::Text;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
@@ -14,10 +14,16 @@ pub struct ChatItem {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
-#[serde(tag = "kind", rename_all = "camelCase")]
+#[serde(
+    tag = "kind",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
 pub enum ChatBody {
     Person {
         text: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        from_note: Option<FromNote>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         by: Option<ChatPerson>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -151,6 +157,8 @@ pub struct ChatPerson {
 pub struct ChatQueued {
     pub id: String,
     pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub from_note: Option<FromNote>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub mentions: Vec<ChatMention>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -17,6 +17,7 @@ sealed interface ChatBody {
     @SerialName("person")
     data class Person(
         val text: String,
+        val fromNote: FromNote? = null,
         val by: ChatPerson? = null,
         val relay: ChatRelay? = null,
         val mentions: List<ChatMention> = emptyList(),
@@ -111,6 +112,10 @@ data class ChatPicture(val name: String = "", val width: Int = 0, val height: In
 @Serializable
 data class ChatFile(val name: String)
 
+/** The note that a person asks about, apart from their words. */
+@Serializable
+data class FromNote(val name: String, val text: String = "")
+
 @Serializable
 data class ChatSource(val label: String, val url: String)
 
@@ -118,6 +123,7 @@ data class ChatSource(val label: String, val url: String)
 data class ChatQueued(
     val id: String,
     val text: String,
+    val fromNote: FromNote? = null,
     val mentions: List<ChatMention> = emptyList(),
     val handoff: ChatMention? = null,
     val pictures: List<ChatPicture> = emptyList(),

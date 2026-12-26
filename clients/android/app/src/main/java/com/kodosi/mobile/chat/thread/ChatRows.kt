@@ -91,7 +91,8 @@ internal fun chatRows(chat: ChatSnapshot, me: String?): List<ChatRow> = buildLis
     }
     chat.queued.firstOrNull { it.starting }?.let {
         last = 0
-        person(it.id, 0, ChatBody.Person(it.text, it.by, null, it.mentions, it.handoff, it.pictures, it.files))
+        val said = ChatBody.Person(it.text, it.fromNote, it.by, null, it.mentions, it.handoff, it.pictures, it.files)
+        person(it.id, 0, said)
     }
     if (chat.now != null) {
         head(last.takeIf { it > 0 } ?: System.currentTimeMillis())

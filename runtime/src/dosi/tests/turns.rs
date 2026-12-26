@@ -4,6 +4,7 @@
 use super::rig::*;
 use crate::{
     agents::{AgentChoiceChange, AgentPick},
+    chat::FromNote,
     dosi::{DosiAttachment, attachments, engine::TurnTime, store::Store},
     files::SentFile,
 };
@@ -444,6 +445,31 @@ async fn a_queued_message_keeps_its_own_files_and_context() {
     let line = lines.next().unwrap();
     assert!(line.contains("second turn") && line.contains("Second project"));
     assert!(lines.next().is_none());
+}
+
+/// Its agent reads all of it. Only the apps get the note apart, while the question waits and later.
+#[tokio::test]
+async fn a_question_from_a_note_shows_apart_from_the_words_of_the_note() {
+    let mut rig = Rig::new();
+    rig.busy().await;
+    let note = FromNote {
+        name: "Whales".to_owned(),
+        text: "They sing.".to_owned(),
+    };
+    rig.send(&note.asked("Why?", false));
+    let waits = rig.engine.snapshot().queued.remove(0);
+    let from_note = Some(note);
+    assert_eq!((&*waits.text, &waits.from_note), ("Why?", &from_note));
+    rig.stop();
+    rig.idle().await;
+    assert!(rig.file("input").contains("They sing."));
+    let shown = DosiBody::Person {
+        text: "Why?".to_owned(),
+        from_note,
+        attachments: Vec::new(),
+    };
+    let items = rig.engine.snapshot().items;
+    assert!(items.iter().any(|item| item.body == shown), "{items:?}");
 }
 
 #[tokio::test]

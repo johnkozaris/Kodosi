@@ -124,16 +124,25 @@ class PagePainter extends Painter {
     const { fontBoundingBoxAscent: above, fontBoundingBoxDescent: below } =
       context.measureText("x");
     const range = document.createRange();
-    for (const { 0: word, index } of node.data.matchAll(/\S+/g)) {
-      range.setStart(node, index);
-      range.setEnd(node, index + word.length);
-      const [first] = range.getClientRects();
-      if (!first) continue;
+    const put = (from: number, to: number): void => {
+      range.setStart(node, from);
+      range.setEnd(node, to);
+      const [first, ...more] = range.getClientRects();
+      if (!first) return;
+      // A word can break at its hyphen, and a whole paragraph of Japanese is one word.
+      const half = Math.ceil((from + to) / 2);
+      if (more.length && half < to) {
+        put(from, half);
+        put(half, to);
+        return;
+      }
       const { left, top, right, bottom } = this.boxOf(first);
       const middle = (top + bottom) / 2;
-      context.fillText(word, left, middle + (above - below) / 2, right - left);
+      const words = node.data.slice(from, to);
+      context.fillText(words, left, middle + (above - below) / 2, right - left);
       if (struck) context.fillRect(left, middle, right - left, 1.5);
-    }
+    };
+    for (const { 0: word, index } of node.data.matchAll(/\S+/g)) put(index, index + word.length);
   }
 
   private sketch(element: HTMLElement): void {

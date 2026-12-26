@@ -1,10 +1,13 @@
 //! How a step of Dosi reads: in the person's language in an app, and in English for the agent and
 //! the command line.
 
+#[cfg(feature = "host")]
+use super::DosiQueued;
 use super::{DosiBody, DosiItem, DosiToolStatus, DosiWords};
 #[cfg(feature = "host")]
 use crate::text::Language;
 use crate::{
+    chat::FromNote,
     deeds::{self, Deed, DeedTarget},
     paths,
 };
@@ -12,7 +15,12 @@ use crate::{
 impl DosiItem {
     /// The item as an app gets it. The log keeps what happened, not how it reads.
     pub(crate) fn shown(mut self) -> Self {
-        if let DosiBody::Tool {
+        if let DosiBody::Person {
+            text, from_note, ..
+        } = &mut self.body
+        {
+            take_apart(text, from_note);
+        } else if let DosiBody::Tool {
             action,
             target,
             text,
@@ -43,6 +51,22 @@ impl DosiItem {
             });
         }
         self
+    }
+}
+
+#[cfg(feature = "host")]
+impl DosiQueued {
+    /// The same for a message that waits.
+    pub(super) fn shown(mut self) -> Self {
+        take_apart(&mut self.text, &mut self.from_note);
+        self
+    }
+}
+
+/// The log has the note below the words, as the agent reads both.
+fn take_apart(text: &mut String, from_note: &mut Option<FromNote>) {
+    if let (words, Some(note)) = FromNote::apart(text) {
+        (*text, *from_note) = (words.to_owned(), Some(note));
     }
 }
 

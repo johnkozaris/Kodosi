@@ -43,7 +43,9 @@ pub(in crate::dosi) fn catch_up(items: &[&DosiItem], whole: bool, now: i64) -> O
 
 fn line(item: &DosiItem, now: i64) -> Option<String> {
     let body = match &item.body {
-        DosiBody::Person { text, attachments } => {
+        DosiBody::Person {
+            text, attachments, ..
+        } => {
             format!("The person: {}", DosiAttachment::words(text, attachments))
         }
         DosiBody::Text { text, .. } => format!("You: {text}"),

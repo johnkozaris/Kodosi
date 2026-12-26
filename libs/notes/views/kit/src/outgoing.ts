@@ -2,7 +2,7 @@ import type { FileMeta, Stroke } from "@notes/contract";
 import { say } from "@notes/words";
 import { base64ToBytes, bytesToBase64 } from "./book/attachments";
 import type { Book } from "./book/book";
-import { dayOf } from "./dates";
+import { dateOf, dayOf, format } from "./dates";
 import { inkPicture } from "./ink/picture";
 import type { Box } from "./ink/shapes";
 import type { Editor } from "./page/editor";
@@ -66,10 +66,12 @@ export class Outgoing {
     return this.payload(this.editor.leaf, words);
   }
 
-  private title(leaf: string): string {
+  /** What a page is called where it does not show itself. One without a name goes by its first words. */
+  title(leaf = this.editor.leaf): string {
     const page = this.book.page(leaf);
-    if (!page) return `${say("Daily note")} (${leaf.slice(4)})`;
-    return page.name.trim() || say("Note");
+    if (page) return page.name.trim() || this.book.summary(leaf)?.title || say("Note");
+    const day = format(dateOf(leaf.slice(4)), { dateStyle: "medium" });
+    return `${say("Daily note")} (${day})`;
   }
 
   note(leaf = this.editor.leaf): SharePayload {
@@ -91,9 +93,8 @@ export class Outgoing {
 
   /** The page for an agent as it is written, or a part of it. It also hears where a file lies. */
   forAgent(chosen: string): string {
-    const { leaf } = this.editor;
-    const { files } = this.book.body(leaf);
-    const words = nameFiles(chosen || this.words(leaf), (id) => {
+    const { text, files } = this.book.body(this.editor.leaf);
+    const words = nameFiles(chosen || text, (id) => {
       const { name, localPath } = files[id] ?? {};
       return localPath ? `${name} (${localPath})` : name;
     });

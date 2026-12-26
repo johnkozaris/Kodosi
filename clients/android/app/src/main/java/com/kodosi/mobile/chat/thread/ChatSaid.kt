@@ -31,9 +31,6 @@ import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.R
 import com.kodosi.mobile.chat.ChatRelay
 import com.kodosi.mobile.chat.ChatWords
-import com.kodosi.mobile.chat.dock.MentionSessions
-import com.kodosi.mobile.chat.dock.PersonSaid
-import com.kodosi.mobile.chat.dock.tint
 import com.kodosi.mobile.sessions.AgentKind
 import com.kodosi.mobile.ui.AgentMark
 import com.kodosi.mobile.ui.AppIcon
@@ -49,7 +46,7 @@ import com.kodosi.mobile.ui.tint
 
 /** What a person wrote here, this one or someone else in the same conversation. */
 @Composable
-internal fun Said(row: ChatRow.Person, terminals: MentionSessions, hold: () -> Unit) {
+internal fun Said(row: ChatRow.Person, terminals: MentionSessions, revealNote: Boolean, hold: () -> Unit) {
     val colors = KodosiTheme.colors
     val fill = if (row.mine) colors.lifted else colors.raised
     val writer = row.said.by.takeIf { !row.mine && row.opens }
@@ -76,7 +73,9 @@ internal fun Said(row: ChatRow.Person, terminals: MentionSessions, hold: () -> U
             hold,
             Modifier.widthIn(max = 640.dp).raised(colors, MineShape, fill = fill)
         ) {
-            Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) { PersonSaid(row.said, fill, terminals) }
+            Box(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                PersonSaid(row, fill, terminals, revealNote, hold)
+            }
         }
         if (row.closes && row.at > 0) {
             Text(ChatWords.time(row.at), style = KodosiType.caption, color = colors.inkFaint)
@@ -132,7 +131,7 @@ internal fun Relayed(row: ChatRow.Person, relay: ChatRelay, terminals: MentionSe
                         Text(relay.person, style = KodosiType.footnote, color = colors.inkMuted)
                     }
                 } else {
-                    PersonSaid(row.said, colors.raised, terminals)
+                    PersonSaid(row, colors.raised, terminals, revealNote = false, hold)
                 }
             }
         }

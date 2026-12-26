@@ -7,7 +7,19 @@ export type Question = { view: string,
 /**
  * The view names it.
  */
-id: string, leaf: string, target: string, text: string, 
+id: string, leaf: string, target: string, 
+/**
+ * What the person asks.
+ */
+text: string, 
+/**
+ * The name of the note, and what is written on it or on the part that the question is about.
+ */
+note: string, words: string, 
+/**
+ * Whether the answer should be a sketch.
+ */
+sketch: boolean, 
 /**
  * The handwriting that belongs to it, as a PNG in base64.
  */

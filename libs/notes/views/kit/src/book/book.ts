@@ -262,9 +262,8 @@ export class Book {
     this.post({ type: "askDone", id });
   }
 
-  /** Takes an answer off its page again, at once if the person has that page in hand. */
+  /** Takes an answer off its page again. */
   takeOff({ leaf, rev }: Answered): void {
-    this.drafts.release();
     this.post({ type: "takeOff", leaf, rev });
   }
 

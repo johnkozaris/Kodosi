@@ -59,6 +59,7 @@ public struct DosiConversation: Decodable, Equatable, Sendable {
 public struct DosiQueued: Decodable, Equatable, Sendable, Identifiable {
     public let id: String
     public let text: String
+    public let fromNote: FromNote?
     public let attachments: [ChatFile]?
 }
 
@@ -75,7 +76,7 @@ public struct DosiItem: Decodable, Equatable, Sendable, Identifiable {
 }
 
 public enum DosiBody: Decodable, Equatable, Sendable {
-    case person(String, attachments: [ChatFile])
+    case person(String, fromNote: FromNote?, attachments: [ChatFile])
     case text(String, live: Bool)
     case reasoning(String, live: Bool, seconds: Int?)
     case tool(DosiTool)
@@ -83,14 +84,14 @@ public enum DosiBody: Decodable, Equatable, Sendable {
     case notice(DosiNotice)
 
     private enum Key: String, CodingKey {
-        case kind, text, attachments, live, seconds
+        case kind, text, fromNote, attachments, live, seconds
     }
 
     public init(from decoder: any Decoder) throws {
         let fields = try decoder.container(keyedBy: Key.self)
         switch try fields.decode(String.self, forKey: .kind) {
         case "person":
-            self = try .person(fields(.text), attachments: fields.orEmpty(.attachments))
+            self = try .person(fields(.text), fromNote: fields.ifPresent(.fromNote), attachments: fields.orEmpty(.attachments))
         case "text": self = try .text(fields(.text), live: fields(.live))
         case "reasoning":
             self = try .reasoning(fields(.text), live: fields(.live),

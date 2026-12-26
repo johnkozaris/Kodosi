@@ -3,6 +3,7 @@
 mod draft;
 mod facts;
 mod frames;
+mod from_note;
 #[cfg(feature = "host")]
 mod host;
 mod items;
@@ -13,6 +14,7 @@ mod transcript;
 pub use draft::{ChatDraft, DraftAction, joined};
 pub use facts::*;
 pub use frames::*;
+pub use from_note::FromNote;
 #[cfg(feature = "host")]
 pub(crate) use host::*;
 pub use items::*;

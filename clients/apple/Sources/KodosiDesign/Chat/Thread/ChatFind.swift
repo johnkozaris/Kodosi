@@ -46,7 +46,9 @@ extension ChatRow {
         switch kind {
         case let .person(said, _):
             let relayWords = said.relay.map { [$0.person, $0.agentLabel, $0.session, $0.project] } ?? []
-            return contains(said.text) || said.files.contains { contains($0.name) } || relayWords.contains(where: contains) ? one : []
+            let shown = [said.text, said.fromNote?.name ?? ""] + said.files.map(\.name) + relayWords
+            if shown.contains(where: contains) { return one }
+            return contains(said.fromNote?.text ?? "") ? [FindHit(row: id, target: FromNoteLine.target(in: id))] : []
         case let .answer(text, live, _), let .plan(text, live, _):
             return streaming && live || contains(text) ? one : []
         case let .reasoning(text): return streaming || contains(text) ? one : []
