@@ -1,34 +1,26 @@
-import {
-  MOST_PAGES,
-  type PageEntry,
-  type Target,
-  type ToNotes,
-  type ToView,
-} from "@notes/contract";
+import type { Target, ToNotes, ToView } from "@notes/contract";
 import { say } from "@notes/words";
 import { Agents } from "./agents";
 import { Answers } from "./answers";
 import { Book } from "./book";
 import { SelectionBubble } from "./bubble";
-import { dayOf, formatFullDateTime, formatShortTime } from "./dates";
 import { composingKey, dropZone, isOpen, leave, make } from "./dom";
 import { Editor } from "./editor";
 import type { InsertAction } from "./formats";
+import { Front } from "./front";
 import { Handover, type InkHost } from "./handover";
 import { Head } from "./head";
-import { Incoming, noRoom, type Source } from "./incoming";
+import { Incoming, type Source } from "./incoming";
 import { Layout } from "./layout";
-import { blocks, countWords } from "./lines";
-import { blankPage } from "./list";
+import { blocks } from "./lines";
 import { Margin } from "./margin";
 import { NoteMenu } from "./notemenu";
 import { Outgoing, type Sink } from "./outgoing";
 import { Said } from "./said";
 import { type SharePayload, SharePopover } from "./share";
-import { type RailMode, Sidebar } from "./sidebar";
+import { Sidebar } from "./sidebar";
 import { SlashMenu } from "./slash";
 import { listenForTaps } from "./taps";
-import { Soon } from "./time";
 import { EditorChrome } from "./toolbar";
 import { Toolbox } from "./toolbox";
 import { Week } from "./week";
@@ -41,13 +33,7 @@ export interface Host extends Source, Sink {
   readonly openUrl?: ((url: string) => void) | undefined;
 }
 
-const AROUND_WITHIN = 120;
-const TURNS_FOR = 160;
-const TURN: KeyframeAnimationOptions = {
-  duration: TURNS_FOR,
-  easing: "cubic-bezier(.23, 1, .32, 1)",
-};
-
+/** The notebook in its window: joins its parts, and hears what the whole window hears. */
 export class Sheet {
   private readonly book: Book;
   private readonly editor: Editor;
@@ -61,6 +47,7 @@ export class Sheet {
   private readonly answers: Answers;
   private readonly noteMenu: NoteMenu;
   private readonly layout: Layout;
+  private readonly front: Front;
   private readonly popovers: readonly HTMLElement[];
   private covered = false;
   private readonly week: Week;
@@ -76,22 +63,7 @@ export class Sheet {
   private readonly incoming: Incoming;
   private readonly outgoing: Outgoing;
   private readonly dropOverlay = make("div", "drop-overlay");
-  private readonly fine = matchMedia("(pointer: fine)");
-  private readonly touch = matchMedia("(pointer: coarse)");
-  private readonly still = matchMedia("(prefers-reduced-motion: reduce)");
-
-  private today = dayOf(new Date());
-  private mode: RailMode = "notes";
-  private lastNoteLeaf = "";
-  private lastDayLeaf = `day:${this.today}`;
-  private openedOnce = false;
-  private readonly positions = new Map<string, number>();
-  private turning: Animation | undefined;
-  private turnedAt = -Infinity;
-  private wantsFocus = false;
   private targets: readonly Target[] = [];
-  private midnight: ReturnType<typeof setTimeout> | undefined;
-  private readonly around = new Soon(() => this.drawAround());
 
   private readonly host: Host;
 
@@ -99,9 +71,16 @@ export class Sheet {
     this.host = host;
 
     this.book = new Book(post, {
-      opened: (replaced) => this.opened(replaced),
-      listed: () => this.listed(),
-      changed: (leaf) => this.changed(leaf),
+      opened: (replaced) => {
+        if (replaced) {
+          this.noteMenu.hide(false);
+          this.openPicker?.hidePopover();
+          this.said.quiet();
+        }
+        this.front.opened();
+      },
+      listed: () => this.front.listed(),
+      changed: (leaf) => this.front.changed(leaf),
       lost: () => this.said.tell(say("That attachment is no longer available to restore.")),
       standing: () => this.said.rest(),
       fileLoaded: (id) => this.editor.refreshFile(id),
@@ -115,15 +94,15 @@ export class Sheet {
       searched: (query, leaves) => this.sidebar.searchResult(query, leaves),
     });
     this.said = new Said(this.book, {
-      leaf: () => this.leaf,
+      leaf: () => this.front.leaf,
       copy: () => void this.outgoing.toClipboard(this.outgoing.note().text),
       changed: () => this.pen?.update(),
     });
 
     this.editor = new Editor({
-      changed: () => this.wrote(),
+      changed: () => this.front.wrote(),
       held: (on) => {
-        if (on) this.book.drafts.hold(this.leaf);
+        if (on) this.book.drafts.hold(this.front.leaf);
         else this.book.drafts.release();
       },
       erased: () => this.toolbox.erased(),
@@ -149,7 +128,7 @@ export class Sheet {
       tell: (words) => this.said.tell(words),
       category: () => this.sidebar.activeCategory,
       imported: (leaf) => {
-        if (!this.shell.inert && this.book.page(leaf)) this.selectLeaf(leaf);
+        if (!this.shell.inert && this.book.page(leaf)) this.front.select(leaf);
       },
     });
     this.outgoing = new Outgoing(this.book, this.editor, this.paper, host, (words) =>
@@ -163,10 +142,10 @@ export class Sheet {
 
     this.sidebar = new Sidebar(this.book, {
       close: () => this.layout.setSidebarCollapsed(true),
-      modeChanged: (mode) => this.switchMode(mode),
-      picked: (leaf) => this.selectLeaf(leaf, this.fine.matches),
-      created: () => this.createNote(),
-      removed: (leaf) => void this.removePage(leaf),
+      modeChanged: (mode) => this.front.showList(mode),
+      picked: (leaf) => this.front.pick(leaf),
+      created: () => this.front.create(),
+      removed: (leaf) => void this.front.remove(leaf),
       importMarkdown: () => this.incoming.pickNotes(),
       droppedMarkdown: (files) => this.incoming.addNotes(files),
       contextMenu: (leaf, x, y, source) => this.noteMenu.onNote(leaf, { x, y, source }),
@@ -176,16 +155,18 @@ export class Sheet {
     this.chrome = new EditorChrome(
       {
         toggleSidebar: () => this.toggleSidebar(),
-        newNote: () => this.createNote(),
+        newNote: () => this.front.create(),
         toggleFormatBar: () => this.toggleFormatBar(),
         toggleDrawMode: () => this.layout.setDrawMode(!this.layout.drawMode),
         toolsAtBottom: () => this.layout.toolsAtBottom,
         moveTools: () => this.layout.moveTools(),
         attachFile: () => this.incoming.pickFiles(),
-        togglePin: () => this.book.pin(this.leaf),
-        togglePromptMode: () =>
-          this.book.change(this.leaf, { kind: this.page?.kind === "copy" ? "notes" : "copy" }),
-        deleteNote: () => void this.removePage(this.leaf),
+        togglePin: () => this.book.pin(this.front.leaf),
+        togglePromptMode: () => {
+          const { leaf, page } = this.front;
+          this.book.change(leaf, { kind: page?.kind === "copy" ? "notes" : "copy" });
+        },
+        deleteNote: () => void this.front.remove(this.front.leaf),
       },
       (action) => this.runBlockAction(action, false),
       (fmt) => this.editor.inserts.format(fmt),
@@ -231,11 +212,11 @@ export class Sheet {
       outgoing: this.outgoing,
       targets: () => (host.openChat ? this.targets : undefined),
       insert: (action) => this.runBlockAction(action, false),
-      remove: (leaf) => void this.removePage(leaf),
+      remove: (leaf) => void this.front.remove(leaf),
       changed: () => this.overlayChanged(),
     });
 
-    this.week = new Week({ picked: (day) => this.selectLeaf(`day:${day}`, this.fine.matches) });
+    this.week = new Week({ picked: (day) => this.front.pick(`day:${day}`) });
 
     this.agents = new Agents({
       drawing: () => {
@@ -260,7 +241,7 @@ export class Sheet {
       newSession: host.newSession,
       ask: ({ target, text, ink }, sketch) =>
         this.book.askAgent({
-          leaf: this.leaf,
+          leaf: this.front.leaf,
           target: target.id,
           text,
           ...(ink && { ink }),
@@ -318,9 +299,9 @@ export class Sheet {
     });
 
     this.head = new Head({
-      renamed: (name) => this.book.rename(this.leaf, name),
+      renamed: (name) => this.book.rename(this.front.leaf, name),
       named: () => this.editor.focusStart(),
-      setCategory: (category) => this.book.change(this.leaf, { category }),
+      setCategory: (category) => this.book.change(this.front.leaf, { category }),
     });
 
     this.popovers = [
@@ -348,12 +329,33 @@ export class Sheet {
       toolbox: this.toolbox,
       editor: this.editor,
       reshaped: () => {
-        if (this.layout.narrow) return;
-        this.mode = this.isDay ? "calendar" : "notes";
-        this.drawSidebar();
+        if (!this.layout.narrow) this.front.widened();
       },
-      listed: () => this.drawSidebar(),
+      listed: () => this.front.drawSidebar(),
       changed: () => this.overlayChanged(),
+    });
+    this.front = new Front({
+      book: this.book,
+      editor: this.editor,
+      said: this.said,
+      head: this.head,
+      margin: this.margin,
+      sidebar: this.sidebar,
+      chrome: this.chrome,
+      week: this.week,
+      toolbox: this.toolbox,
+      layout: this.layout,
+      paper: this.paper,
+      scroll: this.scroll,
+      shown: () => !this.shell.inert,
+      turned: () => {
+        this.agents.root.hidePopover();
+        this.answers.show(this.front.leaf);
+        this.pen?.refresh();
+        this.bubble.hide();
+        this.slash.hide();
+      },
+      changed: () => this.pen?.update(),
     });
     this.build();
     this.pen = host.ink
@@ -366,7 +368,7 @@ export class Sheet {
         })
       : undefined;
     this.layout.sync();
-    this.draw(`day:${this.today}`);
+    this.front.begin();
   }
 
   take(message: ToView): void {
@@ -379,23 +381,15 @@ export class Sheet {
 
   show(): void {
     this.outgoing.stay();
-    const leaf = this.turnDay();
-    this.book.open(this.today);
     this.pen?.resume();
     this.shell.inert = false;
     document.documentElement.dataset.shown = "";
     this.overlayChanged();
-    this.wantsFocus = this.fine.matches && !this.layout.penFirst;
-    this.said.open();
-    this.draw(leaf);
-  }
-
-  private get shown(): boolean {
-    return document.documentElement.dataset.shown !== undefined;
+    this.front.show();
   }
 
   reopen(): void {
-    if (this.shown) this.book.open(this.today);
+    this.front.reopen();
   }
 
   cancelPen(): void {
@@ -409,7 +403,7 @@ export class Sheet {
     this.openPicker?.hidePopover();
     this.editor.finish();
     leave(document.body);
-    this.sweep(this.leaf);
+    this.front.sweep();
     this.book.close();
     this.shell.inert = true;
     delete document.documentElement.dataset.shown;
@@ -496,8 +490,8 @@ export class Sheet {
       this.noteMenu.onPage(event.clientX, event.clientY);
     });
     document.addEventListener("paste", (event) => this.onPaste(event));
-    document.addEventListener("visibilitychange", () => this.checkDay());
-    addEventListener("focus", () => this.checkDay());
+    document.addEventListener("visibilitychange", () => this.front.checkDay());
+    addEventListener("focus", () => this.front.checkDay());
     addEventListener("resize", () => {
       this.cancelPen();
       this.onResize();
@@ -530,9 +524,9 @@ export class Sheet {
       else if (fingers === 3) this.editor.redo();
     });
 
-    new ResizeObserver(() => this.dress()).observe(this.editor.root);
+    new ResizeObserver(() => this.front.dress()).observe(this.editor.root);
     new ResizeObserver(() => {
-      if (this.isDay) this.placeWeekArrows();
+      this.front.placeWeekArrows();
       const active = document.activeElement;
       if (active && this.head.root.contains(active)) active.scrollIntoView({ block: "nearest" });
       else this.editor.caret.reveal();
@@ -548,15 +542,15 @@ export class Sheet {
 
   /** What ⌘ or Ctrl does together with a key, or with ⇧ and that key. */
   private readonly commands: Readonly<Record<string, () => void>> = {
-    n: () => this.createNote(),
+    n: () => this.front.create(),
     f: () => {
-      if (this.mode !== "notes") this.switchMode("notes");
+      this.front.showList("notes");
       if (this.layout.sidebarCollapsed) this.layout.setSidebarCollapsed(false);
       this.sidebar.focusSearch();
     },
     F: () => this.toggleFormatBar(),
     "\\": () => this.toggleSidebar(),
-    D: () => this.selectLeaf(`day:${this.today}`, true),
+    D: () => this.front.goToToday(),
   };
 
   private onGlobalKey(event: KeyboardEvent): void {
@@ -594,283 +588,6 @@ export class Sheet {
     this.layout.setFormatOpen(!this.layout.formatOpen);
   }
 
-  /** The page that shows. */
-  private get leaf(): string {
-    return this.editor.leaf;
-  }
-
-  private get page(): PageEntry | undefined {
-    return this.book.page(this.leaf);
-  }
-
-  private get isDay(): boolean {
-    return this.leaf.startsWith("day:");
-  }
-
-  private get day(): string {
-    return this.isDay ? this.leaf.slice(4) : this.today;
-  }
-
-  private drawSidebar(): void {
-    const { mode, today, leaf } = this;
-    this.chrome.setBackTitle(mode);
-    if (!this.layout.sidebarCollapsed) this.sidebar.draw({ mode, today, leaf });
-  }
-
-  private switchMode(next: RailMode): void {
-    if (next === this.mode) return;
-    this.mode = next;
-    const calendar = next === "calendar";
-    const [first] = this.book.pages;
-    if (this.layout.overlaySidebar || calendar === this.isDay) this.drawSidebar();
-    else if (calendar) this.selectLeaf(this.lastDayLeaf);
-    else if (this.book.page(this.lastNoteLeaf)) this.selectLeaf(this.lastNoteLeaf);
-    else if (first) this.selectLeaf(`page:${first.id}`);
-    else this.createNote();
-  }
-
-  private opened(replaced: boolean): void {
-    if (replaced) {
-      this.noteMenu.hide(false);
-      this.openPicker?.hidePopover();
-      this.said.quiet();
-    }
-    if (this.openedOnce) this.listed();
-    else this.goToFirst();
-    this.openedOnce = true;
-  }
-
-  private listed(): void {
-    if (this.isDay || this.page) this.draw();
-    else this.goToFirst();
-  }
-
-  private changed(leaf: string): void {
-    if (leaf === this.leaf) this.draw();
-    else this.drawAround();
-  }
-
-  private goToFirst(): void {
-    const [page] = this.book.pages;
-    this.goTo(page ? `page:${page.id}` : `day:${this.today}`);
-  }
-
-  /** Shows a page, and the list that it stands in. */
-  private goTo(leaf: string): void {
-    this.mode = leaf.startsWith("day:") ? "calendar" : "notes";
-    this.draw(leaf);
-  }
-
-  /** Shows a page, or the same one, as it is now, and everything that says something about it. */
-  private draw(leaf = this.leaf): void {
-    const { leaf: left } = this;
-    const turned = leaf !== left;
-    if (turned) this.layout.backToPen();
-    if (turned && this.layout.penPaper) this.positions.set(left, this.scroll.scrollTop);
-    const writable = this.book.has(leaf);
-    const page = this.book.page(leaf);
-    const day = leaf.slice(4);
-    this.editor.show(leaf, this.book.body(leaf), {
-      name: page ? page.name || say("New note") : say("Days"),
-      kind: page?.kind ?? "days",
-      hint: this.hint(page, day),
-      writable,
-      day: page ? dayOf(new Date(page.createdAt || Date.now())) : day,
-    });
-    if (turned) {
-      this.book.drafts.flush(left);
-      if (page) this.lastNoteLeaf = leaf;
-      else this.lastDayLeaf = leaf;
-    }
-    this.drawHead();
-    this.drawAround();
-    if (turned) this.turn(left !== "");
-    const place = this.positions.get(leaf);
-    if (writable && place) {
-      this.scroll.scrollTop = place;
-      this.positions.delete(leaf);
-    }
-    this.updateMeta();
-    this.dress();
-    this.settled();
-    this.pen?.update();
-    this.said.rest();
-    if (writable && this.wantsFocus) this.focus();
-  }
-
-  /** What stands on a page while it is empty. */
-  private hint(page: PageEntry | undefined, day: string): string {
-    if (page?.kind === "copy") return say("New prompt");
-    if (page) return say("Start writing, or type / for blocks…");
-    return day === this.today
-      ? say("What is today for? Type / for formatting…")
-      : say("What is this day for?");
-  }
-
-  /** Begins a page that was turned at its top. */
-  private turn(moves: boolean): void {
-    this.agents.root.hidePopover();
-    this.editor.writing.resetRunway();
-    this.answers.show(this.leaf);
-    this.pen?.refresh();
-    this.scroll.scrollTop = 0;
-    this.bubble.hide();
-    this.slash.hide();
-    this.chrome.wake();
-    const now = performance.now();
-    const quick = now - this.turnedAt < TURNS_FOR;
-    this.turnedAt = now;
-    this.turning?.cancel();
-    this.turning = undefined;
-    const { motion, paper } = document.documentElement.dataset;
-    if (!moves || quick || this.still.matches || motion === "reduce" || paper === "on") return;
-    this.turning = this.scroll.animate(
-      [
-        { opacity: 0, translate: "0 4px" },
-        { opacity: 1, translate: "0 0" },
-      ],
-      TURN,
-    );
-  }
-
-  private drawHead(): void {
-    const { page, day } = this;
-    if (page) this.head.page(page, this.book.categories);
-    else {
-      this.head.date(day, day === this.today);
-      this.placeWeekArrows();
-    }
-  }
-
-  /** What shows of a page beside it: its line in the list, and the mark under its day. */
-  private drawAround(): void {
-    this.drawSidebar();
-    this.drawWeek();
-  }
-
-  private updateMeta(): void {
-    const { page, day } = this;
-    const written = page ? page.updatedAt || page.createdAt : 0;
-    const today = day === this.today ? say("Today") : day;
-    this.chrome.updateMeta({
-      isDay: !page,
-      isPrompt: page?.kind === "copy",
-      pinned: page?.pinned === true,
-      stamp: page ? formatShortTime(written, this.today) || say("Just now") : today,
-      created: formatFullDateTime(page?.createdAt ?? 0),
-      updated: formatFullDateTime(written),
-      ...countWords(this.editor.lines),
-    });
-  }
-
-  private focus(): void {
-    this.wantsFocus = false;
-    if (this.head.focusEmptyName()) return;
-    const { text, ink } = this.book.body(this.leaf);
-    if (!text.trim() && !Object.keys(ink).length) this.editor.focusStart();
-  }
-
-  private wrote(): void {
-    const { leaf, markdown: text, inks: ink, files } = this.editor;
-    const typing = this.book.body(leaf).text !== text;
-    this.book.edited(leaf, { text, ink, files });
-    if (typing) {
-      this.dress();
-      this.updateMeta();
-      this.pen?.update();
-    }
-    this.settled();
-    this.around.in(AROUND_WITHIN);
-  }
-
-  private settled(): void {
-    this.toolbox.setPaper(this.editor.activePaper());
-    this.toolbox.history(this.editor.canUndo, this.editor.canRedo);
-  }
-
-  private selectLeaf(leaf: string, focus = false): void {
-    const { leaf: left } = this;
-    if (leaf !== left) this.wantsFocus = focus && !this.layout.penFirst;
-    if (this.layout.overlaySidebar) this.layout.setSidebarCollapsed(true);
-    this.goTo(leaf);
-    if (leaf !== left) this.sweep(left);
-  }
-
-  /** Takes away a note that nobody wrote on. */
-  private sweep(leaf: string): void {
-    const page = this.book.page(leaf);
-    const { text, ink, files } = this.book.body(leaf);
-    if (!page || !this.book.isLoaded(leaf) || page.name.trim() || text.trim()) return;
-    if (Object.keys({ ...ink, ...files }).length) return;
-    if (leaf === this.leaf) this.goTo(`day:${this.today}`);
-    this.book.remove(leaf);
-  }
-
-  private add(page: PageEntry, at?: number): boolean {
-    if (this.book.pages.length < MOST_PAGES) return this.book.add([page], at);
-    this.said.tell(noRoom());
-    return false;
-  }
-
-  private createNote(): void {
-    const page = blankPage({ category: this.sidebar.activeCategory });
-    if (!this.add(page)) return;
-    this.selectLeaf(`page:${page.id}`, true);
-    if (!this.layout.penFirst) requestAnimationFrame(() => this.head.focusName());
-  }
-
-  private async removePage(leaf: string): Promise<void> {
-    // Everything that Undo brings back has to be here first.
-    const whole =
-      (await this.book.read(leaf)) &&
-      (await this.book.files.take(Object.keys(this.book.body(leaf).files)));
-    const at = this.book.pages.findIndex((page) => `page:${page.id}` === leaf);
-    if (at < 0 || this.shell.inert) return;
-    if (!whole) {
-      this.said.tell(say("Could not load the note. Try again."));
-      return;
-    }
-    if (leaf === this.leaf) {
-      const next = this.book.pages[at + 1] ?? this.book.pages[at - 1];
-      this.goTo(next ? `page:${next.id}` : `day:${this.today}`);
-    }
-    const again = { ...this.book.pages[at]!, id: crypto.randomUUID() };
-    const body = this.book.body(leaf);
-    this.book.remove(leaf);
-    this.said.tell(say("Note removed"), {
-      label: say("Undo"),
-      run: () => {
-        if (!this.add(again, at)) return;
-        this.book.write(`page:${again.id}`, body);
-        this.selectLeaf(`page:${again.id}`);
-      },
-    });
-  }
-
-  /** Follows the clock. Says which page to show, because that of today goes on to the next day. */
-  private turnDay(): string {
-    const onToday = this.leaf === `day:${this.today}`;
-    this.today = dayOf(new Date());
-    clearTimeout(this.midnight);
-    this.midnight = setTimeout(
-      () => this.checkDay(),
-      new Date().setHours(24, 0, 0, 0) - Date.now(),
-    );
-    return onToday ? `day:${this.today}` : this.leaf;
-  }
-
-  private checkDay(): void {
-    const { today } = this;
-    if (!this.shown) return;
-    const leaf = this.turnDay();
-    if (this.today === today) return;
-    this.book.open(this.today);
-    const { activeElement } = document;
-    this.wantsFocus =
-      leaf !== this.leaf && this.fine.matches && this.editor.root.contains(activeElement);
-    this.draw(leaf);
-  }
-
   private runBlockAction(action: InsertAction, stripSlash: boolean): void {
     if (action === "file" || action === "ink") {
       if (stripSlash) this.editor.inserts.block(action, true);
@@ -888,21 +605,6 @@ export class Sheet {
     this.chrome.setActiveKind(this.editor.activeKind());
     const chosen = caret.selectedText().trim() !== "";
     this.bubble.position(chosen ? caret.selectionRect() : undefined, this.paper);
-  }
-
-  private placeWeekArrows(): void {
-    const compact = this.touch.matches && this.paper.clientWidth < 9 * 48 + 16;
-    this.week.placeArrows(compact ? this.head.root : undefined);
-  }
-
-  private drawWeek(): void {
-    this.week.root.hidden = !this.isDay;
-    if (!this.isDay) return;
-    this.week.draw(this.day, this.today, (day) => this.book.summary(`day:${day}`)?.title);
-  }
-
-  private dress(): void {
-    this.margin.draw(!this.editor.tasks);
   }
 
   /** What the key at a line copies: its words, or on a page of prompts the whole prompt. */
