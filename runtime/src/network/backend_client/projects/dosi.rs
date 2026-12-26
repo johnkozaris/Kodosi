@@ -152,15 +152,8 @@ impl BackendClient {
         let payload = write.edit.file.payload(write.edit.text.clone());
         let saved = async {
             for _ in 0..3 {
-                let page = self
-                    .read_page(
-                        &credentials,
-                        project,
-                        &format!("kind=task&limit={PAGE_LIMIT}&after=0"),
-                    )
-                    .await?;
-                let version = if let Some(known) = page.items.iter().find(|known| known.id == item)
-                {
+                let files = self.dosi_files(&credentials, project).await?;
+                let version = if let Some(known) = files.iter().find(|known| known.id == item) {
                     let cache = credentials.projects().await?;
                     if let Some(result) = cache.check_dosi_write(project, known, write)? {
                         return Ok(result);
@@ -182,6 +175,13 @@ impl BackendClient {
         .await;
         self.hidden_kept(&credentials, Hidden::Dosi, project, saved)
             .await
+    }
+
+    /// Dosi's two files as the server has them now.
+    #[cfg(feature = "host")]
+    async fn dosi_files(&self, credentials: &Credentials, project: Uuid) -> Result<Vec<Item>> {
+        let files = format!("kind=task&limit={PAGE_LIMIT}&after=0");
+        Ok(self.read_page(credentials, project, &files).await?.items)
     }
 
     pub(crate) async fn dosi_read(&self, account: Uuid, after: u64) -> Result<DosiLog> {
@@ -212,6 +212,10 @@ impl BackendClient {
             .hidden_kept(credentials, Hidden::Dosi, project, read)
             .await?;
         self.keep_project(RECORDS, credentials, Some(project))?;
+        #[cfg(feature = "host")]
+        {
+            credentials.projects().await?.dosi_files = Some(project);
+        }
         Ok(log)
     }
 
@@ -224,6 +228,13 @@ impl BackendClient {
         credentials.projects().await?.writing_key(project)?;
         let mut log = DosiLog::default();
         let mut writers = Writers::default();
+        // The log does not bring a file again that this computer had and lost.
+        #[cfg(feature = "host")]
+        if after > 0 && credentials.projects().await?.dosi_files != Some(project) {
+            let files = self.dosi_files(credentials, project).await?;
+            let cache = credentials.projects().await?;
+            cache.dosi_records(project, &files, &mut log, &mut writers)?;
+        }
         let mut after = after;
         loop {
             let page = self

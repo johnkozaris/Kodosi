@@ -34,6 +34,9 @@ pub(crate) struct ProjectCache {
     projects: BTreeMap<Uuid, CachedProject>,
     contents: BTreeMap<Uuid, Content>,
     hidden: BTreeMap<Hidden, Uuid>,
+    /// Dosi's project, once its two files were read in this run.
+    #[cfg(feature = "host")]
+    dosi_files: Option<Uuid>,
 }
 #[derive(Clone, Default)]
 struct CachedProject {
