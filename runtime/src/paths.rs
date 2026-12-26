@@ -91,4 +91,10 @@ impl<'a> Place<'a> {
         (same(self.start, folder.start) && names.all(|(name, folder)| same(name, folder)))
             .then_some(inner)
     }
+
+    /// The way from the folder to here, with the separators that every app draws.
+    pub(crate) fn way_from(&self, folder: &Place<'_>) -> Option<String> {
+        let names = self.within(folder).filter(|names| !names.is_empty())?;
+        Some(names.join("/"))
+    }
 }

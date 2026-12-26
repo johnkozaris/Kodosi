@@ -48,7 +48,8 @@ impl Runtime {
         };
         let entry = self.entry(id).or_else(dosi).ok_or(Error::NotFound)?;
         (entry.incarnation_id == *run).ok_or(Error::Stale)?;
-        let about = question(key, address.as_deref().unwrap_or_default(), "");
+        let folder = entry.working_dir.as_deref().unwrap_or_default();
+        let about = question(folder, key, address.as_deref().unwrap_or_default(), "");
         let text = format!("{about}{}", note.trim());
         let pictures = pictures.clone();
         if entry.dosi {

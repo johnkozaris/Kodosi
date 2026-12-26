@@ -29,9 +29,8 @@ impl Places {
         let folder = self.folder();
         let file = Place::named(path, self.home().as_ref(), None);
         let inner = file.as_ref().zip(folder.as_ref());
-        let inner = inner.and_then(|(file, folder)| file.within(folder));
-        if let Some(inner) = inner.filter(|inner| !inner.is_empty()) {
-            return Some(inner.join("/"));
+        if let Some(way) = inner.and_then(|(file, folder)| file.way_from(folder)) {
+            return Some(way);
         }
         let place = Place::rooted(path).or(folder);
         (place.is_some_and(|place| place.on_windows()) && path.contains('\\'))

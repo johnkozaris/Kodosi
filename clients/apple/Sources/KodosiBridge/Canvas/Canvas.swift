@@ -110,12 +110,12 @@ public enum CanvasShown: Equatable, Identifiable, Sendable {
         }
     }
 
-    /// The start of a question about this thing, with the words a person selected. The runtime
-    /// writes it, so that every app asks alike and nothing hidden reaches an agent's terminal.
-    public func question(about words: String?) -> String {
-        let (key, page, said) = (Array(key.utf8), Array((address ?? "").utf8), Array((words ?? "").utf8))
+    /// The start of a question about this thing, with the words a person selected, for who works in this folder. The
+    /// runtime writes it, so that every app asks alike and nothing hidden reaches an agent's terminal.
+    public func question(about words: String?, in folder: String?) -> String {
+        let (folder, key, page, said) = (Array((folder ?? "").utf8), Array(key.utf8), Array((address ?? "").utf8), Array((words ?? "").utf8))
         let asked = runtimeAnswer { out, capacity in
-            kodosi_canvas_question(key, UInt(key.count), page, UInt(page.count), said, UInt(said.count), out, capacity)
+            kodosi_canvas_question(folder, UInt(folder.count), key, UInt(key.count), page, UInt(page.count), said, UInt(said.count), out, capacity)
         }
         return String(decoding: asked ?? Data(), as: UTF8.self)
     }

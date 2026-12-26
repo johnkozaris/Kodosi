@@ -439,7 +439,7 @@ typedef int64_t (*written_call)(const span_t *in, uintptr_t number, uint8_t *out
 WRITTEN(link_decision, kodosi_link_decision(IN(0), IN(1), out, capacity))
 WRITTEN(canvas_link, kodosi_canvas_link(IN(0), IN(1), IN(2), IN(3), out, capacity))
 WRITTEN(canvas_step, kodosi_canvas_step(IN(0), IN(1), out, capacity))
-WRITTEN(canvas_question, kodosi_canvas_question(IN(0), IN(1), IN(2), out, capacity))
+WRITTEN(canvas_question, kodosi_canvas_question(IN(0), IN(1), IN(2), IN(3), out, capacity))
 WRITTEN(draft_step, kodosi_draft_step(IN(0), IN(1), out, capacity))
 WRITTEN(joined_words, kodosi_joined_words(IN(0), IN(1), out, capacity))
 WRITTEN(prose, kodosi_prose(IN(0), IN(1), IN(2), out, capacity))
@@ -490,8 +490,8 @@ NATIVE(jbyteArray, canvasStep, jbyteArray view, jbyteArray action) {
     return call_written(env, canvas_step, 0, ARRAYS(view, action));
 }
 
-NATIVE(jbyteArray, canvasQuestion, jbyteArray key, jbyteArray address, jbyteArray words) {
-    return call_written(env, canvas_question, 0, ARRAYS(key, address, words));
+NATIVE(jbyteArray, canvasQuestion, jbyteArray folder, jbyteArray key, jbyteArray address, jbyteArray words) {
+    return call_written(env, canvas_question, 0, ARRAYS(folder, key, address, words));
 }
 
 NATIVE(jbyteArray, draftStep, jbyteArray draft, jbyteArray action) {

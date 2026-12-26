@@ -360,12 +360,14 @@ QString CanvasModel::address(const QString& sessionId, const QString& key) const
 
 QString CanvasModel::question(const QString& sessionId, const QString& key, const QString& words) const
 {
+    const auto* session = m_sessions.session(sessionId);
+    const auto folder = (session ? session->workingDirectory : QString {}).toUtf8();
     const auto place = key.toUtf8();
     const auto page = address(sessionId, key).toUtf8();
     const auto said = words.toUtf8();
     return answerOf([&](std::uint8_t* out, std::uintptr_t capacity) {
-        return kodosi_canvas_question(runtimeBytes(place), runtimeSize(place), runtimeBytes(page), runtimeSize(page),
-            runtimeBytes(said), runtimeSize(said), out, capacity);
+        return kodosi_canvas_question(runtimeBytes(folder), runtimeSize(folder), runtimeBytes(place), runtimeSize(place),
+            runtimeBytes(page), runtimeSize(page), runtimeBytes(said), runtimeSize(said), out, capacity);
     });
 }
 
