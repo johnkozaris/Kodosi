@@ -85,7 +85,6 @@
   "Inline code": "行内代码",
   "Insert": "插入",
   "Italic": "斜体",
-  "Just now": "刚刚",
   "Keyboard": "键盘",
   "Lasso": "套索",
   "Last 30 days": "最近 30 天",
@@ -105,7 +104,6 @@
   "No matching notes": "没有匹配的笔记",
   "No notes yet": "还没有笔记",
   "Note": "笔记",
-  "Note info": "笔记信息",
   "Note removed": "已删除笔记",
   "Notes": "笔记",
   "Numbered list": "有序列表",
@@ -231,5 +229,9 @@
   "Return to the pen after erasing": "擦除后返回笔",
   "Shapes": "形状",
   "Wide": "宽行距",
-  "Ask {name}": "向 {name} 提问"
+  "Ask {name}": "向 {name} 提问",
+  "Only the page": "只显示页面",
+  "Show the tools": "显示工具",
+  "The day after": "后一天",
+  "The day before": "前一天"
 }

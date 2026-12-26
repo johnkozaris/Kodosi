@@ -108,7 +108,10 @@ export class Dock {
     this.words.rows = 1;
     this.words.maxLength = MOST_TYPED;
     this.words.enterKeyHint = "send";
-    this.words.addEventListener("input", () => this.grow());
+    this.words.addEventListener("input", () => {
+      this.fit();
+      this.refresh();
+    });
     this.words.addEventListener("keydown", (event) => this.key(event));
     this.sketchKey.append(glyph("sketch"), make("span", "", say("Sketch")));
     this.sketch = false;
@@ -148,6 +151,7 @@ export class Dock {
     this.root.toggleAttribute("data-folded", folded);
     this.openKey.hidden = !folded;
     this.card.hidden = folded;
+    this.fit();
     this.hooks.changed();
   }
 
@@ -278,15 +282,20 @@ export class Dock {
       words.blur();
       this.subject.release();
     }
-    this.grow();
+    this.fit();
+    this.refresh();
   }
 
-  private grow(): void {
-    const { style, offsetHeight: before } = this.words;
-    style.blockSize = "";
-    style.blockSize = `${Math.min(TALLEST, this.words.scrollHeight)}px`;
-    if (this.words.offsetHeight !== before) this.hooks.changed();
-    this.refresh();
+  /** Gives the words the room that they need. When they need a second line, they stand above the keys. */
+  fit(): void {
+    const { root, words } = this;
+    const { offsetHeight: before } = root;
+    if (!words.offsetHeight) return;
+    words.style.blockSize = "";
+    root.removeAttribute("data-wide");
+    root.toggleAttribute("data-wide", words.scrollHeight > words.clientHeight);
+    words.style.blockSize = `${Math.min(TALLEST, words.scrollHeight)}px`;
+    if (root.offsetHeight !== before) this.hooks.changed();
   }
 
   private start(): void {

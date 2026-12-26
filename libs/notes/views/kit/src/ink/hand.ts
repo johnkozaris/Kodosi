@@ -14,11 +14,12 @@ import {
   tooShort,
 } from "./drawing";
 import {
-  bleedOf,
   inDrawing,
   inkSheet,
+  onPaper,
   PAGE,
   type Point,
+  reachOf,
   redraw,
   scaleOf,
   strokeId,
@@ -69,16 +70,20 @@ export class Hand {
   constructor(editor: Editor, hooks: HandHooks) {
     this.editor = editor;
     this.hooks = hooks;
-    const { root, rest, writing } = editor;
-    for (const surface of [root, rest, writing.layer]) {
-      surface.addEventListener("pointerdown", (event) => this.pencil(event));
-      surface.addEventListener("touchstart", (event) => this.hold(event), { passive: false });
-      surface.addEventListener("click", (event) => {
-        if (event.pointerType === "pen" || (this.drawWithPointer && this.surface(event.target)))
-          return;
-        if (!this.marks?.holds(event.target)) this.unchoose();
-      });
-    }
+  }
+
+  /** The pen writes anywhere in this element, also beside the words and above them. */
+  watch(scroller: HTMLElement): void {
+    scroller.addEventListener("pointerdown", (event) => {
+      const onScrollbar = event.target === scroller && event.offsetX >= scroller.clientWidth;
+      if (!onScrollbar) this.pencil(event);
+    });
+    scroller.addEventListener("touchstart", (event) => this.hold(event), { passive: false });
+    scroller.addEventListener("click", (event) => {
+      if (event.pointerType === "pen" || (this.drawWithPointer && this.surface(event.target)))
+        return;
+      if (!this.marks?.holds(event.target)) this.unchoose();
+    });
   }
 
   get busy(): boolean {
@@ -107,6 +112,9 @@ export class Hand {
     const before = this.editor.now();
     const drawing = this.startDrawing(surface);
     if (!drawing) return;
+    const { mode, nib, shape, eraserRadius } = this.hooks.inHand();
+    const rubs = mode === "eraser" || erases(down);
+    if (!rubs && mode !== "lasso" && !onPaper(drawing.svg, down)) return;
     this.editor.hold();
     // The keys for undo are for the ink then. A pen beside the keyboard leaves the text its own.
     if (!this.editor.root.contains(document.activeElement)) leave(document.body);
@@ -120,10 +128,9 @@ export class Hand {
       over();
       this.lifted(drawing.id, drawing.ink, drawn, before);
     };
-    const { mode, nib, shape, eraserRadius } = this.hooks.inHand();
     const kind = this.editor.input === "handwriting" ? "handwriting" : "drawing";
     const begin = () => {
-      if (mode === "eraser" || erases(down)) return rub(down, drawing, eraserRadius, lift);
+      if (rubs) return rub(down, drawing, eraserRadius, lift);
       if (mode === "shape") return drawShape(down, drawing, nib, shape, lift);
       if (mode !== "lasso")
         return drawLine(down, drawing, nib, { pressed: mode === "pen", kind }, lift);
@@ -151,15 +158,14 @@ export class Hand {
     return { id, ink, element, svg };
   }
 
+  /** What a pen writes on in this place: a drawing, a picture, or the page. */
   private surface(target: EventTarget | null): HTMLElement | undefined {
-    if (this.editor.input === "keyboard") return;
-    const { rest, root, writing } = this.editor;
-    // A click that ends a stroke goes to the layer, which had the pointer until then.
-    if (target === rest || target === root || target === writing.layer) return writing.layer;
-    if (!(target instanceof Element) || !root.contains(target)) return;
-    if (target.closest("button, .file-img-bar")) return;
-    if (target.closest(".text")) return writing.layer;
-    return target.closest<HTMLElement>(".ln[data-ink]") ?? undefined;
+    const { input, scroller, writing } = this.editor;
+    if (input === "keyboard" || !(target instanceof Element) || !scroller?.contains(target)) return;
+    if (target.closest("button, .head, .file-img-bar")) return;
+    const drawing = target.closest<HTMLElement>(".ln[data-ink]");
+    // A table and a code block are for the keyboard.
+    return drawing ?? (target.closest(".lines > :not(.text)") ? undefined : writing.layer);
   }
 
   private hold(event: TouchEvent): void {
@@ -227,7 +233,7 @@ export class Hand {
         ? undefined
         : erasing
           ? erased(hosted.ink, line, eraserRadius)
-          : finished(hosted.ink, line, nib, kind, view.limit);
+          : finished(hosted.ink, line, nib, kind, view.reach.bottom);
     this.lifted(hosted.id, hosted.ink, drawn, hosted.before);
     if (
       drawn &&
@@ -383,10 +389,11 @@ export class Hand {
     const selected = this.selectedStrokes();
     const box = boundsOf(selected);
     if (!ink || !box) return;
-    const offset = (start: number, end: number, limit: number, bleed = 0) =>
-      end + 24 <= limit + bleed ? 24 : -Math.min(24, Math.max(0, start + bleed));
-    const dx = offset(box.left, box.right, WIDE, bleedOf(chosen.id));
-    const dy = offset(box.top, box.bottom, this.bottom(chosen.id, ink));
+    const reach = reachOf(chosen.id, ink.height);
+    const offset = (start: number, end: number, from: number, to: number) =>
+      end + 24 <= to ? 24 : -Math.min(24, Math.max(0, start - from));
+    const dx = offset(box.left, box.right, reach.left, reach.right);
+    const dy = offset(box.top, box.bottom, reach.top, reach.bottom);
     const copies = selected.map((stroke) => shifted(stroke, dx, dy, strokeId()));
     this.edit(chosen.id, [...ink.strokes, ...copies], copies);
   }
@@ -396,17 +403,13 @@ export class Hand {
     const ink = chosen && this.visibleInk(chosen.id);
     const box = boundsOf(this.selectedStrokes());
     if (!ink || !box) return;
-    const within = (by: number, start: number, end: number, limit: number, bleed = 0) =>
-      Math.min(Math.max(by, Math.min(0, -bleed - start)), Math.max(0, limit + bleed - end));
-    const x = within(dx, box.left, box.right, WIDE, bleedOf(chosen.id));
-    const y = within(dy, box.top, box.bottom, this.bottom(chosen.id, ink));
+    const reach = reachOf(chosen.id, ink.height);
+    const within = (by: number, start: number, end: number, from: number, to: number) =>
+      Math.min(Math.max(by, Math.min(0, from - start)), Math.max(0, to - end));
+    const x = within(dx, box.left, box.right, reach.left, reach.right);
+    const y = within(dy, box.top, box.bottom, reach.top, reach.bottom);
     if (Math.round(x) || Math.round(y)) this.remake((stroke) => shifted(stroke, x, y, strokeId()));
     else this.mark();
-  }
-
-  /** A picture has an end. A drawing and the page grow. */
-  private bottom(id: string, ink: Ink): number {
-    return id.startsWith("file:") ? ink.height : Infinity;
   }
 
   /** Makes something else of the strokes in the lasso, which then holds that. */
@@ -432,7 +435,7 @@ export class Hand {
     this.chosen = held.length
       ? { id, strokes: new Set(held.map((stroke) => stroke.id)) }
       : undefined;
-    const height = Math.max(ink.height, tall(lowest(strokes), this.bottom(id, ink)));
+    const height = Math.max(ink.height, tall(lowest(strokes), reachOf(id, ink.height).bottom));
     this.drew(id, { ...ink, height, strokes: [...strokes] }, before);
   }
 

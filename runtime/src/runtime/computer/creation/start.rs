@@ -91,10 +91,13 @@ impl Start {
         let its_chat = chat.handle.clone();
 
         // The agent's line and the terminal both take their time, and neither needs the other.
-        let line = first_line(&launcher, like, agent, line, &name, prompt.as_deref());
+        let line = async {
+            match &resume {
+                Some(saved) => resumed(&launcher, &folder, saved).await.map(Some),
+                None => first_line(&launcher, like, agent, line, &name, prompt.as_deref()).await,
+            }
+        };
         let opened = Box::pin(async {
-            let (program, arguments) =
-                session_program(&config, &launcher, &folder, resume.as_ref()).await?;
             let worktree = match &branch {
                 Some(branch) => {
                     let place = worktrees.as_deref().map(Path::new);
@@ -107,13 +110,13 @@ impl Start {
                 cleanup,
                 terminal: None,
                 opens_chat: false,
-                directory: worktree.as_ref().map_or(folder, |tree| tree.path.clone()),
+                directory: worktree.as_ref().map_or(&folder, |tree| &tree.path).clone(),
                 worktree,
             };
             let new = NewSession {
                 id,
-                program,
-                arguments,
+                program: shell(&config),
+                arguments: Vec::new(),
                 directory: started.directory.clone(),
                 prompt_marks: Some(config.data_root.join("shell")),
                 notes: Some(agents::notes_folder(&config.data_root)),
@@ -132,11 +135,7 @@ impl Start {
         let (mut started, line) = (opened?, line?);
 
         let opens_in = line.as_ref().and_then(|line| line.opens_in);
-        let opens_in = opens_in.or(restored.chat).or_else(|| {
-            let agent = resume?.provider.agent();
-            launcher.choice().pick(agent).chat.then_some(agent)
-        });
-        if let Some(agent) = opens_in {
+        if let Some(agent) = opens_in.or(restored.chat) {
             its_chat.opens_in(Some(agent.name())).await;
             started.opens_chat = true;
         }
@@ -174,42 +173,22 @@ async fn first_line(
     })
 }
 
+/// The agent of a saved conversation, which goes on with it in the folder of the conversation.
+async fn resumed(
+    launcher: &Launcher,
+    folder: &Path,
+    saved: &ConversationIdentity,
+) -> Result<Launch> {
+    let (provider, id) = (saved.provider, &saved.native_conversation_id);
+    provider::validate_resume(launcher, provider, folder, id).await?;
+    launcher.line_on(provider.agent(), id).await
+}
+
 pub(in crate::runtime::computer) fn shell(config: &Config) -> PathBuf {
     config
         .initial_shell
         .as_ref()
         .map_or_else(kodosi_os::process::default_shell, PathBuf::from)
-}
-
-async fn session_program(
-    config: &Config,
-    launcher: &Arc<Launcher>,
-    directory: &Path,
-    resume: Option<&ConversationIdentity>,
-) -> Result<(PathBuf, Vec<String>)> {
-    let Some(resume) = resume else {
-        return Ok((shell(config), Vec::new()));
-    };
-    let root = provider::state_root(&config.home, resume.provider)?;
-    let directory = provider::validate_resume(
-        &root,
-        resume.provider,
-        directory
-            .to_str()
-            .ok_or_else(|| Error::Invalid("working directory is not UTF-8".to_owned()))?,
-        &resume.native_conversation_id,
-    )
-    .await?;
-    let agent = resume.provider.agent();
-    let executable = crate::agents::executable(&shell(config), resume.provider.executable())
-        .await
-        .ok_or_else(|| Error::Refused(agent.not_installed()))?;
-    let conversation = &resume.native_conversation_id;
-    let arguments = launcher
-        .words_back(agent, root, directory, conversation)
-        .await
-        .ok_or_else(|| Error::Invalid("This agent continues no conversation.".to_owned()))?;
-    Ok((executable, arguments))
 }
 
 async fn start_folder(

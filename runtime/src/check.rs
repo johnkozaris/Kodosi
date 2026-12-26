@@ -219,16 +219,6 @@ pub(crate) fn files(value: &impl Texts, _name: &str) -> Result<()> {
     })
 }
 
-pub(crate) fn between(value: &Option<usize>, name: &str, most: usize) -> Result<()> {
-    let fits = value.is_none_or(|value| (1..=most).contains(&value));
-    that(
-        value,
-        name,
-        |_| fits,
-        &format!("{name} must be between 1 and {most}"),
-    )
-}
-
 pub(crate) fn up_to(value: &u32, name: &str, most: u32) -> Result<()> {
     that(
         value,

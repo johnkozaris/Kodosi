@@ -3,6 +3,7 @@
 #include "presentation/chat/ChatProse.hpp"
 #include "presentation/providers/ProviderQueries.hpp"
 
+#include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
 
@@ -48,8 +49,8 @@ private:
     QVariantMap m_selected;
     QVariantList m_entries;
     ChatTranscript m_prose;
-    /// Where each page after the newest one ends in the file of the conversation.
-    QList<qint64> m_boundaries;
+    /// Where each page after the newest one ends, in the words of the provider.
+    QStringList m_boundaries;
     qsizetype m_page = 0;
 
     void discover();

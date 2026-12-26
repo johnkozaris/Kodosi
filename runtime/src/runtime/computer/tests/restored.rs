@@ -293,7 +293,7 @@ async fn a_restored_agent_continues_its_conversation_or_lists_them() {
         ..front(&claude, Some(id))
     };
     let line = launcher.line_back(Agent::Claude, silent).await.unwrap();
-    assert!(line.named);
+    assert_eq!(line.conversation.as_deref(), Some(id));
     assert_eq!(line.line, "claude --model opus --effort high");
     let codex = [
         "codex",

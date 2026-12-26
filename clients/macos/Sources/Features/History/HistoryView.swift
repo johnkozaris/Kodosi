@@ -59,14 +59,16 @@ struct HistoryView: View {
             HStack(spacing: 8) {
                 if browser.selected != nil {
                     IconButton(title: "Earlier", symbol: .arrowUp, identifier: "panel.resume.earlier", size: 26) { browser.read(.older) }
-                        .disabled(browser.nextBeforeByte == nil || browser.reading)
+                        .disabled(browser.nextBefore == nil || browser.reading)
                     IconButton(title: "Later", symbol: .arrowDown, identifier: "panel.resume.later", size: 26) { browser.read(.newer) }
                         .disabled(!browser.canReadNewer || browser.reading)
                     if browser.canReadNewer {
                         Button("Latest") { browser.read(.latest) }.buttonStyle(.kodosi(.ghost, size: .small)).disabled(browser.reading)
                     }
-                    Text(Int64(clamping: browser.sourceFileBytes).formatted(.byteCount(style: .file)))
-                        .appTextStyle(.caption).foregroundStyle(theme.colors.inkFaint)
+                    if let bytes = browser.sourceFileBytes {
+                        Text(Int64(clamping: bytes).formatted(.byteCount(style: .file)))
+                            .appTextStyle(.caption).foregroundStyle(theme.colors.inkFaint)
+                    }
                 }
                 Spacer()
                 Button { resume(browser) } label: {

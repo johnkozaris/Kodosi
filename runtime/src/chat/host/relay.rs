@@ -10,7 +10,7 @@ const MOST_TEXT: usize = 500;
 const MOST_NAME: usize = 80;
 const MOST_FOLDER: usize = 200;
 
-const PREFIX: &str = "[Kodosi] ";
+pub(crate) const PREFIX: &str = "[Kodosi] ";
 const FROM: &str = "Message from ";
 const SAID: &str = ": \"";
 const AGENT_OF: &str = " (agent of ";

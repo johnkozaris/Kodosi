@@ -5,20 +5,25 @@ use serde_json::{Value, json};
 
 use super::{Chat, Flag, Known, Mode, ModelLine, PLAIN, Package, Plan};
 use crate::{
+    Error,
     agents::{
         Agent, AgentModels, Output, Permissions, UsageLimit,
         host::{
-            CODEX_VARIABLE, CONTEXT_VARIABLE, Notes,
+            CODEX_VARIABLE, CONTEXT_VARIABLE, Launcher, Notes, Runner,
             accounts::read_json,
             manage::newest_release,
             models::{Cli, MOST_MODELS, every_level, model},
-            server::Process,
+            server::{Process, in_time},
+            shell::facts,
             usage::limit,
             variable_word,
         },
     },
     provider::{codex_keeps, codex_shown},
 };
+
+/// Its own server, which answers for its plan and its conversations.
+const SERVER: &[&str] = &["app-server"];
 
 const SANDBOXES: &[(&str, Permissions)] = &[
     ("read-only", Permissions::Ask),
@@ -158,7 +163,7 @@ pub(super) static KNOWN: Known = Known {
     lacks_note,
     models: |cli| Box::pin(models(cli)),
     plan: Some(Plan {
-        arguments: &["app-server"],
+        arguments: SERVER,
         is_asked: true,
         read: |process| Box::pin(plan(process)),
     }),
@@ -227,16 +232,36 @@ async fn models(cli: &Cli<'_>) -> AgentModels {
     }
 }
 
-async fn plan(process: &mut Process) -> Result<Vec<UsageLimit>, String> {
+async fn plan(server: &mut Process) -> Result<Vec<UsageLimit>, String> {
+    let limits = ask(server, "account/rateLimits/read", Value::Null).await?;
+    Ok(codex_limits(&limits))
+}
+
+/// Says hello to the server, and asks it one thing.
+async fn ask(server: &mut Process, method: &str, params: Value) -> Result<Value, String> {
     let client = json!({"name": "kodosi", "title": "Kodosi", "version": env!("CARGO_PKG_VERSION")});
     let hello = json!({"method": "initialize", "id": 0, "params": {"clientInfo": client}});
-    process.send_line(&hello).await?;
-    process.line_answer(0).await?;
-    process.send_line(&json!({"method": "initialized"})).await?;
-    process
-        .send_line(&json!({"method": "account/rateLimits/read", "id": 1}))
-        .await?;
-    Ok(codex_limits(&process.line_answer(1).await?))
+    server.send_line(&hello).await?;
+    server.line_answer(0).await?;
+    server.send_line(&json!({"method": "initialized"})).await?;
+    let question = json!({"method": method, "id": 1, "params": params});
+    server.send_line(&question).await?;
+    server.line_answer(1).await
+}
+
+impl Launcher {
+    /// What the server of Codex says about the account in the person's shell. It runs only for this
+    /// question.
+    pub(crate) async fn ask_codex(&self, method: &str, params: Value) -> crate::Result<Value> {
+        let agent = Agent::Codex;
+        let runner = Runner::usual(&facts(&self.shell, false).await, agent);
+        let runner = runner.ok_or_else(|| Error::Refused(agent.not_installed()))?;
+        let server = Process::start(agent, &runner, &self.home, SERVER, true);
+        let mut server = server.map_err(Error::Other)?;
+        let answer = in_time(agent, ask(&mut server, method, params)).await;
+        server.finish().await;
+        answer.map_err(Error::Other)
+    }
 }
 
 pub(crate) fn codex_limits(result: &Value) -> Vec<UsageLimit> {

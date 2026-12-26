@@ -60,11 +60,10 @@ ending and the pencil's exact output: it doubles as the preview and the vector d
 under 160 KiB, with room in the note for handwriting. A few hundred well-placed marks usually
 read better than thousands of tiny ones. Show only material intended for that conversation.
 
-In Notes the person can ask inline from **AI agents** in the pen toolbar and click **Append below**
-to add your reply and `.ink.svg` sketch below their handwriting in one undoable edit, or pick your
-sketch from the canvas list to insert it separately. **Draw** opens the toolbar on a computer. For
-revisions change the program, show the same file again and have them choose **Replace sketch**
-beside it. Only your paths change. Their ink stays. An ordinary image goes in as a picture they can
-draw on.
+When the question came from a note, that is all: your reply and the sketch go below the person's
+writing. In any other conversation showing the drawing does not insert it. The person adds it with
+**Add from the canvas** in the **More** menu of a note. For revisions change the program, show the
+same file again and have them choose **Replace sketch** beside it. Only your paths change. Their ink
+stays. An ordinary image goes in as a picture they can draw on.
 
-Showing the drawing does not insert it. Never read or write the private notebook store.
+Never read or write the private notebook store.

@@ -21,7 +21,7 @@
 }
 
 .scope-btn[aria-pressed="true"] {
-  background: var(--raised);
+  background: var(--bar);
+  box-shadow: var(--float-low);
   color: var(--ink);
-  box-shadow: var(--shade-low);
 }

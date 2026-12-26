@@ -221,8 +221,10 @@ computers of the person to do the same.
 ## Agents and chat
 
 Kodosi works with agents through their own CLIs and their extension or server interfaces, and reads some
-files that they keep, such as saved conversations. It types an agent's command into a shell, gives it a
-short note and the `kodosi` skills, and leaves execution, permissions, settings, and conversations with the
+files that they keep, such as the saved conversations of Claude and Copilot. The form of Codex's files
+changes with its versions, so its own server tells its conversations and runs only for each question.
+Kodosi types an agent's command into a shell, also to go on with a saved conversation, gives it a short
+note and the `kodosi` skills, and leaves execution, permissions, settings, and conversations with the
 provider. Whatever Kodosi changes in an agent's own folders while it runs, it restores when it stops. One
 line stays: the leave that lets Copilot load Kodosi's extension in a folder without a question.
 
@@ -641,7 +643,8 @@ the sketch, below the pen strokes. Neither the source program nor SVG markup run
 Ordinary images remain attachments; `file:<id>` in the ink map holds only their annotations.
 The `page:` layer holds the paper and freehand marks without adding blocks to Markdown. A mark
 anchored to a paragraph stores its vertical offset from that Markdown row. Text edits move the
-anchor, not the points, and each view projects it onto its own layout.
+anchor, not the points, and each view projects it onto its own layout. How the person left the pens
+stays in the notebook's folder on the device and does not sync.
 
 The notebook packs stroke samples as binary deltas. A page keeps a short tail of new ink and
 ordered ranges into immutable blocks. Each block is saved and synced before the page that names

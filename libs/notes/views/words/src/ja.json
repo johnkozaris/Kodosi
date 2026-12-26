@@ -85,7 +85,6 @@
   "Inline code": "インラインコード",
   "Insert": "挿入",
   "Italic": "斜体",
-  "Just now": "たった今",
   "Keyboard": "キーボード",
   "Lasso": "なげなわ",
   "Last 30 days": "過去 30 日間",
@@ -105,7 +104,6 @@
   "No matching notes": "一致するメモがありません",
   "No notes yet": "メモはまだありません",
   "Note": "メモ",
-  "Note info": "メモの情報",
   "Note removed": "メモを削除しました",
   "Notes": "メモ",
   "Numbered list": "番号付きリスト",
@@ -231,5 +229,9 @@
   "Return to the pen after erasing": "消した後にペンに戻る",
   "Shapes": "図形",
   "Wide": "広い罫線",
-  "Ask {name}": "{name}に質問"
+  "Ask {name}": "{name}に質問",
+  "Only the page": "ページだけを表示",
+  "Show the tools": "ツールを表示",
+  "The day after": "翌日",
+  "The day before": "前日"
 }

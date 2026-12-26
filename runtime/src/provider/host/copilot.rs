@@ -32,8 +32,9 @@ pub(super) fn file(state_root: &Path, directory: &Path, id: &str) -> Result<File
 }
 
 /// Refuses a conversation that is open, or that works in another folder.
-pub(super) fn closed(state_root: &Path, directory: &Path, id: &str, file: File) -> Result<()> {
+pub(super) fn closed(state_root: &Path, directory: &Path, id: &str) -> Result<()> {
     let root = conversations(state_root);
+    let file = file(state_root, directory, id)?;
     works_in(directory, file, &storage::open_directory(&root, id)?)?;
     let mut locks = locks(&root.join(id));
     if locks.any(|(pid, _)| kodosi_os::process::is_running(pid)) {

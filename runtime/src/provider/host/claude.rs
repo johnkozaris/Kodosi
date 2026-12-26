@@ -13,7 +13,7 @@ use std::{
 use serde_json::Value;
 
 use super::{
-    page::{Page, changed, too_many},
+    page::{Page, changed, label, too_many},
     storage::{self, MAX_DIRECTORY_ENTRIES},
 };
 use crate::{
@@ -92,7 +92,6 @@ pub(super) fn list(
     directory: Option<&Path>,
     cursor: Option<&str>,
     limit: usize,
-    budget: usize,
 ) -> Result<ConversationListPage> {
     let root = projects(state_root);
     let folders = match directory {
@@ -120,11 +119,11 @@ pub(super) fn list(
             .map(|index| index + 1)
             .ok_or_else(changed)?,
     };
-    let mut page = Page::new(budget);
+    let mut page = Page::default();
     let mut remaining = MAX_FILES_PER_PAGE;
     let mut last = None;
     for copies in &conversations[start..] {
-        if copies.len() > remaining || page.len() == limit {
+        if copies.len() > remaining || page.items.len() == limit {
             if last.is_none() {
                 return Err(too_many());
             }
@@ -142,9 +141,7 @@ pub(super) fn list(
                 && let Some(item) = described(&mut file, id)
                 && directory.is_none_or(|dir| dir == Path::new(&item.working_directory))
             {
-                if !page.add(item)? {
-                    return Ok(page.end(Provider::Claude, last));
-                }
+                page.add(item);
                 break;
             }
         }
@@ -243,11 +240,6 @@ pub(super) fn described(file: &mut File, id: &str) -> Option<ConversationRef> {
         created_at: metadata.created().ok().and_then(storage::timestamp),
         updated_at: metadata.modified().ok().and_then(storage::timestamp),
     })
-}
-
-fn label(text: &str) -> Option<String> {
-    let title = text.split_whitespace().collect::<Vec<_>>().join(" ");
-    (!title.is_empty()).then(|| title.chars().take(160).collect())
 }
 
 /// What a person or an agent wrote to Claude, when the record is such a message.

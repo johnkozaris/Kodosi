@@ -30,7 +30,7 @@ struct CanvasDocumentView: View {
                         .webViewBackForwardNavigationGestures(.disabled)
                         .webViewMagnificationGestures(.disabled)
                         .modifier(CanvasPageCover(kind: item.kind, ready: page.shown))
-                        .task(id: page.joined) { await page.present() }
+                        .task(id: page.ready) { await page.present() }
                 }
             } else {
                 CanvasLoading(kind: item.kind)
@@ -174,71 +174,52 @@ public final class CanvasDocumentPages {
 
 @MainActor
 @Observable
-final class CanvasDocumentPage {
-    nonisolated static let scheme = "kodosi-document"
-
-    @ObservationIgnored let page: WebPage
-    @ObservationIgnored let links = CanvasLinks()
+final class CanvasDocumentPage: HostedPage {
+    @ObservationIgnored let links: CanvasLinks
     @ObservationIgnored private let link: PipeLink
-    @ObservationIgnored private let messages = PageMessages()
-    @ObservationIgnored private let scripts: WKUserContentController
-    @ObservationIgnored private let pause = ReloadPause()
     @ObservationIgnored private let view: CanvasItem.View
-    @ObservationIgnored private var look: [String: String]
     @ObservationIgnored private var preferences: [String: Bool]
-    @ObservationIgnored private var inbound: AsyncStream<Inbound>.Continuation?
-    @ObservationIgnored private var receiver: Task<Void, Never>?
-    @ObservationIgnored private var opener: Task<Void, Never>?
-    @ObservationIgnored private var hosted = false
-    private(set) var joined = false
     private(set) var shown = false
     private(set) var failure: String?
 
     init(link: PipeLink, view: CanvasItem.View, look: [String: String], preferences: [String: Bool]) {
         self.link = link
         self.view = view
-        self.look = look
         self.preferences = preferences
-        var configuration = WebPage.Configuration()
-        configuration.websiteDataStore = .nonPersistent()
-        configuration.urlSchemeHandlers[URLScheme(Self.scheme)!] = ViewBundleHandler(folder: "DocumentViews", isSealed: true)
-        configuration.upgradeKnownHostsToHTTPS = false
-        scripts = configuration.userContentController
-        scripts.add(messages, contentWorld: .page, name: "document")
-        scripts.add(messages, contentWorld: .page, name: "ready")
-        links.watch(scripts)
-        page = WebPage(configuration: configuration, navigationDecider: CanvasNavigation(links: links) { $0.scheme == Self.scheme })
-        let (stream, inbound) = AsyncStream.makeStream(of: Inbound.self)
-        self.inbound = inbound
-        link.onFrame = { inbound.yield(.frame($0)) }
-        link.onNews = { inbound.yield(.news($0)) }
-        messages.frame = { link.send($0) }
-        messages.ready = { [weak self] in self?.joined = true }
-        receiver = Task { [weak self] in
-            for await item in stream {
-                guard !Task.isCancelled, let self else { return }
-                await take(item)
-            }
+        links = CanvasLinks()
+        super.init(.document, look: look, links: links)
+        link.onFrame = { [weak self] in self?.call("deliver(data)", ["data": $0.base64EncodedString()]) }
+        link.onNews = { [weak self] in self?.call($0 == .open ? "attach()" : "detach()") }
+    }
+
+    override var options: (script: String, values: [String: any Sendable]) {
+        ("kind, preferences", ["kind": view.rawValue, "preferences": preferences])
+    }
+
+    override func hear(_ type: String, _ data: Any?) {
+        if type == "frame", let text = data as? String, let frame = Data(base64Encoded: text) {
+            link.send(frame)
         }
-        opener = Task { [weak self] in await self?.stayOpen() }
     }
 
-    isolated deinit {
-        scripts.removeAllScriptMessageHandlers()
+    override func opened() {
+        retry()
     }
 
-    func restyle(_ look: [String: String]) {
-        guard look != self.look else { return }
-        self.look = look
-        Task { _ = try? await page.callJavaScript("documentHost.restyle(look)", arguments: ["look": look], contentWorld: .page) }
+    override func stopped() {
+        shown = false
+        link.close()
+    }
+
+    override func close() {
+        super.close()
+        link.close()
     }
 
     func prefer(_ preferences: [String: Bool]) {
         guard preferences != self.preferences else { return }
         self.preferences = preferences
-        Task {
-            _ = try? await page.callJavaScript("documentHost.prefer(preferences)", arguments: ["preferences": preferences], contentWorld: .page)
-        }
+        call("prefer(preferences)", ["preferences": preferences])
     }
 
     func selectedWords() async -> String? {
@@ -248,96 +229,22 @@ final class CanvasDocumentPage {
 
     /// What is being typed counts once its page is left.
     func leave() {
-        guard hosted else { return }
-        Task { _ = try? await page.callJavaScript("documentHost.leave()", contentWorld: .page) }
-    }
-
-    func close() {
-        opener?.cancel()
-        opener = nil
-        receiver?.cancel()
-        receiver = nil
-        inbound?.finish()
-        inbound = nil
-        link.close()
+        call("leave()")
     }
 
     func retry() {
-        guard hosted else { return }
+        guard isHosted else { return }
         failure = nil
-        inbound?.yield(.join)
-    }
-
-    func watch(_ watched: Bool) {
-        pause.watch(watched)
+        Task {
+            do { try await link.open() }
+            catch { failure = error.localizedDescription }
+        }
     }
 
     func present() async {
-        guard joined, !shown else { return }
+        guard ready, !shown else { return }
         try? await page.waitForCanvasDrawing()
-        guard !Task.isCancelled, joined else { return }
+        guard !Task.isCancelled, ready else { return }
         shown = true
-    }
-
-    private func stayOpen() async {
-        await pause.keepOpen(page, scheme: Self.scheme) {
-            _ = try await page.callJavaScript(
-                """
-                window.documentHost = window.documentView.hosted(
-                  { kind, theme, preferences, language, ready: () => webkit.messageHandlers.ready.postMessage(true) },
-                  (frame) => webkit.messageHandlers.document.postMessage(frame),
-                );
-                """,
-                arguments: ["kind": view.rawValue, "theme": look, "preferences": preferences, "language": AppLanguage.current],
-                contentWorld: .page,
-            )
-        } opened: {
-            hosted = true
-            retry()
-        } closed: {
-            hosted = false
-            joined = false
-            shown = false
-            link.close()
-        }
-    }
-
-    private func take(_ item: Inbound) async {
-        switch item {
-        case .join:
-            guard hosted else { return }
-            do {
-                try await link.open()
-            } catch {
-                if !Task.isCancelled { failure = error.localizedDescription }
-            }
-        case let .frame(frame):
-            let data = frame.base64EncodedString()
-            _ = try? await page.callJavaScript("documentHost.deliver(data)", arguments: ["data": data], contentWorld: .page)
-        case .news(.open):
-            _ = try? await page.callJavaScript("documentHost.attach()", contentWorld: .page)
-        case .news(.lost), .news(.closed):
-            _ = try? await page.callJavaScript("documentHost.detach()", contentWorld: .page)
-        }
-    }
-}
-
-private enum Inbound {
-    case join
-    case frame(Data)
-    case news(PipeLink.News)
-}
-
-@MainActor
-private final class PageMessages: NSObject, WKScriptMessageHandler {
-    var frame: (Data) -> Void = { _ in }
-    var ready: () -> Void = {}
-
-    func userContentController(_: WKUserContentController, didReceive message: WKScriptMessage) {
-        if message.name == "ready" {
-            ready()
-        } else if let text = message.body as? String, let data = Data(base64Encoded: text) {
-            frame(data)
-        }
     }
 }

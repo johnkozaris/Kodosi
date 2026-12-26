@@ -1,23 +1,21 @@
+/* The boxes of the tasks and the keys of the prompts lie over the lines that they are for. */
 .gutter {
   position: absolute;
   inset-block: 0;
-  inset-inline-start: max(0px, var(--inset) - var(--margin) - var(--gap));
-  inline-size: var(--margin);
+  inset-inline: var(--inset) var(--inset-end);
   pointer-events: none;
 }
 
 .gutter button {
   position: absolute;
-  inset-inline-end: 0;
   pointer-events: auto;
 }
 
 .box {
   display: grid;
-  place-items: center end;
-  inline-size: 100%;
+  place-items: center start;
+  inline-size: calc(var(--box) + 0.5rem);
   block-size: var(--leading);
-  padding-inline-end: 0.375rem;
   color: var(--ink-soft);
 }
 
@@ -41,8 +39,8 @@
   place-items: center;
   min-inline-size: 1.625rem;
   min-block-size: 1.625rem;
+  inset-inline-end: 0;
   margin-block-start: calc((var(--leading) - 1.625rem) / 2);
-  margin-inline-end: 0.25rem;
   border-radius: 0.4375rem;
   color: var(--ink-soft);
   transition:
@@ -57,9 +55,7 @@
 
 .copy:focus-visible,
 .copy[data-copied] {
-  background: var(--raised);
-  box-shadow:
-    inset 1px 1px 0 var(--glint),
-    0 0 0 0.5px var(--edge);
+  background: var(--bar);
+  box-shadow: 0 0 0 1px var(--edge);
   color: var(--ink);
 }

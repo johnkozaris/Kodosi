@@ -14,26 +14,22 @@ pub(super) fn inspect(
     directory: Option<&Path>,
     executable: Option<PathBuf>,
 ) -> ProviderInfo {
-    let mut paths = vec![(
-        text!("User settings"),
-        state_root.join("settings.json"),
-        true,
-    )];
+    let (folder, file, local) = match provider {
+        Provider::Claude => (".claude", "settings.json", Some("settings.local.json")),
+        Provider::Codex => (".codex", "config.toml", None),
+        Provider::Copilot => (
+            ".github/copilot",
+            "settings.json",
+            Some("settings.local.json"),
+        ),
+    };
+    let mut paths = vec![(text!("User settings"), state_root.join(file), true)];
     if let Some(directory) = directory {
-        let settings = directory.join(match provider {
-            Provider::Claude => ".claude",
-            Provider::Copilot => ".github/copilot",
-        });
-        paths.push((
-            text!("Folder settings"),
-            settings.join("settings.json"),
-            true,
-        ));
-        paths.push((
-            text!("Local folder settings"),
-            settings.join("settings.local.json"),
-            true,
-        ));
+        let settings = directory.join(folder);
+        paths.push((text!("Folder settings"), settings.join(file), true));
+        if let Some(local) = local {
+            paths.push((text!("Local folder settings"), settings.join(local), true));
+        }
     }
     #[cfg(target_os = "macos")]
     if provider == Provider::Claude {

@@ -57,7 +57,7 @@
   inline-size: 0.34375rem;
   block-size: 0.34375rem;
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--copper);
 }
 
 .ln[data-kind="ul"][data-indent="1"]::before,
@@ -91,14 +91,19 @@
   margin-inline-start: 5rem;
 }
 
+/* The lines of a quote have one bar. Each part of it goes on a little, because a line rarely ends on a whole
+   pixel. */
 .ln[data-kind="quote"] {
-  margin-block: 0.25rem;
-  padding: 0.25rem 0.875rem;
-  border-inline-start: 3px solid var(--accent);
-  border-radius: 0 0.375rem 0.375rem 0;
-  background: color-mix(in srgb, var(--raised) 50%, transparent);
-  color: var(--ink-soft);
-  font-style: italic;
+  padding-inline-start: 1.1875rem;
+}
+
+.ln[data-kind="quote"]::before {
+  content: "";
+  position: absolute;
+  inset-block: 0 -1px;
+  inset-inline-start: 0;
+  inline-size: 3px;
+  background: var(--copper);
 }
 
 .lines[data-kind="days"] > .text:first-child > .ln:first-child[data-kind="text"],
@@ -111,14 +116,16 @@
   color: var(--ink-soft);
 }
 
+/* Its box stands before the words. */
 .ln[data-kind="open"],
 .ln[data-kind="done"] {
+  padding-inline-start: calc(var(--box) + 0.625rem);
   transition: color 160ms ease;
 }
 
-/* The key beside such a line keeps its place where the words begin further out. */
-.ln:is([data-kind="open"], [data-kind="done"], .named) {
-  padding-inline-start: max(0px, var(--margin) + var(--gap) - var(--from));
+/* The key that copies a prompt stands at its end. */
+.ln.named {
+  padding-inline-end: 2.25rem;
 }
 
 .ln[data-kind="done"] {
@@ -145,4 +152,13 @@
 
 .text > .ln {
   padding-block: 0;
+}
+
+/* A link is a key among the words, so it is only as tall as they are. */
+.md-link {
+  --least: 0;
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  text-underline-offset: 2px;
 }

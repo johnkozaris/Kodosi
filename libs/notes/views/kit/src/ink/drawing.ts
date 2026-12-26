@@ -223,7 +223,7 @@ export function finished(
 
 /** The line under the pen, on a drawing that grows with it. It goes when the pen lifts. */
 function draft({ element, svg, ink }: Surface, nib: Nib, start: Point, draw: () => void) {
-  const { limit } = scaleOf(svg);
+  const limit = scaleOf(svg).reach.bottom;
   const live = preview(pack(0, nib, [start], SUBUNITS));
   layer(svg, nib.tool).append(live);
   let { height } = ink;

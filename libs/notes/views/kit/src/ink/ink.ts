@@ -1,8 +1,11 @@
 import type { Color, Ink, SketchPath, Stroke, Tool } from "@notes/contract";
+import type { Box } from "./shapes";
 
 export const WIDE = 1000;
 /** How far ink on the page can run past the words, on each side. */
 export const BLEED = 150;
+/** How far it can run above the first line, where the head of the page is. */
+const ABOVE = 300;
 export const PAGE = "page:";
 
 export interface Point {
@@ -371,26 +374,41 @@ export function layer(svg: SVGSVGElement, tool: Tool | undefined): SVGGElement {
   return svg.querySelector(tool === "marker" ? ":scope > .marks" : ":scope > .pens") as SVGGElement;
 }
 
-/** How far ink can run past its drawing at the sides. A picture and a sketch end at theirs. */
-export function bleedOf(id: string | undefined): number {
-  return id === PAGE ? BLEED : 0;
+/** How far ink can run. The page has margins around its words. A picture has an end, a drawing grows. */
+export function reachOf(id: string | undefined, height: number): Box {
+  const page = id === PAGE;
+  const bleed = page ? BLEED : 0;
+  return {
+    left: -bleed,
+    top: page ? -ABOVE : 0,
+    right: WIDE + bleed,
+    bottom: id?.startsWith("file:") ? height : Infinity,
+  };
 }
 
 /** Where a drawing lies on the screen, and how far a line on it can go. */
 export function scaleOf(svg: SVGSVGElement) {
   const box = svg.getBoundingClientRect();
-  const { ink, kind } = svg.parentElement?.dataset ?? {};
-  const limit = kind === "file" ? svg.viewBox.baseVal.height : Infinity;
-  return { box, scale: box.width ? WIDE / box.width : 0, bleed: bleedOf(ink), limit };
+  const reach = reachOf(svg.parentElement?.dataset.ink, svg.viewBox.baseVal.height);
+  return { box, scale: box.width ? WIDE / box.width : 0, reach };
 }
 
 export function inDrawing(
-  { box, scale, bleed, limit }: ReturnType<typeof scaleOf>,
+  { box, scale, reach }: ReturnType<typeof scaleOf>,
   x: number,
   y: number,
   p: number,
 ): Point {
-  const clampedX = Math.min(WIDE + bleed, Math.max(-bleed, (x - box.left) * scale));
-  const clampedY = Math.min(limit, Math.max(0, (y - box.top) * scale));
-  return { x: clampedX, y: clampedY, p };
+  return {
+    x: Math.min(reach.right, Math.max(reach.left, (x - box.left) * scale)),
+    y: Math.min(reach.bottom, Math.max(reach.top, (y - box.top) * scale)),
+    p,
+  };
+}
+
+/** Whether a pen comes down on the paper. In a wide window the paper ends before the window does. */
+export function onPaper(svg: SVGSVGElement, { clientX }: PointerEvent): boolean {
+  const { box, scale, reach } = scaleOf(svg);
+  const x = (clientX - box.left) * scale;
+  return x >= reach.left && x <= reach.right;
 }
