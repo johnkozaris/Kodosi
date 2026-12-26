@@ -125,8 +125,6 @@ public struct CanvasMarksKey: View {
     #if os(iOS)
         private static let height: CGFloat = 32
         @Environment(\.horizontalSizeClass) private var width
-    #else
-        private static let height: CGFloat = 26
     #endif
 
     @Environment(\.theme) private var theme
@@ -146,42 +144,46 @@ public struct CanvasMarksKey: View {
         // Marks that are open can always be put away, also without a connection.
         if let shown = store.current(session), open || store.takesMarks(session, viewers: viewers) {
             let waits = !open && session.canvas?.marks(on: shown.key) != nil
-            Button { pages.press(shown.key, in: session.id) } label: {
-                #if os(iOS)
-                    face(named: width == .regular, open: open, waits: waits)
-                #else
-                    face(named: false, open: open, waits: waits)
-                #endif
-            }
-            .buttonStyle(PressScaleStyle())
-            .tip(Text("Mark up", bundle: .module))
-            .accessibilityLabel(Text("Mark up", bundle: .module))
-            .accessibilityHint(waits ? Text("There are marks on this", bundle: .module) : Text(verbatim: ""))
-            .accessibilityAddTraits(open ? [.isToggle, .isSelected] : .isToggle)
-            .accessibilityIdentifier("canvas.markup")
+            key(open: open) { pages.press(shown.key, in: session.id) }
+                .overlay(alignment: .topTrailing) {
+                    if waits { NewDot(color: theme.colors.glowOrange, size: 6).transition(AnyTransition.pop) }
+                }
+                .animation(theme.motion.snappy, value: waits)
+                .accessibilityHint(waits ? Text("There are marks on this", bundle: .module) : Text(verbatim: ""))
+                .accessibilityAddTraits(open ? [.isToggle, .isSelected] : .isToggle)
         }
     }
 
-    private func face(named: Bool, open: Bool, waits: Bool) -> some View {
-        HStack(spacing: 5) {
-            Image(icon: .edit).font(.system(size: Self.height * 0.42, weight: .semibold))
-            if named { Text("Mark up", bundle: .module).appTextStyle(.footnote).fontWeight(.medium).lineLimit(1).fixedSize() }
+    #if os(iOS)
+        private func key(open: Bool, press: @escaping () -> Void) -> some View {
+            Button(action: press) { face(named: width == .regular, open: open) }
+                .buttonStyle(PressScaleStyle())
+                .tip(Text("Mark up", bundle: .module))
+                .accessibilityLabel(Text("Mark up", bundle: .module))
+                .accessibilityIdentifier("canvas.markup")
         }
-        .foregroundStyle(open ? theme.colors.accentStrong : theme.colors.inkMuted)
-        .padding(.horizontal, named ? 10 : 0)
-        .frame(minWidth: Self.height - 4).frame(height: Self.height - 4)
-        .background {
-            if open { RaisedBackground(shape: Capsule(), fill: theme.colors.raised, elevation: .resting).transition(.opacity) }
+
+        private func face(named: Bool, open: Bool) -> some View {
+            HStack(spacing: 5) {
+                Image(icon: .edit).font(.system(size: Self.height * 0.42, weight: .semibold))
+                if named { Text("Mark up", bundle: .module).appTextStyle(.footnote).fontWeight(.medium).lineLimit(1).fixedSize() }
+            }
+            .foregroundStyle(open ? theme.colors.accentStrong : theme.colors.inkMuted)
+            .padding(.horizontal, named ? 10 : 0)
+            .frame(minWidth: Self.height - 4).frame(height: Self.height - 4)
+            .background {
+                if open { RaisedBackground(shape: Capsule(), fill: theme.colors.raised, elevation: .resting).transition(.opacity) }
+            }
+            .padding(2)
+            .wellCapsule()
+            .touchTarget(Capsule())
+            .animation(theme.motion.snappy, value: open)
         }
-        .padding(2)
-        .wellCapsule()
-        .overlay(alignment: .topTrailing) {
-            if waits { NewDot(color: theme.colors.glowOrange, size: 6).transition(AnyTransition.pop) }
+    #else
+        private func key(open: Bool, press: @escaping () -> Void) -> some View {
+            IconButton(title: "Mark up", bundle: .module, symbol: .edit, identifier: "canvas.markup", size: 26, active: open, action: press)
         }
-        .touchTarget(Capsule())
-        .animation(theme.motion.snappy, value: open)
-        .animation(theme.motion.snappy, value: waits)
-    }
+    #endif
 }
 
 public extension CanvasStore {
