@@ -536,6 +536,45 @@ async fn a_question_from_a_note_shows_apart_from_the_words_of_the_note() {
 }
 
 #[tokio::test]
+async fn a_pasted_picture_shows_as_one_and_the_agent_gets_the_name_of_its_file() {
+    let mut rig = Rig::new();
+    rig.busy().await;
+    let folder = rig.engine.input_folder();
+    let names = [
+        "picture-0123456789abcdef.png",
+        "plan.txt",
+        "picture-fedcba9876543210.jpg",
+    ];
+    let mut files = Vec::new();
+    for name in names {
+        files.push(keep(folder.clone(), name.as_bytes(), name).await);
+    }
+    rig.engine.send("Look", files, None, None, None).unwrap();
+    let shown = |files: &[DosiAttachment]| {
+        files
+            .iter()
+            .map(|file| file.name.clone())
+            .collect::<Vec<_>>()
+    };
+    let waits = rig.engine.snapshot().queued.remove(0);
+    assert_eq!(
+        shown(&waits.attachments),
+        ["Picture", "plan.txt", "Picture 2"]
+    );
+    rig.stop();
+    rig.idle().await;
+    assert_eq!(names.map(|name| rig.heard(name)), [1; 3]);
+    let said = rig.items().into_iter().find_map(|item| match item.body {
+        DosiBody::Person { attachments, .. } if !attachments.is_empty() => Some(attachments),
+        _ => None,
+    });
+    assert_eq!(
+        said.map(|files| shown(&files)),
+        Some(shown(&waits.attachments))
+    );
+}
+
+#[tokio::test]
 async fn messages_after_a_night_share_one_fresh_conversation_of_the_agent() {
     let (net, mut studio, mut phone) = person();
     studio.send("Keep this from last night");
