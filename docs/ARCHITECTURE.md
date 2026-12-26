@@ -343,10 +343,11 @@ Pictures lose their photo metadata, as in chat; other files keep their bytes. On
 hash enter the conversation log, never a path of the sender or the bytes. The receiving computer
 finds its own path when it starts the turn.
 
-The sending device keeps typed requests for another computer in a private outbox for the
-current account. On restart it checks the shared conversation and the current devices before
-sending queued messages. If a request might already have reached the computer, Dosi keeps the
-text visible for review until it can confirm delivery. Failed messages stay out of the agent's
+The sending device keeps typed requests for another computer in a private outbox for the current
+account. On restart it checks the shared conversation and the current devices before sending queued
+messages. If a request might already have reached the computer, Dosi keeps the text visible for
+review until it can confirm delivery. A turn elsewhere counts as over when nobody heard of it for
+ten minutes and the log knows no more of it either. Failed messages stay out of the agent's
 context. Spoken requests belong to the live talk and are never replayed on restart.
 
 ### A talk

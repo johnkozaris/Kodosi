@@ -109,6 +109,11 @@ impl Shared {
         !self.reading && (self.behind || self.synced.is_none_or(missing))
     }
 
+    /// Whether the log is known here to its end.
+    pub(super) fn is_read(&self) -> bool {
+        !self.reading && !self.wants_read()
+    }
+
     /// Starts a read, and says after which record.
     pub(super) fn read(&mut self) -> u64 {
         self.reading = true;
