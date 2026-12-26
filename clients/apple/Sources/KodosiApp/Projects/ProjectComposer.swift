@@ -20,19 +20,16 @@ struct ProjectComposer: View {
     var body: some View {
         @Bindable var state = projects.view(projectId)
         let found = mentions.found(in: state.message, focused: focus.isFocused, targets: targets)
-        let problem = state.failure ?? state.readFailure
+        let problem = state.returned
         let compact = height == .compact && focus.isFocused
         VStack(spacing: 8) {
             if !compact, let problem {
                 CautionNote(message: problem, lines: 3, identifier: "project.failure") {
-                    state.failure = nil
-                    state.readFailure = nil
+                    state.forgetReturned()
                 } actions: {
-                    if state.failure != nil {
-                        Button("Try again", action: send)
-                            .buttonStyle(.kodosi(.tinted, size: .small))
-                            .accessibilityIdentifier("project.message.retry")
-                    }
+                    Button("Try again", action: send)
+                        .buttonStyle(.kodosi(.tinted, size: .small))
+                        .accessibilityIdentifier("project.message.retry")
                 }
                 .transition(AnyTransition.rise)
             }

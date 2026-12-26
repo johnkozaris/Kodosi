@@ -3661,14 +3661,6 @@
         <translation>저장소</translation>
     </message>
     <message>
-        <source>Project action failed</source>
-        <translation>프로젝트 동작을 실행하지 못했어요</translation>
-    </message>
-    <message>
-        <source>Try again</source>
-        <translation>다시 시도</translation>
-    </message>
-    <message>
         <source>Hide chat</source>
         <translation>채팅 숨기기</translation>
     </message>

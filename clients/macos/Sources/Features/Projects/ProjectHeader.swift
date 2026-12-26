@@ -51,14 +51,6 @@ struct ProjectHeader: View {
             Color.clear.frame(minWidth: 8, maxWidth: .infinity).titleBarGap()
             ProjectDock(projectId: projectId, parts: [.sessions, .tasks, .repositories], selection: workspace.part, named: !narrow, select: select)
             Color.clear.frame(minWidth: 8, maxWidth: .infinity).titleBarGap()
-            if let failure = state.failure ?? state.readFailure, !workspace.conversationVisible,
-               deps.projects.snapshots[projectId] != nil || workspace.part == .sessions
-            {
-                NoticeDot(message: failure) { Task { await deps.projects.read(projectId) } } dismiss: {
-                    state.failure = nil
-                    state.readFailure = nil
-                }
-            }
             Button { workspace.peopleVisible.toggle() } label: {
                 AvatarStack(people: project.members.map { member in
                     AvatarStack.Person(id: member.userId, name: member.personName,
@@ -78,7 +70,7 @@ struct ProjectHeader: View {
                 }
                 .transition(.opacity)
             } else {
-                ConversationKey(projectId: projectId, workspace: workspace)
+                ConversationKey(projectId: projectId, state: state, workspace: workspace)
                     .transition(theme.motion.reduced ? .opacity : .scale(scale: 0.6, anchor: .trailing).combined(with: .opacity))
             }
             IconButton(title: "Project options", symbol: .more, identifier: "project.options", size: 30, open: optionsVisible) {
@@ -92,7 +84,7 @@ struct ProjectHeader: View {
                         }
                     }
                     PanelMenuRow(Text("Refresh"), icon: .refresh, identifier: "project.options.refresh") {
-                        Task { await deps.projects.read(projectId) }
+                        deps.commands.attempt { [projects = deps.projects] in try await projects.read(projectId) }
                     }
                     PanelMenuDivider()
                     if isOwner {
@@ -130,40 +122,12 @@ struct ProjectHeader: View {
     }
 }
 
-private struct NoticeDot: View {
-    @Environment(\.theme) private var theme
-    @State private var expanded = false
-    let message: String
-    let retry: () -> Void
-    let dismiss: () -> Void
-
-    var body: some View {
-        Button { expanded.toggle() } label: {
-            Circle().fill(theme.colors.caution).frame(width: 9, height: 9).frame(width: 26, height: 26)
-                .background(theme.colors.cautionSoft, in: Circle())
-        }
-        .buttonStyle(PressScaleStyle()).help("Something did not work").accessibilityLabel(Text("Project action failed"))
-        .accessibilityIdentifier("project.failure")
-        .kodosiPopover(isPresented: $expanded, arrowEdge: .bottom) {
-            VStack(alignment: .leading, spacing: 14) {
-                Text(message).appTextStyle(.body).foregroundStyle(theme.colors.ink).textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack {
-                    Button("Dismiss") { expanded = false; dismiss() }.buttonStyle(.kodosi(.ghost, size: .small))
-                    Spacer()
-                    Button("Try again") { expanded = false; retry() }.buttonStyle(.kodosi(.primary, size: .small))
-                }
-            }
-            .padding(16).popoverSheet(width: 320)
-        }
-    }
-}
-
 private struct ConversationKey: View {
     @Environment(AppDependencies.self) private var deps
     @Environment(\.theme) private var theme
     @State private var hovered = false
     let projectId: String
+    let state: ProjectViewState
     let workspace: ProjectWorkspace
 
     private var last: ProjectMessage? {
@@ -172,17 +136,20 @@ private struct ConversationKey: View {
 
     var body: some View {
         let new = deps.projects.newMessages(in: projectId)
+        let returned = state.returned
         Button { workspace.conversationVisible = true } label: {
             HStack(spacing: 6) {
                 face.id(last?.id)
                     .transition(theme.motion.reduced ? .opacity : .scale(scale: 0.7).combined(with: .opacity))
-                if new > 0 {
+                if returned != nil {
+                    CautionDot().transition(AnyTransition.pop)
+                } else if new > 0 {
                     Text(new, format: .number).appTextStyle(.caption).monospacedDigit()
                         .foregroundStyle(theme.colors.accentStrong)
                         .transition(AnyTransition.pop)
                 }
             }
-            .padding(.leading, 5).padding(.trailing, new > 0 ? 9 : 5).frame(height: 30)
+            .padding(.leading, 5).padding(.trailing, new > 0 || returned != nil ? 9 : 5).frame(height: 30)
             .background {
                 RaisedBackground(shape: Capsule(), fill: hovered ? theme.colors.lifted : theme.colors.raised,
                                  elevation: hovered ? .lifted : .resting)
@@ -193,10 +160,12 @@ private struct ConversationKey: View {
         .onHover { hovered = $0 }
         .animation(theme.motion.snappy, value: last?.id)
         .animation(theme.motion.snappy, value: new)
+        .animation(theme.motion.snappy, value: returned)
         .animation(theme.motion.hover, value: hovered)
-        .help(last.map { String(localized: "Show conversation. Last message from \($0.agent ?? $0.authorName)") } ?? String(localized: "Show conversation"))
+        .help(returned ?? last.map { String(localized: "Show conversation. Last message from \($0.agent ?? $0.authorName)") }
+            ?? String(localized: "Show conversation"))
         .accessibilityLabel(Text("Show conversation"))
-        .accessibilityValue(new > 0 ? Text("\(new) new") : Text(verbatim: ""))
+        .accessibilityValue(returned.map(Text.init(verbatim:)) ?? (new > 0 ? Text("\(new) new") : Text(verbatim: "")))
         .accessibilityIdentifier("project.conversation.toggle")
     }
 

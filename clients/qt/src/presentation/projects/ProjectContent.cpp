@@ -74,7 +74,6 @@ void ProjectsModel::act(const QVariantMap& action)
     const auto kind = action.value(u"type"_s).toString();
     if (kind == "issues"_L1)
         return loadIssues(action.value(u"repositoryId"_s).toString());
-    page()->setFailure({});
     if (kind == "read"_L1)
         return read(number(action, u"before"_s));
     submit(action, [action](ProjectPage& page) {
@@ -87,7 +86,6 @@ void ProjectsModel::submitTask(const QVariantMap& action)
 {
     if (m_selectedId.isEmpty())
         return;
-    page()->setFailure({});
     submit(action, [task = page()->task()](ProjectPage& page) { page.added(task); });
 }
 
@@ -103,7 +101,7 @@ void ProjectsModel::submit(const QVariantMap& action, std::function<void(Project
         if (answer)
             done(pageOf(id));
         else
-            pageOf(id).setFailure(answer.error().message);
+            m_commands.report(answer.error());
     });
 }
 
@@ -112,17 +110,15 @@ void ProjectsModel::post()
 {
     if (m_selectedId.isEmpty() || page()->message()->blank() || page()->posting())
         return;
-    page()->setFailure({});
     const auto message = page()->message()->words();
     const auto text = message.text.trimmed();
     const auto id = askAct({ { u"type"_s, u"post"_s }, { u"text"_s, text }, { u"drafted"_s, true } },
         [this, message, projectId = m_selectedId](const CommandSink::Answer& answer) {
             auto& page = pageOf(projectId);
-            page.endPost();
-            if (!answer) {
-                page.message()->returned(message);
-                page.setFailure(answer.error().message);
-            }
+            if (answer)
+                page.endPost();
+            else
+                page.returnPost(message, answer.error().message);
             if (projectId == m_selectedId)
                 refreshMessages();
         });
@@ -134,20 +130,26 @@ void ProjectsModel::post()
     refreshMessages();
 }
 
+// What is here already stays as it is, and what changes later comes by itself. So only a page with nothing on it says why.
 void ProjectsModel::read(quint64 before)
 {
-    auto& membership = m_memberships[m_selectedId];
-    QVariantMap action { { u"type"_s, u"read"_s } };
-    if (before != 0) {
-        if (std::exchange(membership.readsEarlier, true))
-            return;
-        action.insert(u"before"_s, before);
-    }
-    askAct(action, [this, id = m_selectedId, before](const CommandSink::Answer& answer) {
-        if (before != 0)
-            m_memberships[id].readsEarlier = false;
-        if (!answer)
+    if (before != 0)
+        return readEarlier(before);
+    page()->setFailure({});
+    askAct({ { u"type"_s, u"read"_s } }, [this, id = m_selectedId](const CommandSink::Answer& answer) {
+        if (!answer && m_memberships[id].content.isEmpty())
             pageOf(id).setFailure(answer.error().message);
+    });
+}
+
+void ProjectsModel::readEarlier(quint64 before)
+{
+    if (std::exchange(m_memberships[m_selectedId].readsEarlier, true))
+        return;
+    askAct({ { u"type"_s, u"read"_s }, { u"before"_s, before } }, [this, id = m_selectedId](const CommandSink::Answer& answer) {
+        m_memberships[id].readsEarlier = false;
+        if (!answer)
+            m_commands.report(answer.error());
     });
 }
 
@@ -176,6 +178,7 @@ void ProjectsModel::take(const QVariantMap& news)
     auto& membership = m_memberships[projectId];
     membership.content = with(membership.content, news);
     auto& page = pageOf(projectId);
+    page.setFailure({});
     if (page.posting()) {
         const auto pending = idOf(page.post());
         const auto posted = std::ranges::any_of(news.value(u"messages"_s).toList(), [&](const QVariant& value) {

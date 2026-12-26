@@ -13,12 +13,14 @@ public struct ProjectIssueList {
 @Observable
 public final class ProjectViewState {
     let unsent: UnsentWords
-    public internal(set) var pendingPost: ProjectMessage?
-    public internal(set) var sent = 0
+    public private(set) var pendingPost: ProjectMessage?
+    public private(set) var sent = 0
     public internal(set) var finishedTasks = 0
-    public var failure: String?
+    /// Why the last message came back.
+    private var refusal: String?
+    /// Why there is nothing to see of the project yet.
+    public internal(set) var failure: String?
     public internal(set) var loading = false
-    public var readFailure: String?
     /// The views that show the conversation. The next one can appear before the last one is gone.
     @ObservationIgnored private var conversations = 0 {
         didSet {
@@ -74,6 +76,15 @@ public final class ProjectViewState {
         !sending && !unsent.isBlank
     }
 
+    /// Why the last message came back, for as long as the person has it in the box.
+    public var returned: String? {
+        canPost ? refusal : nil
+    }
+
+    public func forgetReturned() {
+        refusal = nil
+    }
+
     public func canSaveNote(for task: ProjectTask) -> Bool {
         guard let note = notes[task.id]?.trimmingCharacters(in: .whitespacesAndNewlines) else { return false }
         return !note.isEmpty && note != task.note
@@ -82,6 +93,12 @@ public final class ProjectViewState {
     public func displayedMessages(_ confirmed: [ProjectMessage]) -> [ProjectMessage] {
         guard let pendingPost else { return confirmed }
         return confirmed + [pendingPost]
+    }
+
+    func beginPost(_ message: ProjectMessage) {
+        pendingPost = message
+        refusal = nil
+        followsLatest = true
     }
 
     func confirmPost(_ id: String) {
@@ -95,6 +112,6 @@ public final class ProjectViewState {
         guard pendingPost?.id == id else { return }
         pendingPost = nil
         unsent.returned(message)
-        failure = reason
+        refusal = reason
     }
 }

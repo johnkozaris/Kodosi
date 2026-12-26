@@ -94,7 +94,7 @@ private struct ProjectTranscript: View {
                 if snapshot.hasOlder, let first = snapshot.messages.first {
                     EarlierKey(loading: state.loading, identifier: "project.messages.earlier") {
                         state.followsLatest = false
-                        Task { await projects.read(projectId, before: first.position) }
+                        projects.commands.attempt { try await projects.read(projectId, before: first.position) }
                     }
                     .padding(.bottom, 10)
                 } else if snapshot.historyTrimmed, !messages.isEmpty {
@@ -131,7 +131,7 @@ private struct ProjectTranscript: View {
         .onChange(of: messages.last?.id) { _, _ in
             guard state.followsLatest else { return }
             // The person's own message moves at once, also when it comes back to them.
-            if state.sending || state.failure != nil {
+            if state.sending || state.returned != nil {
                 withTransaction(\.disablesAnimations, true) { position.scrollTo(edge: .bottom) }
             } else {
                 withAnimation(theme.motion.soft) { position.scrollTo(edge: .bottom) }

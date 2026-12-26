@@ -12,7 +12,7 @@ use super::{
 use crate::{
     Command, EventBody,
     identity::qr_code,
-    network::{AccountNews, Answered, BackendReply, Error, NetworkEvent, Result, WAY},
+    network::{AccountNews, Answered, BackendReply, Error, NetworkEvent, Result, WAY, not_sent},
     projects::Action,
     protocol::{DeviceLinkOutcome, Reply},
 };
@@ -100,8 +100,8 @@ impl BackendClient {
         }
     }
 
-    /// A message to a project waits for a server that is out of reach. It goes out under the id of its request each
-    /// time, so it arrives once.
+    /// A message to a project waits for a server that is out of reach, and comes back to the person after a while. It
+    /// goes out under the id of its request each time, so it arrives once.
     async fn carry_out(
         &self,
         command: &Command,
@@ -112,8 +112,11 @@ impl BackendClient {
         loop {
             let done = self.dispatch(command, person, account).await;
             let away = done.as_ref().is_err_and(Error::unanswered);
-            if !(away && is_message(command) && Instant::now() < until) {
+            if !(away && is_message(command)) {
                 return done;
+            }
+            if Instant::now() >= until {
+                return Err(not_sent().into());
             }
             tokio::select! {
                 () = account.lifetime.cancelled() => return done,

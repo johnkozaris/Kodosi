@@ -3681,14 +3681,6 @@
         <translation>Αποθετήρια</translation>
     </message>
     <message>
-        <source>Project action failed</source>
-        <translation>Η ενέργεια στο έργο απέτυχε</translation>
-    </message>
-    <message>
-        <source>Try again</source>
-        <translation>Δοκιμάστε ξανά</translation>
-    </message>
-    <message>
         <source>Hide chat</source>
         <translation>Απόκρυψη συνομιλίας</translation>
     </message>

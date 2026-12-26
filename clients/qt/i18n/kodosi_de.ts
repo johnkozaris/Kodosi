@@ -3681,14 +3681,6 @@
         <translation>Repositorys</translation>
     </message>
     <message>
-        <source>Project action failed</source>
-        <translation>Aktion im Projekt fehlgeschlagen</translation>
-    </message>
-    <message>
-        <source>Try again</source>
-        <translation>Erneut versuchen</translation>
-    </message>
-    <message>
         <source>Hide chat</source>
         <translation>Chat ausblenden</translation>
     </message>

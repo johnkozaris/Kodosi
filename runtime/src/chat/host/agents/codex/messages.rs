@@ -30,7 +30,7 @@ pub(super) struct Handed {
 /// Why Codex did not take a message.
 pub(super) fn refusal(error: &Value) -> Text {
     let error = words(error, "message").map(|words| own_words(&words));
-    error.unwrap_or_else(|| text!("The message did not go out. Send it again."))
+    error.unwrap_or_else(crate::network::not_sent)
 }
 
 fn question_reply(said: &str) -> Option<String> {

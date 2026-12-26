@@ -3661,14 +3661,6 @@
         <translation>リポジトリ</translation>
     </message>
     <message>
-        <source>Project action failed</source>
-        <translation>プロジェクトの操作に失敗しました</translation>
-    </message>
-    <message>
-        <source>Try again</source>
-        <translation>再試行</translation>
-    </message>
-    <message>
         <source>Hide chat</source>
         <translation>チャットを非表示</translation>
     </message>

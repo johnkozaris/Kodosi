@@ -3681,14 +3681,6 @@
         <translation>Dépôts</translation>
     </message>
     <message>
-        <source>Project action failed</source>
-        <translation>L&apos;action dans le projet a échoué</translation>
-    </message>
-    <message>
-        <source>Try again</source>
-        <translation>Réessayer</translation>
-    </message>
-    <message>
         <source>Hide chat</source>
         <translation>Masquer le chat</translation>
     </message>

@@ -65,7 +65,7 @@ struct ProjectScreen: View {
         let drawsSnapshot = wide || screen.part != .sessions
         let state = projects.view(projectId)
         if drawsSnapshot, projects.snapshots[projectId] == nil {
-            return state.readFailure.map(ContentKind.failed) ?? .loading
+            return state.failure.map(ContentKind.failed) ?? .loading
         }
         return .parts
     }
@@ -85,7 +85,7 @@ struct ProjectScreen: View {
                 }
                 .transition(.opacity)
             case let .failed(failure):
-                ProjectRecovery(message: failure) { Task { await projects.read(projectId) } }
+                ProjectRecovery(message: failure) { Task { await projects.open(projectId) } }
                     .transition(.opacity)
             case .loading:
                 ProjectSkeleton()

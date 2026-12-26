@@ -41,7 +41,7 @@ public struct ProjectTasks<Header: View>: View {
                     .listStyle(.plain)
                     .scrollContentBackground(.hidden)
                     .frame(maxWidth: 760).frame(maxWidth: .infinity)
-                    .refreshable { await projects.read(projectId) }
+                    .refreshable { await projects.open(projectId) }
                     .sheet(item: $opened) { ProjectTaskSheet(projectId: projectId, taskId: $0.id) }
                     .sensoryFeedback(.success, trigger: state.finishedTasks)
             #endif

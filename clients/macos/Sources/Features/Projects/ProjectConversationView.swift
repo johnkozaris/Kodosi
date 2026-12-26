@@ -50,8 +50,8 @@ struct ProjectConversationView: View {
             .padding(.leading, 16).padding(.trailing, 8).frame(height: 46)
             if let snapshot = deps.projects.snapshots[projectId] {
                 ProjectConversation(projectId: projectId, snapshot: snapshot, steps: steps)
-            } else if let failure = state.readFailure {
-                ProjectRecovery(message: failure) { Task { await deps.projects.read(projectId) } }
+            } else if let failure = state.failure {
+                ProjectRecovery(message: failure) { Task { await deps.projects.open(projectId) } }
             } else {
                 ProjectSkeleton()
             }

@@ -3661,14 +3661,6 @@
         <translation>仓库</translation>
     </message>
     <message>
-        <source>Project action failed</source>
-        <translation>项目操作失败</translation>
-    </message>
-    <message>
-        <source>Try again</source>
-        <translation>重试</translation>
-    </message>
-    <message>
         <source>Hide chat</source>
         <translation>隐藏聊天</translation>
     </message>

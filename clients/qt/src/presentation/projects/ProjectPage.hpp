@@ -15,7 +15,7 @@ namespace kodosi {
 class ProjectPage final : public QObject {
     Q_OBJECT
     Q_PROPERTY(Section section MEMBER m_section NOTIFY sectionChanged FINAL)
-    /// Why the last thing that the person did here did not work.
+    /// Why there is nothing to see of the project yet.
     Q_PROPERTY(QString failure MEMBER m_failure NOTIFY failureChanged FINAL)
 
     /// The session that is open on the page, and the canvas beside it.
@@ -31,6 +31,8 @@ class ProjectPage final : public QObject {
     /// The message that the person writes.
     Q_PROPERTY(kodosi::UnsentWords* message READ message CONSTANT FINAL)
     Q_PROPERTY(bool posting READ posting NOTIFY postingChanged FINAL)
+    /// Why the last message came back, for as long as the person has it in the box.
+    Q_PROPERTY(QString returned READ returned NOTIFY returnedChanged FINAL)
 
     /// The task that the person writes.
     Q_PROPERTY(QString taskTitle MEMBER m_taskTitle NOTIFY taskChanged FINAL)
@@ -74,6 +76,8 @@ public:
     [[nodiscard]] bool posting() const { return !m_post.isEmpty(); }
     void beginPost(const QVariantMap& message);
     void endPost();
+    void returnPost(const MessageWords& message, const QString& reason);
+    [[nodiscard]] QString returned() const { return posting() || m_message.blank() ? QString {} : m_refusal; }
 
     /// The task is in the project. What the person changed since then stays.
     void added(const Task& task);
@@ -87,6 +91,7 @@ signals:
     void readingChanged();
     void chatWidthChanged();
     void postingChanged();
+    void returnedChanged();
     void taskChanged();
     void tasksChanged();
     void notesChanged();
@@ -104,6 +109,7 @@ private:
     qreal m_chatWidth = 372;
     UnsentWords m_message;
     QVariantMap m_post;
+    QString m_refusal;
     QString m_taskTitle;
     QString m_taskDescription;
     QStringList m_taskRepositories;

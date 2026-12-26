@@ -7,12 +7,10 @@ public extension ProjectStore {
         let message = state.unsent.words
         let text = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
         let id = UUIDv7.generate()
-        state.pendingPost = ProjectMessage(
+        state.beginPost(ProjectMessage(
             id: id, position: 0, authorId: userId, authorName: member(userId, in: projectId)?.personName ?? userId,
             agent: nil, terminalId: nil, text: text, deleted: false, createdAt: Date.now.ISO8601Format(),
-        )
-        state.failure = nil
-        state.followsLatest = true
+        ))
         commands.request("project.act", [
             "requestId": .string(id), "projectId": .string(projectId), "action": ProjectAction.post(text),
         ]) { [weak state] result in

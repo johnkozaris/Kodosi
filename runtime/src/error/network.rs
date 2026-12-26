@@ -232,6 +232,11 @@ pub(crate) fn connection_lost() -> Text {
     text!("The connection was lost.")
 }
 
+/// It is true now and later on, also when the server can be reached again.
+pub(crate) fn not_sent() -> Text {
+    text!("The message did not go out. Send it again.")
+}
+
 pub(crate) fn file_lost() -> Text {
     text!(
         "The connection to the other computer was lost, so the file did not arrive. Send it again."
