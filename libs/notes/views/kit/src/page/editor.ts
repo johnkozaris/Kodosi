@@ -451,6 +451,7 @@ export class Editor {
   /** Whether an element shows this line. A person types into it, so it can hold other words by now. */
   private shows(element: HTMLElement | undefined, line: Line): boolean {
     const drawn = element && this.drawn.get(element);
+    if (line.kind === "file") return element?.dataset.file === line.text;
     if (!drawn) return !isTextLine(line);
     if (element.dataset.preview === "true") return sameLine(drawn, line);
     return (
@@ -524,7 +525,7 @@ export class Editor {
       while (line.kind === "table" && lines[elements.length + rows.length]?.kind === "table")
         rows.push(lines[elements.length + rows.length]!.text);
       const stays = at < from && line.kind !== "ink";
-      const block = stays ? this.elements[at]! : this.blocks.block(line, rows, drawings);
+      const block = stays ? this.elements[at]! : this.blocks.block(line, rows, drawings, kept[at]);
       children.push(block);
       elements.push(...rows.map(() => block));
     }
@@ -652,9 +653,7 @@ export class Editor {
   }
 
   focusCode(line: number): void {
-    requestAnimationFrame(() =>
-      this.lineAt(line)?.querySelector<HTMLElement>(".code-body")?.focus(),
-    );
+    this.lineAt(line)?.querySelector<HTMLElement>(".code-body")?.focus();
   }
 
   private writeOn(y: number): void {

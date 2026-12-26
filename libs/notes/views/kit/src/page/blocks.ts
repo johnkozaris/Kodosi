@@ -18,6 +18,18 @@ export interface BlockHooks {
 
 const MOST_IMAGE_HEIGHT = WIDE * 4;
 
+/** Whether the caret stands in the first line of some code, or in its last one. */
+function atEdge(code: HTMLElement, by: -1 | 1): boolean {
+  const selection = getSelection();
+  if (!selection?.isCollapsed || !code.contains(selection.focusNode)) return false;
+  const beyond = document.createRange();
+  beyond.selectNodeContents(code);
+  if (by < 0) beyond.setEnd(selection.focusNode!, selection.focusOffset);
+  else beyond.setStart(selection.focusNode!, selection.focusOffset);
+  // A break at the very end begins no line that shows.
+  return (by < 0 ? /^.*$/ : /^.*\n?$/).test(beyond.toString());
+}
+
 /** What stands between the runs of text: drawings, attachments, tables, code and dividers. */
 export class Blocks {
   private drawings = new Map<string, HTMLElement>();
@@ -67,12 +79,18 @@ export class Blocks {
     return best;
   }
 
-  block(line: Line, rows: string[], drawings: Map<string, HTMLElement>): HTMLElement {
+  /** `shown` is what showed the line until now. */
+  block(
+    line: Line,
+    rows: string[],
+    drawings: Map<string, HTMLElement>,
+    shown: HTMLElement | undefined,
+  ): HTMLElement {
     switch (line.kind) {
       case "ink":
         return this.drawing(line.text, drawings);
       case "file":
-        return this.fileBlock(line.text);
+        return shown ? this.fileAgain(shown) : this.fileBlock(line.text);
       case "code":
         return this.codeBlock(line);
       case "table":
@@ -174,6 +192,16 @@ export class Blocks {
     card.append(badge, info, actions);
     wrap.append(card);
     return wrap;
+  }
+
+  /** A file that shows already stays, or its picture would come once more with each new line. */
+  private fileAgain(element: HTMLElement): HTMLElement {
+    const svg = inkSheet(element);
+    if (svg && !this.unfilled.has(element)) {
+      const { height } = svg.viewBox.baseVal;
+      redraw(svg, this.editor.inks[element.dataset.ink ?? ""] ?? { height, strokes: [] });
+    }
+    return element;
   }
 
   later(element: HTMLElement): void {
@@ -291,6 +319,11 @@ export class Blocks {
           event.preventDefault();
           const line = this.editor.lineOf(wrap);
           this.editor.apply({ lines: this.editor.lines.with(line, BLANK), caret: { line, at: 0 } });
+        } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+          const by = event.key === "ArrowUp" ? -1 : 1;
+          if (event.shiftKey || !atEdge(body, by)) return;
+          event.preventDefault();
+          this.editor.leaveBlock(wrap, by);
         }
       });
     }
