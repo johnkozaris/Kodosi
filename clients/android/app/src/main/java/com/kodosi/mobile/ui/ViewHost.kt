@@ -47,6 +47,8 @@ internal fun interface ViewReply {
 /** A web view that reads only what the app gives it. */
 @SuppressLint("SetJavaScriptEnabled")
 internal fun sealedWeb(context: Context): WebView = WebView(context).apply {
+    // Without this a part of a page that is as high as the window has no height at all.
+    layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
     settings.javaScriptEnabled = true
     settings.allowFileAccess = false
     settings.allowContentAccess = false
@@ -138,8 +140,6 @@ internal abstract class ViewHost(
     protected open fun follow(address: String) {}
 
     private fun createWeb(): WebView = sealedWeb(context).also { web ->
-        web.layoutParams =
-            ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         web.setBackgroundColor(Color.Transparent.toArgb())
         zoom?.let { web.settings.textZoom = it }
         web.webChromeClient = object : WebChromeClient() {
