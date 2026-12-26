@@ -97,7 +97,7 @@
     --caption: 0.8125rem;
     --box: max(28px, 1.5rem);
     --icon: clamp(20px, 1.25rem, 26px);
-    --glyph: 1.375rem;
+    --glyph: clamp(20px, 1.375rem, 28px);
     --key: 2.75rem;
     --row: var(--tap);
     --list-width: max(18rem, 360px);

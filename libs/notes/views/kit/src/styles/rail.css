@@ -9,7 +9,8 @@
   align-items: center;
   gap: 0.125rem;
   block-size: fit-content;
-  max-block-size: calc(100% - 9rem);
+  /* It stands in the middle, between the bar at the top and what is at the foot. */
+  max-block-size: calc(100% - 2 * (max(var(--off) + var(--key) + 0.5rem, var(--foot)) + 0.5rem));
   margin-block: auto;
   padding: 0.25rem 0.3125rem 0.3125rem;
   overflow: hidden auto;
@@ -44,6 +45,8 @@
 }
 
 .shell[data-narrow="true"] .rail {
+  /* All of them fit beside each other. */
+  --key: min(2.75rem, (100cqi - 2 * var(--off) - 1.75rem) / 7);
   inset: calc(var(--off) + 3rem) 0 auto;
   flex-direction: row;
   gap: 1px;
@@ -146,6 +149,7 @@
 .rail-pop {
   --least: 0;
   inline-size: min(19rem, 100vw - 1.25rem);
+  max-block-size: calc(100dvh - 1.25rem);
   gap: 0;
   padding: 0.8125rem 0.9375rem 1rem;
   border-radius: 1.3125rem;
@@ -165,6 +169,7 @@
 
 /* A line that the pen draws. */
 .trial {
+  flex: none;
   margin-block-end: 0.5rem;
   border-radius: 0.625rem;
   background: var(--canvas);

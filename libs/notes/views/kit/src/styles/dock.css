@@ -181,7 +181,7 @@
 /* On a phone the arrow says it, in every language. */
 @container (inline-size < 30rem) {
   .dock-bar {
-    --key: 2.5rem;
+    --key: min(2.5rem, 44px);
     gap: 0.25rem;
     padding: 0.3125rem 0.375rem;
   }

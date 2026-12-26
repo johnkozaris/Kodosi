@@ -215,6 +215,7 @@
 }
 
 .said .act {
+  margin-block: -0.375rem;
   color: var(--accent);
   font: inherit;
   font-weight: 650;
