@@ -7,11 +7,11 @@ use std::{
 };
 
 #[cfg(target_os = "macos")]
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::Arc;
 
 #[cfg(unix)]
 use super::NAME;
-use super::{END, START, address};
+use super::{END, address};
 
 const START_STEP: Duration = Duration::from_millis(10);
 
@@ -63,80 +63,106 @@ pub(super) struct Server {
     child: tokio::process::Child,
     group: kodosi_os::process::Group,
     socket: PathBuf,
-    #[cfg(target_os = "macos")]
-    _package: Option<Arc<Package>>,
-}
-
-#[cfg(target_os = "macos")]
-struct Package {
-    installed: (u64, u64),
-    folder: tempfile::TempDir,
-}
-
-#[cfg(target_os = "macos")]
-impl Package {
-    fn program(&self) -> PathBuf {
-        self.folder.path().join("bin/codex")
-    }
 }
 
 #[cfg(target_os = "macos")]
 pub(in super::super) struct Packages {
     folder: PathBuf,
-    current: Mutex<Weak<Package>>,
+    copying: Arc<tokio::sync::Mutex<()>>,
 }
 
 #[cfg(target_os = "macos")]
 impl Packages {
+    fn version(program: &Path) -> std::io::Result<String> {
+        use std::os::unix::fs::MetadataExt as _;
+        let f = program.metadata()?;
+        Ok(format!(
+            "{}-{}-{}-{}",
+            f.dev(),
+            f.ino(),
+            f.mtime(),
+            f.mtime_nsec()
+        ))
+    }
+
+    // Only prune at host start. An older server may still need its tools after an upgrade.
     pub(in super::super) async fn open(root: &Path) -> Arc<Self> {
         let folder = root.join("codex-packages");
-        drop(tokio::fs::remove_dir_all(&folder).await);
+        if let Ok(mut entries) = tokio::fs::read_dir(&folder).await {
+            while let Ok(Some(entry)) = entries.next_entry().await {
+                let path = entry.path();
+                if !Self::version(&path.join("installed")).is_ok_and(|name| path.ends_with(name)) {
+                    drop(tokio::fs::remove_dir_all(path).await);
+                }
+            }
+        }
         Arc::new(Self {
             folder,
-            current: Mutex::new(Weak::new()),
+            copying: Arc::default(),
         })
     }
 
-    async fn for_server(self: &Arc<Self>, program: &Path) -> Option<Arc<Package>> {
+    async fn for_server(&self, program: &Path) -> Option<PathBuf> {
         let source = program.parent()?.parent()?;
         if !program.ends_with("bin/codex") || !source.parent()?.ends_with("Caskroom/codex") {
             return None;
         }
-        let source = source.to_owned();
-        let packages = Arc::clone(self);
-        tokio::task::spawn_blocking(move || packages.keep(&source))
+        let folder = self.folder.join(Self::version(program).ok()?);
+        let copy = folder.join("package/bin/codex");
+        // Codex waits ten seconds. Give the installed program the second half
+        // while macOS finishes checking the first copy for future sessions.
+        let ready = async {
+            let guard = Arc::clone(&self.copying).lock_owned().await;
+            if copy.is_file() && copy.with_file_name("codex-code-mode-host").is_file() {
+                return Ok(());
+            }
+            let source = source.to_owned();
+            let root = self.folder.clone();
+            tokio::spawn(async move {
+                let _guard = guard;
+                Self::prepare(source, root, folder).await
+            })
+            .await?
+        };
+        tokio::time::timeout(Duration::from_secs(5), ready)
             .await
             .ok()?
-            .inspect_err(
-                |error| tracing::warn!(%error, "could not keep Codex's package for this session"),
-            )
+            .inspect_err(|error| tracing::warn!(%error, "could not keep Codex's package"))
             .ok()
+            .map(|()| copy)
     }
 
-    fn keep(&self, source: &Path) -> std::io::Result<Arc<Package>> {
-        use std::os::unix::fs::MetadataExt as _;
-
-        const MOST_ENTRIES: usize = 128;
-
-        let mut current = self.current.lock().unwrap_or_else(PoisonError::into_inner);
-        let metadata = source.join("bin/codex").metadata()?;
-        let installed = (metadata.dev(), metadata.ino());
-        if let Some(package) = current.upgrade()
-            && package.installed == installed
+    async fn prepare(source: PathBuf, root: PathBuf, folder: PathBuf) -> std::io::Result<()> {
+        drop(tokio::fs::remove_dir_all(&folder).await);
+        let stage = tokio::task::spawn_blocking(move || {
+            kodosi_os::fs::create_private_dir(&root)?;
+            let stage = tempfile::tempdir_in(root)?;
+            let package = stage.path().join("package");
+            std::fs::create_dir(&package)?;
+            kodosi_os::fs::clone_dir(&source, &package, 128)?;
+            std::os::unix::fs::symlink(source.join("bin/codex"), stage.path().join("installed"))?;
+            Ok::<_, std::io::Error>(stage)
+        })
+        .await??;
+        let bin = stage.path().join("package/bin");
+        let mut check = tokio::process::Command::new(bin.join("codex"));
+        check
+            .arg("--version")
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .kill_on_drop(true);
+        kodosi_os::process::without_terminal(check.as_std_mut());
+        if !bin.join("codex-code-mode-host").is_file()
+            || !tokio::time::timeout(Duration::from_secs(60), check.status())
+                .await??
+                .success()
         {
-            return Ok(package);
-        }
-        kodosi_os::fs::create_private_dir(&self.folder)?;
-        let folder = tempfile::tempdir_in(&self.folder)?;
-        kodosi_os::fs::clone_dir(source, folder.path(), MOST_ENTRIES)?;
-        if !folder.path().join("bin/codex-code-mode-host").is_file() {
             return Err(std::io::Error::other(
-                "the Codex package has no tool runner",
+                "the Codex package is incomplete or does not run",
             ));
         }
-        let package = Arc::new(Package { installed, folder });
-        *current = Arc::downgrade(&package);
-        Ok(package)
+        std::fs::rename(stage.path(), folder)
     }
 }
 
@@ -172,20 +198,20 @@ impl Server {
         start: &kodosi_pty::ProcessStart,
         address: &ServerAddress,
     ) -> std::io::Result<Self> {
+        let begun = tokio::time::Instant::now();
         let socket = &address.socket;
         if socket.symlink_metadata().is_ok() {
             std::fs::remove_file(socket)?;
         }
         let spawn = |program: &Path| Self::spawn(start, socket, program);
         #[cfg(target_os = "macos")]
-        let (child, package) = if let Some(package) =
-            address.packages.for_server(&start.program).await
-            && let Ok(child) = spawn(&package.program()).inspect_err(
+        let child = if let Some(copy) = address.packages.for_server(&start.program).await
+            && let Ok(child) = spawn(&copy).inspect_err(
                 |error| tracing::warn!(%error, "starting Codex from the installed package"),
             ) {
-            (child, Some(package))
+            child
         } else {
-            (spawn(&start.program)?, None)
+            spawn(&start.program)?
         };
         #[cfg(not(target_os = "macos"))]
         let child = spawn(&start.program)?;
@@ -197,15 +223,12 @@ impl Server {
             child,
             group,
             socket: socket.to_owned(),
-            #[cfg(target_os = "macos")]
-            _package: package,
         };
-        let begun = tokio::time::Instant::now();
         loop {
             if kodosi_os::ipc::connect_file(socket).await.is_ok() {
                 return Ok(server);
             }
-            if server.child.try_wait()?.is_some() || begun.elapsed() > START {
+            if server.child.try_wait()?.is_some() || begun.elapsed() > Duration::from_secs(10) {
                 return Err(std::io::Error::other("the server does not take programs"));
             }
             tokio::time::sleep(START_STEP).await;

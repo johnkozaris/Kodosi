@@ -21,7 +21,7 @@ pub use imp::{
     session_environment, without_terminal,
 };
 #[cfg(unix)]
-pub use unix::{end_group, with_default_signals};
+pub use unix::{end_group, prepare_child, raise_open_file_limit};
 #[cfg(windows)]
 pub use windows::closing_job;
 

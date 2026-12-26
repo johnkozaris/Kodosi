@@ -59,6 +59,10 @@ pub(super) async fn run(config: Config, json: bool) -> Result<()> {
     let mut idle = IdleWatch::new(config.host == HostKind::Background);
     let mut end = kodosi_os::process::EndRequest::new()?;
     crate::diagnostics::install(&config.data_root, crate::diagnostics::Role::Host);
+    #[cfg(unix)]
+    if let Err(error) = kodosi_os::process::raise_open_file_limit() {
+        tracing::warn!(%error, "could not raise the host's open file limit");
+    }
     let runtime = crate::start(config).await?;
     let result = async {
         let mut events = runtime.subscribe_events();

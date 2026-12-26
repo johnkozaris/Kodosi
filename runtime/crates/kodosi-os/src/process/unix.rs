@@ -1,6 +1,8 @@
+use rustix::process::{Resource, Rlimit, getrlimit, setrlimit};
 use std::{
     ffi::{OsStr, OsString},
     path::{Path, PathBuf},
+    sync::OnceLock,
 };
 
 #[cfg(target_os = "linux")]
@@ -108,17 +110,37 @@ pub fn detach(command: &mut std::process::Command) {
     command.process_group(0);
 }
 
+// The host keeps several files open for every terminal. Its children keep the
+// caller's limit, in particular programs which use select().
+static INHERITED_FILES: OnceLock<Rlimit> = OnceLock::new();
+
+pub fn raise_open_file_limit() -> std::io::Result<()> {
+    let given = getrlimit(Resource::Nofile);
+    let target = given.maximum.unwrap_or(10_240).min(10_240);
+    if given.current.is_some_and(|n| n < target) {
+        INHERITED_FILES.get_or_init(|| given);
+        setrlimit(
+            Resource::Nofile,
+            Rlimit {
+                current: Some(target),
+                ..given
+            },
+        )?;
+    }
+    Ok(())
+}
+
 #[allow(unsafe_code)]
 pub fn without_terminal(command: &mut std::process::Command) {
     use std::os::unix::process::CommandExt as _;
     unsafe {
         command.pre_exec(|| rustix::process::setsid().map(drop).map_err(Into::into));
     }
-    with_default_signals(command);
+    prepare_child(command);
 }
 
 #[allow(unsafe_code)]
-pub fn with_default_signals(command: &mut std::process::Command) {
+pub fn prepare_child(command: &mut std::process::Command) {
     use nix::sys::signal::{SaFlags, SigAction, SigHandler, SigSet, Signal, sigaction};
     use std::os::unix::process::CommandExt as _;
     unsafe {
@@ -130,6 +152,9 @@ pub fn with_default_signals(command: &mut std::process::Command) {
                 sigaction(signal, &default)?;
             }
             SigSet::empty().thread_set_mask()?;
+            if let Some(limit) = INHERITED_FILES.get() {
+                setrlimit(Resource::Nofile, *limit)?;
+            }
             Ok(())
         });
     }
