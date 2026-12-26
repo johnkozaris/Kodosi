@@ -11,6 +11,7 @@ use tokio::{
 use super::*;
 use crate::{
     CommandEnvelope, Event,
+    canvas::SavedCanvas,
     network::{BackendReply, Earlier, SessionSharing},
     runtime::tests::*,
     terminal::{NewSession, Subscription, Terminal as _, TerminalSession},

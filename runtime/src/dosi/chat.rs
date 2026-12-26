@@ -311,13 +311,7 @@ impl Chat {
     }
 
     pub(super) fn sync_problem(&self) -> Option<crate::text::Text> {
-        let shared = self.shared.as_ref()?;
-        shared.problem.clone().or_else(|| {
-            shared
-                .outbox
-                .sending_answer()
-                .then(|| text!("Waiting for your answer to sync…"))
-        })
+        self.shared.as_ref()?.problem.clone()
     }
 
     pub(crate) fn book_user(&self) -> Option<Uuid> {

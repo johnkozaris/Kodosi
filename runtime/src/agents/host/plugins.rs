@@ -218,8 +218,7 @@ impl Launcher {
     }
 
     /// Takes back what Kodosi changed in the agents' own folders.
-    pub(crate) async fn clear_up(&self) {
-        self.quiet.release_all().await;
+    pub(crate) fn clear_up(&self) {
         if let Err(error) = self.unmount_plugin() {
             tracing::warn!(%error, "Kodosi's plugin for Antigravity CLI was not removed");
         }

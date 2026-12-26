@@ -330,7 +330,7 @@ impl Runtime {
         self.stop_locals().await;
         self.here.links.shutdown().await;
         self.here.dosi_canvas.stop().await;
-        self.here.launcher.clear_up().await;
+        self.here.launcher.clear_up();
         self.here.services.close().await;
         let config = &self.here.config;
         crate::canvas::close_left(&config.data_root).await;

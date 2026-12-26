@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 
 use base64::Engine as _;
+use shared_browser::link::Pages;
 
 use super::{
     CanvasHandle, browser_agent,
@@ -108,7 +109,10 @@ async fn the_browser_of_a_session_that_becomes_shared_says_it_keeps_its_own_sign
     let folder = tempfile::tempdir().unwrap();
     let canvas = canvas(folder.path());
     let saved = super::SavedCanvas {
-        browser: Some("https://example.com".to_owned()),
+        pages: Some(Pages {
+            addresses: vec!["https://example.com".to_owned()],
+            front: 0,
+        }),
         ..Default::default()
     };
     canvas.restore(saved.clone(), uuid::Uuid::now_v7());

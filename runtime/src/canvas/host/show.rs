@@ -82,7 +82,7 @@ impl Task {
         }
         let browser = browser_as_it_is || !addresses.is_empty();
         if browser {
-            let shows = self.browser().address.as_ref();
+            let shows = self.browser().pages.in_front();
             if addresses.is_empty() {
                 let at = shows.map_or_default(|address| format!(" at {address}"));
                 lines.insert(0, format!("The canvas of {session} shows its browser{at}, and it opens for the people who look at this session."));

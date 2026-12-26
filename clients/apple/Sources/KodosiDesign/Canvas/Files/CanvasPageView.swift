@@ -10,14 +10,13 @@ import Synchronization
 import WebKit
 
 struct CanvasPageView: View {
-    @Environment(\.openURL) private var openURL
     @Environment(\.onScreen) private var onScreen
     @Environment(\.theme) private var theme
     let key: String
     let frames: CanvasFrames
     let content: Data?
     let revision: UInt64
-    let otherComputer: String?
+    let links: SessionLinks
     let ask: CanvasAsk?
     @State private var frame: CanvasFrame?
     @State private var loads: AsyncStream<Load?>.Continuation?
@@ -53,8 +52,7 @@ struct CanvasPageView: View {
                 let frame = frame ?? CanvasFrame()
                 self.frame = frame
                 frames.hold(frame, for: key)
-                frame.links.open = openURL
-                frame.links.otherComputer = otherComputer
+                frame.links.open = { links.follow($0, from: .canvas) }
                 await frame.show(next.content, revision: next.revision)
             }
         }
@@ -328,12 +326,7 @@ final class CanvasLinks: NSObject, WKScriptMessageHandler {
     """
     private static let gestureLasts = Duration.seconds(5)
 
-    var open = OpenURLAction { _ in .discarded }
-    var otherComputer: String?
-    var decide: (String, String?) -> ClickedLink = { ClickedLink($0, otherComputer: $1) }
-    var review: (ClickedLink) -> Void = { link in
-        link.reviewInKeyWindow(from: .canvas)
-    }
+    var open: (String) -> Void = { _ in }
 
     private var gesture: (source: URL, destination: String, at: ContinuousClock.Instant)?
 
@@ -359,13 +352,7 @@ final class CanvasLinks: NSObject, WKScriptMessageHandler {
               gesture.destination.isEmpty || gesture.destination == url.absoluteString,
               gesture.at.duration(to: .now) < Self.gestureLasts else { return }
         self.gesture = nil
-        let link = decide(url.absoluteString, otherComputer)
-        switch link.decision {
-        case let .open(target):
-            open(target)
-        case .ask, .refuse:
-            review(link)
-        }
+        open(url.absoluteString)
     }
 }
 

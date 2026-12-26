@@ -15,7 +15,10 @@ export function passesOn(address: string, origin = globalThis.location?.origin):
   return !IN_PAGE.has(url.protocol) && url.origin !== origin;
 }
 
-export function opensLink(keys: Pick<MouseEvent, "metaKey" | "ctrlKey">, editing: boolean): boolean {
+export function opensLink(
+  keys: Pick<MouseEvent, "metaKey" | "ctrlKey">,
+  editing: boolean,
+): boolean {
   const touch = globalThis.matchMedia?.("(pointer: coarse)").matches === true;
   return !editing || touch || keys.metaKey || keys.ctrlKey;
 }

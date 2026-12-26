@@ -57,6 +57,7 @@ impl Runtime {
                 text,
                 context: None,
                 device: entry.host_device_id.filter(|_| elsewhere),
+                drafted: false,
             };
             return self.send_files_to_dosi(command, message, pictures, Vec::new());
         }

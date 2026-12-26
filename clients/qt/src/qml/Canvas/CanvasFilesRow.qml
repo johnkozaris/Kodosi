@@ -98,7 +98,7 @@ RowLayout {
                 }
                 background: Item {
                     Raised { anchors.fill: parent; radius: KodosiTheme.radiusXs; visible: tab.selected }
-                    BreathingDot { x: 2; y: 2; size: 6; color: KodosiTheme.glowOrange; visible: tab.fresh }
+                    NewDot { x: 2; y: 2; size: 6; color: KodosiTheme.glowOrange; visible: tab.fresh }
                 }
                 onClicked: Models.Canvas.pick(root.sessionId, modelData.key)
                 T.ContextMenu.onRequested: position => root.menuRequested(tab.modelData, tab, position)

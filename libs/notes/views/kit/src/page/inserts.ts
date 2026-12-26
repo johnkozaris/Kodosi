@@ -172,15 +172,22 @@ export class Inserts {
     });
   }
 
+  /** The lines of the page, with empty ones as far down as its handwriting goes. */
+  cleared(): readonly Line[] {
+    const { lines, root, writing } = this.editor;
+    const covered = writing.bottomPx - root.offsetHeight;
+    if (covered <= 0) return lines;
+    const lineHeight = Number.parseFloat(getComputedStyle(root).lineHeight);
+    return [...lines, ...Array<Line>(Math.ceil(covered / lineHeight)).fill(BLANK)];
+  }
+
   /** Adds an answer below all that is on the page, also the handwriting. */
   answer({ by, text, sketch, file }: Section): void {
     const { editor } = this;
     if (!editor.writable || editor.hand.busy) return;
-    const covered = Math.max(0, editor.writing.bottomPx - editor.root.offsetHeight);
-    const written = covered || editor.lines.some((line) => !isTextLine(line) || line.text.trim());
-    const lineHeight = Number.parseFloat(getComputedStyle(editor.root).lineHeight);
-    const space = Array<Line>(1 + Math.ceil(covered / lineHeight)).fill(BLANK);
-    const lines: Line[] = written ? [...editor.lines, ...space, { kind: "hr", text: "" }] : [];
+    const written =
+      editor.writing.bottomPx || editor.lines.some((line) => !isTextLine(line) || line.text.trim());
+    const lines: Line[] = written ? [...this.cleared(), BLANK, { kind: "hr", text: "" }] : [];
     const start = lines.length;
     lines.push({ kind: "h3", text: by }, ...(text ? parse(text, editor.tasks) : []));
     let { inks, files } = editor;

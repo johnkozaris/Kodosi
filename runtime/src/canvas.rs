@@ -247,6 +247,11 @@ pub enum CanvasRequest {
         revision: u64,
         offset: u64,
     },
+    /// Puts a file of the session's computer on the canvas, as a link in a chat or a terminal names it.
+    Show {
+        #[check(bounded(crate::links::MOST_CHARACTERS))]
+        link: String,
+    },
     Remove {
         #[check(at_most(MOST_ITEMS), bounded(MOST_KEY))]
         keys: Vec<String>,
@@ -324,7 +329,8 @@ pub enum CanvasAnswer {
     Stale {
         revision: u64,
     },
-    Attached {
+    /// What the person asked to see, or gave, is on the canvas.
+    Shown {
         #[check(bounded(MOST_KEY))]
         key: String,
     },
@@ -361,6 +367,7 @@ pub fn view_of(path: &std::path::Path) -> Option<DocumentView> {
     })
 }
 
+/// What the canvas shows a file as, by its ending. With another ending, or none, it can still be a text.
 pub fn kind_of(path: &std::path::Path) -> Option<CanvasKind> {
     let extension = path.extension()?.to_str()?.to_ascii_lowercase();
     Some(match extension.as_str() {

@@ -1,5 +1,3 @@
-use std::path::Path;
-
 use tokio::sync::oneshot;
 
 use super::super::{
@@ -610,72 +608,17 @@ async fn a_command_runs_only_while_the_shell_is_at_its_prompt() {
         )
         .expect("input");
     session
-        .run(
-            "printf '\\033]7501;state=done:msg=UmFu\\007'".to_owned(),
-            None,
-        )
+        .run("printf '\\033]7501;state=done:msg=UmFu\\007'".to_owned())
         .await
         .expect("run at the prompt");
     assert_eq!(status(&session).await.message, Some("Ran".to_owned()));
 
     session
-        .run("sleep 30".to_owned(), None)
+        .run("sleep 30".to_owned())
         .await
         .expect("start a program");
     at_prompt(&session, false).await;
-    assert!(session.run("printf no".to_owned(), None).await.is_err());
-    session.close().await.expect("close");
-    drop(session);
-}
-
-#[tokio::test]
-async fn the_end_of_an_agent_restores_its_own_quiet_settings_and_not_those_of_the_next_one() {
-    let root = tempfile::tempdir().expect("temp cwd");
-    let settings = root.path().join("settings.json");
-    std::fs::write(&settings, r#"{"banner":"always"}"#).expect("settings");
-    let is_quiet = || {
-        !std::fs::read_to_string(&settings)
-            .unwrap()
-            .contains("always")
-    };
-    let (folder, shell) = (root.path(), Path::new("/bin/sh"));
-    let launcher = crate::agents::Launcher::load(folder, folder, shell, false);
-    let (new, _changes) = NewSession::of(shell, &["-i"], folder);
-    let session = TerminalSession::spawn(new).await.expect("shell");
-    at_prompt(&session, true).await;
-
-    for (name, encoded) in [("one", "b25l"), ("two", "dHdv")] {
-        let status = format!("state=working:app=copilot-cli:msg={encoded}");
-        let agent = format!("sh -c 'printf \"\\033]7501;{status}\\007\"; read -r end'");
-        // The next one starts at once, before the terminal saw the end of the last one.
-        loop {
-            let settings = Some(settings.clone());
-            let launch = launcher.own_line(&agent, None, settings).await;
-            if session.run(launch.line, launch.quiet).await.is_ok() {
-                break;
-            }
-        }
-        let mut record = session.record.subscribe();
-        let runs = record.wait_for(|record| {
-            let status = record.status.as_ref();
-            record.program.as_deref() == Some("copilot")
-                && status.is_some_and(|status| status.message.as_deref() == Some(name))
-        });
-        let runs = tokio::time::timeout(Duration::from_secs(5), runs).await;
-        assert!(runs.is_ok_and(|runs| runs.is_ok()), "{name} does not run");
-        assert!(is_quiet(), "{name} lost its settings");
-        session
-            .send_input(Bytes::from_static(b"\n"))
-            .await
-            .expect("the end of the agent");
-    }
-    let restored = async {
-        while is_quiet() {
-            tokio::time::sleep(Duration::from_millis(10)).await;
-        }
-    };
-    let restored = tokio::time::timeout(Duration::from_secs(5), restored).await;
-    assert!(restored.is_ok(), "the settings stay quiet");
+    assert!(session.run("printf no".to_owned()).await.is_err());
     session.close().await.expect("close");
     drop(session);
 }

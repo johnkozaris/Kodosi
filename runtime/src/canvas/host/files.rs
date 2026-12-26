@@ -7,14 +7,14 @@ use bytes::Bytes;
 
 use super::page;
 use crate::{
-    canvas::{CanvasAnswer, CanvasItem, MOST_ITEMS, kind_of},
+    canvas::{CanvasAnswer, CanvasItem, CanvasKind, MOST_ITEMS, kind_of},
     pipe::{BROWSER_PIPE, PART_BYTES},
     text::Text,
 };
 
 mod item;
 pub(crate) use item::MOST_PAGE_SOURCE;
-pub(super) use item::{Examined, examine_all, key_of};
+pub(super) use item::{Examined, cannot_show, examine_all, key_of, no_file};
 use item::{Item, Look};
 
 const SNAPSHOT_KEPT: std::time::Duration = std::time::Duration::from_mins(1);
@@ -158,7 +158,8 @@ impl Files {
     pub(super) async fn restore(&mut self, paths: Vec<String>, preferred: Option<usize>) {
         for key in paths.into_iter().take(MOST_ITEMS).rev() {
             let path = PathBuf::from(&key);
-            let Some(kind) = kind_of(&path) else { continue };
+            // The canvas showed it before. What its ending does not say was text.
+            let kind = kind_of(&path).unwrap_or(CanvasKind::Page);
             if !self.contains(&key) {
                 let item = Item::new(&self.pages, path, kind, self.stamp.next()).await;
                 self.items.insert(0, item);

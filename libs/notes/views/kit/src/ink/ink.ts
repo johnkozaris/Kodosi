@@ -116,16 +116,71 @@ export function thinned(points: readonly Point[], tolerance: number, width: numb
   return points.filter((_, at) => keep[at]);
 }
 
+/** So far may a short line lie off the curve that it stands for. */
+const FLAT = 0.25;
+
+/** The point that the curve from one sample to the next is heading for. Where a line turns back it has a corner. */
+function heading(before: Point | undefined, from: Point, to: Point): readonly [number, number] {
+  const [outX, outY] = [to.x - from.x, to.y - from.y];
+  const [inX, inY] = before ? [from.x - before.x, from.y - before.y] : [0, 0];
+  if (inX * outX + inY * outY <= 0) return [from.x + outX / 3, from.y + outY / 3];
+  // The root of a distance keeps the curve from swinging out where samples far apart follow close ones.
+  const came = Math.sqrt(Math.hypot(inX, inY));
+  const goes = Math.sqrt(Math.hypot(outX, outY));
+  const way = (into: number, out: number) =>
+    (goes * (into / came - (into + out) / (came + goes) + out / goes)) / 3;
+  return [from.x + way(inX, outX), from.y + way(inY, outY)];
+}
+
+/** Goes along the curve from one sample to the next, in lines so short that they look round. */
+function bend(
+  line: Point[],
+  before: Point | undefined,
+  from: Point,
+  to: Point,
+  after: Point | undefined,
+): void {
+  if (Math.abs(to.x - from.x) + Math.abs(to.y - from.y) < 2) return;
+  const [ax, ay] = heading(before, from, to);
+  const [bx, by] = heading(after, to, from);
+  const off = Math.max(
+    Math.hypot(from.x - 2 * ax + bx, from.y - 2 * ay + by),
+    Math.hypot(ax - 2 * bx + to.x, ay - 2 * by + to.y),
+  );
+  const steps = Math.ceil(Math.sqrt((0.75 * off) / FLAT));
+  for (let step = 1; step < steps; step++) {
+    const t = step / steps;
+    const u = 1 - t;
+    const [start, a, b, end] = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t];
+    line.push({
+      x: start * from.x + a * ax + b * bx + end * to.x,
+      y: start * from.y + a * ay + b * by + end * to.y,
+      p: u * from.p + t * to.p,
+    });
+  }
+}
+
+/** The line that a hand drew. The samples of a quick one lie far apart on it. */
+function curve(points: readonly Point[], from: number, until: number): Point[] {
+  const line: Point[] = [];
+  for (let at = from; at < until; at++) {
+    const point = points[at]!;
+    if (at > from) bend(line, points[at - 2], points[at - 1]!, point, points[at + 1]);
+    line.push(point);
+  }
+  return line;
+}
+
 const round = (value: number) => Math.round(value * 100) / 100;
 
-function outline(points: readonly Point[], width: number, from: number, until: number): string {
+function outline(points: readonly Point[], width: number): string {
   let path = "";
   let previousRadius = 0;
-  for (let at = from; at < until && at < points.length; at++) {
+  for (let at = 0; at < points.length; at++) {
     const { x, y, p } = points[at]!;
     const r = round(radius(p, width));
     path += `M${round(x - r)} ${round(y)}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0Z`;
-    const start = at > from ? points[at - 1] : undefined;
+    const start = points[at - 1];
     if (start && (x !== start.x || y !== start.y)) {
       const dx = x - start.x;
       const dy = y - start.y;
@@ -148,16 +203,13 @@ export function paintPath(
   from = 0,
   until = points.length,
 ): void {
+  const line = curve(points, from, until);
   if (!path.hasAttribute("stroke-width")) {
-    path.setAttribute("d", outline(points, width, from, until));
+    path.setAttribute("d", outline(line, width));
     return;
   }
-  let d = "";
-  for (let i = from; i < until; i++) {
-    const point = points[i]!;
-    d += `${i === from ? "M" : "L"}${round(point.x)} ${round(point.y)}`;
-  }
-  path.setAttribute("d", until === from + 1 ? `${d}h0` : d);
+  const d = line.map(({ x, y }, at) => `${at ? "L" : "M"}${round(x)} ${round(y)}`).join("");
+  path.setAttribute("d", line.length === 1 ? `${d}h0` : d);
 }
 
 export function touches(points: readonly Point[], x: number, y: number, reach: number): boolean {

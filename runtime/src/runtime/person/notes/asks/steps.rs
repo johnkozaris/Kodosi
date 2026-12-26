@@ -196,6 +196,7 @@ impl Runtime {
             text,
             context: None,
             device,
+            drafted: false,
         };
         if ink.is_none() {
             let turn = self.send_to_dosi(&message, None);

@@ -115,21 +115,21 @@ LinkDecision decideLink(const QString& value, const QString& otherComputer)
             return {LinkDecision::Action::Ask, target, shown, {}};
         }
         if (target.isLocalFile() && runsCode(QFileInfo(target.toLocalFile()))) {
-            return {LinkDecision::Action::Refuse, QUrl(), shown, reason(u"program"_s, {})};
+            return {LinkDecision::Action::Show, QUrl(), shown, reason(u"program"_s, {})};
         }
         return {LinkDecision::Action::Open, target, shown, {}};
     }
+    const auto refusal = decided.value(u"refusal"_s).toString();
     return {
-        LinkDecision::Action::Refuse,
+        refusal == "fileElsewhere"_L1 ? LinkDecision::Action::Show : LinkDecision::Action::Refuse,
         QUrl(),
         shown,
-        reason(decided.value(u"refusal"_s).toString(), decided.value(u"place"_s).toString()),
+        reason(refusal, decided.value(u"place"_s).toString()),
     };
 }
 
-void Links::follow(const QString& link, const QString& otherComputer, bool onCanvas)
+void Links::follow(const LinkDecision& decision, bool onCanvas)
 {
-    const auto decision = decideLink(link, otherComputer);
     switch (decision.action) {
     case LinkDecision::Action::Open:
         if (!QDesktopServices::openUrl(decision.url))
@@ -138,6 +138,7 @@ void Links::follow(const QString& link, const QString& otherComputer, bool onCan
     case LinkDecision::Action::Ask:
         emit asked(decision.url, decision.shown, onCanvas);
         break;
+    case LinkDecision::Action::Show:
     case LinkDecision::Action::Refuse:
         emit refused(decision.shown, decision.reason);
         break;

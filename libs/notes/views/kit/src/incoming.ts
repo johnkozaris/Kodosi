@@ -6,7 +6,7 @@ import {
   type PageEntry,
 } from "@notes/contract";
 import { say } from "@notes/words";
-import { type Answer, pictureType } from "./agents/answers";
+import type { Answered } from "./agents/dock";
 import {
   base64ToBytes,
   type PickedFile,
@@ -50,6 +50,11 @@ const MB = 1024 * 1024;
 const MOST_NOTE_BYTES = MB / 4;
 const MOST_PICTURE_BYTES = 25 * MB;
 const MOST_READ_BYTES = 30 * MB;
+
+function pictureType(name: string): string {
+  const kind = name.split(".").at(-1)?.toLowerCase();
+  return `image/${kind === "svg" ? "svg+xml" : kind === "jpg" ? "jpeg" : kind}`;
+}
 
 /** A field that asks for files. It has to be in the page while it does. */
 function chooser(accept: string, take: (files: File[]) => void): HTMLInputElement {
@@ -191,25 +196,25 @@ export class Incoming {
     }
   }
 
-  /** Adds an answer below all that is on the page. Says whether it is there. */
-  async answer({ by, text, drawn }: Answer): Promise<boolean> {
+  /** Adds an answer, with what the agent drew for it, below all that is on the page. Says whether it is there. */
+  async answer({ name: by, text, artwork }: Answered): Promise<boolean> {
     const { leaf } = this.editor;
-    const picture = drawn?.data && !drawn.sketch ? drawn : undefined;
+    const data = artwork && (await this.book.picture(artwork.id));
+    const drawn = artwork && data ? { name: artwork.name, bytes: base64ToBytes(data) } : undefined;
+    const sketch =
+      drawn && isSketch(drawn.name) ? readSketch(new TextDecoder().decode(drawn.bytes)) : undefined;
     let file: PreparedAttachment | undefined;
-    if (picture) {
-      const { name, data } = picture;
-      const bytes = base64ToBytes(data);
-      file = await prepareAttachment(new File([bytes], name, { type: pictureType(name) }));
-      if (this.editor.leaf !== leaf) return false;
-      if (file.synced) this.keep(file);
-      else {
-        file = undefined;
-        this.hooks.tell(say("Could not attach {name}", { name }));
-      }
+    if (drawn && !sketch) {
+      const type = pictureType(drawn.name);
+      file = await prepareAttachment(new File([drawn.bytes], drawn.name, { type }));
     }
-    return this.place(leaf, () =>
-      this.editor.inserts.answer({ by, text, sketch: drawn?.sketch, file }),
-    );
+    if (this.editor.leaf !== leaf) return false;
+    if (artwork && !sketch && !file?.synced) {
+      file = undefined;
+      this.hooks.tell(say("Could not import {name}", { name: artwork.name }));
+    }
+    if (file) this.keep(file);
+    return this.place(leaf, () => this.editor.inserts.answer({ by, text, sketch, file }));
   }
 
   private keep({ id, meta, data }: PreparedAttachment): void {

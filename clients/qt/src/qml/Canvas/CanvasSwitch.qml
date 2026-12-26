@@ -180,7 +180,7 @@ Item {
                 light: root.look.dark ? root.look.accentStrong : root.look.accent
                 visible: key.doing
             }
-            BreathingDot {
+            NewDot {
                 x: parent.width - 7
                 y: 1
                 size: 6

@@ -65,7 +65,7 @@ public sealed partial class ProjectService
             ? await db.Database.ExecuteSqlAsync(
                 $"INSERT INTO unread_conversations (\"ProjectId\", \"UserId\") VALUES ({id}, {userId}) ON CONFLICT DO NOTHING", ct)
             : await db.UnreadConversations.Where(x => x.ProjectId == id && x.UserId == userId).ExecuteDeleteAsync(ct);
-        if (changed > 0) connections.Notify([userId], "projects", id);
+        if (changed > 0) connections.Notify([userId], unread ? "projectUnread" : "projectRead", id);
     }
 
     private static object ItemDto(ProjectItem item) => new

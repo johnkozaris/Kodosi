@@ -228,7 +228,6 @@
 "The canvas did not take the file.": "El lienzo no ha aceptado el archivo.",
 "This terminal cannot safely paste these line breaks or control characters.": "Este terminal no puede pegar estos saltos de línea o caracteres de control de forma segura.",
 "The canvas is busy. Try again in a moment.": "El lienzo está ocupado. Inténtalo de nuevo en un momento.",
-"The canvas shows pages (HTML, Markdown, text), pictures, documents, sheets, presentations and PDFs.": "El lienzo muestra páginas (HTML, Markdown, texto), imágenes, documentos, hojas de cálculo, presentaciones y PDF.",
 "The connection is busy. Try again.": "La conexión está ocupada. Inténtalo de nuevo.",
 "The connection is too slow.": "La conexión es demasiado lenta.",
 "The connection service did not admit this device.": "El servicio de conexión no ha admitido este dispositivo.",
@@ -427,7 +426,6 @@
 "Wait for the session to open before you change it.": "Espera a que se abra la sesión antes de cambiarla.",
 "Wait for the terminal snapshot before sending a file.": "Espera a la instantánea del terminal antes de enviar un archivo.",
 "Waiting for an earlier request to end.": "Esperando a que termine una solicitud anterior.",
-"Waiting for your answer to sync…": "Esperando a que se sincronice tu respuesta…",
 "Waiting for your OK in the Kodosi app.": "Esperando tu OK en la app de Kodosi.",
 "Whoever holds it can act as {person}, with full control of each session and project that you share with them.": "Quien la tenga puede actuar como {person}, con control total de cada sesión y proyecto que compartas con esa persona.",
 "Whoever holds it gets full control of your sessions shared with {person}.": "Quien la tenga tendrá control total de tus sesiones compartidas con {person}.",
@@ -674,5 +672,10 @@
 "Managed settings": "Ajustes administrados",
 "Restored": "Restaurado",
 "The agent did not answer.": "El agente no ha respondido.",
-"Kodosi could not reach {name}. Try again.": "Kodosi no ha podido contactar con {name}. Inténtalo de nuevo."
+"Kodosi could not reach {name}. Try again.": "Kodosi no ha podido contactar con {name}. Inténtalo de nuevo.",
+"This text is too long to keep for later. Send it now or make it shorter.": "Este texto es demasiado largo para guardarlo para más tarde. Envíalo ahora o acórtalo.",
+"The canvas cannot show {name}. It shows text, pages, pictures, documents, sheets, presentations and PDFs.": "El lienzo no puede mostrar {name}. Muestra texto, páginas, imágenes, documentos, hojas de cálculo, presentaciones y PDF.",
+"There is no file {name}.": "No existe el archivo {name}.",
+"{name} is not a file.": "{name} no es un archivo.",
+"{name} has {size} MB. The canvas takes files up to {most} MB.": "{name} tiene {size} MB. El lienzo admite archivos de hasta {most} MB."
 }

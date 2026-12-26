@@ -21,8 +21,8 @@ use crate::{
     files::SentFile,
     network::{
         CONTROL_TIMEOUT, FileUse, Moment, RECONNECT_WAIT, RemoteConnection, RemoteControl,
-        RemoteUpdate, TerminalControl, TerminalEnd, connection_lost, file_lost, is_too_old,
-        unconfirmed,
+        RemoteUpdate, TerminalControl, TerminalEnd, TypingLine, connection_lost, file_lost,
+        is_too_old, unconfirmed,
     },
     text::Text,
 };
@@ -51,6 +51,7 @@ fn reconnecting() -> Text {
 pub(crate) struct RemoteTerminal {
     mailbox: Mailbox<Step>,
     input_budget: Arc<Semaphore>,
+    typing: Arc<TypingLine>,
     hidden: watch::Sender<bool>,
     pub instance_id: Uuid,
 }
@@ -66,6 +67,7 @@ impl RemoteTerminal {
             Error::Text(unconfirmed())
         });
         let (hidden, hidden_seen) = watch::channel(false);
+        let typing = Arc::clone(&connection.typing);
         let actor = RemoteActor {
             steps,
             cancellation,
@@ -85,9 +87,15 @@ impl RemoteTerminal {
         Self {
             mailbox,
             input_budget: Arc::new(Semaphore::new(MOST_WAITING_INPUT)),
+            typing,
             hidden,
             instance_id,
         }
+    }
+
+    /// What a person typed did not get as far as the queue, so the rest of its line must not go in either.
+    pub(crate) fn lose_input(&self, bytes: &[u8]) {
+        self.typing.lose(bytes);
     }
 
     pub(crate) fn is_closed(&self) -> bool {
@@ -232,7 +240,8 @@ impl Terminal for RemoteTerminal {
 
     fn write_input(&self, view: Uuid, bytes: Bytes, confirm: bool) -> Answer<()> {
         let written = self
-            .input(Some(view), bytes, confirm)
+            .input(Some(view), bytes.clone(), confirm)
+            .inspect_err(|_| self.lose_input(&bytes))
             .map_or_else(|error| refused(error.before_send()), done);
         Box::pin(async move { written.await.map_err(Error::of_input) })
     }

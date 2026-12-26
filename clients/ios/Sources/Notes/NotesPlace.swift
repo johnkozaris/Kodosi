@@ -67,12 +67,11 @@ struct NotesHostView: View {
         }
     }
 
-    private func openChat(of session: String?, draft: NotesDraft?) -> Bool {
+    private func openChat(of session: String?) -> Bool {
         guard model.account.isReady, model.notes.raised else { return false }
-        return model.openChat(of: session, draft: draft) { session in
-            if inSheet { model.notes.lower() }
-            model.asked = .place(session.map { .session($0.id) } ?? .dosi)
-            return true
-        }
+        if let session, model.sessions.session(session) == nil { return false }
+        if inSheet { model.notes.lower() }
+        model.asked = .place(session.map { .session($0) } ?? .dosi)
+        return true
     }
 }

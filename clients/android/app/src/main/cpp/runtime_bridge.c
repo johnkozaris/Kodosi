@@ -408,12 +408,12 @@ NATIVE(jint, pipeSend, jlong handle, jstring pipe, jbyteArray frame) {
     return result;
 }
 
-NATIVE(jboolean, isInvite, jbyteArray text) {
+NATIVE(jint, scanned, jbyteArray text) {
     span_t words;
-    if (!hold(env, text, &words)) return JNI_FALSE;
-    bool invite = kodosi_is_invite(words.bytes, words.length);
+    if (!hold(env, text, &words)) return KODOSI_SCANNED_NOTHING;
+    int32_t what = kodosi_scanned(words.bytes, words.length);
     release(env, text, words);
-    return invite ? JNI_TRUE : JNI_FALSE;
+    return what;
 }
 
 NATIVE(jint, log, jint level, jbyteArray line) {

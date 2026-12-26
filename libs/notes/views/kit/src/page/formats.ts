@@ -1,5 +1,6 @@
 import { say } from "@notes/words";
-import { atCaret, button, type IconName, iconButton, label } from "../dom";
+import { atCaret, button, iconButton, label } from "../dom";
+import type { IconName } from "../signs";
 
 export type InlineFormat = "bold" | "italic" | "strike" | "code";
 export type InsertAction =

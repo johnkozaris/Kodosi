@@ -15,8 +15,4 @@ ink?: string,
 /**
  * The sketch on the page that the answer can replace.
  */
-sketch?: string, 
-/**
- * Whether the page waits for the answer, or only hands the words over.
- */
-waits: boolean, };
+sketch?: string, };

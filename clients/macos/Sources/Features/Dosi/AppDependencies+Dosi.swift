@@ -16,6 +16,9 @@ extension AppDependencies {
                 self?.canvas.open(item, in: session)
                 self?.workbench.showDosiCanvas(on: session.hostDeviceId)
             },
+            links: { [weak self] canvas in
+                self?.links(of: canvas) { [weak self] in self?.workbench.showDosiCanvas(on: canvas.hostDeviceId) }
+            },
             send: { [weak self] in self?.sendToDosi($0) },
             canSend: { [weak self] in self?.dosi.status.takesMessages == true },
             openSettings: { [weak self] in self?.workbench.showDosiSettings() },

@@ -150,6 +150,5 @@ private:
     ProjectPage& pageOf(const QString& id);
     [[nodiscard]] bool onScreen() const;
     void followReading();
-    void seeSection();
 };
 }

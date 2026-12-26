@@ -58,6 +58,7 @@ fn canvas_of(device: &str, files: &[(&str, bool)]) -> SessionEntry {
         is_owner: true,
         kind: SessionKind::Remote,
         host_device_id: Some(device.to_owned()),
+        host_name: Some("Desk".to_owned()),
         canvas: Some(Canvas {
             items: files
                 .iter()
@@ -89,6 +90,12 @@ fn a_file_opens_only_on_the_persons_own_canvas_of_the_computer_that_showed_it() 
     let there = item("a", Some("Desk"), shows("/one/report.md", Some("desk")));
     let found = Some(("canvas of desk".to_owned(), Some("Report".to_owned())));
     assert_eq!(shown(&there, std::slice::from_ref(&desk)), found);
+    let line =
+        |step: &DosiItem, canvases: &[SessionEntry]| rows(&[step], None, canvases).remove(0).canvas;
+    let own = Some("canvas of desk".to_owned());
+    assert_eq!(line(&there, std::slice::from_ref(&desk)), own);
+    let elsewhere = item("b", Some("Attic"), text("See /two/report.md"));
+    assert_eq!(line(&elsewhere, std::slice::from_ref(&desk)), None);
     for (key, device) in [
         ("/one/report.md", Some("")),
         ("/one/report.md", Some("elsewhere")),
@@ -110,6 +117,7 @@ fn a_file_opens_only_on_the_persons_own_canvas_of_the_computer_that_showed_it() 
     };
     for canvases in [vec![shared], vec![session], vec![desk.clone(), desk]] {
         assert_eq!(shown(&there, &canvases), None);
+        assert_eq!(line(&there, &canvases), None);
     }
 }
 

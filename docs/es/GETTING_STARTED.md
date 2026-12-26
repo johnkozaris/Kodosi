@@ -56,10 +56,8 @@ Los atajos siguen los predeterminados de Ghostty y se pueden personalizar en **A
   modo de permisos actual junto al modelo. En Linux y Windows, haz clic en **Más**. Selecciona
   **Preguntar** para que el agente te pida permiso primero. Con **Auto**, la propia comprobación
   de seguridad del agente aprueba lo que es seguro y te pregunta por lo demás.
-- En el mismo menú puedes elegir la verbosidad de salida para Claude Code, Codex, Copilot CLI y
-  Antigravity CLI en su terminal (por defecto usan **Breve**). Como Copilot CLI solo lee la
-  verbosidad desde sus ajustes guardados, Kodosi actualiza temporalmente la configuración de Copilot
-  mientras Copilot CLI se ejecuta en modo Breve y la restablece al terminar.
+- En el mismo menú puedes elegir la verbosidad de salida para Claude Code, Codex y Antigravity CLI
+  en su terminal (por defecto usan **Breve**).
 - Claude Code y Codex admiten un modo rápido (respuestas más rápidas a un coste mayor), que se
   activa junto a los selectores de modelo y esfuerzo. El modo rápido solo se aplica a ese inicio y
   vuelve a desactivarse la próxima vez.
@@ -88,8 +86,9 @@ Mantén pulsada ⌘ y haz clic en un enlace (Ctrl-clic en Linux y Windows) para 
 navegador predeterminado del dispositivo que estés usando; mantén pulsada también Mayús si el
 programa en ejecución captura el ratón. En el iPhone, toca el enlace (esta acción queda desactivada
 mientras un programa captura el ratón). Kodosi te pregunta antes de pasar un enlace a otra app y
-bloquea la apertura de archivos ejecutables, así como de rutas de archivos locales o direcciones
-`localhost` procedentes de ordenadores remotos.
+bloquea las direcciones `localhost` procedentes de ordenadores remotos. Un archivo que podría
+ejecutarse al abrirlo, o que está en otro ordenador, se muestra en cambio en el lienzo de la
+sesión.
 
 Para compartir una captura de pantalla o una imagen con un agente, pégala con ⌘V (Ctrl+Mayús+V en
 Linux y Windows, o Pegar en el iPhone). Kodosi la guarda en el ordenador anfitrión de la sesión y

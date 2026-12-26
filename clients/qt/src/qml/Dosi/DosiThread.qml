@@ -162,7 +162,7 @@ ThreadView {
     }
     list.delegate: DosiThreadRow {
         onHeld: root.list.hold()
-        onLinkActivated: link => Models.Links.follow(link, row.computer || "")
+        onLinkActivated: link => row.canvas ? Models.Canvas.follow(row.canvas, link) : Models.Links.follow(link, row.computer || "")
     }
 
     Column {

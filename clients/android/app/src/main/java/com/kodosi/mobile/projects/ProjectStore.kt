@@ -96,7 +96,9 @@ class ProjectStore(private val commands: CommandSink, private val scope: Corouti
         state.update { it.copy(snapshots = it.snapshots + (id to (it.snapshots[id]?.with(news) ?: news))) }
     }
 
-    fun refresh() = commands.perform("project.list")
+    suspend fun refresh() {
+        commands.request("project.list")
+    }
 
     suspend fun read(id: String, before: Long? = null) {
         val membership = membership(id) ?: return
@@ -135,18 +137,21 @@ class ProjectStore(private val commands: CommandSink, private val scope: Corouti
         val author = userId ?: return
         val draft = draft(id)
         if (draft.pending != null || draft.words.text.isBlank()) return
-        val text = draft.unsent.lend().trim()
+        val message = draft.unsent.now()
+        val text = message.text.trim()
         val request = UuidV7.generate()
         val name = state.value.project(id)?.members?.firstOrNull { it.userId == author }?.name ?: author
         draft.begin(ProjectMessage(request, 0, author, name, text = text, createdAt = Instant.now().toString()))
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             try {
-                act(id, fields("type" to "post", "text" to text), request)
+                act(id, fields("type" to "post", "text" to text, "drafted" to true), request)
                 draft.finish(request)
             } catch (error: RuntimeFailure) {
-                draft.finish(request, error.localizedMessage.orEmpty())
+                draft.fail(request, message, error.localizedMessage.orEmpty())
             }
         }
+        // It shows in the chat now. The engine keeps it until it is in the project.
+        draft.unsent.sent(message)
     }
 
     suspend fun create(name: String): String {

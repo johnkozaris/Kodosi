@@ -228,7 +228,6 @@
 "The canvas did not take the file.": "Το canvas δεν δέχτηκε το αρχείο.",
 "This terminal cannot safely paste these line breaks or control characters.": "Αυτό το τερματικό δεν μπορεί να επικολλήσει με ασφάλεια αυτές τις αλλαγές γραμμής ή τους χαρακτήρες ελέγχου.",
 "The canvas is busy. Try again in a moment.": "Το canvas είναι απασχολημένο. Δοκιμάστε ξανά σε λίγο.",
-"The canvas shows pages (HTML, Markdown, text), pictures, documents, sheets, presentations and PDFs.": "Το canvas εμφανίζει σελίδες (HTML, Markdown, κείμενο), εικόνες, έγγραφα, φύλλα, παρουσιάσεις και PDF.",
 "The connection is busy. Try again.": "Η σύνδεση είναι απασχολημένη. Δοκιμάστε ξανά.",
 "The connection is too slow.": "Η σύνδεση είναι πολύ αργή.",
 "The connection service did not admit this device.": "Η υπηρεσία σύνδεσης δεν δέχτηκε αυτή τη συσκευή.",
@@ -427,7 +426,6 @@
 "Wait for the session to open before you change it.": "Περιμένετε να ανοίξει η συνεδρία πριν την αλλάξετε.",
 "Wait for the terminal snapshot before sending a file.": "Περιμένετε το στιγμιότυπο του τερματικού πριν στείλετε αρχείο.",
 "Waiting for an earlier request to end.": "Αναμονή για να ολοκληρωθεί ένα προηγούμενο αίτημα.",
-"Waiting for your answer to sync…": "Αναμονή για συγχρονισμό της απάντησής σας…",
 "Waiting for your OK in the Kodosi app.": "Αναμονή για την έγκρισή σας στην εφαρμογή Kodosi.",
 "Whoever holds it can act as {person}, with full control of each session and project that you share with them.": "Όποιος την κατέχει μπορεί να ενεργεί ως {person}, με πλήρη έλεγχο κάθε συνεδρίας και έργου που μοιράζεστε με αυτόν τον λογαριασμό.",
 "Whoever holds it gets full control of your sessions shared with {person}.": "Όποιος την κατέχει αποκτά πλήρη έλεγχο των συνεδριών σας που μοιράζεστε με τον λογαριασμό {person}.",
@@ -674,5 +672,10 @@
 "Managed settings": "Διαχειριζόμενες ρυθμίσεις",
 "Restored": "Επαναφέρθηκε",
 "The agent did not answer.": "Ο agent δεν απάντησε.",
-"Kodosi could not reach {name}. Try again.": "Το Kodosi δεν έφτασε στο {name}. Δοκιμάστε ξανά."
+"Kodosi could not reach {name}. Try again.": "Το Kodosi δεν έφτασε στο {name}. Δοκιμάστε ξανά.",
+"This text is too long to keep for later. Send it now or make it shorter.": "Αυτό το κείμενο είναι πολύ μεγάλο για να κρατηθεί για αργότερα. Στείλτε το τώρα ή κάντε το πιο σύντομο.",
+"The canvas cannot show {name}. It shows text, pages, pictures, documents, sheets, presentations and PDFs.": "Το canvas δεν μπορεί να εμφανίσει το {name}. Εμφανίζει κείμενο, σελίδες, εικόνες, έγγραφα, φύλλα, παρουσιάσεις και PDF.",
+"There is no file {name}.": "Δεν υπάρχει αρχείο {name}.",
+"{name} is not a file.": "Το {name} δεν είναι αρχείο.",
+"{name} has {size} MB. The canvas takes files up to {most} MB.": "Το {name} έχει {size} MB. Το canvas δέχεται αρχεία έως {most} MB."
 }

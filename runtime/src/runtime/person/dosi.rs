@@ -10,7 +10,7 @@ use crate::{
     dosi::{DosiAttachment, DosiComputer, DosiContext, DosiLive, DosiRow, DosiStatus},
     files::{Attached, Picture, SentFile},
     network,
-    protocol::{Reply, SessionEntry, SessionKind},
+    protocol::{DraftPlace, Reply, SessionEntry, SessionKind},
 };
 
 const FIRST_RETRY: Duration = Duration::from_secs(1);
@@ -23,6 +23,8 @@ pub(in crate::runtime) struct ForDosi {
     pub(in crate::runtime) text: String,
     pub(in crate::runtime) context: Option<DosiContext>,
     pub(in crate::runtime) device: Option<String>,
+    /// The words come from the box, and are unsent no more once Dosi has them.
+    pub(in crate::runtime) drafted: bool,
 }
 
 /// Files that are on the computer where Dosi runs, for words that go to the same canvas and conversation.
@@ -271,8 +273,14 @@ impl Runtime {
         let context = message.context.as_ref();
         let context = context.and_then(|context| self.dosi_context(context));
         let computer = device.map(|device| self.dosi_computer(device));
-        self.dosi
-            .send(&message.text, files, context, computer, None)
+        let turn = self
+            .dosi
+            .send(&message.text, files, context, computer, None)?;
+        if message.drafted {
+            let key = self.draft_key(&DraftPlace::Dosi)?;
+            self.drafts.arrived(key, &message.text.as_str().into());
+        }
+        Ok(turn)
     }
 
     pub(in crate::runtime) fn dosi_command(&mut self, command: &Command) -> Result<()> {
@@ -282,15 +290,16 @@ impl Runtime {
                 text,
                 context,
                 device,
+                drafted,
                 pictures,
                 files,
                 ..
             } => {
-                let (text, context, device) = (text.clone(), context.clone(), device.clone());
                 let message = ForDosi {
-                    text,
-                    context,
-                    device,
+                    text: text.clone(),
+                    context: context.clone(),
+                    device: device.clone(),
+                    drafted: *drafted,
                 };
                 if !pictures.is_empty() || !files.is_empty() {
                     let (pictures, files) = (pictures.clone(), files.clone());

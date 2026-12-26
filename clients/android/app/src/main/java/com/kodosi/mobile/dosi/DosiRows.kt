@@ -28,18 +28,29 @@ sealed interface DosiRow {
     val items: List<DosiItem>
     val startsTurn: Boolean
 
-    data class One(val item: DosiItem, override val startsTurn: Boolean) : DosiRow {
+    /** Dosi's canvas on the computer of this line. */
+    val canvas: String?
+
+    data class One(val item: DosiItem, override val startsTurn: Boolean, override val canvas: String?) : DosiRow {
         override val key get() = item.id
         override val items = listOf(item)
     }
 
-    data class Work(override val items: List<DosiItem>, val plan: DosiLine.Work, override val startsTurn: Boolean) :
-        DosiRow {
+    data class Work(
+        override val items: List<DosiItem>,
+        val plan: DosiLine.Work,
+        override val startsTurn: Boolean,
+        override val canvas: String?
+    ) : DosiRow {
         override val key = "work.${items.first().id}"
     }
 
-    data class File(override val items: List<DosiItem>, val shown: DosiLine.Place, override val startsTurn: Boolean) :
-        DosiRow {
+    data class File(
+        override val items: List<DosiItem>,
+        val shown: DosiLine.Place,
+        override val startsTurn: Boolean,
+        override val canvas: String?
+    ) : DosiRow {
         override val key get() = items.first().id
     }
 
@@ -48,6 +59,7 @@ sealed interface DosiRow {
         override val key = "foot.${item.id}"
         override val items = emptyList<DosiItem>()
         override val startsTurn get() = false
+        override val canvas get() = null
     }
 }
 
@@ -77,6 +89,7 @@ data class DosiLine(
     /** The first item of the turn that begins here. */
     val start: String? = null,
     val work: Work? = null,
+    val canvas: String? = null,
     /** What its items put on Dosi's canvas and is there now. */
     private val places: List<Place> = emptyList()
 ) {
@@ -116,10 +129,10 @@ fun DosiState.rows(): List<DosiRow> {
         val first = members.firstOrNull() ?: return@mapNotNull null
         val starts = line.start != null
         when (line.kind) {
-            DosiLine.Kind.WORK -> line.work?.let { DosiRow.Work(members, it, starts) }
-            DosiLine.Kind.FILE -> line.place(first)?.let { DosiRow.File(members, it, starts) }
+            DosiLine.Kind.WORK -> line.work?.let { DosiRow.Work(members, it, starts, line.canvas) }
+            DosiLine.Kind.FILE -> line.place(first)?.let { DosiRow.File(members, it, starts, line.canvas) }
             DosiLine.Kind.FOOTER -> DosiRow.Foot(first)
-            DosiLine.Kind.ITEM -> DosiRow.One(first, starts)
+            DosiLine.Kind.ITEM -> DosiRow.One(first, starts, line.canvas)
         }
     }
 }

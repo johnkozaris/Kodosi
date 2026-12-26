@@ -265,7 +265,7 @@ Item {
                         question.open();
                 }
                 onTerminalReadyChanged: if (!terminal.terminalReady) (clipboardRead.item as ClipboardReadDialog)?.close()
-                onLinkActivated: link => Models.Links.follow(link, Identity.otherComputer(root.session))
+                onLinkActivated: link => Models.Canvas.follow(root.sessionId, link)
                 onOperationError: message => header.problem = message
                 onPicturePasted: path => Models.SessionActions.pastePicture(root.sessionId, path)
                 onFilesPasted: paths => Models.SessionActions.pasteFiles(root.sessionId, paths)

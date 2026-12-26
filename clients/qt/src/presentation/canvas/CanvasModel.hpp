@@ -60,7 +60,10 @@ public:
 
     /// The key of the file or the page on the canvas that a link leads to.
     Q_INVOKABLE [[nodiscard]] QString shownAt(const QString& sessionId, const QString& link) const;
-    Q_INVOKABLE void follow(const QString& sessionId, const QUrl& link);
+    /// Follows a link in the chat or in the terminal of a session. A file that does not open here goes on the canvas.
+    Q_INVOKABLE void follow(const QString& sessionId, const QString& link) { follow(sessionId, link, false); }
+    /// Follows a link on a page of the canvas in the same way.
+    Q_INVOKABLE void followPage(const QString& sessionId, const QUrl& link) { follow(sessionId, link.toString(QUrl::FullyEncoded), true); }
     /// The page that the browser on the canvas shows. A file has none.
     Q_INVOKABLE [[nodiscard]] QString address(const QString& sessionId, const QString& key) const;
     /// The start of a question about a thing on the canvas, as the runtime writes it for every app.
@@ -78,6 +81,8 @@ public:
 
 signals:
     void changed();
+    /// A file is on the canvas because the person followed a link to it.
+    void fileShown(const QString& sessionId);
     void desktopChanged();
     void videoChosen(const QString& sessionId, const QString& section);
     void filesGiven(const QString& sessionId, const QString& chooser, const QStringList& keys);
@@ -112,5 +117,8 @@ private:
     /// Asks for a browser or a screen that the canvas waits for.
     void expect(const QString& sessionId, const QJsonObject& request);
     bool attach(const QString& sessionId, const QUrl& file, bool toPage, std::function<void(const QString& key)> done);
+    void follow(const QString& sessionId, const QString& link, bool onCanvas);
+    /// Brings what the person gave or asked for to the front, not the browser or the screen that they chose before.
+    void bring(const QString& sessionId, const QString& key);
 };
 }

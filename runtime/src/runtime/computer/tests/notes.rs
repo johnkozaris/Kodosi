@@ -183,7 +183,7 @@ impl Asking {
 
     async fn ask(&mut self, id: &str) {
         let target = self.target();
-        self.page(json!({"type":"ask","id":id,"leaf":id,"target":target,"text":"What is this?","waits":true}))
+        self.page(json!({"type":"ask","id":id,"leaf":id,"target":target,"text":"What is this?"}))
             .await;
     }
 
@@ -407,7 +407,7 @@ async fn a_question_with_a_drawing_goes_into_no_other_conversation_with_dosi() {
     asking.runtime.tell_dosi_status(true);
     asking.runtime.dosi.renew().unwrap();
     let ink = crate::pipe::BASE64.encode(crate::files::picture_fixtures::SCREENSHOT);
-    asking.page(json!({"type":"ask","id":"whale","leaf":"whale","target":"dosi","text":"What is this?","ink":ink,"waits":true}))
+    asking.page(json!({"type":"ask","id":"whale","leaf":"whale","target":"dosi","text":"What is this?","ink":ink}))
         .await;
     assert_eq!(asking.state().await, "working");
     asking.runtime.dosi.renew().unwrap();

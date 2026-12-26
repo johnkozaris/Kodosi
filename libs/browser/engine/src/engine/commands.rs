@@ -3,7 +3,7 @@
 use std::{os::raw::c_int, rc::Rc, time::Instant};
 
 use cef::*;
-use shared_browser::link::{FromEngine, ToEngine};
+use shared_browser::link::{FromEngine, Pages, ToEngine};
 use stream::{EncoderCommand, Size};
 use stream_encode::{Encoder, Settings};
 
@@ -27,9 +27,9 @@ pub(super) fn run(command: ToEngine) {
     match command {
         ToEngine::OpenWindow {
             window,
-            address,
+            pages,
             size,
-        } => open_window(window, &address, size),
+        } => open_window(window, &pages, size),
         ToEngine::Resize { window, size } => resize(window, size),
         ToEngine::Listen {
             window,
@@ -114,25 +114,30 @@ fn on_page(tab: i64, act: impl FnOnce(&Browser)) {
     }
 }
 
-fn open_window(window: i64, address: &str, size: Size) {
-    let shared = with(|engine| {
+fn open_window(window: i64, pages: &Pages, size: Size) {
+    let made = with(|engine| {
         if engine.quitting || engine.windows.contains_key(&window) {
             return None;
         }
         let shared = Shared::new(size);
+        let mut focus = Focus::default();
+        let front = focus.request();
         engine.windows.insert(
             window,
             Window {
                 shared: shared.clone(),
-                focus: Focus::default(),
+                focus,
                 closing: false,
             },
         );
-        Some(shared)
+        Some((shared, front))
     })
     .flatten();
-    if let Some(shared) = shared {
-        open_tab(window, address, None, None, shared);
+    if let Some((shared, front)) = made {
+        for (at, address) in pages.addresses.iter().enumerate() {
+            let focus = (at == pages.front).then_some(front);
+            open_tab(window, address, None, focus, shared.clone());
+        }
     }
 }
 

@@ -7,10 +7,12 @@ use std::{
 };
 
 use bytes::Bytes;
+use tokio::io::AsyncReadExt as _;
 
 use super::{super::page, Stamp};
 use crate::{
     canvas::{CanvasItem, CanvasKind, DocumentView, MOST_FILE_BYTES, MOST_KEY, kind_of},
+    files::{TEXT_START, is_text},
     text::Text,
 };
 
@@ -81,7 +83,7 @@ impl Item {
                 recovered_path: None,
                 name: name_of(&path),
                 kind,
-                has_preview: page_source(&path),
+                has_preview: written_as_page(&path, kind),
                 view: None,
                 revision: at,
                 bytes: 0,
@@ -220,7 +222,8 @@ impl Item {
     }
 
     async fn load(&mut self) -> Result<Loaded, Text> {
-        let mut loaded = load(self.source().to_owned(), self.listed.name.clone()).await?;
+        let most = most_of(self.listed.has_preview);
+        let mut loaded = load(self.source().to_owned(), self.listed.name.clone(), most).await?;
         loaded.seen.recovered = self.recovered();
         if !loaded.seen.recovered
             && let Some(copy) = &self.copy
@@ -290,30 +293,31 @@ pub(in crate::canvas::host) async fn examine_all(
 }
 
 async fn examine(path: PathBuf) -> Result<Examined, Text> {
-    let shown = path.display().to_string();
-    let kind = kind_of(&path).ok_or_else(|| {
-        Text::plain(format!(
-            "{shown}: the canvas shows pages (HTML, Markdown, text), pictures, documents, sheets, presentations and PDFs."
-        ))
-    })?;
+    let name = path.display().to_string();
     let metadata = tokio::fs::metadata(&path)
         .await
-        .map_err(|_| Text::plain(format!("There is no file {shown}.")))?;
+        .map_err(|_| no_file(&name))?;
     if !metadata.is_file() {
-        return Err(Text::plain(format!("{shown} is not a file.")));
+        return Err(text!("{name} is not a file.", name = name));
     }
-    let most = most_of(&path);
+    let kind = match kind_of(&path) {
+        Some(kind) => kind,
+        None if starts_as_text(&path).await => CanvasKind::Page,
+        None => return Err(cannot_show(&name)),
+    };
+    let most = most_of(written_as_page(&path, kind));
     if metadata.len() > most {
-        return Err(Text::plain(format!(
-            "{shown} has {} MB. The canvas takes files up to {} MB.",
-            metadata.len().div_ceil(1024 * 1024),
-            most / 1024 / 1024
-        )));
+        return Err(text!(
+            "{name} has {size} MB. The canvas takes files up to {most} MB.",
+            name = name,
+            size = metadata.len().div_ceil(1024 * 1024),
+            most = most / 1024 / 1024
+        ));
     }
     let path = kodosi_os::fs::canonicalize(&path).unwrap_or(path);
     if key_of(&path).len() > MOST_KEY {
         return Err(Text::plain(format!(
-            "The path of {shown} is too long for the canvas."
+            "The path of {name} is too long for the canvas."
         )));
     }
     let loads = if is_html(&path) {
@@ -352,9 +356,8 @@ fn view_in(path: &Path, source: &[u8]) -> Option<DocumentView> {
     })
 }
 
-async fn load(path: PathBuf, name: String) -> Result<Loaded, Text> {
+async fn load(path: PathBuf, name: String, most: u64) -> Result<Loaded, Text> {
     tokio::task::spawn_blocking(move || {
-        let most = most_of(&path);
         let unreadable = |_| crate::files::unreadable(&name);
         let file = std::fs::File::open(&path).map_err(unreadable)?;
         let seen = file.metadata().map_err(unreadable)?;
@@ -379,14 +382,34 @@ async fn load(path: PathBuf, name: String) -> Result<Loaded, Text> {
     .map_err(|_| text!("The canvas could not read the file."))?
 }
 
+async fn starts_as_text(path: &Path) -> bool {
+    let mut start = Vec::with_capacity(TEXT_START);
+    let read = async {
+        let file = tokio::fs::File::open(path).await?;
+        file.take(TEXT_START as u64).read_to_end(&mut start).await
+    };
+    read.await.is_ok() && is_text(&start)
+}
+
+pub(in crate::canvas::host) fn no_file(name: &str) -> Text {
+    text!("There is no file {name}.", name = name)
+}
+
+pub(in crate::canvas::host) fn cannot_show(name: &str) -> Text {
+    text!(
+        "The canvas cannot show {name}. It shows text, pages, pictures, documents, sheets, presentations and PDFs.",
+        name = name
+    )
+}
+
 /// The canvas writes a page for this file, and an app shows that in its place.
-fn page_source(path: &Path) -> bool {
-    kind_of(path) == Some(CanvasKind::Page) && !is_html(path) || has_extension(path, &["svg"])
+fn written_as_page(path: &Path, kind: CanvasKind) -> bool {
+    kind == CanvasKind::Page && !is_html(path) || has_extension(path, &["svg"])
 }
 
 /// The canvas writes a page from the whole source, so that has a smaller limit.
-fn most_of(path: &Path) -> u64 {
-    if page_source(path) {
+const fn most_of(written_as_page: bool) -> u64 {
+    if written_as_page {
         MOST_PAGE_SOURCE
     } else {
         MOST_FILE_BYTES

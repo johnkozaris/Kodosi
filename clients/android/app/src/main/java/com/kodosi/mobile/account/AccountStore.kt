@@ -217,6 +217,10 @@ class AccountStore(
 
     fun signOut() = commands.perform("auth.logout")
 
+    suspend fun refreshDevices() {
+        commands.request("devices.refresh")
+    }
+
     suspend fun checkDevice(code: String): String? =
         commands.request("devices.link.check", fields("code" to code.trim())).string("deviceLabel")
 

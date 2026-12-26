@@ -1,28 +1,19 @@
 import { say } from "@notes/words";
 import type { Book } from "../book/book";
-import {
-  button,
-  composingKey,
-  dropZone,
-  icon,
-  iconButton,
-  isOpen,
-  label,
-  make,
-  popover,
-} from "../dom";
+import { button, composingKey, dropZone, iconButton, isOpen, label, make, popover } from "../dom";
+import { icon } from "../signs";
 import { Calendar, leafOf } from "./calendar";
 import { categoryForm } from "./category";
 import { CHOICES, type Choices, chosen, NoteList, USUAL } from "./notelist";
 
-export type RailMode = "notes" | "calendar";
+export type ListMode = "notes" | "calendar";
 
 const SEARCHES_FROM = 2;
 const SEARCHES_AFTER = 120;
 
 interface Hooks {
   close(): void;
-  modeChanged(mode: RailMode): void;
+  modeChanged(mode: ListMode): void;
   picked(leaf: string): void;
   created(): void;
   removed(leaf: string): void;
@@ -34,7 +25,7 @@ interface Hooks {
 
 /** What the person has before them. */
 export interface Place {
-  readonly mode: RailMode;
+  readonly mode: ListMode;
   readonly today: string;
   readonly leaf: string;
 }
@@ -55,22 +46,22 @@ export class Sidebar {
   );
 
   private readonly tabs = {
-    notes: button("rail-tab"),
-    calendar: button("rail-tab"),
+    notes: button("list-tab"),
+    calendar: button("list-tab"),
   };
   private readonly panes = {
-    notes: make("div", "rail-pane"),
-    calendar: make("div", "rail-pane"),
+    notes: make("div", "list-pane"),
+    calendar: make("div", "list-pane"),
   };
   private readonly track = make("div", "seg-track");
-  private readonly searchKey = iconButton("sign rail-btn", "search", say("Search notes"));
+  private readonly searchKey = iconButton("sign list-btn", "search", say("Search notes"));
   private readonly categoryKey = button("cat-compact");
-  private readonly searchRow = make("div", "rail-search-row");
+  private readonly searchRow = make("div", "list-search-row");
   private readonly search = make("input", "search-input");
   private readonly clearKey = iconButton("sign search-clear", "close", say("Clear search"));
   private readonly chips = make("div", "active-chips");
-  private readonly count = make("span", "rail-count clip");
-  private readonly filterKey = iconButton("sign rail-foot-btn", "filter", say("Filter notes"));
+  private readonly count = make("span", "list-count clip");
+  private readonly filterKey = iconButton("sign list-foot-btn", "filter", say("Filter notes"));
   private readonly notes: NoteList;
   private readonly calendar: Calendar;
 
@@ -91,7 +82,7 @@ export class Sidebar {
     this.calendar = new Calendar(book, hooks);
     this.root.setAttribute("aria-label", say("Notes"));
     this.panes.notes.append(...this.buildNotes());
-    const foot = make("div", "rail-foot");
+    const foot = make("div", "list-foot");
     foot.append(this.calendar.count, this.importKey());
     this.panes.calendar.append(...this.calendar.parts, foot);
     this.root.append(this.buildHead(), this.panes.notes, this.panes.calendar);
@@ -145,15 +136,15 @@ export class Sidebar {
       this.showSearch();
       if (this.searching) requestAnimationFrame(() => this.search.focus());
     });
-    const close = iconButton("sign rail-btn rail-close", "close", say("Close"));
+    const close = iconButton("sign list-btn list-close", "close", say("Close"));
     close.addEventListener("click", hooks.close);
-    const head = make("div", "rail-head");
+    const head = make("div", "list-head");
     head.append(track, this.searchKey, close);
     return head;
   }
 
   private buildNotes(): HTMLElement[] {
-    const actions = make("div", "rail-action-row");
+    const actions = make("div", "list-action-row");
     const newKey = button("new-wide desktop-only");
     const words = make("span", "new-wide-lhs clip");
     words.append(icon("plus"), make("span", "", say("New note")));
@@ -185,14 +176,14 @@ export class Sidebar {
     });
 
     this.filterKey.setAttribute("popovertarget", this.filterPopover.id);
-    const left = make("div", "rail-foot-left");
+    const left = make("div", "list-foot-left");
     left.append(this.count, this.filterKey);
     const smallNewKey = button("mobile-new-btn mobile-only");
     smallNewKey.append(icon("plus"), make("span", "", say("New note")));
     smallNewKey.addEventListener("click", this.hooks.created);
-    const right = make("div", "rail-foot-right");
+    const right = make("div", "list-foot-right");
     right.append(this.importKey(), smallNewKey);
-    const foot = make("div", "rail-foot");
+    const foot = make("div", "list-foot");
     foot.append(left, right);
     return [actions, this.searchRow, this.chips, this.notes.root, foot];
   }
@@ -213,7 +204,7 @@ export class Sidebar {
 
   /** Import makes a new note, so it stands at the foot of the list in both tabs, and nowhere else. */
   private importKey(): HTMLButtonElement {
-    const key = button("rail-import-btn");
+    const key = button("list-import-btn");
     key.append(icon("file"), make("span", "", say("Import .md")));
     label(key, say("Import Markdown (.md)"));
     key.addEventListener("click", this.hooks.importMarkdown);

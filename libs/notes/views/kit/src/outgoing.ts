@@ -1,35 +1,26 @@
-import type { FileMeta, Stroke, Target } from "@notes/contract";
+import type { FileMeta, Stroke } from "@notes/contract";
 import { say } from "@notes/words";
 import { base64ToBytes, bytesToBase64 } from "./book/attachments";
 import type { Book } from "./book/book";
 import { dayOf } from "./dates";
-import { inkImage } from "./ink/image";
+import { inkPicture, pagePicture } from "./ink/picture";
+import type { Box } from "./ink/shapes";
 import type { Editor } from "./page/editor";
 import { nameFiles, plainTextOf } from "./page/lines";
 import type { SharePayload } from "./share";
-
-/** A message that a person goes on with in the chat. */
-export interface Draft {
-  readonly text: string;
-  /** A picture of the handwriting, as a PNG in base64. */
-  readonly ink?: string | undefined;
-}
 
 /** What the app does with things from the notes. */
 export interface Sink {
   copy(text: string): Promise<void>;
   readonly close?: (() => void) | undefined;
-  /** Opens the chat of a session or of Dosi, and begins a message in it if there is one. */
-  readonly openChat?:
-    | ((session: string | undefined, draft?: Draft) => Promise<boolean>)
-    | undefined;
+  /** Opens the chat of a session, or of Dosi without one. */
+  readonly openChat?: ((session: string | undefined) => Promise<boolean>) | undefined;
   readonly saveFile?: ((file: { name: string; mime: string; data: string }) => void) | undefined;
   readonly showFile?: ((path: string) => Promise<boolean> | boolean | void) | undefined;
 }
 
 const LOWERS_AFTER = 320;
 const COPIED_FOR = 1200;
-const MOST_PIXELS = 4 * 1024 * 1024;
 
 /** A name that every system takes for a file. */
 function fileName(title: string): string {
@@ -37,7 +28,7 @@ function fileName(title: string): string {
   return [...name].slice(0, 60).join("");
 }
 
-/** What goes out of the notes: copies, files, and messages to agents. */
+/** What goes out of the notes: copies, files, pictures, and words for agents. */
 export class Outgoing {
   private savingInk = false;
   private lowering: ReturnType<typeof setTimeout> | undefined;
@@ -81,52 +72,46 @@ export class Outgoing {
   }
 
   note(leaf = this.editor.leaf): SharePayload {
+    return this.payload(leaf, this.words(leaf));
+  }
+
+  /** All that is written on a page, below its name if it has one. */
+  private words(leaf: string): string {
     const words = this.book.body(leaf).text.trim();
     const named = this.book.page(leaf)?.name.trim();
-    return this.payload(leaf, named ? `# ${this.title(leaf)}\n\n${words}` : words);
+    return named ? `# ${named}\n\n${words}` : words;
   }
 
   private payload(leaf: string, words: string): SharePayload {
     const { files } = this.book.body(leaf);
     const text = nameFiles(words, (id) => files[id]?.name).trim();
-    const placed = nameFiles(words, (id) => {
+    return { title: this.title(leaf), text, plainText: plainTextOf(text) };
+  }
+
+  /** The page for an agent as it is written, or a part of it. It also hears where a file lies. */
+  forAgent(chosen: string): string {
+    const { leaf } = this.editor;
+    const { files } = this.book.body(leaf);
+    const words = nameFiles(chosen || this.words(leaf), (id) => {
       const { name, localPath } = files[id] ?? {};
       return localPath ? `${name} (${localPath})` : name;
     });
     // Room for handwriting is empty lines, which say nothing to an agent.
-    const forAgent = placed.trim().replace(/\n{3,}/g, "\n\n");
-    return { title: this.title(leaf), text, plainText: plainTextOf(text), forAgent };
+    return words.trim().replace(/\n{3,}/g, "\n\n");
   }
 
   /** A note that may have to be read first. */
   async read(leaf: string): Promise<SharePayload | undefined> {
     const payload = (await this.book.read(leaf)) ? this.note(leaf) : undefined;
     if (payload?.text) return payload;
-    this.tell(say("Nothing to send"));
+    this.tell(say("This note is empty."));
     return undefined;
   }
 
-  /** Hands the words to an agent at once, or begins a message with them in its chat. */
-  async send(target: Target, { forAgent }: SharePayload, immediate: boolean): Promise<void> {
-    const { id, name, session } = target;
-    if (!forAgent) this.tell(say("Nothing to send"));
-    else if (immediate)
-      this.book.askAgent({ leaf: this.editor.leaf, target: id, text: forAgent, waits: false });
-    else await this.showChat(session, name, { text: forAgent });
-  }
-
-  /** Opens a chat. The person hears when that did not work. */
-  async showChat(session: string | undefined, name: string, draft?: Draft): Promise<void> {
-    if (!(await this.openChat(session, draft)))
-      this.tell(say("Could not open the chat with {name}.", { name }));
-  }
-
-  async openChat(session: string | undefined, draft?: Draft): Promise<boolean> {
-    try {
-      return (await this.sink.openChat?.(session, draft)) === true;
-    } catch {
-      return false;
-    }
+  /** Opens the chat of an agent. The person hears when that did not work. */
+  async openChat(session: string | undefined, name: string): Promise<void> {
+    const opened = await this.sink.openChat?.(session).catch(() => false);
+    if (!opened) this.tell(say("Could not open the chat with {name}.", { name }));
   }
 
   /** Gives a file to the app, or to the browser when there is none. */
@@ -159,14 +144,9 @@ export class Outgoing {
       this.tell(say("This file is not on this computer."));
   }
 
-  /** Strokes as a PNG in base64, smaller when it would have more letters than that. */
-  async image(strokes: readonly Stroke[], most = Infinity): Promise<string> {
-    for (let pixels = MOST_PIXELS; pixels > 1; pixels /= 2) {
-      const png = await inkImage(strokes, this.paper, pixels);
-      if (!png) break;
-      if (png.length <= most) return png;
-    }
-    throw new Error();
+  /** The page as the person sees it, or a part of it, as a PNG in base64 of at most so many letters. */
+  picture(most: number, part?: Box): Promise<string | undefined> {
+    return pagePicture(this.editor, this.paper, most, part);
   }
 
   async saveInk(strokes: readonly Stroke[]): Promise<void> {
@@ -175,13 +155,10 @@ export class Outgoing {
     const { leaf } = this.editor;
     const day = leaf.startsWith("day:") ? leaf.slice(4) : dayOf(new Date());
     const name = `${fileName(this.book.page(leaf)?.name || day)}.png`;
-    try {
-      this.save(name, "image/png", await this.image(strokes));
-    } catch {
-      this.tell(say("Could not save the drawing."));
-    } finally {
-      this.savingInk = false;
-    }
+    const png = await inkPicture(this.editor, this.paper, strokes).catch(() => undefined);
+    if (png) this.save(name, "image/png", png);
+    else this.tell(say("Could not save the drawing."));
+    this.savingInk = false;
   }
 
   /** Copies, and then lets the app put the notes away. */

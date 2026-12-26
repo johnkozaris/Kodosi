@@ -251,13 +251,11 @@ conversation history remain with the provider. Kodosi launches an agent by typin
 a shell, passes a short note explaining that it's inside Kodosi, and makes the `kodosi` CLI and
 skills available. The agent decides when to use them. Kodosi never reads provider credentials.
 
-Copilot CLI is the one exception for settings. It only reads quiet output mode from its saved
-config file, so Kodosi temporarily updates that setting while Copilot runs and restores it
-afterward. Kodosi's chat reaches Copilot as an extension, which Copilot still calls experimental.
-Kodosi turns on that one feature with a variable in its own terminals, so the person's settings stay
-as they are, and approves its extension in each folder where it launches Copilot. Antigravity CLI
-loads plugins only from its own configuration folder, so Kodosi links its plugin there while Kodosi
-runs and removes it when Kodosi stops.
+Kodosi's chat reaches Copilot CLI as an extension, which Copilot still calls experimental. Kodosi
+turns on that one feature with a variable in its own terminals, so the person's settings stay as they
+are, and approves its extension in each folder where it launches Copilot. Antigravity CLI loads
+plugins only from its own configuration folder, so Kodosi links its plugin there while Kodosi runs
+and removes it when Kodosi stops.
 
 Antigravity CLI's terminal app has no interface for add-ons, so its chat runs Antigravity CLI's own
 server for editors in the session's terminal, which Google's terms allow for other apps. There it
@@ -287,6 +285,7 @@ Unsent text stays on the device where you wrote it. It comes back when you open 
 conversation, terminal, project, Dosi or new session again, also after the app was closed. It never
 goes to another device or the agent until you send it. If the connection falls while a message is on
 its way, Kodosi sends it again by itself, and it arrives once. Reopening a draft does not reopen files.
+A text of more than 100,000 letters is too long to keep, and Kodosi says so once.
 
 A message that is begun keeps its box when the agent asks something, so no word of it ever answers a
 question: it is begun once it has words, a quote or files, while you dictate it and, on a phone or

@@ -12,8 +12,7 @@ import KodosiLinks
 public final class TerminalRendererHostedView: TerminalView {
     weak var owner: TerminalRendererSession?
     var sessionName = ""
-    /// The computer that the session runs on, when it is not this one.
-    var otherComputer: String?
+    var links: SessionLinks?
     var allowsFocus = true
     var allowsInput = true
     var requestedFocus = false
@@ -89,13 +88,9 @@ extension TerminalRendererHostedView: TerminalSurfaceViewDelegate {
 
     public func terminalDidRequestOpenURL(_ url: String, kind: TerminalOpenURLKind) {
         guard kind == .unknown else {
-            return open(URL(string: url).flatMap { $0.scheme == nil ? nil : $0 } ?? URL(filePath: url))
+            return ExternalOpen.open(URL(string: url).flatMap { $0.scheme == nil ? nil : $0 } ?? URL(filePath: url))
         }
-        let link = ClickedLink(url, otherComputer: otherComputer)
-        switch link.decision {
-        case let .open(target): open(target)
-        case .ask, .refuse: review(link)
-        }
+        links?.follow(url, from: .terminal, in: window)
     }
 
     public func terminalDidPasteFiles(_ files: TerminalFiles) {
@@ -115,22 +110,6 @@ extension TerminalRendererHostedView: TerminalSurfaceViewDelegate {
         }
         clipboardQuestion = question
         present(question)
-    }
-
-    private func open(_ url: URL) {
-        #if os(macOS)
-            ExternalOpen.open(url)
-        #else
-            UIApplication.shared.open(url)
-        #endif
-    }
-
-    private func review(_ link: ClickedLink) {
-        #if os(macOS)
-            link.review(in: window, from: .terminal)
-        #else
-            link.review(from: window?.rootViewController, origin: .terminal)
-        #endif
     }
 }
 

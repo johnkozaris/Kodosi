@@ -2237,54 +2237,54 @@
         }
       }
     },
-    "Your notes stay on this device." : {
+    "Your notes stay on your devices. Kodosi deletes the copy on its server." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Deine Notizen bleiben auf diesem Gerät."
+            "value" : "Deine Notizen bleiben auf deinen Geräten. Kodosi löscht die Kopie auf seinem Server."
           }
         },
         "el" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Οι σημειώσεις σας μένουν σε αυτή τη συσκευή."
+            "value" : "Οι σημειώσεις σας μένουν στις συσκευές σας. Το Kodosi διαγράφει το αντίγραφο στον διακομιστή του."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tus notas se quedan en este dispositivo."
+            "value" : "Tus notas se quedan en tus dispositivos. Kodosi elimina la copia de su servidor."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vos notes restent sur cet appareil."
+            "value" : "Vos notes restent sur vos appareils. Kodosi supprime la copie de son serveur."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Le tue note restano su questo dispositivo."
+            "value" : "Le tue note restano sui tuoi dispositivi. Kodosi elimina la copia sul suo server."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ノートはこのデバイスに残ります。"
+            "value" : "ノートはあなたのデバイスに残ります。Kodosi はサーバーのコピーを削除します。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "노트는 이 기기에 남아요."
+            "value" : "노트는 내 기기에 남아요. Kodosi는 서버에 있는 사본을 삭제해요."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "笔记会保留在此设备上。"
+            "value" : "笔记会保留在你的设备上。Kodosi 会删除服务器上的副本。"
           }
         }
       }

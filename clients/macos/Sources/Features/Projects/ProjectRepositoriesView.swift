@@ -72,7 +72,6 @@ struct ProjectRepositoriesView: View {
                 await deps.projects.loadIssues(selected.id, in: projectId)
             }
         }
-        .showsProjectPart(.repositories, of: state)
     }
 
     private func repositoryChip(_ repository: ProjectRepository, active: Bool) -> some View {

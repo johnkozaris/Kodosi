@@ -11,7 +11,7 @@ use tokio::sync::{Mutex, OwnedRwLockReadGuard, watch};
 use crate::{
     adblock::MOST_EXCLUDED_HOSTS,
     engine::Engine,
-    link::ToEngine,
+    link::{Pages, ToEngine},
     message::Adblock,
     page::HostPage,
     sign_ins::{self, CopyError, SignIns},
@@ -155,7 +155,7 @@ impl Blocker {
 pub struct Place {
     pub profile: String,
     pub window: String,
-    pub address: String,
+    pub pages: Pages,
     pub folder: PathBuf,
     pub shared: bool,
 }
@@ -212,7 +212,7 @@ impl Browsers {
         }
         let blocker = self.blocker_of(&place.profile, place.shared).await;
         let (engine, _opening) = self.engine(&place.profile, &blocker).await?;
-        let window = crate::window::open(engine, &place.address, place.folder, blocker)?;
+        let window = crate::window::open(engine, place.pages, place.folder, blocker)?;
         windows.insert(key, window.clone());
         drop(windows);
         Ok(window)

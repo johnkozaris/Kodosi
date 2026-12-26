@@ -8,8 +8,9 @@ import {
   formatShortTime,
   matchesDateRange,
 } from "../dates";
-import { arrange, button, icon, iconButton, label, make, moveFocus } from "../dom";
+import { arrange, button, iconButton, label, make, moveFocus } from "../dom";
 import { appendHighlighted } from "../page/inline";
+import { icon } from "../signs";
 import { dayRow } from "./calendar";
 
 type Content = "all" | "notes" | "prompts" | "tasks" | "ink" | "files";

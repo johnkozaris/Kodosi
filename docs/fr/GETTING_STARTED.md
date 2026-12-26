@@ -58,10 +58,8 @@ Raccourcis** :
   Windows, cliquez sur **Plus**. Sélectionnez **Demander** pour que l’agent vous demande d’abord
   l’autorisation. Avec **Auto**, le contrôle de sécurité propre à l'agent
   approuve ce qui est sans risque et vous consulte pour le reste.
-- Dans ce même menu, vous pouvez régler la verbosité de sortie de Claude Code, Codex, Copilot CLI
-  et Antigravity CLI dans son terminal (réglée par défaut sur **Discrète**). Comme Copilot CLI ne lit
-  sa verbosité que dans ses réglages enregistrés, Kodosi modifie temporairement la configuration de
-  Copilot lorsque Copilot CLI tourne en mode Discrète, puis la rétablit ensuite.
+- Dans ce même menu, vous pouvez régler la verbosité de sortie de Claude Code, Codex et Antigravity
+  CLI dans son terminal (réglée par défaut sur **Discrète**).
 - Claude Code et Codex proposent un mode rapide (réponses plus rapides pour un coût plus élevé),
   activable à côté des sélecteurs de modèle et d'effort. Le mode rapide ne s'applique qu'à ce
   lancement et se désactive automatiquement au lancement suivant.
@@ -89,9 +87,9 @@ Raccourcis** :
 Maintenez ⌘ et cliquez sur un lien (Ctrl-clic sous Linux et Windows) pour l'ouvrir dans le
 navigateur par défaut de l'appareil que vous utilisez ; maintenez aussi Maj si le programme en
 cours capture la souris. Sur iPhone, touchez un lien (désactivé lorsqu'un programme capture la
-souris). Kodosi demande confirmation avant d'ouvrir un lien dans une autre app et bloque
-l'ouverture de fichiers exécutables ainsi que les chemins de fichiers locaux ou les URL `localhost`
-provenant d'ordinateurs distants.
+souris). Kodosi demande confirmation avant d'ouvrir un lien dans une autre app et bloque les URL
+`localhost` provenant d'ordinateurs distants. Un fichier qui pourrait s'exécuter à l'ouverture, ou
+qui se trouve sur un autre ordinateur, s'affiche à la place sur le canvas de la session.
 
 Pour transmettre une capture d'écran ou une image à un agent, collez-la avec ⌘V (Ctrl+Maj+V sous
 Linux et Windows, ou Coller sur iPhone). Kodosi l'enregistre sur la machine hôte de la session et

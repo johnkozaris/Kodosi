@@ -532,6 +532,40 @@ public sealed class SharingTests(PostgresFixture postgres)
         var id = Guid.CreateVersion7(); var incarnation = Guid.CreateVersion7();
         await store.Sessions.CreateAsync(owner.User.Id, owner.Approved, new(id, incarnation, "Terminal", owner.Device.Id, "Host", null), ct);
         await store.Sessions.ShareAsync(id, owner.User.Id, owner.Device.Id, new(incarnation, 1, [friend.User.Id]), ct);
+        await AssertViewClosesAsync(store, id, owner, friend, () => store.Friends.MutateAsync(friend.User.Id, "owner", "remove", ct));
+    }
+
+    [Fact]
+    public async Task DeletingAnAccountClosesProjectViewsEvenWhenTheProjectOwnerCannotSeeTheSession()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var store = await TestStore.CreateAsync(postgres);
+        var owner = await store.UserWithoutDeviceAsync("owner");
+        var host = await store.UserAsync("host"); var viewer = await store.UserAsync("viewer");
+        await store.BefriendAsync(host, viewer);
+        var project = Guid.CreateVersion7();
+        await store.Projects.CreateAsync(owner.Id, new(project, "Project"), ct);
+        store.Db.ProjectMembers.AddRange(new ProjectMember { ProjectId = project, UserId = host.User.Id },
+            new ProjectMember { ProjectId = project, UserId = viewer.User.Id });
+        var history = await store.KeyProjectAsync(project);
+        var id = Guid.CreateVersion7(); var incarnation = Guid.CreateVersion7();
+        await store.Sessions.CreateAsync(host.User.Id, host.Approved, new(id, incarnation, "Terminal", host.Device.Id, "Host", null), ct);
+        var attached = await store.Sessions.AttachAsync(id, host.User.Id, host.Approved,
+            new(incarnation, 1, project, host.ProjectChoice(id, incarnation, project, 1, history)), ct);
+        Assert.Equal([viewer.User.Id], attached.SharedWith);
+
+        await AssertViewClosesAsync(store, id, host, viewer, () => store.Accounts.DeleteSignedInAsync(owner, DateTimeOffset.UtcNow, ct));
+        store.Db.ChangeTracker.Clear();
+        var left = Assert.Single(await store.Sessions.ListAsync(host.User.Id, host.Device.Id, ct));
+        Assert.Equal((null, attached.ProjectSequence, null), (left.ProjectId, left.ProjectSequence, left.ProjectChoice));
+        Assert.Equal(attached.AuthorizationRevision + 1, left.AuthorizationRevision);
+        Assert.Empty(left.SharedWith);
+        Assert.Empty(await store.Sessions.ListAsync(viewer.User.Id, viewer.Device.Id, ct));
+    }
+
+    private static async Task AssertViewClosesAsync(TestStore store, Guid id, TestUser owner, TestUser friend, Func<Task> revoke)
+    {
+        var ct = TestContext.Current.CancellationToken;
         var viewerSocket = new CapturingSocket();
         await using var host = new Kodosi.TerminalConnections.DeviceConnection(new CapturingSocket(), owner.User.Id, owner.Device.Id, store.Connections.Relays, TimeProvider.System, true);
         await using var viewer = new Kodosi.TerminalConnections.DeviceConnection(viewerSocket, friend.User.Id, friend.Device.Id, store.Connections.Relays, TimeProvider.System);
@@ -541,10 +575,12 @@ public sealed class SharingTests(PostgresFixture postgres)
         var view = Guid.CreateVersion7();
         store.Connections.Open(viewer, view, session);
 
-        await store.Friends.MutateAsync(friend.User.Id, "owner", "remove", ct);
-        JsonElement closed;
-        do closed = await viewerSocket.NextAsync();
-        while (closed.GetProperty("type").GetString() != "closed");
+        var frame = BackendApplication.PipeFrame(view, [7]);
+        Assert.Equal(frame.Length, store.Connections.Relay(viewer, view, frame));
+        await revoke();
+        Assert.Equal(0, store.Connections.Relay(viewer, view, frame));
+        Assert.Equal(0, store.Connections.Relay(host, view, frame));
+        var closed = await viewerSocket.NextAsync("closed");
         Assert.Equal((view, 403), (closed.GetProperty("pipe").GetGuid(), closed.GetProperty("status").GetInt32()));
     }
 

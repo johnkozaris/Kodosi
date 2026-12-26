@@ -99,8 +99,8 @@
         <translation>这些项目将对其中所有人关闭：%1。</translation>
     </message>
     <message>
-        <source>Your notes stay on this device.</source>
-        <translation>笔记会保留在此设备上。</translation>
+        <source>Your notes stay on your devices. Kodosi deletes the copy on its server.</source>
+        <translation>笔记会保留在你的设备上。Kodosi 会删除服务器上的副本。</translation>
     </message>
     <message>
         <source>The sessions on this computer keep running. You cannot undo this.</source>

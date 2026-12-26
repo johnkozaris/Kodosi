@@ -47,7 +47,6 @@ public final class UnsentWords {
     /// Where the engine keeps them, once what it kept there is here.
     @ObservationIgnored private(set) var place: DraftPlace?
     @ObservationIgnored private var opening: DraftPlace?
-    @ObservationIgnored private var lent: MessageWords?
     @ObservationIgnored private let commands: CommandSink
 
     public init(commands: CommandSink) {
@@ -88,7 +87,7 @@ public final class UnsentWords {
         }
     }
 
-    /// This arrived. What was written since then stays.
+    /// This left the box. What was written since then stays.
     func sent(_ message: MessageWords) {
         take(["type": "sent", "draft": message.json])
     }
@@ -97,19 +96,9 @@ public final class UnsentWords {
         sent(MessageWords(text: text))
     }
 
-    /// Empties the box for the next message. The engine keeps these words until `settle` says how they went.
-    func lend() -> String {
-        lent = words
-        words = MessageWords()
-        return lent?.text ?? ""
-    }
-
-    /// They arrived, or they come back and stand above what was written since.
-    func settle(arrived: Bool) {
-        guard let lent else { return }
-        self.lent = nil
-        if !arrived { words = step(["type": "returned", "draft": lent.json]) }
-        save()
+    /// This did not arrive. It stands above what was written since then.
+    func returned(_ message: MessageWords) {
+        take(["type": "returned", "draft": message.json])
     }
 
     /// Shows what the engine keeps at a place, and keeps the words there from now on.
@@ -135,7 +124,7 @@ public final class UnsentWords {
 
     /// The app forgets the words, but the engine keeps those that have a place.
     public func forget() {
-        (place, opening, lent) = (nil, nil, nil)
+        (place, opening) = (nil, nil)
         words = MessageWords()
     }
 
@@ -150,7 +139,7 @@ public final class UnsentWords {
     }
 
     private func save() {
-        guard let place, lent == nil else { return }
+        guard let place else { return }
         commands.send("draft.save", ["place": place.json, "draft": words.json])
     }
 }

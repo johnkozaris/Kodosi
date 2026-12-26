@@ -27,6 +27,7 @@ import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
+import com.kodosi.mobile.canvas.rememberSessionLinks
 import com.kodosi.mobile.canvas.screen.WindowControls
 import com.kodosi.mobile.chat.dock.ChatDock
 import com.kodosi.mobile.chat.dock.MentionSessions
@@ -102,7 +103,7 @@ fun SessionChatView(
         if (low && chat.draft.empty && draft.text.isBlank()) hideKeyboard()
     }
     val agentModels = rememberAgentModels(model, session, load = session.agent.isAgent)
-    val opener = rememberChatLinks(session, openCanvas)
+    val opener = rememberChatLinks(model, session, openCanvas)
     val shownFiles = remember(session.canvas?.items) {
         session.canvas?.items.orEmpty().filter { it.available }.map { it.key }
     }
@@ -216,16 +217,16 @@ private fun rememberSessionChat(model: AppModel, user: String?, session: Runtime
         ) { current.apply { restore(null) } }
     }
 
-/** A link of the chat shows on the canvas when it is there, and otherwise opens for the session's computer. */
+/** A page or a file that is on the canvas already opens there. */
 @Composable
-private fun rememberChatLinks(session: RuntimeSession, openCanvas: (String) -> Unit): LinkOpener {
-    val links = LocalLinkOpener.current
+private fun rememberChatLinks(model: AppModel, session: RuntimeSession, openCanvas: (String) -> Unit): LinkOpener {
+    val links = rememberSessionLinks(model, session, open = openCanvas)
     val canvas by rememberUpdatedState(session.canvas)
     val showing by rememberUpdatedState(openCanvas)
-    return remember(links, session.hostName) {
+    return remember(links) {
         LinkOpener { address, _ ->
             val shown = canvas?.shownAt(address)
-            if (shown != null) showing(shown) else links.open(address, session.hostName)
+            if (shown != null) showing(shown) else links.open(address)
         }
     }
 }

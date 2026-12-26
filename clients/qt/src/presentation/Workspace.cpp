@@ -73,6 +73,7 @@ Workspace::Workspace(CommandSink& commands, SessionCatalogModel& sessions, Canva
     moves(workbench, &WorkbenchModel::pageChanged);
     moves(m_projects, &ProjectsModel::selectionChanged, &ProjectsModel::placeChanged);
 
+    connect(&canvas, &CanvasModel::fileShown, this, [this](const QString& sessionId) { openCanvas(sessionId); });
     connect(&m_dosi, &DosiModel::canvasChanged, this, &Workspace::viewDosiCanvas);
     connect(&windows, &AppWindows::onScreenChanged, this, &Workspace::viewDosiCanvas);
     connect(&workbench, &WorkbenchModel::dosiOpenChanged, this, &Workspace::viewDosiCanvas);
@@ -194,7 +195,10 @@ bool Workspace::shownInProject(const QString& sessionId) const
 
 void Workspace::openCanvas(const QString& sessionId, const QString& section)
 {
-    if (shownInProject(sessionId)) {
+    if (const auto* session = m_sessions.session(sessionId); session && session->dosi) {
+        m_canvas.open(sessionId, section);
+        m_workbench.showDosiCanvas(session->hostDeviceId);
+    } else if (shownInProject(sessionId)) {
         m_canvas.open(sessionId, section);
         m_projects.page()->showCanvas(true);
     } else {
@@ -257,11 +261,7 @@ void Workspace::addFiles(const QString& sessionId, const QList<QUrl>& files)
     bool sending = false;
     for (const auto& file : files)
         sending = m_canvas.attach(sessionId, file) || sending;
-    if (!sending)
-        return;
-    if (const auto* session = m_sessions.session(sessionId); session && session->dosi)
-        m_canvas.show(sessionId, u"files"_s);
-    else
+    if (sending)
         openCanvas(sessionId, u"files"_s);
 }
 }

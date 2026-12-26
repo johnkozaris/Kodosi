@@ -46,7 +46,6 @@ public struct ProjectTasks<Header: View>: View {
                     .sensoryFeedback(.success, trigger: state.finishedTasks)
             #endif
         }
-        .showsProjectPart(.tasks, of: state)
     }
 
     @ContentBuilder

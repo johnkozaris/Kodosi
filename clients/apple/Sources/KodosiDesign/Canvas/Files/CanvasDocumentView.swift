@@ -1,11 +1,11 @@
 import KodosiBridge
+import KodosiLinks
 import SwiftUI
 import WebKit
 
 struct CanvasDocumentView: View {
     @Environment(\.theme) private var theme
     @Environment(\.self) private var environment
-    @Environment(\.openURL) private var openURL
     @Environment(\.onScreen) private var onScreen
     #if os(iOS)
         @Environment(\.scenePhase) private var scenePhase
@@ -16,7 +16,7 @@ struct CanvasDocumentView: View {
     let view: CanvasItem.View
     let store: CanvasStore
     let pages: CanvasDocumentPages
-    let otherComputer: String?
+    let links: SessionLinks
     @State private var page: CanvasDocumentPage?
 
     var body: some View {
@@ -43,8 +43,7 @@ struct CanvasDocumentView: View {
                                        preferences: viewers.preferences(for: view))
                 }
             }
-            page?.links.open = openURL
-            page?.links.otherComputer = otherComputer
+            page?.links.open = { links.follow($0, from: .canvas) }
             page?.restyle(look)
             page?.prefer(viewers.preferences(for: view))
             page?.watch(onScreen)

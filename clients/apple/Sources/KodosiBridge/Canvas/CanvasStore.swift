@@ -381,7 +381,16 @@ public final class CanvasStore {
     }
 
     public func attach(_ file: URL, in session: String) async throws {
-        guard let key = try await upload(file, to: session) else { return }
+        try await reveal(upload(file, to: session), in: session)
+    }
+
+    /// Puts a file of the session's computer on the canvas, as a link names it.
+    public func show(file link: String, in session: String) async throws {
+        try await reveal(commands.askCanvas(of: session, ["type": "show", "link": .string(link)]).key, in: session)
+    }
+
+    private func reveal(_ key: String?, in session: String) {
+        guard let key else { return }
         stopWatching(session)
         step(session, ["type": "reveal", "key": .string(key)])
     }

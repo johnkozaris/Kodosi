@@ -17,14 +17,4 @@ public enum DeviceCode {
     public static func isComplete(_ text: String) -> Bool {
         symbols(in: text).count == length
     }
-
-    public static func scanned(in text: String, for way: ScannedWay) -> String? {
-        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return text.hasPrefix("kodosi://device/\(way.rawValue)/") ? text : nil
-    }
-
-    public enum ScannedWay: String, Sendable {
-        case join
-        case approve
-    }
 }

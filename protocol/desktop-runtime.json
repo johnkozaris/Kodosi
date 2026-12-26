@@ -139,6 +139,7 @@
       "dosi.send": {
         "context?": "DosiContext | null",
         "device?": "string | null",
+        "drafted?": "boolean",
         "files?": "[string]",
         "pictures?": "[string]",
         "requestId": "string",
@@ -533,7 +534,7 @@
         "deleteMessage": {"messageId":"string"},
         "importIssue": {"number":"u64","repositoryId":"string"},
         "issues": {"repositoryId":"string"},
-        "post": {"agent?":"string | null","terminalId?":"string | null","text":"string"},
+        "post": {"agent?":"string | null","drafted?":"boolean","terminalId?":"string | null","text":"string"},
         "read": {"before?":"u64 | null"},
         "taskFromMessage": {"position":"u64"},
         "updateTask": {"change":"TaskChange","note?":"string | null","taskId":"string","terminalId?":"string | null"}
@@ -702,11 +703,11 @@
     },
     "CanvasAnswer": {
       "by answer": {
-        "attached": {"key":"string"},
         "desktop": {"state":"DesktopState"},
         "desktopTool": {"result":"DesktopReply"},
         "done": {},
         "part": {"data":"string","total":"u64"},
+        "shown": {"key":"string"},
         "stale": {"revision":"u64"},
         "text": {"code":"i32","text":"string"}
       }
@@ -742,6 +743,7 @@
         "desktop": {"intent":"DesktopIntent"},
         "read": {"key":"string","offset":"u64","preview":"boolean","revision":"u64"},
         "remove": {"keys":"[string]"},
+        "show": {"link":"string"},
         "showScreen": {},
         "trash": {"key":"string"}
       }
@@ -1106,6 +1108,7 @@
     "DosiPlace": {"item":"string","key":"string","name?":"string | null","session":"string"},
     "DosiQueued": {"attachments?":"[DosiAttachment]","id":"string","text":"string","voice?":"DosiVoice | null"},
     "DosiRow": {
+      "canvas?": "string | null",
       "items": "[string]",
       "kind": "DosiRowKind",
       "places?": "[DosiPlace]",

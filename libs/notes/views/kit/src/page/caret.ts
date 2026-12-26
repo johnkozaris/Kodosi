@@ -1,4 +1,5 @@
 import type { Editor } from "./editor";
+import { written } from "./inline";
 import { ended, type Place, words } from "./lines";
 
 export interface Selected {
@@ -21,7 +22,8 @@ export class Caret {
     this.editor = editor;
   }
 
-  selected(): Selected | undefined {
+  /** `lines` are what is written, when the page does not have it yet. */
+  selected(lines = this.editor.lines): Selected | undefined {
     const selection = getSelection();
     const { anchorNode, focusNode } = selection ?? {};
     if (!selection || !anchorNode || !focusNode) return undefined;
@@ -29,8 +31,8 @@ export class Caret {
     // Tables and code have a caret of their own.
     const holder = anchorNode instanceof Element ? anchorNode : anchorNode.parentElement;
     if (holder?.closest(".table-wrap, .code-block")) return undefined;
-    const anchor = this.placeOf(anchorNode, selection.anchorOffset);
-    const focus = this.placeOf(focusNode, selection.focusOffset);
+    const anchor = this.placeOf(anchorNode, selection.anchorOffset, lines);
+    const focus = this.placeOf(focusNode, selection.focusOffset, lines);
     if (!anchor || !focus) return undefined;
     const forward =
       anchor.line < focus.line || (anchor.line === focus.line && anchor.at <= focus.at);
@@ -41,8 +43,10 @@ export class Caret {
     };
   }
 
-  private placeOf(node: Node, offset: number): Place | undefined {
-    const inside = (node instanceof Element ? node : node.parentElement)?.closest(".ln");
+  private placeOf(node: Node, offset: number, lines: Editor["lines"]): Place | undefined {
+    const inside = (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>(
+      ".ln",
+    );
     if (!inside) {
       const child = node.childNodes[Math.min(offset, node.childNodes.length - 1)];
       const line = this.editor.lineOf(child);
@@ -58,7 +62,8 @@ export class Caret {
     } catch {
       return { line, at: 0 };
     }
-    return { line, at: before.toString().length };
+    const at = before.toString().length;
+    return { line, at: inside.dataset.preview ? written(lines[line]?.text ?? "", at) : at };
   }
 
   put(place: Place, reveal = true): void {
@@ -121,9 +126,7 @@ export class Caret {
 
   selectedText(): string {
     const sel = this.selected();
-    // Places in a line that shows its marks drawn are none in its text.
-    const chosen = sel && this.editor.elements.slice(sel.from.line, sel.to.line + 1);
-    if (sel && !sel.collapsed && !chosen?.some((element) => element.dataset.preview === "true"))
+    if (sel && !sel.collapsed)
       return words(this.editor.lines, sel.from, ended(this.editor.lines, sel.from, sel.to));
     const native = getSelection();
     return native?.anchorNode && this.editor.root.contains(native.anchorNode)
@@ -153,8 +156,11 @@ export class Caret {
       return;
     }
     const view = this.editor.scroller.getBoundingClientRect();
-    const below = caret.bottom + caret.height - view.bottom;
-    const above = caret.top - caret.height - view.top;
+    // Bars float over the edges of the page.
+    const { scrollPaddingTop, scrollPaddingBottom } = getComputedStyle(this.editor.scroller);
+    const below =
+      caret.bottom + caret.height - view.bottom + Number.parseFloat(scrollPaddingBottom);
+    const above = caret.top - caret.height - view.top - Number.parseFloat(scrollPaddingTop);
     if (below > 0) this.editor.scroller.scrollTop += below;
     else if (above < 0) this.editor.scroller.scrollTop += above;
   }

@@ -55,6 +55,7 @@ import com.kodosi.mobile.ui.ListLine
 import com.kodosi.mobile.ui.LocalLinkOpener
 import com.kodosi.mobile.ui.PageHeader
 import com.kodosi.mobile.ui.PersonAvatar
+import com.kodosi.mobile.ui.PullToLoad
 import com.kodosi.mobile.ui.RowArrow
 import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.SwitchRow
@@ -95,70 +96,75 @@ internal fun SettingsScreen(
     SideEffect(deletionPage) { if (deletionPage != null && model.account.opens(deletionPage)) links.open(deletionPage) }
     Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
         PageHeader(stringResource(R.string.settings), back)
-        LazyColumn(
-            Modifier.weight(1f).widthIn(max = 760.dp).fillMaxWidth(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(22.dp)
-        ) {
-            item { AccountCard(account.signIn.displayName) { signOut = true } }
-            if (rest.isNotEmpty()) {
-                item { RestPlaces(rest, count, open) }
-            }
-            item {
-                ListGroup {
-                    ListButton(friends) {
-                        ListLine(stringResource(R.string.friends), leading = {
-                            IconTile(AppSymbol.FRIENDS, TileTint.blue)
-                        }) {
-                            if (people.incoming.isNotEmpty()) {
-                                CountBadge(people.incoming.size)
-                            }
-                            RowArrow()
-                        }
-                    }
+        PullToLoad(model.account::refreshDevices, Modifier.weight(1f).widthIn(max = 760.dp)) {
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(22.dp)
+            ) {
+                item { AccountCard(account.signIn.displayName) { signOut = true } }
+                if (rest.isNotEmpty()) {
+                    item { RestPlaces(rest, count, open) }
                 }
-            }
-            item { DeviceList(model, account, asks, computer) }
-            item { RecoveryKeySettings(model, account, asks) }
-            item { AppearanceSettings(model, preferences) }
-            item { TerminalPreview(preferences.textSize) }
-            item { SessionSettings(model, preferences) }
-            if (launched.any { state -> state.agents.any { it.chat } }) {
-                item { AgentViews(model, launchers, launched) }
-            }
-            if (account.isReady) {
-                item { key(account.userId) { SpeechSettings(model.speech) } }
-            }
-            item { LockSettings(model, preferences.lock) }
-            item { DocumentSettings(model, preferences) }
-            if (narrow) {
                 item {
-                    ListGroup(title = stringResource(R.string.next_to_sessions)) {
-                        BarKeys(BarLayout.of(preferences.barLayout)) { next ->
-                            model.preferences.update { it.copy(barLayout = next.saved) }
+                    ListGroup {
+                        ListButton(friends) {
+                            ListLine(stringResource(R.string.friends), leading = {
+                                IconTile(AppSymbol.FRIENDS, TileTint.blue)
+                            }) {
+                                if (people.incoming.isNotEmpty()) {
+                                    CountBadge(people.incoming.size)
+                                }
+                                RowArrow()
+                            }
                         }
                     }
                 }
-            }
-            item { LanguageSettings() }
-            if (FirebaseConfiguration.available) {
-                item { NotificationSettings(model, preferences) }
-            }
-            if (localNetwork != null) {
-                item { LocalNetworkSettings(model, localNetwork) }
-            }
-            item { AboutSettings(licenses) }
-            item {
-                if (account.signIn.deletion != null) {
-                    ListGroup {
-                        ListLine(stringResource(R.string.confirm_account_deletion), leading = {
-                            IconTile(AppSymbol.TRASH, TileTint.red)
-                        }) {
-                            KodosiTextButton(stringResource(R.string.cancel), onClick = model.account::cancelDeletion)
+                item { DeviceList(model, account, asks, computer) }
+                item { RecoveryKeySettings(model, account, asks) }
+                item { AppearanceSettings(model, preferences) }
+                item { TerminalPreview(preferences.textSize) }
+                item { SessionSettings(model, preferences) }
+                if (launched.any { state -> state.agents.any { it.chat } }) {
+                    item { AgentViews(model, launchers, launched) }
+                }
+                if (account.isReady) {
+                    item { key(account.userId) { SpeechSettings(model.speech) } }
+                }
+                item { LockSettings(model, preferences.lock) }
+                item { DocumentSettings(model, preferences) }
+                if (narrow) {
+                    item {
+                        ListGroup(title = stringResource(R.string.next_to_sessions)) {
+                            BarKeys(BarLayout.of(preferences.barLayout)) { next ->
+                                model.preferences.update { it.copy(barLayout = next.saved) }
+                            }
                         }
                     }
-                } else {
-                    KodosiTextButton(stringResource(R.string.delete_account), danger = true) { delete = true }
+                }
+                item { LanguageSettings() }
+                if (FirebaseConfiguration.available) {
+                    item { NotificationSettings(model, preferences) }
+                }
+                if (localNetwork != null) {
+                    item { LocalNetworkSettings(model, localNetwork) }
+                }
+                item { AboutSettings(licenses) }
+                item {
+                    if (account.signIn.deletion != null) {
+                        ListGroup {
+                            ListLine(stringResource(R.string.confirm_account_deletion), leading = {
+                                IconTile(AppSymbol.TRASH, TileTint.red)
+                            }) {
+                                KodosiTextButton(
+                                    stringResource(R.string.cancel),
+                                    onClick = model.account::cancelDeletion
+                                )
+                            }
+                        }
+                    } else {
+                        KodosiTextButton(stringResource(R.string.delete_account), danger = true) { delete = true }
+                    }
                 }
             }
         }

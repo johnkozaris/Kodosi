@@ -1,7 +1,11 @@
 //! The words that a person wrote on this device and did not send. They come back when the app, the
 //! computer or the session starts again.
 
-use std::{collections::BTreeSet, path::Path, time::Duration};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+    time::Duration,
+};
 
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
@@ -9,16 +13,19 @@ use uuid::Uuid;
 
 use super::entry::continues;
 use crate::{
-    Error, Result,
+    Error, EventBody, Result,
     chat::ChatDraft,
     protocol::{ConnectionState, DraftPlace, SessionEntry, SessionKind},
     runtime::Runtime,
     saver::Saver,
+    text::Text,
 };
 
 const MOST_DRAFTS: usize = 32;
-// Leave room in the settings file for JSON escaping and identities.
-const MOST_TEXT: usize = 128 * 1024;
+/// The letters that one box keeps, as many as a question from a note has.
+const MOST_LETTERS: usize = notes::MOST_QUESTION_CHARS;
+/// The letters of all boxes together. A letter takes up to six bytes of the file, which can have 1 MiB.
+const MOST_LETTERS_IN_ALL: usize = 160_000;
 
 #[derive(Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub(in crate::runtime) struct Key {
@@ -137,6 +144,37 @@ impl Runtime {
         Ok(self.drafts.get(&key).cloned().unwrap_or_default())
     }
 
+    /// Keeps what a box has now.
+    pub(in crate::runtime) fn save_draft(
+        &mut self,
+        place: &DraftPlace,
+        draft: ChatDraft,
+    ) -> Result<()> {
+        let key = self.draft_key(place)?;
+        let unsent = self.drafts.below_leaving(&key, draft);
+        self.keep_unsent(key, &unsent);
+        Ok(())
+    }
+
+    /// Dictation can finish after the editor has moved on. Only the engine still has the latest text and
+    /// quote of the old conversation then.
+    pub(in crate::runtime) fn append_to_draft(
+        &mut self,
+        place: &DraftPlace,
+        words: &str,
+    ) -> Result<()> {
+        let key = self.draft_key(place)?;
+        let kept = self.drafts.get(&key).cloned().unwrap_or_default();
+        self.keep_unsent(key, &kept.append(words));
+        Ok(())
+    }
+
+    fn keep_unsent(&mut self, key: Key, unsent: &ChatDraft) {
+        if let Some(message) = self.drafts.put(key, unsent) {
+            self.tell_apps(&EventBody::SessionNotice { message });
+        }
+    }
+
     /// The unsent words of the conversation that this chat shows.
     pub(in crate::runtime) fn unsent_message(
         &mut self,
@@ -171,11 +209,17 @@ impl Saved {
 }
 
 fn size(draft: &ChatDraft) -> usize {
-    draft.text.len() + draft.quote.as_ref().map_or(0, String::len)
+    let quote = draft.quote.as_deref().unwrap_or_default();
+    draft.text.chars().count() + quote.chars().count()
 }
 
 pub(in crate::runtime) struct Drafts {
     entries: Vec<Saved>,
+    /// The messages that left their box at once and are on their way, by their request. They stay unsent
+    /// until they arrived, above what the box has now.
+    leaving: BTreeMap<String, (Key, ChatDraft)>,
+    /// The box that has more than is kept. Its person knows that.
+    full: Option<Key>,
     saver: Saver,
     due: Option<Instant>,
 }
@@ -185,6 +229,8 @@ impl Drafts {
         let (entries, saver) = Saver::load(root.join("chat-drafts.json"), "unsent words");
         Self {
             entries,
+            leaving: BTreeMap::new(),
+            full: None,
             saver,
             due: None,
         }
@@ -215,34 +261,39 @@ impl Drafts {
             return;
         }
         self.entries.push(saved);
-        let mut bytes = 0;
+        let mut letters = 0;
         let keep = self
             .entries
             .iter()
             .rev()
             .take(MOST_DRAFTS)
             .take_while(|saved| {
-                bytes += saved.size();
-                bytes <= MOST_TEXT
+                letters += saved.size();
+                letters <= MOST_LETTERS_IN_ALL
             })
             .count();
         self.entries.drain(..self.entries.len() - keep);
     }
 
-    // Dictation can finish after the editor has moved on. Only this store still has the
-    // latest text and quote of the old conversation.
-    pub(in crate::runtime) fn append(&mut self, key: Key, words: &str) {
-        let draft = self.get(&key).cloned().unwrap_or_default();
-        self.put(key, &draft.append(words));
+    /// All that is unsent there when the box has this now.
+    pub(in crate::runtime) fn below_leaving(&self, key: &Key, draft: ChatDraft) -> ChatDraft {
+        let left = self.leaving.values().rev();
+        left.filter(|(from, _)| from == key)
+            .fold(draft, |draft, (_, words)| draft.below(words.clone()))
     }
 
-    // An oversized edit is not a request to delete the last saved copy.
-    pub(in crate::runtime) fn put(&mut self, key: Key, draft: &ChatDraft) {
+    /// Keeps all that is unsent there. When that is too much, the last copy stays, and this says so once.
+    pub(in crate::runtime) fn put(&mut self, key: Key, draft: &ChatDraft) -> Option<Text> {
+        let knows = self.full.take_if(|full| *full == key).is_some();
+        if size(draft) > MOST_LETTERS {
+            self.full = Some(key);
+            return (!knows).then(|| {
+                text!("This text is too long to keep for later. Send it now or make it shorter.")
+            });
+        }
         let before = self.get(&key);
-        if size(draft) > crate::chat::MOST_MESSAGE
-            || before.map_or_else(|| size(draft) == 0, |before| before == draft)
-        {
-            return;
+        if before.map_or_else(|| size(draft) == 0, |before| before == draft) {
+            return None;
         }
         let mut saved = self.take(key);
         saved.draft = draft.clone();
@@ -254,6 +305,21 @@ impl Drafts {
                 .get_or_insert_with(|| Instant::now() + Duration::from_millis(350));
         }
         self.keep(saved);
+        None
+    }
+
+    /// This message leaves its box at once, because the app shows it as sent.
+    pub(in crate::runtime) fn leave(&mut self, request: &str, key: Key, words: ChatDraft) {
+        self.leaving.insert(request.to_owned(), (key, words));
+    }
+
+    /// The message of a request is on its way no more.
+    pub(in crate::runtime) fn left(&mut self, request: &str, arrived: bool) {
+        if let Some((key, words)) = self.leaving.remove(request)
+            && arrived
+        {
+            self.arrived(key, &words);
+        }
     }
 
     pub(in crate::runtime) fn turn(&mut self, key: Key) -> Uuid {
@@ -399,7 +465,7 @@ mod tests {
         assert_eq!(again.turn(one.clone()), turn, "sent before the restart");
 
         let oversize = ChatDraft {
-            text: "x".repeat(crate::chat::MOST_MESSAGE - 1),
+            text: "x".repeat(MOST_LETTERS - 1),
             quote: Some("ab".into()),
             literal: false,
         };

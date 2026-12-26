@@ -473,11 +473,7 @@ impl Runtime {
                         runtime.publish_catalog();
                     }
                 }
-                (Ok(()), Marked::Project(id)) => {
-                    if runtime.projects.marks.taken_back(&id.to_string()) {
-                        runtime.tell_project_news();
-                    }
-                }
+                (Ok(()), Marked::Project(id)) => runtime.project_mark(id, false),
                 (Err(error), marked) => {
                     tracing::debug!(%error, ?marked, "an unread mark stays until its next take-back");
                 }

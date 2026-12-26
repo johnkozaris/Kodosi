@@ -47,6 +47,7 @@ impl Notes {
             week: Some(monday.clone()),
             full: self.full,
             sync,
+            tools: self.store.tools(),
         };
         for page in &book.list.pages {
             let leaf = format!("page:{}", page.id);

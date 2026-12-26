@@ -11,12 +11,10 @@
 
 namespace kodosi {
 
-/// The page of one project as the person left it: where they are in it, what they wrote there and what is new.
+/// The page of one project as the person left it: where they are in it, and what they wrote there.
 class ProjectPage final : public QObject {
     Q_OBJECT
     Q_PROPERTY(Section section MEMBER m_section NOTIFY sectionChanged FINAL)
-    /// The sections where something changed while the person looked elsewhere.
-    Q_PROPERTY(QList<int> news MEMBER m_news NOTIFY newsChanged FINAL)
     /// Why the last thing that the person did here did not work.
     Q_PROPERTY(QString failure MEMBER m_failure NOTIFY failureChanged FINAL)
 
@@ -70,15 +68,12 @@ public:
     void followSession(const QString& replaced, const QString& id);
     void showCanvas(bool shown);
     void setFailure(const QString& failure);
-    void tell(Section section);
-    /// The person looks at the section that shows.
-    void see();
 
     /// The message on its way to the project. It stands in the chat until the runtime says that it is there.
     [[nodiscard]] QVariantMap post() const { return m_post; }
     [[nodiscard]] bool posting() const { return !m_post.isEmpty(); }
     void beginPost(const QVariantMap& message);
-    void endPost(bool arrived);
+    void endPost();
 
     /// The task is in the project. What the person changed since then stays.
     void added(const Task& task);
@@ -87,7 +82,6 @@ public:
 
 signals:
     void sectionChanged();
-    void newsChanged();
     void failureChanged();
     void sessionChanged();
     void readingChanged();
@@ -100,7 +94,6 @@ signals:
 
 private:
     Section m_section = Sessions;
-    QList<int> m_news;
     QString m_failure;
     QString m_session;
     bool m_showsCanvas = false;

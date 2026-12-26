@@ -16,6 +16,7 @@ use super::{Here, MAX_JOBS, Runtime, local::Local, restart};
 use crate::{
     Command,
     agents::{Agent, AgentLine, Front, only_shows},
+    canvas::SavedCanvas,
     network::Earlier,
     saver::{SaveState, Saver, read_json},
     text::Text,
@@ -54,16 +55,8 @@ pub(super) struct Saved {
     pub worktree: Option<Worktree>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub files: Option<Uuid>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub canvas: Vec<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub canvas_pick: Option<usize>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub browser: Option<String>,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub screen: bool,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub quiet_settings: Option<PathBuf>,
+    #[serde(default)]
+    pub on_canvas: SavedCanvas,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat: Option<Agent>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -390,7 +383,6 @@ impl Here {
                 silent: terminal.chat.is_silent().await,
                 app_conversation: terminal.chat.app_conversation().await,
                 changed,
-                quiet_settings: terminal.quiet_settings().await.unwrap_or_default(),
             };
             launcher.line_back(agent, front).await
         })
@@ -450,18 +442,16 @@ impl Runtime {
             .map(|id| {
                 let local = &self.here.local[&id];
                 let back = local.conversation.line_back(lines.remove(&id), now);
-                let (line, quiet_settings) = match back {
-                    Some(back) => (Some(back.line), back.quiet_settings),
-                    None => {
-                        let agent = local.agent();
-                        (agent.and_then(|agent| agent.usual_line_back(&notes)), None)
-                    }
+                let line = match back {
+                    Some(back) => Some(back.line),
+                    None => local
+                        .agent()
+                        .and_then(|agent| agent.usual_line_back(&notes)),
                 };
                 let chat = line
                     .as_ref()
                     .filter(|_| local.record.face == Some(crate::agents::SessionFace::Chat))
                     .and_then(|_| local.agent());
-                let canvas = local.terminal.canvas.saved();
                 Saved {
                     id,
                     run: local.terminal.incarnation_id,
@@ -472,12 +462,8 @@ impl Runtime {
                     line,
                     worktree: local.branch.as_ref().map(|branch| branch.tree.clone()),
                     files: (local.files.0 != id).then_some(local.files.0),
-                    canvas: canvas.paths,
-                    canvas_pick: canvas.preferred,
-                    browser: canvas.browser,
-                    screen: canvas.screen,
+                    on_canvas: local.terminal.canvas.saved(),
                     chat,
-                    quiet_settings,
                     busy: local.agent().is_some()
                         && self.local_entry(id).as_ref().is_some_and(restart::busy),
                 }
@@ -519,7 +505,6 @@ impl Runtime {
                 super::creation::Restored {
                     files: Some(saved.files.unwrap_or(saved.id)),
                     screen: Some(self.here.restore.screens.file(saved.id)),
-                    quiet_settings: saved.quiet_settings.clone(),
                     chat: saved.chat,
                 },
             ) {
