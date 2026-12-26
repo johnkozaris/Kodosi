@@ -75,22 +75,23 @@ impl Claude {
         }
         let waits =
             self.holds(|receipt| !matches!(receipt, Receipt::Choice | Receipt::Unconfirmed));
-        let starts = self.turn.is_none() && !waits;
-        if starts && let Some(next) = chat.queue.next().filter(|next| next.is_command()) {
+        let mut into_turn = self.turn.is_some() || waits;
+        if !into_turn && let Some(next) = chat.queue.next(false).filter(|next| next.is_command()) {
             let (queued, text) = (next.shown.id.clone(), next.said.clone());
             return vec![self.hand(chat, queued, text, Receipt::Command)];
         }
         let mut commands = Vec::new();
-        while let Some(next) = chat.queue.next().filter(|next| !next.is_command()) {
+        while let Some(next) = chat.queue.next(into_turn).filter(|next| !next.is_command()) {
             let queued = next.shown.id.clone();
             let text = with_attached_pictures(&next.said, &next.pictured);
-            let given = if starts && commands.is_empty() {
-                ChatGiven::Turn
-            } else {
+            let given = if into_turn {
                 ChatGiven::Step
+            } else {
+                ChatGiven::Turn
             };
             commands.push(self.hand(chat, queued.clone(), text, Receipt::Prompt));
             chat.give(&queued, given);
+            into_turn = true;
         }
         commands
     }

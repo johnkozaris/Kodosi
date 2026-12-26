@@ -17,11 +17,11 @@ use crate::{
 
 /// A message that was taken, for when its sender asks again.
 pub(super) struct Taken {
-    pub(super) id: String,
-    /// What the chat calls it, unless there was nothing in it.
-    pub(super) name: Option<String>,
-    destination: String,
-    conversation: u64,
+    id: String,
+    /// What the chat calls it, unless there was nothing in it or its sender took it back.
+    name: Option<String>,
+    /// The destination and the conversation that it came to. One that was taken back before it came has none.
+    place: Option<(String, u64)>,
 }
 
 fn full() -> Text {
@@ -53,6 +53,7 @@ impl Room {
             id,
             text,
             prompt_for,
+            waits,
             literal,
             ..
         } = request
@@ -69,8 +70,9 @@ impl Room {
         };
         let current = destination == self.chat.destination();
         let known = self.taken.iter().find(|taken| taken.id == id).map(|taken| {
-            taken.destination == destination
-                || current && taken.conversation == self.chat.conversation
+            taken.place.as_ref().is_none_or(|(to, conversation)| {
+                *to == destination || current && *conversation == self.chat.conversation
+            })
         });
         let taken = match (known, attached, prompt_for) {
             (Some(true), ..) => Ok(None),
@@ -83,26 +85,50 @@ impl Room {
             (_, Err(refusal), _) => Err(refusal),
             (_, Ok(attached), only) => {
                 let literal = literal || only.is_some();
-                self.message(Some(by), &text, attached, literal, only).await
+                let taken = self.message(Some(by), &text, attached, literal, only).await;
+                if let (true, Ok(Some(name))) = (waits, &taken) {
+                    self.chat.queue.goes_alone(name);
+                }
+                taken
             }
         };
         if let Ok(name) = &taken
             && known.is_none()
         {
-            if self.taken.len() == MOST_TAKEN {
-                self.taken.pop_front();
-            }
-            self.taken.push_back(Taken {
+            self.remember(Taken {
                 id: id.clone(),
                 name: name.clone(),
-                destination,
-                conversation: self.chat.conversation,
+                place: Some((destination, self.chat.conversation)),
             });
         }
         drop(receipt.send(encoded(&ChatFrame::Sent {
             id,
             refusal: taken.err(),
         })));
+    }
+
+    fn remember(&mut self, taken: Taken) {
+        if self.taken.len() == MOST_TAKEN {
+            self.taken.pop_front();
+        }
+        self.taken.push_back(taken);
+    }
+
+    /// Nobody needs this message any more. Gives what the chat calls it, if that has it. If not, it goes nowhere
+    /// when it comes.
+    pub(super) fn forget(&mut self, id: String) -> Option<String> {
+        if let Some(taken) = self.taken.iter_mut().find(|taken| taken.id == id) {
+            return taken.name.take();
+        }
+        if self.chat.queue.knows(&id) {
+            return Some(id);
+        }
+        self.remember(Taken {
+            id,
+            name: None,
+            place: None,
+        });
+        None
     }
 
     /// What the chat calls a message that its sender calls so.

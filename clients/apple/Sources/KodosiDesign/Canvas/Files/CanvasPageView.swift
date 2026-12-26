@@ -393,13 +393,13 @@ struct CanvasSchemeHandler: URLSchemeHandler {
 
 /// A page of a canvas stays with its own content. Everything else goes through the question for links.
 struct CanvasNavigation: WebPage.NavigationDeciding {
-    let links: CanvasLinks
+    let links: CanvasLinks?
     let owns: (URL) -> Bool
 
     func decidePolicy(for action: WebPage.NavigationAction, preferences _: inout WebPage.NavigationPreferences) async -> WKNavigationActionPolicy {
         guard let url = action.request.url else { return .cancel }
         if owns(url) { return action.shouldPerformDownload ? .cancel : .allow }
-        links.follow(action)
+        links?.follow(action)
         return .cancel
     }
 }

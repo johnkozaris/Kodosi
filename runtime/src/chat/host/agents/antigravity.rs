@@ -224,6 +224,10 @@ impl Agent for Antigravity {
         self.calls.take()
     }
 
+    fn says_when_it_reads(&self) -> bool {
+        false
+    }
+
     fn stop(&mut self, chat: &mut Chat) -> Option<Value> {
         self.cancel(chat);
         chat.refuse_asks();

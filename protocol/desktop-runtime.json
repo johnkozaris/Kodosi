@@ -25,7 +25,8 @@
           "literal?": "boolean",
           "pictures?": "[string]",
           "promptFor?": "Agent | null",
-          "text": "string"
+          "text": "string",
+          "waits?": "boolean"
         },
         "set": {"destination":"string","key":"string","value":"string"},
         "settings": {"destination":"string"},

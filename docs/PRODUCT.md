@@ -270,12 +270,13 @@ simulates keypresses for chat, so UI updates to an agent don't break it. Answeri
 the agent's real prompt, and permissions stay with the provider. A message sent while the agent
 works goes to the agent as early as its interface takes it, as typing in the agent's terminal
 does: into the running turn where the interface takes it there, else into the agent's own queue
-for its next turn, and otherwise it waits in Kodosi's queue. Stopping a turn never drops a message
-that the agent hasn't read. Reconnecting to the same conversation keeps those messages in
-the queue. If the conversation changes, unsent messages stay visible with an explanation so
-the person can decide what to send again. The terminal stays visible until chat connects, so
-startup questions stay in sight. Agents without chat stay in the terminal. Each device remembers
-the view a person picks for a session.
+for its next turn, and otherwise it waits in Kodosi's queue. A question from a note waits until
+the agent rests and gets a turn of its own, so its answer is about nothing else. Stopping a turn
+never drops a message that the agent hasn't read. Reconnecting to the same conversation keeps
+those messages in the queue. If the conversation changes, unsent messages stay visible with an
+explanation so the person can decide what to send again. The terminal stays visible until chat
+connects, so startup questions stay in sight. Agents without chat stay in the terminal. Each
+device remembers the view a person picks for a session.
 
 The mic in a session chat dictates a draft. Stopping, leaving the chat or pausing never sends a
 message. A file selected for one conversation cannot follow a switch to another conversation.

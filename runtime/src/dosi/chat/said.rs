@@ -3,7 +3,7 @@
 use super::Chat;
 use crate::{
     agents::{Said, Spoken, last_words, no_answer},
-    dosi::{DosiBody, DosiTone, DosiToolStatus},
+    dosi::{DosiBody, DosiTone},
     text::Text,
 };
 
@@ -55,7 +55,6 @@ impl Chat {
         let shown = steps.filter_map(|item| match &item.body {
             DosiBody::Tool {
                 target: Some(target),
-                status: DosiToolStatus::Done,
                 ..
             } => target.canvas.as_ref().map(|canvas| canvas.key.clone()),
             _ => None,

@@ -346,7 +346,7 @@ impl Engine {
             }
             Event::ToolStart { id, name, input } => {
                 turn.ran_tool = true;
-                let shown = receipt::of(&self.folder, &name, &input);
+                let shown = receipt::of(&name, &input);
                 let started = turn.writing.tool_start(chat, id, shown);
                 self.chat.out.items.extend(started);
                 return;
@@ -360,6 +360,21 @@ impl Engine {
             turn.shown(&item.id);
             self.chat.out.item(&item);
             self.chat.write(item);
+        }
+    }
+
+    /// The canvas shows these files for the agent of this turn now.
+    pub(crate) fn showed(&mut self, turn: &str, files: Vec<(String, String)>) {
+        let running = self.turn.as_ref().map(|turn| &turn.writing);
+        let running = running.filter(|writing| writing.turn() == turn);
+        let (Some(writing), Some(chat)) = (running, self.chat.conversation_mut()) else {
+            return;
+        };
+        let steps = files.into_iter();
+        let steps = steps.filter_map(|(key, name)| writing.showed(chat, key, &name));
+        for step in steps.collect::<Vec<_>>() {
+            self.chat.out.item(&step);
+            self.chat.write(step);
         }
     }
 

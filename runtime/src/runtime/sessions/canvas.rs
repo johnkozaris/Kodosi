@@ -31,6 +31,7 @@ impl Runtime {
     pub(in crate::runtime) fn mark_canvas(&mut self, command: &Command) -> Result<()> {
         let Command::CanvasMark {
             session_id,
+            expected_runtime_incarnation_id: run,
             key,
             picture,
             address,
@@ -46,6 +47,7 @@ impl Runtime {
                 .filter(|canvas| canvas.id == *session_id)
         };
         let entry = self.entry(id).or_else(dosi).ok_or(Error::NotFound)?;
+        (entry.incarnation_id == *run).ok_or(Error::Stale)?;
         let about = question(key, address.as_deref().unwrap_or_default(), "");
         let text = format!("{about}{}", note.trim());
         let pictures = vec![picture.clone()];
@@ -82,16 +84,22 @@ impl Runtime {
         command: &Command,
         answer: impl Future<Output = Result<CanvasAnswer>> + Send + 'static,
     ) {
-        self.spawn_for(command, answer, |runtime, command, answer| {
-            if let Some(Ok(id)) = command.session_id().map(Uuid::parse_str) {
-                runtime.hear_terminal(id);
-                if let CanvasAnswer::Desktop { state } = &answer {
-                    runtime.window_answered(id, state);
-                }
+        self.spawn_for(command, answer, Self::canvas_answered);
+    }
+
+    pub(in crate::runtime) fn canvas_answered(
+        &mut self,
+        command: &Command,
+        answer: CanvasAnswer,
+    ) -> Result<()> {
+        if let Some(Ok(id)) = command.session_id().map(Uuid::parse_str) {
+            self.hear_terminal(id);
+            if let CanvasAnswer::Desktop { state } = &answer {
+                self.window_answered(id, state);
             }
-            runtime.reply(command, reply(command, answer)?);
-            Ok(())
-        });
+        }
+        self.reply(command, reply(command, answer)?);
+        Ok(())
     }
 }
 

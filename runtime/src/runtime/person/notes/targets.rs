@@ -1,6 +1,7 @@
 //! Whom the person can ask from a note: Dosi, and each agent whose chat shows.
 
 use notes::{Doing, Target, ToView};
+use uuid::Uuid;
 
 use crate::runtime::Runtime;
 use crate::{
@@ -11,7 +12,7 @@ use crate::{
     text::Text,
 };
 
-pub(super) const DOSI: &str = "dosi";
+const DOSI: &str = "dosi";
 
 /// Those who can be asked now, as the pages know it.
 #[derive(Default)]
@@ -33,8 +34,15 @@ impl Targets {
 }
 
 /// Names the chat of this agent in this run of the session, so no words for it reach another one.
-pub(super) fn chat_id(entry: &SessionEntry, agent: Agent) -> String {
+fn chat_id(entry: &SessionEntry, agent: Agent) -> String {
     format!("{}:{}:{}", entry.id, entry.incarnation_id, agent.name())
+}
+
+/// The session, its run and the agent of a chat, unless it is that of Dosi.
+pub(super) fn chat_of(target: &str) -> Option<(Uuid, Uuid, Agent)> {
+    let mut parts = target.split(':');
+    let mut id = || Uuid::parse_str(parts.next()?).ok();
+    Some((id()?, id()?, Agent::named(parts.next()?)?))
 }
 
 fn target(entry: &SessionEntry) -> Option<Target> {
@@ -58,12 +66,6 @@ fn target(entry: &SessionEntry) -> Option<Target> {
             _ => Doing::Nothing,
         },
     })
-}
-
-/// The session of a chat, unless it is that of Dosi.
-pub(super) fn session_of(target: &str) -> Option<&str> {
-    let (session, _) = target.split_once(':')?;
-    Some(session)
 }
 
 impl Runtime {

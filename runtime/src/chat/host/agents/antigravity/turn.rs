@@ -111,9 +111,11 @@ impl Antigravity {
 
     /// Hands the next message over, or runs the command that it is.
     pub(super) fn send(&mut self, chat: &mut Chat) {
-        while let (Some(conversation), Some(next)) = (self.conversation.clone(), chat.queue.next())
+        let into_turn = self.turn.is_some();
+        while let (Some(conversation), Some(next)) =
+            (self.conversation.clone(), chat.queue.next(into_turn))
         {
-            if self.turn.is_some() && slash(&next.said).is_some() {
+            if into_turn && slash(&next.said).is_some() {
                 return;
             }
             let queued = next.shown.id.clone();
