@@ -8,7 +8,6 @@ import com.kodosi.mobile.chat.dock.DraftFile
 import com.kodosi.mobile.chat.dock.DraftPicture
 import com.kodosi.mobile.dosi.DosiComputer
 import com.kodosi.mobile.dosi.DosiTalk
-import com.kodosi.mobile.dosi.computer
 import com.kodosi.mobile.runtime.NotSent
 import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.fields
@@ -25,7 +24,7 @@ internal fun AppModel.canChooseDosi(computer: DosiComputer): Boolean {
     val draft = dosi.draft
     return !draft.sending && dosiTalk.phase == DosiTalk.Phase.OFF &&
         (
-            dosi.state.value.computer(account.state.value) == computer ||
+            dosi.state.value.status.computer == computer ||
                 (draft.words.text.isEmpty() && draft.attachments.items.isEmpty() && draft.attachments.preparing == 0)
             )
 }
@@ -77,7 +76,7 @@ private suspend fun AppModel.sendToDosi(
 ) {
     val account = account.state.value
     val current = dosi.state.value
-    if (current.computer(account) != chosen.computer || !canChooseDosi(chosen.computer) ||
+    if (current.status.computer != chosen.computer || !canChooseDosi(chosen.computer) ||
         current.snapshot?.conversation?.id != chosen.conversation ||
         current.questions.isNotEmpty() ||
         !dosi.canSubmit(account, staged.isNotEmpty())

@@ -19,7 +19,6 @@ import com.kodosi.mobile.dosi.DosiStore
 import com.kodosi.mobile.dosi.DosiTalk
 import com.kodosi.mobile.dosi.DosiTalkService
 import com.kodosi.mobile.dosi.DosiTalkStartActivity
-import com.kodosi.mobile.dosi.computer
 import com.kodosi.mobile.dosi.mayContinueTalk
 import com.kodosi.mobile.dosi.talkComputer
 import com.kodosi.mobile.launcher.Launcher
