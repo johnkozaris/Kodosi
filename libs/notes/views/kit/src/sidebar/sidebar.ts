@@ -143,7 +143,8 @@ export class Sidebar {
       if (calendar) hooks.modeChanged("notes");
       this.searching = calendar || !this.searching || this.query !== "";
       this.showSearch();
-      if (this.searching) requestAnimationFrame(() => this.search.focus());
+      // An iPhone brings its keyboard only for a focus that comes within the touch.
+      if (this.searching) this.search.focus();
     });
     const close = iconButton("sign rail-btn rail-close", "close", say("Close"));
     close.addEventListener("click", hooks.close);
