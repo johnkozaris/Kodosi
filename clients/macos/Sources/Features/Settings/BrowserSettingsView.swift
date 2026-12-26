@@ -24,16 +24,16 @@ struct BrowserSettingsView: View {
             engine
             ListGroup(footer: "Applies right away without restarting the browser.") {
                 privacyChoice(String(localized: "Block ads and trackers"), String(localized: "Uses EasyList and EasyPrivacy filter lists"),
-                              isOn: privacy(\.adblock))
+                              symbol: .shieldCheck, tint: TileTint.green, isOn: privacy(\.adblock))
                     .accessibilityIdentifier("settings.browser.adblock")
             }
             excludedSites
             ListGroup(footer: "Changing these restarts Kodosi Browser and reloads its pages.") {
                 privacyChoice(String(localized: "Form predictions from Google"),
-                              String(localized: "Sends Google a code for each form to help fill it in"), isOn: privacy(\.formPredictions))
+                              String(localized: "Sends Google a code for each form to help fill it in"), symbol: .wand, tint: TileTint.purple, isOn: privacy(\.formPredictions))
                     .accessibilityIdentifier("settings.browser.formPredictions")
                 privacyChoice(String(localized: "Cross-site cookies"),
-                              String(localized: "Sites inside a page, like a YouTube video, recognize you"), isOn: privacy(\.crossSiteCookies))
+                              String(localized: "Sites inside a page, like a YouTube video, recognize you"), symbol: .web, tint: TileTint.blue, isOn: privacy(\.crossSiteCookies))
                     .accessibilityIdentifier("settings.browser.crossSiteCookies")
             }
             otherBrowsers
@@ -64,7 +64,7 @@ struct BrowserSettingsView: View {
     /// The browser that Kodosi brings, with its version.
     private var engine: some View {
         ListGroup {
-            ListRow(String(localized: "Kodosi Browser"), subtitle: engineLine) {
+            ListRow(String(localized: "Kodosi Browser"), subtitle: engineLine, symbol: .browserA, tint: TileTint.graphite) {
                 if let status, status.getting == nil {
                     step(status.engine == nil ? String(localized: "Download") : String(localized: "Check for Updates"),
                          key: Self.engineKey, identifier: "settings.browser.get")
@@ -85,7 +85,7 @@ struct BrowserSettingsView: View {
         if let excluded = shownPrivacy?.excludedHosts, !excluded.isEmpty {
             ListGroup(title: "Excluded sites") {
                 ForEach(excluded, id: \.self) { host in
-                    ListRow(host) {
+                    ListRow(host, symbol: .web, tint: TileTint.teal) {
                         let token = AccessibilityIdentifier.token(host)
                         Button("Remove") { changePrivacy { $0.excludedHosts.removeAll { $0 == host } } }
                             .buttonStyle(.kodosi(.secondary, size: .small))
@@ -134,14 +134,14 @@ struct BrowserSettingsView: View {
     /// What the browser keeps, and the way to remove it.
     private var kept: some View {
         ListGroup {
-            ListRow(String(localized: "Copied sign-ins"), subtitle: copiedLine) {
+            ListRow(String(localized: "Copied sign-ins"), subtitle: copiedLine, symbol: .key, tint: TileTint.amber) {
                 step(String(localized: "Remove"), key: "forget", identifier: "settings.browser.forget", disabled: (status?.sites ?? 0) == 0) {
                     _ = try await deps.commands.removeCopiedSignIns()
                     done = [:]
                 }
             }
             ListRow(String(localized: "Browsing data"),
-                    subtitle: done[Self.clearKey] ?? String(localized: "Sign-ins and site data of your private sessions"))
+                    subtitle: done[Self.clearKey] ?? String(localized: "Sign-ins and site data of your private sessions"), symbol: .trash, tint: TileTint.red)
             {
                 Button("Remove All…") { clearing = true }
                     .buttonStyle(.kodosi(.secondary, size: .small))
@@ -184,8 +184,8 @@ struct BrowserSettingsView: View {
         run(Self.privacyKey) { [changed] in try await deps.commands.setBrowserPrivacy(changed) }
     }
 
-    private func privacyChoice(_ title: String, _ subtitle: String, isOn: Binding<Bool>) -> some View {
-        SwitchRow(title, subtitle: subtitle, isOn: isOn).disabled(shownPrivacy == nil || attempt.running)
+    private func privacyChoice(_ title: String, _ subtitle: String, symbol: KodosiIcon, tint: Color, isOn: Binding<Bool>) -> some View {
+        SwitchRow(title, subtitle: subtitle, symbol: symbol, tint: tint, isOn: isOn).disabled(shownPrivacy == nil || attempt.running)
     }
 
     private func step(_ title: String, key: String, identifier: String, disabled: Bool = false,

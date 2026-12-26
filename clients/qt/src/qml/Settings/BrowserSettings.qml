@@ -27,6 +27,8 @@ ColumnLayout {
         Layout.fillWidth: true
 
         ListRow {
+            iconName: "browser-a"
+            tint: KodosiTheme.tileGraphite
             title: qsTr("Kodosi Browser")
             subtitle: !root.known ? qsTr("Looking on this computer")
                 : root.downloading ? qsTr("Downloading, %1%").arg(root.status.getting)
@@ -57,6 +59,8 @@ ColumnLayout {
         footer: qsTr("Applies right away without restarting the browser.")
 
         SwitchRow {
+            iconName: "shield-check"
+            tint: KodosiTheme.tileGreen
             title: qsTr("Block ads and trackers")
             subtitle: qsTr("Uses EasyList and EasyPrivacy filter lists")
             enabled: root.settable
@@ -77,6 +81,8 @@ ColumnLayout {
 
                 required property string modelData
 
+                iconName: "web"
+                tint: KodosiTheme.tileTeal
                 title: modelData
 
                 KButton {
@@ -95,6 +101,8 @@ ColumnLayout {
         footer: qsTr("Changing these restarts Kodosi Browser and reloads its pages.")
 
         SwitchRow {
+            iconName: "wand"
+            tint: KodosiTheme.tilePurple
             title: qsTr("Form predictions from Google")
             subtitle: qsTr("Sends Google a code for each form to help fill it in")
             enabled: root.settable
@@ -102,6 +110,8 @@ ColumnLayout {
             onSwitched: wanted => Models.BrowserSettings.choose({ formPredictions: wanted })
         }
         SwitchRow {
+            iconName: "web"
+            tint: KodosiTheme.tileBlue
             title: qsTr("Cross-site cookies")
             subtitle: qsTr("Sites inside a page, like a YouTube video, recognize you")
             enabled: root.settable
@@ -152,6 +162,8 @@ ColumnLayout {
         Layout.fillWidth: true
 
         ListRow {
+            iconName: "key"
+            tint: KodosiTheme.tileAmber
             title: qsTr("Copied sign-ins")
             subtitle: root.status.sites > 0 ? qsTr("For %n sites", "", root.status.sites) : qsTr("None")
 
@@ -165,6 +177,8 @@ ColumnLayout {
             }
         }
         ListRow {
+            iconName: "trash"
+            tint: KodosiTheme.tileRed
             title: qsTr("Browsing data")
             subtitle: Models.BrowserSettings.done["clear"] ?? qsTr("Sign-ins and site data of your private sessions")
 

@@ -171,10 +171,9 @@ the title, each with its picture beside its word, so that a person reads the nam
 hovering over pictures. The line is no taller than any other switch: a taller bar outweighed the
 settings it led to. Where the line does not fit, the bar takes two rows.
 
-A row of Settings carries words: its name, a note under it when the setting needs one, and its
-control at the end. A small heading names each group of rows. A row leads with a mark only when the
-mark is the thing itself: a person, an agent, an account, a device. A coloured tile on every row told
-rows apart no better than their words did.
+A setting has the same coloured tile and name wherever it appears. The tile helps people find a
+familiar setting at a glance. People, agents, accounts and devices keep their own marks. A short
+note sits below the name when needed, with the control at the end of the row.
 
 ### Questions that let someone in
 A question that lets someone new in is a warning: a floating panel with a `caution` squircle that

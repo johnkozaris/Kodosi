@@ -56,20 +56,20 @@ struct GeneralSettingsView: View {
         @Bindable var settings = deps.settings
         VStack(alignment: .leading, spacing: 22) {
             ListGroup(title: "Look") {
-                ChoiceSetting(String(localized: "Appearance"), selection: $themePreference, options: ThemePreference.options,
+                ChoiceSetting(String(localized: "Appearance"), symbol: .appearance, tint: TileTint.graphite, selection: $themePreference, options: ThemePreference.options,
                               identifier: "settings.appearance")
-                ChoiceSetting(String(localized: "Text size"), selection: $textSize, options: TextSize.allCases.map {
+                ChoiceSetting(String(localized: "Text size"), symbol: .textSize, tint: TileTint.teal, selection: $textSize, options: TextSize.allCases.map {
                     SegmentOption(value: $0.rawValue, title: $0.label)
                 }, identifier: "settings.textSize")
-                ChoiceSetting(String(localized: "App font"), selection: $appFont, options: AppFont.options,
+                ChoiceSetting(String(localized: "App font"), symbol: .textFormat, tint: TileTint.graphite, selection: $appFont, options: AppFont.options,
                               identifier: "settings.appFont")
                 SwitchRow(String(localized: "Reduce motion"), subtitle: systemReducesMotion ? String(localized: "On in System Settings") : nil,
-                          isOn: systemReducesMotion ? .constant(true) : $reducesMotion)
+                          symbol: .wave, tint: TileTint.purple, isOn: systemReducesMotion ? .constant(true) : $reducesMotion)
                     .disabled(systemReducesMotion)
                     .accessibilityIdentifier("settings.reduceMotion")
             }
             ListGroup(title: "Language and window") {
-                ListRow(String(localized: "Language"), subtitle: languageNote) {
+                ListRow(String(localized: "Language"), subtitle: languageNote, symbol: .language, tint: TileTint.teal) {
                     MenuPicker(
                         title: "Language",
                         selection: $settings.language,
@@ -78,24 +78,24 @@ struct GeneralSettingsView: View {
                         identifier: "settings.language",
                     )
                 }
-                SwitchRow(String(localized: "Keep running when the window closes"), subtitle: closeNote, isOn: keepsRunning)
+                SwitchRow(String(localized: "Keep running when the window closes"), subtitle: closeNote, symbol: .window, tint: TileTint.blue, isOn: keepsRunning)
                     .accessibilityIdentifier("settings.keepRunning")
-                SwitchRow(String(localized: "Group unread sessions below Projects"), isOn: groupsUnreads)
+                SwitchRow(String(localized: "Group unread sessions below Projects"), symbol: .sidebar, tint: TileTint.blue, isOn: groupsUnreads)
                     .accessibilityIdentifier("settings.groupUnreads")
-                SwitchRow(String(localized: "Open the canvas by itself"), subtitle: canvasNote, isOn: $settings.opensCanvas)
+                SwitchRow(String(localized: "Open the canvas by itself"), subtitle: canvasNote, symbol: .canvas, tint: TileTint.orange, isOn: $settings.opensCanvas)
                     .accessibilityIdentifier("settings.opensCanvas")
             }
             if deps.account.isReady {
-                SpeechSettings()
+                SpeechSettings(symbol: .mic)
             }
             ThisMacSettings()
             ListGroup(title: "About") {
-                ListRow(String(localized: "Version"), subtitle: version) {
+                ListRow(String(localized: "Version"), subtitle: version, symbol: .about, tint: TileTint.blue) {
                     Button(updater.actionTitle) { updater.restart() }
                         .disabled(!updater.canAct)
                         .accessibilityIdentifier("settings.updates.check")
                 }
-                SwitchRow(String(localized: "Update automatically"), subtitle: updatesNote, isOn: $updater.automatic)
+                SwitchRow(String(localized: "Update automatically"), subtitle: updatesNote, symbol: .download, tint: TileTint.green, isOn: $updater.automatic)
                     .disabled(!updater.canAct)
                     .accessibilityIdentifier("settings.updates.automatic")
                 AboutLinks()

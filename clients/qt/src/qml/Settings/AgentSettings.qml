@@ -87,6 +87,8 @@ ColumnLayout {
 
                 required property var modelData
 
+                iconName: "doc"
+                tint: KodosiTheme.tileGraphite
                 title: fileRow.modelData.label
                 subtitle: fileRow.modelData.path
 

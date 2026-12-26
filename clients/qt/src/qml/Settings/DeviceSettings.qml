@@ -153,6 +153,8 @@ ColumnLayout {
             }
         }
         ListRow {
+            iconName: "scan"
+            tint: KodosiTheme.tileBlue
             title: qsTr("A new phone scans a code")
 
             KButton {
@@ -166,6 +168,8 @@ ColumnLayout {
             }
         }
         ListRow {
+            iconName: "qr"
+            tint: KodosiTheme.tileTeal
             title: qsTr("Code")
 
             KTextField {
@@ -202,6 +206,8 @@ ColumnLayout {
         footer: qsTr("A recovery key approves a new device when you have no other device.")
 
         ListRow {
+            iconName: "key"
+            tint: KodosiTheme.tileAmber
             title: qsTr("Recovery key")
 
             KButton {

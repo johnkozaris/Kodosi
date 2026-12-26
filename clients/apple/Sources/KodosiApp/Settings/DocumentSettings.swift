@@ -42,10 +42,7 @@ public struct DocumentSettings: View {
     private func choice(_ title: String.LocalizationValue, _ subtitle: String.LocalizationValue, _ symbol: KodosiIcon, _ tint: Color,
                         _ isOn: Binding<Bool>, _ identifier: String) -> some View
     {
-        #if os(macOS)
-            let symbol: KodosiIcon? = nil
-        #endif
-        return SwitchRow(String(localized: title), subtitle: String(localized: subtitle), symbol: symbol, tint: tint, isOn: isOn)
+        SwitchRow(String(localized: title), subtitle: String(localized: subtitle), symbol: symbol, tint: tint, isOn: isOn)
             .transition(AnyTransition.rise)
             .accessibilityIdentifier("settings.documents.\(identifier)")
     }

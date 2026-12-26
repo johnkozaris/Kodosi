@@ -51,6 +51,8 @@ QtObject {
     readonly property color lowlight: look.lowlight
     readonly property color tileOrange: "#d98a5f"
     readonly property color tileAmber: "#d9a441"
+    readonly property color tileGreen: "#5fa57e"
+    readonly property color tileRed: "#cf6a62"
     readonly property color tileTeal: "#4f9bb0"
     readonly property color tileBlue: "#5b82c9"
     readonly property color tilePurple: "#8c7bd1"

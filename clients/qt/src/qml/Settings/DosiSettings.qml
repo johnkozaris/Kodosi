@@ -77,6 +77,8 @@ ColumnLayout {
         Layout.fillWidth: true
 
         SwitchRow {
+            iconName: "dosi"
+            tint: KodosiTheme.tileOrange
             title: qsTr("Use Dosi")
             subtitle: qsTr("On this computer")
             on: Models.Dosi.on
@@ -105,6 +107,8 @@ ColumnLayout {
                 }
             }
             ListRow {
+                iconName: "chip"
+                tint: KodosiTheme.tilePurple
                 title: qsTr("Model")
 
                 KPicker {
@@ -116,6 +120,8 @@ ColumnLayout {
             }
             ListRow {
                 visible: root.efforts.length > 0
+                iconName: "gauge"
+                tint: KodosiTheme.tileOrange
                 title: qsTr("Effort")
 
                 KPicker {
@@ -227,6 +233,8 @@ ColumnLayout {
             footer: !field.editing || field.file.message.length > 0 ? "" : field.memory ? qsTr("Saved in MEMORY.md and synced across your computers.") : qsTr("Saved in SOUL.md and synced across your computers.")
 
             ListRow {
+                iconName: field.memory ? "history" : "doc-plain"
+                tint: field.memory ? KodosiTheme.tilePurple : KodosiTheme.tileBlue
                 title: field.title
                 subtitle: field.file.edited ? qsTr("Yours") : field.memory ? qsTr("Empty") : qsTr("Standard")
 
@@ -331,6 +339,8 @@ ColumnLayout {
         visible: Models.Dosi.on
 
         ListRow {
+            iconName: "folder"
+            tint: KodosiTheme.tileBlue
             title: qsTr("Dosi's folder")
             subtitle: root.details.folder || ""
 
@@ -342,6 +352,8 @@ ColumnLayout {
             }
         }
         ListRow {
+            iconName: "chat"
+            tint: KodosiTheme.tileBlue
             title: qsTr("Chat")
             subtitle: root.details.conversation || ""
 
@@ -360,6 +372,8 @@ ColumnLayout {
             }
         }
         ListRow {
+            iconName: "unrestricted"
+            tint: KodosiTheme.tileAmber
             title: qsTr("Full access")
             subtitle: qsTr("Dosi uses all its agent's tools without asking.")
         }

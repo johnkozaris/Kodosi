@@ -67,6 +67,8 @@ ListGroup {
     }
     ListRow {
         visible: root.choice.listsModels || root.choice.efforts.length > 0
+        iconName: "chip"
+        tint: KodosiTheme.tilePurple
         title: qsTr("Model")
 
         EffortBars {
@@ -112,6 +114,8 @@ ListGroup {
     }
     SwitchRow {
         visible: root.choice.offersFast
+        iconName: "bolt"
+        tint: KodosiTheme.tileOrange
         title: qsTr("Fast mode")
         subtitle: qsTr("Answers faster and costs more.")
         on: root.choice.fast
@@ -119,6 +123,8 @@ ListGroup {
     }
     ModeRow {
         visible: root.choice.offersChat
+        iconName: "chat"
+        tint: KodosiTheme.tileBlue
         title: qsTr("Opens in")
         subtitle: Models.Agents.opening(root.info?.ownChat === true, root.choice.chat)
         options: [{ value: "terminal", label: qsTr("Terminal") }, { value: "chat", label: qsTr("Chat") }]
@@ -127,6 +133,8 @@ ListGroup {
     }
     ModeRow {
         visible: root.choice.permissionChoices.length > 1
+        iconName: "shield-lock"
+        tint: KodosiTheme.tileAmber
         title: qsTr("Permissions")
         subtitle: AgentOptions.permissionDetail(root.choice.agent, root.choice.permissions)
         options: root.choice.permissionChoices.map(id => ({ value: id, label: AgentOptions.permissionLabel(id) }))
@@ -135,6 +143,8 @@ ListGroup {
     }
     ModeRow {
         visible: root.choice.outputs.length > 0
+        iconName: "align"
+        tint: KodosiTheme.tileTeal
         title: qsTr("Verbosity")
         subtitle: AgentOptions.outputDetail(root.choice.output)
         options: root.choice.outputs.map(id => ({ value: id, label: AgentOptions.outputLabel(id) }))

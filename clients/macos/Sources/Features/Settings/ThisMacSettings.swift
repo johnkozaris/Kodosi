@@ -32,7 +32,7 @@ struct ThisMacSettings: View {
             VStack(alignment: .leading, spacing: 8) {
                 ListGroup(title: "This Mac") {
                     ScreenSharingRow(choice: screen, recording: screenRecording, control: accessibility)
-                    ListRow(String(localized: "Command line"), subtitle: commandNote) {
+                    ListRow(String(localized: "Command line"), subtitle: commandNote, symbol: .prompt, tint: TileTint.graphite) {
                         Text(CommandLineTool.linked ?? String(localized: "Only in Kodosi terminals"))
                             .appTextStyle(CommandLineTool.linked == nil ? .footnote : .monoCaption).foregroundStyle(theme.colors.inkMuted)
                             .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
@@ -58,7 +58,7 @@ struct ThisMacSettings: View {
 
     private var permissions: some View {
         ListGroup(title: "Permissions (macOS)", footer: "Programs in your terminals have the permissions that you give Kodosi.") {
-            ListRow(String(localized: "Full Disk Access"), subtitle: String(localized: "Lets Kodosi copy sign-ins from Safari and other browsers")) {
+            ListRow(String(localized: "Full Disk Access"), subtitle: String(localized: "Lets Kodosi copy sign-ins from Safari and other browsers"), symbol: .lock, tint: TileTint.amber) {
                 Button("Open System Settings") { PrivacyGuide.shared.show(.fullDiskAccess, theme: theme) }
                     .buttonStyle(.kodosi(.secondary, size: .small))
                     .accessibilityIdentifier("settings.permissions.fullDiskAccess")
@@ -70,13 +70,13 @@ struct ThisMacSettings: View {
             GrantRow(pane: .screenRecording, title: String(localized: "Screen & System Audio Recording"),
                      use: String(localized: "Lets Kodosi and programs in your terminals see the screen"),
                      identifier: "settings.permissions.screenRecording", granted: screenRecording)
-            ListRow(String(localized: "App Management"), subtitle: String(localized: "Lets programs in your terminals change other apps")) {
+            ListRow(String(localized: "App Management"), subtitle: String(localized: "Lets programs in your terminals change other apps"), symbol: .grid, tint: TileTint.purple) {
                 Button("Open System Settings") { PrivacyGuide.shared.show(.appManagement, theme: theme) }
                     .buttonStyle(.kodosi(.secondary, size: .small))
                     .accessibilityIdentifier("settings.permissions.appManagement")
             }
             .wholeSubtitle()
-            ListRow(String(localized: "Microphone"), subtitle: microphoneLine) {
+            ListRow(String(localized: "Microphone"), subtitle: microphoneLine, symbol: .mic, tint: TileTint.teal) {
                 switch microphone {
                 case .undetermined:
                     Button("Allow") {
@@ -93,13 +93,13 @@ struct ThisMacSettings: View {
                 }
             }
             .wholeSubtitle()
-            ListRow(String(localized: "Local Network"), subtitle: String(localized: "Lets Kodosi reach and wake your other computers on this network")) {
+            ListRow(String(localized: "Local Network"), subtitle: String(localized: "Lets Kodosi reach and wake your other computers on this network"), symbol: .machines, tint: TileTint.blue) {
                 Button("Open System Settings") { Privacy.open(.localNetwork) }
                     .buttonStyle(.kodosi(.secondary, size: .small))
                     .accessibilityIdentifier("settings.permissions.localNetwork")
             }
             .wholeSubtitle()
-            ListRow(String(localized: "Notifications"), subtitle: notificationsLine) {
+            ListRow(String(localized: "Notifications"), subtitle: notificationsLine, symbol: .bell, tint: TileTint.orange) {
                 switch notifications {
                 case .notDetermined:
                     Button("Allow") {
@@ -181,7 +181,9 @@ private struct GrantRow: View {
     let granted: Bool?
 
     var body: some View {
-        ListRow(title, subtitle: granted == true ? String(localized: "On") : use) {
+        ListRow(title, subtitle: granted == true ? String(localized: "On") : use,
+                symbol: pane == .accessibility ? .hand : .recording, tint: TileTint.blue)
+        {
             if granted == false {
                 Button("Allow…") { PrivacyGuide.shared.show(pane, theme: theme) }
                     .buttonStyle(.kodosi(.secondary, size: .small))

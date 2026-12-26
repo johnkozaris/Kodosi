@@ -80,6 +80,8 @@ ColumnLayout {
         title: qsTr("Text")
 
         ListRow {
+            iconName: "text-format"
+            tint: KodosiTheme.tileGraphite
             title: qsTr("Font")
 
             KButton {
@@ -107,6 +109,8 @@ ColumnLayout {
             }
         }
         ListRow {
+            iconName: "text-size"
+            tint: KodosiTheme.tileTeal
             title: qsTr("Size")
 
             KSpinBox {
@@ -118,6 +122,8 @@ ColumnLayout {
             }
         }
         ListRow {
+            iconName: "lines"
+            tint: KodosiTheme.tileBlue
             title: qsTr("Line height")
 
             KSpinBox {
@@ -137,6 +143,8 @@ ColumnLayout {
         title: qsTr("Cursor and scrollback")
 
         ListRow {
+            iconName: "terminal"
+            tint: KodosiTheme.tileGraphite
             title: qsTr("Cursor")
 
             SegmentedPill {
@@ -151,11 +159,15 @@ ColumnLayout {
             }
         }
         SwitchRow {
+            iconName: "eye"
+            tint: KodosiTheme.tilePurple
             title: qsTr("Blink the cursor")
             on: root.draft.blink
             onSwitched: wanted => root.draft.blink = wanted
         }
         ListRow {
+            iconName: "history"
+            tint: KodosiTheme.tileTeal
             title: qsTr("Scrollback")
             subtitle: qsTr("Lines kept for each terminal")
 
@@ -200,11 +212,15 @@ ColumnLayout {
         title: qsTr("Look")
 
         SwitchRow {
+            iconName: "moon"
+            tint: KodosiTheme.tileGraphite
             title: qsTr("Keep terminals dark")
             on: Models.DesktopSettings.keepsTerminalsDark
             onSwitched: wanted => Models.DesktopSettings.keepsTerminalsDark = wanted
         }
         ListRow {
+            iconName: "title"
+            tint: KodosiTheme.tileBlue
             title: qsTr("Title")
 
             SegmentedPill {
@@ -223,6 +239,8 @@ ColumnLayout {
         footer: qsTr("A session on a new branch gets its own folder. When the session ends, Kodosi deletes it if nothing changed.")
 
         ListRow {
+            iconName: "branch"
+            tint: KodosiTheme.tilePurple
             title: qsTr("Branch folders")
             subtitle: Models.DesktopSettings.branchFolder || qsTr("Beside the repository")
 

@@ -41,7 +41,7 @@ struct DosiSettingsView: View {
             }
             ListGroup {
                 SwitchRow(String(localized: "Use Dosi"), subtitle: String(localized: "On this computer"),
-                          isOn: Binding(get: { deps.dosi.status.on }, set: deps.dosi.use))
+                          symbol: .dosi, tint: TileTint.orange, isOn: Binding(get: { deps.dosi.status.on }, set: deps.dosi.use))
                     .accessibilityIdentifier("settings.dosi.on")
             }
             if deps.dosi.status.on {
@@ -93,7 +93,7 @@ struct DosiSettingsView: View {
         DosiFileEditor(draft: deps.workbench.dosiInstructions)
         DosiFileEditor(draft: deps.workbench.dosiMemory)
         ListGroup {
-            ListRow(String(localized: "Dosi's folder"), subtitle: deps.dosi.snapshot?.folder, monoSubtitle: true) {
+            ListRow(String(localized: "Dosi's folder"), subtitle: deps.dosi.snapshot?.folder, monoSubtitle: true, symbol: .folder, tint: TileTint.blue) {
                 Button("Show in Finder") {
                     if let folder = deps.dosi.snapshot?.folder {
                         NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: folder)
@@ -101,12 +101,12 @@ struct DosiSettingsView: View {
                 }
                 .buttonStyle(.kodosi(.secondary, size: .small)).accessibilityIdentifier("settings.dosi.folder")
             }
-            ListRow(String(localized: "Chat"), subtitle: conversationLine) {
+            ListRow(String(localized: "Chat"), subtitle: conversationLine, symbol: .chat, tint: TileTint.blue) {
                 Button("New chat") { renewing = true }
                     .buttonStyle(.kodosi(.secondary, size: .small)).disabled(!deps.dosi.hasItems)
                     .accessibilityIdentifier("settings.dosi.renew")
             }
-            ListRow(String(localized: "Full access"), subtitle: String(localized: "Dosi uses all its agent's tools without asking."))
+            ListRow(String(localized: "Full access"), subtitle: String(localized: "Dosi uses all its agent's tools without asking."), symbol: .unrestricted, tint: TileTint.amber)
         }
     }
 
@@ -134,7 +134,7 @@ struct DosiSettingsView: View {
                                        ?? String(localized: "Default")
                                }, identifier: "settings.dosi.account")
                 }
-                ListRow(String(localized: "Model")) {
+                ListRow(String(localized: "Model"), symbol: .chip, tint: TileTint.purple) {
                     MenuPicker(title: "Model", selection: Binding(get: { setup.model }, set: { model in pick { $0.model = model } }),
                                values: [nil] + (models?.models.map(\.id) ?? []),
                                label: { id in
@@ -142,7 +142,7 @@ struct DosiSettingsView: View {
                                }, identifier: "settings.dosi.model")
                 }
                 if !efforts.isEmpty {
-                    ListRow(String(localized: "Effort")) {
+                    ListRow(String(localized: "Effort"), symbol: .gauge, tint: TileTint.orange) {
                         MenuPicker(title: "Effort", selection: Binding(get: { setup.effort }, set: { effort in pick { $0.effort = effort } }),
                                    values: [nil] + efforts.map(\.id),
                                    label: { id in
@@ -208,7 +208,9 @@ private struct DosiFileEditor: View {
         let original = memory ? String(localized: "Empty") : String(localized: "Standard")
         VStack(alignment: .leading, spacing: 8) {
             ListGroup(footer: editing && problem == nil ? footer : nil) {
-                ListRow(memory ? String(localized: "Memory") : String(localized: "Instructions"), subtitle: edited ? String(localized: "Yours") : original) {
+                ListRow(memory ? String(localized: "Memory") : String(localized: "Instructions"), subtitle: edited ? String(localized: "Yours") : original,
+                        symbol: memory ? .history : .docPlain, tint: memory ? TileTint.purple : TileTint.blue)
+                {
                     HStack(spacing: 6) {
                         if editing, edited, draft.latest == nil {
                             Button(memory ? "Clear" : "Use the standard ones") { save(nil) }
