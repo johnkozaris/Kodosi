@@ -17,6 +17,7 @@ interface Hooks {
   togglePin(): void;
   togglePrompts(): void;
   remove(): void;
+  facts(): Facts;
 }
 
 /** How the notebook lies in its window, as far as the keys show it. */
@@ -33,7 +34,7 @@ interface Look {
 }
 
 /** What the menu says of the page. */
-interface Facts {
+export interface Facts {
   readonly isDay: boolean;
   readonly isPrompt: boolean;
   readonly pinned: boolean;
@@ -71,15 +72,6 @@ export class TopBar {
   /** Whether the bar steps back while the person types. */
   private recedes = true;
   private writes: ReturnType<typeof setTimeout> | undefined;
-  private facts: Facts = {
-    isDay: false,
-    isPrompt: false,
-    pinned: false,
-    created: "",
-    updated: "",
-    words: 0,
-    chars: 0,
-  };
 
   constructor(hooks: Hooks) {
     this.hooks = hooks;
@@ -139,8 +131,8 @@ export class TopBar {
     this.redoKey.disabled = !redo;
   }
 
-  tell(facts: Facts): void {
-    this.facts = facts;
+  /** The menu can say something else of the page now. */
+  refresh(): void {
     if (isOpen(this.menu)) this.drawMenu();
   }
 
@@ -158,8 +150,8 @@ export class TopBar {
   }
 
   private drawMenu(): void {
-    const { facts, hooks, overlay } = this;
-    const { isDay, isPrompt, pinned, created, updated, words, chars } = facts;
+    const { hooks, overlay } = this;
+    const { isDay, isPrompt, pinned, created, updated, words, chars } = hooks.facts();
     const rule = () => make("hr", "rule");
     const keys: HTMLElement[] = [
       menuKey("canvas", say("Add from the canvas"), hooks.addPicture),

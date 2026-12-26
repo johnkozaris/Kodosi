@@ -50,9 +50,10 @@ export class Week {
   }
 
   draw(picked: string, today: string, about: (day: string) => string | undefined): void {
-    const monday = mondayOf(picked);
     this.before.dataset.day = later(picked, -this.step);
     this.after.dataset.day = later(picked, this.step);
+    if (this.root.hidden) return;
+    const monday = mondayOf(picked);
     const turned = monday !== this.monday;
     this.monday = monday;
     this.marks.forEach(({ key, weekday, date }, at) => {

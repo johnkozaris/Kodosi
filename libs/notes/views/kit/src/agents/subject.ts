@@ -32,11 +32,11 @@ export class Subject {
     const selection = getSelection();
     if (this.chosen && selection?.rangeCount) selection.collapseToEnd();
     this.chosen = "";
-    this.editor.hand.unchoose();
+    this.editor.lasso.release();
   }
 
   get isPart(): boolean {
-    return this.chosen !== "" || this.editor.hand.selectedStrokes().length > 0;
+    return this.chosen !== "" || this.editor.lasso.strokes.length > 0;
   }
 
   get isEmpty(): boolean {
@@ -45,7 +45,9 @@ export class Subject {
 
   /** Whether an agent cannot get all of the words at once. */
   get isLong(): boolean {
-    return this.words.length > MOST_WORDS;
+    // This is asked with each letter, and nearly no note comes near the limit.
+    const written = this.chosen || this.editor.markdown;
+    return written.length > MOST_WORDS / 2 && this.words.length > MOST_WORDS;
   }
 
   private get words(): string {
@@ -54,8 +56,8 @@ export class Subject {
 
   /** The question as it goes out. There is none when the picture of the page did not work out. */
   async ask(typed: string, sketch: boolean): Promise<{ text: string; ink?: string } | undefined> {
-    const { hand, pictured } = this.editor;
-    const part = hand.selection;
+    const { lasso, pictured } = this.editor;
+    const part = lasso.box;
     const wish = sketch ? say("Make a sketch for Notes and show it on the canvas.") : "";
     const whole = say("Read this page and answer it.");
     const asks = typed || (this.isPart ? say("What do you make of this?") : whole);

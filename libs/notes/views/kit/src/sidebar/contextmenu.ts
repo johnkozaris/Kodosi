@@ -50,7 +50,6 @@ export class ContextMenu {
     this.root.hidden = true;
     this.root.setAttribute("role", "menu");
     this.root.addEventListener("contextmenu", (e) => e.preventDefault());
-    this.root.addEventListener("mousedown", (e) => e.preventDefault());
     // Before the key does its work, so that a menu that this opens stays.
     this.root.addEventListener(
       "click",

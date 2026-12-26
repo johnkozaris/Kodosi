@@ -102,11 +102,13 @@ export function toolButton(className: string, name: GlyphName, text: string): HT
   return element;
 }
 
-/** Makes a key that leaves the caret where it is. */
-export function atCaret(key: HTMLButtonElement, run: () => void): HTMLButtonElement {
-  key.addEventListener("mousedown", (event) => event.preventDefault());
-  key.addEventListener("click", run);
-  return key;
+/** Leaves the caret and what is selected where they are when somebody presses something here, unless one writes in it. */
+export function keepCaret(root: HTMLElement): void {
+  root.addEventListener("mousedown", (event) => {
+    const { target } = event;
+    if (target instanceof Element && !target.closest("input, textarea, [contenteditable]"))
+      event.preventDefault();
+  });
 }
 
 /** A menu that draws itself each time it opens. */

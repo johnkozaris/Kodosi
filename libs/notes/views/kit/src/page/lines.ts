@@ -412,23 +412,15 @@ export function parseImportedMarkdown(
   };
 }
 
-const wordsPerLine = new WeakMap<Line, number>();
-
 export function countWords(lines: readonly Line[]): { words: number; chars: number } {
-  let wordCount = 0;
-  let chars = 0;
+  let [words, chars] = [0, 0];
   for (const line of lines) {
-    if (isNonEditableBlock(line)) continue;
-    let words = wordsPerLine.get(line);
-    if (words === undefined) {
-      const trimmed = line.text.trim();
-      words = trimmed ? trimmed.split(/\s+/).length : 0;
-      wordsPerLine.set(line, words);
-    }
-    if (words) chars += line.text.length;
-    wordCount += words;
+    const written = isNonEditableBlock(line) ? "" : line.text.trim();
+    if (!written) continue;
+    words += written.split(/\s+/).length;
+    chars += line.text.length;
   }
-  return { words: wordCount, chars };
+  return { words, chars };
 }
 
 const PLAIN_MARKS: Partial<Record<LineKind, string>> = { ul: "• ", open: "☐ ", done: "☑ " };
