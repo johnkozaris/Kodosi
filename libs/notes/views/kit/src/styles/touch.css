@@ -102,6 +102,7 @@
 @media (pointer: coarse) and (height < 240px) {
   .shell:has(.scroll [contenteditable]:focus) .sidebar,
   .shell:has(.scroll [contenteditable]:focus, .search-input:focus) :is(.topbar, .foot, .rail),
+  .shell:has(.dock-words:focus) :is(.topbar, .rail, .dock-asks),
   .sidebar:has(.search-input:focus) :is(.list-head, .list-action-row, .active-chips, .list-foot) {
     display: none;
   }
