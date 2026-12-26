@@ -77,20 +77,35 @@ export function matchesDateRange(timestamp: number, range: DateRange, todayDay: 
 }
 
 const formats = new Map<string, Intl.DateTimeFormat>();
+let locale: string | undefined;
 
-/** A date in the language of the person. */
-export function format(date: Date, options: Intl.DateTimeFormatOptions): string {
-  const key = JSON.stringify([language(), options]);
-  const known = formats.get(key) ?? new Intl.DateTimeFormat(language(), options);
+/** Takes how the person writes dates: the language of the app, with the region and the clock of the device. */
+export function writeDates(as: string | undefined): void {
+  locale = as;
+}
+
+function formatter(options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = JSON.stringify(options);
+  const known = formats.get(key) ?? new Intl.DateTimeFormat(locale ?? language(), options);
   formats.set(key, known);
-  return known.format(date);
+  return known;
+}
+
+/** A date as the person writes it. */
+export function format(date: Date, options: Intl.DateTimeFormatOptions): string {
+  return formatter(options).format(date);
+}
+
+/** The days from one to another as the person writes them. */
+export function formatDays(first: string, last: string): string {
+  return formatter({ dateStyle: "medium" }).formatRange(dateOf(first), dateOf(last));
 }
 
 export function formatShortTime(timestamp: number, todayDay: string): string {
   if (timestamp <= 0) return "";
   const date = new Date(timestamp);
   const ago = daysAgo(timestamp, todayDay);
-  if (ago <= 0) return format(date, { hour: "2-digit", minute: "2-digit" });
+  if (ago <= 0) return format(date, { timeStyle: "short" });
   if (ago === 1) return say("Yesterday");
   if (ago <= 6) return format(date, { weekday: "long" });
   return format(date, { day: "2-digit", month: "2-digit", year: "numeric" });

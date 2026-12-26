@@ -418,7 +418,13 @@ export class Sheet {
       this.said.tell(say("{name} answered in “{note}”", { name, note }), show);
       return;
     }
-    const undo = { label: say("Undo"), run: () => this.book.takeOff(answer) };
+    const undo = {
+      label: say("Undo"),
+      run: () => {
+        this.editor.letGo();
+        this.book.takeOff(answer);
+      },
+    };
     const acts = this.editor.answerShows ? [undo] : [show, undo];
     this.said.tell(say("{name} answered", { name }), ...acts);
   }

@@ -110,6 +110,7 @@ public struct DosiThread: View {
                     DosiRowView(row: row, live: live, deferFooter: withFooter.contains(row.id),
                                 find: { finding = true }, hold: { following = false })
                         .equatable()
+                        .environment(\.findQuery, hit?.row == row.id ? query : nil)
                         .foundOutline(hit?.row == row.id)
                 }
                 .keepsFoundLine(in: part.id, token: part.id == hit?.row ? found : nil, reached: $reached, position: $position)

@@ -59,7 +59,7 @@ function goesAtOnce(line: Line | undefined): boolean {
 export class Typing {
   private line: number | undefined;
   private at = 0;
-  /** Where a word is being composed: a run of text, a cell or a block of code. */
+  /** Where a word is being composed: a run of text, a cell or a block of code. Not while the hand rests. */
   private composing: HTMLElement | undefined;
   private armed = -1;
   private readonly editor: Editor;
@@ -70,19 +70,30 @@ export class Typing {
     this.hooks = hooks;
     const { root } = editor;
     root.addEventListener("beforeinput", (event) => this.before(event));
-    root.addEventListener("input", (event) => this.onInput(event));
+    root.addEventListener("input", (event) => this.onInput(event as InputEvent));
     root.addEventListener("keydown", (event) => this.key(event));
-    root.addEventListener("compositionstart", ({ target }) => {
-      this.composing = target as HTMLElement;
-      editor.hold();
+    root.addEventListener("compositionstart", (event) => {
+      this.compose(event);
       editor.remember();
     });
-    root.addEventListener("compositionend", () => this.composed());
+    root.addEventListener("compositionend", ({ target }) => this.composed(runOf(target)));
     document.addEventListener("keydown", (event) => this.beside(event));
   }
 
   get composes(): boolean {
     return this.composing !== undefined;
+  }
+
+  /** The person writes a word that the keyboard composes. It can stay open for as long as they like. */
+  private compose({ target }: Event): void {
+    this.composing = target as HTMLElement;
+    this.editor.hold();
+    this.editor.free();
+  }
+
+  /** The page has every letter of an open word, so the word can stand as it is. It goes on with its next letter. */
+  rest(): void {
+    this.composing = undefined;
   }
 
   /** What comes next is a step of its own for undo. */
@@ -186,9 +197,10 @@ export class Typing {
     }
   }
 
-  private onInput(event: Event): void {
+  private onInput(event: InputEvent): void {
     const at = this.line;
     this.line = undefined;
+    if (event.isComposing) this.compose(event);
     const run = runOf(event.target);
     if (!run) return;
     this.disarm();
@@ -295,8 +307,7 @@ export class Typing {
     return { rows, owners };
   }
 
-  composed(): void {
-    const run = runOf(this.composing ?? null);
+  composed(run = runOf(this.composing ?? null)): void {
     this.composing = undefined;
     if (run) this.read(run);
     this.editor.free();

@@ -1,4 +1,5 @@
 import type { FileMeta } from "@notes/contract";
+import { formatFullDateTime } from "../dates";
 import { NEW_DRAWING } from "../ink/drawing";
 import { sameSketch } from "../ink/ink";
 import type { Sketch } from "../ink/pencil";
@@ -94,8 +95,7 @@ export class Inserts {
   private stamp(lines: readonly Line[], index: number, caret: number | undefined): void {
     const line = lines[index];
     if (!line || !isTextLine(line)) return;
-    const now = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
-    const stamp = now.format(new Date());
+    const stamp = formatFullDateTime(Date.now());
     const at = caret ?? line.text.length;
     const text = line.text.slice(0, at) + stamp + line.text.slice(at);
     this.editor.apply({

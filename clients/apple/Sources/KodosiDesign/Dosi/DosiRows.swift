@@ -35,7 +35,7 @@ struct DosiRow: Identifiable, Equatable {
                 return [FindHit(row: id, target: item.id)]
             }
             guard case let .person(_, note?, _) = item.body, note.text.localizedCaseInsensitiveContains(query) else { return [] }
-            return [FindHit(row: id, target: FromNoteLine.target(in: item.id))]
+            return [FindHit(row: id, target: item.id, inNote: true)]
         case let .work(items, _):
             return items.compactMap { Self.itemMatches($0, query: query, in: dosi) ? FindHit(row: id, target: $0.id) : nil }
         case let .file(_, name, items):

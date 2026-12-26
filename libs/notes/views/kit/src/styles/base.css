@@ -58,7 +58,8 @@
   font-size: calc(16px * var(--scale));
 
   --text: 0.96875rem;
-  --leading: 1.6rem;
+  /* In whole pixels, or rules and bullets differ from line to line where a point has only one of them. */
+  --leading: round(1.6rem, 1px);
   --lead: 1.03125rem;
   --title: 1.625rem;
   --caption: 0.78125rem;
@@ -92,7 +93,7 @@
 @media (pointer: coarse) {
   :root {
     --text: 1.0625rem;
-    --leading: 1.75rem;
+    --leading: round(1.75rem, 1px);
     --title: 1.75rem;
     --caption: 0.8125rem;
     --box: max(28px, 1.5rem);
@@ -118,7 +119,6 @@ body {
 
 body {
   overflow: hidden;
-  background: var(--surface);
   color: var(--ink);
   font: 400 0.875rem / 1.4 var(--sans);
   cursor: default;

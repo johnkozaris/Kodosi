@@ -4,15 +4,11 @@ import SwiftUI
 /// The note that a question is about: one quiet line below the words, which opens what is written there.
 struct FromNoteLine: View {
     @Environment(\.theme) private var theme
+    @Environment(\.findHit) private var hit
+    @Environment(\.rowName) private var row
     let note: FromNote
-    let reveal: Bool
     let hold: () -> Void
     @RowState("fromNote") private var open = false
-
-    /// Find leads to the words of the note, because they are folded away.
-    nonisolated static func target(in item: String) -> String {
-        "\(item).note"
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
@@ -30,7 +26,9 @@ struct FromNoteLine: View {
                 .accessibilityIdentifier("message.note")
             }
             if open {
-                Text(verbatim: note.text).appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted).messageTextSelection()
+                MessageText(text: note.text, targets: [])
+                    .environment(\.rowName, "\(row).note")
+                    .appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted).messageTextSelection()
                     .padding(.leading, 11)
                     .overlay(alignment: .leading) {
                         Rectangle().fill(theme.colors.hairline).frame(width: 1).padding(.leading, 4)
@@ -39,8 +37,8 @@ struct FromNoteLine: View {
             }
         }
         .animation(theme.motion.snappy, value: open)
-        .onChange(of: reveal, initial: true) { _, show in
-            if show { open = true }
+        .onChange(of: hit, initial: true) { _, hit in
+            if let hit, hit.inNote, hit.row == row { open = true }
         }
     }
 

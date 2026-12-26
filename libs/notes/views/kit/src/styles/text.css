@@ -54,8 +54,8 @@
   position: absolute;
   inset-inline-start: 0.375rem;
   inset-block-start: calc(var(--leading) * 0.5 - 0.125rem);
-  inline-size: 0.34375rem;
-  block-size: 0.34375rem;
+  inline-size: round(0.34375rem, 1px);
+  block-size: round(0.34375rem, 1px);
   border-radius: 50%;
   background: var(--copper);
 }
