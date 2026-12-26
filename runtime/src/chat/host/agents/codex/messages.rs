@@ -102,7 +102,7 @@ impl Codex {
             chat.items().last().map(|item| &item.body),
             Some(ChatBody::Tool { tool }) if tool.state == ToolState::Denied
         );
-        let Some(next) = chat.queue.next().filter(|next| {
+        let Some(next) = chat.queue.next(true).filter(|next| {
             !refused && (next.literal || !next.said.trim_start().starts_with(['/', '!']))
         }) else {
             return;
@@ -151,7 +151,7 @@ impl Codex {
 
     /// Starts a turn with the next message, or runs the command that it is.
     pub(super) fn start(&mut self, chat: &mut Chat, thread: &str) {
-        while let Some(next) = chat.queue.next().cloned() {
+        while let Some(next) = chat.queue.next(false).cloned() {
             if self.takes(chat, thread, &next) {
                 return;
             }

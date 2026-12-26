@@ -1,8 +1,6 @@
-use std::path::Path;
-
 use serde_json::Value;
 
-use super::DosiTarget;
+use super::{CanvasTarget, DosiTarget};
 use crate::{
     deeds::{Deed, DeedTarget},
     paths,
@@ -22,7 +20,7 @@ pub(crate) enum Shown {
     Hidden,
 }
 
-pub(super) fn of(folder: &Path, name: &str, input: &Value) -> Shown {
+pub(super) fn of(name: &str, input: &Value) -> Shown {
     use Deed as Action;
     use DeedTarget as Kind;
     let field = |key: &str| input[key].as_str().map(str::to_owned);
@@ -30,7 +28,7 @@ pub(super) fn of(folder: &Path, name: &str, input: &Value) -> Shown {
     let mut text = None;
     let (action, kind, value) = match name {
         "Bash" | "shell" | "bash" | "powershell" => match field("command") {
-            Some(command) => return command_receipt(folder, &command, field("description")),
+            Some(command) => return command_receipt(&command, field("description")),
             None => (Action::Run, Kind::Command, None),
         },
         "Read" | "view" => (Action::Read, Kind::File, path()),
@@ -85,7 +83,7 @@ fn tool_name(name: &str) -> String {
     }
 }
 
-pub(crate) fn target(kind: DeedTarget, value: &str) -> DosiTarget {
+fn target(kind: DeedTarget, value: &str) -> DosiTarget {
     DosiTarget {
         kind,
         value: short(value),
@@ -101,14 +99,14 @@ fn short(text: &str) -> String {
     format!("{}…", &line[..line.floor_char_boundary(MAX_TEXT)])
 }
 
-pub(super) fn command_receipt(folder: &Path, command: &str, description: Option<String>) -> Shown {
+pub(super) fn command_receipt(command: &str, description: Option<String>) -> Shown {
     let words = words(command);
     let start = words
         .iter()
         .position(|word| matches!(paths::name(word), "kodosi" | "kodosi.exe"));
     if let Some(start) = start
         && words[..start].iter().all(|word| is_assignment(word))
-        && let Some(shown) = crate::cli::receipt::of(folder, &words[start + 1..])
+        && let Some(shown) = crate::cli::receipt::of(&words[start + 1..])
     {
         return shown;
     }
@@ -139,6 +137,20 @@ pub(crate) fn simple(
         target: Some(target(kind, value.unwrap_or_default())),
         text: text.map(|text| short(&text)),
     })
+}
+
+/// Something that stands on Dosi's canvas under this key.
+pub(crate) fn on_canvas(kind: DeedTarget, value: &str, key: &str) -> Receipt {
+    let mut target = target(kind, value);
+    target.canvas = Some(CanvasTarget {
+        key: key.to_owned(),
+        device: None,
+    });
+    Receipt {
+        action: Deed::Show,
+        target: Some(target),
+        text: None,
+    }
 }
 
 pub(super) fn words(command: &str) -> Vec<String> {

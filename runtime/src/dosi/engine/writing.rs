@@ -6,11 +6,14 @@ use std::{
 };
 
 use super::expression::Cues;
-use crate::dosi::{
-    DosiBody, DosiItem, DosiToolStatus, DosiVoice,
-    conversation::{Conversation, MAX_TEXT_BYTES, append_clipped, clip},
-    live,
-    receipt::Shown,
+use crate::{
+    deeds::{Deed, DeedTarget},
+    dosi::{
+        DosiBody, DosiItem, DosiTarget, DosiToolStatus, DosiVoice,
+        conversation::{Conversation, MAX_TEXT_BYTES, append_clipped, clip},
+        live,
+        receipt::{Receipt, Shown, on_canvas},
+    },
 };
 
 const MAX_OUTPUT_BYTES: usize = 4 * 1024;
@@ -60,6 +63,17 @@ const fn empty(thought: bool) -> DosiBody {
             live: true,
             emotion: None,
         }
+    }
+}
+
+fn step(receipt: Receipt, status: DosiToolStatus) -> DosiBody {
+    DosiBody::Tool {
+        action: receipt.action,
+        target: receipt.target,
+        text: receipt.text,
+        status,
+        output: None,
+        words: None,
     }
 }
 
@@ -145,17 +159,40 @@ impl Writing {
             self.tools.remove(&id);
             return None;
         };
-        let body = DosiBody::Tool {
-            action: receipt.action,
-            target: receipt.target,
-            text: receipt.text,
-            status: DosiToolStatus::Running,
-            output: None,
-            words: None,
-        };
-        let item = self.push(chat, body);
+        let item = self.push(chat, step(receipt, DosiToolStatus::Running));
         self.tools.insert(id, item.id.clone());
         Some(item)
+    }
+
+    /// The canvas shows this file for the agent. It goes with the step that runs to show it, or else it is a step
+    /// of its own.
+    pub(in crate::dosi) fn showed(
+        &self,
+        chat: &mut Conversation,
+        key: String,
+        name: &str,
+    ) -> Option<DosiItem> {
+        let shown = on_canvas(DeedTarget::File, name, &key);
+        for id in self.tools.values() {
+            if let Some(item) = chat.item_mut(id)
+                && let DosiBody::Tool {
+                    action: Deed::Show,
+                    target:
+                        Some(
+                            target @ DosiTarget {
+                                kind: DeedTarget::File,
+                                canvas: None,
+                                ..
+                            },
+                        ),
+                    ..
+                } = &mut item.body
+            {
+                target.canvas = shown.target.and_then(|shown| shown.canvas);
+                return None;
+            }
+        }
+        Some(self.push(chat, step(shown, DosiToolStatus::Done)))
     }
 
     pub(in crate::dosi) fn tool_end(

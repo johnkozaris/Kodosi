@@ -22,17 +22,19 @@ use crate::{
     text::Text,
 };
 
-/// How long a chat has to come. Its first frame is all of it.
-const CHAT_WAIT: Duration = Duration::from_secs(30);
-/// How long it then has to link to its agent.
-const AGENT_WAIT: Duration = Duration::from_secs(8);
+/// How long words have to get to the chat of their agent.
+pub(in crate::runtime) const WAY: Duration = Duration::from_secs(30);
 
 pub(in crate::runtime) struct Prompt {
     /// The same words under the same name arrive once.
     pub(in crate::runtime) id: String,
+    /// The conversation that they are for.
+    pub(in crate::runtime) destination: String,
     pub(in crate::runtime) agent: Agent,
     pub(in crate::runtime) text: String,
     pub(in crate::runtime) attached: Attached,
+    /// Somebody waits for the answer.
+    pub(in crate::runtime) waits: bool,
 }
 
 /// Why an agent does not have the words.
@@ -49,7 +51,7 @@ impl From<Missed> for Error {
     fn from(missed: Missed) -> Self {
         match missed {
             Missed::Refused(why) => Self::Refused(why),
-            Missed::Unsent => Self::Refused(away()),
+            Missed::Unsent => away(),
             Missed::Unconfirmed => Self::Text(text!(
                 "Kodosi does not know whether the message arrived. Look at the chat before you send it again."
             )),
@@ -69,14 +71,19 @@ impl Runtime {
         self.job_capacity()?;
         let opening = self.open_chat(session)?;
         let loading = Attached::load(pictures, Vec::new());
+        let until = Instant::now() + WAY;
         let giving = async move {
+            let attached = loading.await.map_err(Error::before_send)?;
+            let (mut chat, destination) = linked(opening, agent, until).await?;
             let prompt = Prompt {
                 id: Uuid::now_v7().to_string(),
+                destination,
                 agent,
                 text,
-                attached: loading.await.map_err(Error::before_send)?,
+                attached,
+                waits: false,
             };
-            Ok(give(&mut opening.await?, &prompt).await?)
+            Ok(give(&mut chat, &prompt).await?)
         };
         self.spawn_for(command, giving, |runtime, command, ()| {
             runtime.result(command);
@@ -92,17 +99,31 @@ impl Runtime {
     }
 }
 
+/// The chat of a session as soon as it is linked to this agent, and the conversation that it shows then.
+pub(in crate::runtime) async fn linked(
+    opening: Answer<PipeEnds>,
+    agent: Agent,
+    until: Instant,
+) -> Result<(PipeEnds, String)> {
+    let linking = async {
+        let mut chat = opening.await?;
+        let shown = conversation_with(agent, &mut chat.receiver).await;
+        shown.map(|shown| (chat, shown)).ok_or_else(away)
+    };
+    timeout_at(until, linking).await.map_err(|_| away())?
+}
+
 /// Hands the words to the agent, and waits until its chat has them.
 pub(in crate::runtime) async fn give(
     chat: &mut PipeEnds,
     prompt: &Prompt,
 ) -> std::result::Result<(), Missed> {
-    let destination = linked(&mut chat.receiver, prompt.agent).await?;
     let frame = ChatRequest::message_frame(
-        destination,
+        prompt.destination.clone(),
         prompt.id.clone(),
         prompt.text.clone(),
         Some(prompt.agent),
+        prompt.waits,
         false,
         &prompt.attached,
     );
@@ -141,19 +162,19 @@ pub(in crate::runtime) async fn answer(
     .await
 }
 
-/// Takes back what the agent did not read yet. What it reads already stays with it. A connection that closes at
-/// once can leave this frame behind, so it stays until the chat says that no answer comes.
-pub(in crate::runtime) async fn take_back(chat: &mut PipeEnds, prompt: &str) {
+/// Takes back what the agent does not have yet, and waits until its chat knows that. Nothing comes when the
+/// connection went before.
+pub(in crate::runtime) async fn take_back(chat: &mut PipeEnds, prompt: &str) -> Option<()> {
     let id = prompt.to_owned();
-    if let Ok(frame) = serde_json::to_vec(&ChatRequest::Unqueue { id })
-        && chat.sender.send(frame).await.is_ok()
-    {
-        drop(timeout(AGENT_WAIT, answer(chat, prompt)).await);
-    }
+    let back = serde_json::to_vec(&ChatRequest::Unqueue { id }).ok()?;
+    chat.sender.send(back).await.ok()?;
+    answer(chat, prompt).await.map(drop)
 }
 
-fn away() -> Text {
-    text!("The agent takes no messages now. Send it again once it is back.")
+fn away() -> Error {
+    Error::Refused(text!(
+        "The agent takes no messages now. Send it again once it is back."
+    ))
 }
 
 async fn heard<T>(
@@ -168,11 +189,8 @@ async fn heard<T>(
     }
 }
 
-/// Where a message for this agent goes, as soon as the chat is linked to it.
-async fn linked(
-    frames: &mut mpsc::Receiver<Vec<u8>>,
-    agent: Agent,
-) -> std::result::Result<String, Missed> {
+/// The conversation that a chat shows as soon as it is linked to this agent.
+async fn conversation_with(agent: Agent, frames: &mut mpsc::Receiver<Vec<u8>>) -> Option<String> {
     #[derive(Deserialize)]
     struct Facts {
         agent: Option<String>,
@@ -192,15 +210,11 @@ async fn linked(
         facts: Option<Facts>,
     }
     let (mut there, mut place) = (None, String::new());
-    let mut by = Instant::now() + CHAT_WAIT;
     loop {
-        let frame = timeout_at(by, frames.recv()).await;
-        let frame = frame.map_err(|_| Missed::Refused(away()))?;
-        let frame = frame.ok_or(Missed::Unsent)?;
+        let frame = frames.recv().await?;
         match serde_json::from_slice::<Frame<Snapshot, Update>>(&frame) {
             Ok(Frame::Snapshot(snapshot)) => {
                 (there, place) = (snapshot.facts.agent, snapshot.destination);
-                by = Instant::now() + AGENT_WAIT;
             }
             Ok(Frame::Update(update)) => {
                 for change in update.changes {
@@ -215,7 +229,7 @@ async fn linked(
             _ => {}
         }
         if there.as_deref() == Some(agent.name()) {
-            return Ok(place);
+            return Some(place);
         }
     }
 }

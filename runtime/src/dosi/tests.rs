@@ -311,23 +311,6 @@ fn copilot_gets_the_message_once_its_session_is_open_and_tells_no_words_of_helpe
 }
 
 #[test]
-fn a_shown_file_is_named_by_its_real_path_like_on_the_canvas() {
-    use super::receipt::{Shown, command_receipt};
-    let folder = tempfile::tempdir().unwrap();
-    let real = kodosi_os::fs::canonicalize(folder.path()).unwrap();
-    std::fs::create_dir(real.join("notes")).unwrap();
-    std::fs::write(real.join("page.html"), "").unwrap();
-    let command = "kodosi show notes/../page.html";
-    let Shown::Receipt(receipt) = command_receipt(folder.path(), command, None) else {
-        panic!("{command} has no step");
-    };
-    assert_eq!(
-        receipt.target.unwrap().canvas.unwrap().key,
-        real.join("page.html").to_string_lossy()
-    );
-}
-
-#[test]
 fn the_step_for_the_browser_tells_nothing_that_the_agent_typed_or_sent() {
     use super::receipt::{Shown, command_receipt};
     for (command, target, summary) in [
@@ -348,8 +331,7 @@ fn the_step_for_the_browser_tells_nothing_that_the_agent_typed_or_sent() {
         ),
         ("kodosi browser eval 'private()'", "browser", Some("eval")),
     ] {
-        let Shown::Receipt(receipt) = command_receipt(std::path::Path::new(""), command, None)
-        else {
+        let Shown::Receipt(receipt) = command_receipt(command, None) else {
             panic!("{command} has no step");
         };
         assert_eq!(receipt.target.unwrap().value, target);

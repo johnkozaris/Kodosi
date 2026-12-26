@@ -267,6 +267,15 @@ fn messages_stay_behind_when_claude_shows_another_conversation() {
 }
 
 #[test]
+fn a_prompt_that_waits_goes_out_again_when_claude_comes_back_to_its_conversation() {
+    let mut play = Play::new("claude");
+    play.says("Before");
+    play.take(json!({"k":"end","reason":"resume"}));
+    play.greets("first");
+    assert_eq!(texts(&play.sent), ["Before", "Before"]);
+}
+
+#[test]
 fn an_earlier_row_of_claude_says_the_same_as_a_new_one_and_only_once() {
     let refused = "The user doesn't want to proceed with this tool use. The tool use was rejected \
         (eg. if it was a file edit, the new_string was NOT written to the file). To tell you how to \

@@ -1,7 +1,5 @@
 //! The step that Dosi's conversation shows for a line of the `kodosi` command.
 
-use std::path::{Component, Path};
-
 use clap::{CommandFactory as _, FromArgMatches as _};
 
 use super::{
@@ -9,19 +7,16 @@ use super::{
     projects::{Arguments as InProject, ProjectAction, TaskAction},
 };
 use crate::{
-    canvas::{BrowserCommand, MOST_KEY, is_address},
+    canvas::{BrowserCommand, is_address},
     deeds::{Deed, DeedTarget},
-    dosi::{
-        CanvasTarget,
-        receipt::{Receipt, Shown, simple, target},
-    },
+    dosi::receipt::{Shown, on_canvas, simple},
     paths,
     pipe::{BROWSER_PIPE, SCREEN_PIPE},
 };
 
 /// The step that Dosi's conversation shows for a line of this CLI. An error in the line, such as
 /// quotes that only the shell can read, leaves what stands before it.
-pub(crate) fn of(folder: &Path, words: &[String]) -> Option<Shown> {
+pub(crate) fn of(words: &[String]) -> Option<Shown> {
     let line = std::iter::once("kodosi").chain(words.iter().map(String::as_str));
     let read = Arguments::command()
         .ignore_errors(true)
@@ -31,7 +26,7 @@ pub(crate) fn of(folder: &Path, words: &[String]) -> Option<Shown> {
         Action::Session(action) => Some(session(action)),
         Action::Project(arguments) => Some(project(arguments)),
         Action::Agent(_) => Some(simple(Deed::Look, DeedTarget::Agent, None, None)),
-        Action::Show { things } => shown(folder, things.first()?.to_str()?),
+        Action::Show { things } => Some(shown(things.first()?.to_str()?)),
         Action::Browser { arguments } => Some(browser(&arguments)),
         Action::Doc { arguments } => document(&arguments),
         Action::Dosi(DosiAction::Ask { .. }) => Some(Shown::Hidden),
@@ -105,45 +100,22 @@ fn project(arguments: InProject) -> Shown {
     )
 }
 
-fn on_canvas(kind: DeedTarget, value: &str, key: &str) -> Shown {
-    let mut target = target(kind, value);
-    target.canvas = Some(CanvasTarget {
-        key: key.to_owned(),
-        device: None,
-    });
-    Shown::Receipt(Receipt {
-        action: Deed::Show,
-        target: Some(target),
-        text: None,
-    })
-}
-
-fn shown(folder: &Path, thing: &str) -> Option<Shown> {
-    Some(match thing {
-        "browser" => on_canvas(DeedTarget::Tool, thing, BROWSER_PIPE),
-        "screen" | "window" => on_canvas(DeedTarget::Tool, thing, SCREEN_PIPE),
-        address if is_address(address) => on_canvas(DeedTarget::Url, thing, BROWSER_PIPE),
-        path => {
-            // The canvas names a file by its real path on this computer.
-            let path = folder.join(path);
-            let key =
-                kodosi_os::fs::canonicalize(&path).unwrap_or_else(|_| path.components().collect());
-            if key.components().any(|part| part == Component::ParentDir) {
-                return None;
-            }
-            on_canvas(
-                DeedTarget::File,
-                thing,
-                key.to_str().filter(|key| key.len() <= MOST_KEY)?,
-            )
+fn shown(thing: &str) -> Shown {
+    match thing {
+        "browser" => Shown::Receipt(on_canvas(DeedTarget::Tool, thing, BROWSER_PIPE)),
+        "screen" | "window" => Shown::Receipt(on_canvas(DeedTarget::Tool, thing, SCREEN_PIPE)),
+        address if is_address(address) => {
+            Shown::Receipt(on_canvas(DeedTarget::Url, thing, BROWSER_PIPE))
         }
-    })
+        // The canvas itself says which file that is.
+        path => simple(Deed::Show, DeedTarget::File, Some(path), None),
+    }
 }
 
 fn browser(words: &[String]) -> Shown {
     let command = BrowserCommand::parse(words);
     if let Some(site) = command.opened() {
-        return on_canvas(DeedTarget::Url, &site, BROWSER_PIPE);
+        return Shown::Receipt(on_canvas(DeedTarget::Url, &site, BROWSER_PIPE));
     }
     let words = command.words();
     simple(
