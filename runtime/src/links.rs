@@ -110,6 +110,16 @@ pub fn is_invite(text: &str) -> bool {
     crate::identity::friends::parse_invite(text).is_some()
 }
 
+/// An approved device scans the new device's code. A new one scans the offer to join.
+pub fn is_device_link(text: &str, approve: bool) -> bool {
+    use crate::identity::link_code::{LinkSecret, scanned_link};
+
+    scanned_link(text).is_some_and(|link| match link.secret {
+        LinkSecret::Typed(_) => approve,
+        LinkSecret::Scanned(_) => !approve,
+    })
+}
+
 pub fn on_canvas(link: &str, home: &str, files: &[&str], tabs: &[&str]) -> Option<String> {
     if let Ok(address) = Url::parse(link)
         && matches!(address.scheme(), "http" | "https")

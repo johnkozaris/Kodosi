@@ -1,4 +1,5 @@
 import Foundation
+import KodosiKit
 
 public enum DeviceCode {
     public static let length = 12
@@ -19,11 +20,11 @@ public enum DeviceCode {
     }
 
     public static func scanned(in text: String, for way: ScannedWay) -> String? {
-        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return text.hasPrefix("kodosi://device/\(way.rawValue)/") ? text : nil
+        var text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        return text.withUTF8 { kodosi_is_device_link($0.baseAddress, UInt($0.count), way == .approve) } ? text : nil
     }
 
-    public enum ScannedWay: String, Sendable {
+    public enum ScannedWay: Sendable {
         case join
         case approve
     }
