@@ -590,6 +590,41 @@ async fn a_question_with_a_drawing_goes_into_the_conversation_that_dosi_has_by_t
     asking.runtime.notes.shutdown().await;
 }
 
+/// The log that Dosi's devices share has room for 24 KB in a message.
+#[tokio::test]
+async fn dosi_gets_all_of_a_long_note_as_a_file_and_the_ink_beside_it_with_the_name_of_the_note() {
+    let mut asking = Asking::new().await;
+    asking.runtime.keep_dosi_canvas();
+    asking.runtime.tell_dosi_status(true);
+    asking.runtime.dosi.renew().unwrap();
+    let ink = crate::pipe::BASE64.encode(crate::files::picture_fixtures::SCREENSHOT);
+    let words = "It sings, and it is as long as a bus.\n".repeat(1000);
+    asking
+        .page(
+            json!({"type":"ask","id":"whale","leaf":DAY,"target":"dosi","text":"What is this?",
+            "note":"Whales: what?","words":words,"sketch":false,"ink":ink}),
+        )
+        .await;
+    asking.settle().await;
+    let dosi = json!(asking.runtime.dosi.snapshot());
+    let question = &dosi["queued"][0];
+    let shown = ["text", "fromNote"].map(|part| &question[part]);
+    let note = json!({"name":"Whales: what?"});
+    assert_eq!(json!(shown), json!(["What is this?", note]), "{dosi}");
+    let [ink, rest] = [0, 1].map(|at| &question["attachments"][at]);
+    assert_eq!(
+        json!([ink["name"], rest["name"]]),
+        json!(["Whales what.png", "Whales what.md"])
+    );
+    let folder = asking.runtime.dosi.input_folder();
+    let file = folder
+        .join(rest["sha256"].as_str().unwrap())
+        .join("Whales what.md");
+    assert_eq!(std::fs::read_to_string(file).unwrap(), words);
+    asking.runtime.here.dosi_canvas.stop().await;
+    asking.runtime.notes.shutdown().await;
+}
+
 /// A phone has no session open while its notes show.
 #[tokio::test]
 async fn an_agent_can_be_asked_while_nobody_has_its_session_open() {

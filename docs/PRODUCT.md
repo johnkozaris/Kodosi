@@ -159,12 +159,12 @@ below everything on the note that asked, also when the notes are closed or the p
 at that moment, and Undo takes it back. When Kodosi was closed meanwhile, it lands once Kodosi opens
 again. If the note is gone or full by then, the answer stays in the chat and the bar says so. The
 chat shows what the person asked, and below that the name of the note as one line, which opens the
-words that went along. A question can be stopped, and the agent stops with it unless somebody wrote
-in the chat meanwhile. One that fails says why and can be sent again. When its agent is gone, the
-key says who gets the question instead, and nobody gets it without that press. The bar folds into
-its K, which still tells when a question needs the person. A sketch or picture that the person adds
-from the canvas is a block of its own, and **Replace sketch** changes only the sketch's paths, never
-the person's ink.
+words that went along. Dosi gets a long note as a file with its name. A question can be stopped, and
+the agent stops with it unless somebody wrote in the chat meanwhile. One that fails says why and can
+be sent again. When its agent is gone, the key says who gets the question instead, and nobody gets
+it without that press. The bar folds into its K, which still tells when a question needs the person.
+A sketch or picture that the person adds from the canvas is a block of its own, and **Replace
+sketch** changes only the sketch's paths, never the person's ink.
 
 ### Dosi
 Dosi is your independent personal assistant in Kodosi. It runs on one of your computers with full
