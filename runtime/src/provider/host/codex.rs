@@ -18,7 +18,7 @@ use super::{
 use crate::{
     Result,
     agents::Launcher,
-    chat::in_words,
+    chat::{in_words, relay},
     check::invalid,
     provider::{ConversationListPage, ConversationPage, ConversationRef, Provider},
 };
@@ -61,7 +61,11 @@ fn described(thread: &Value) -> Option<ConversationRef> {
         let since = Duration::from_secs(thread[key].as_u64()?);
         storage::timestamp(SystemTime::UNIX_EPOCH + since)
     };
-    let name = thread["name"].as_str().and_then(label);
+    // Where its model gives no title, Codex cuts the name out of what it got, our own words too.
+    let name = thread["name"]
+        .as_str()
+        .filter(|name| !name.contains(relay::PREFIX))
+        .and_then(label);
     let first_words = || label(&in_words(thread["preview"].as_str()?));
     Some(ConversationRef {
         provider: Provider::Codex,
