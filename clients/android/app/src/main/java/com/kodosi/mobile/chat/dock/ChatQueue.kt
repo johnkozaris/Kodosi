@@ -29,8 +29,10 @@ import com.kodosi.mobile.chat.ChatGiven
 import com.kodosi.mobile.chat.ChatQueued
 import com.kodosi.mobile.chat.SessionChat
 import com.kodosi.mobile.chat.pictures.QueuedPictures
+import com.kodosi.mobile.chat.thread.FileTiles
 import com.kodosi.mobile.chat.thread.MessageActions
 import com.kodosi.mobile.chat.thread.MineShape
+import com.kodosi.mobile.chat.thread.handOffWords
 import com.kodosi.mobile.sessions.AgentKind
 import com.kodosi.mobile.sessions.SessionSign
 import com.kodosi.mobile.ui.ActionIcon

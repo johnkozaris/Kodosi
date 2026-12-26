@@ -12,8 +12,8 @@ use crate::{
     chat::{
         MOST_MESSAGE,
         facts::ChatPeer,
+        from_note::FromNote,
         items::{ChatBody, ChatFile, ChatMention, ChatPerson, ChatPicture, ChatRelay},
-        note::FromNote,
     },
     files::MOST_MESSAGE_FILES,
 };

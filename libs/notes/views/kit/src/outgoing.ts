@@ -2,7 +2,7 @@ import type { FileMeta, Stroke } from "@notes/contract";
 import { say } from "@notes/words";
 import { base64ToBytes, bytesToBase64 } from "./book/attachments";
 import type { Book } from "./book/book";
-import { dayOf } from "./dates";
+import { dateOf, dayOf, format } from "./dates";
 import { inkPicture } from "./ink/picture";
 import type { Box } from "./ink/shapes";
 import type { Editor } from "./page/editor";
@@ -69,8 +69,9 @@ export class Outgoing {
   /** What a page is called where it does not show itself. One without a name goes by its first words. */
   title(leaf = this.editor.leaf): string {
     const page = this.book.page(leaf);
-    if (!page) return `${say("Daily note")} (${leaf.slice(4)})`;
-    return page.name.trim() || this.book.summary(leaf)?.title || say("Note");
+    if (page) return page.name.trim() || this.book.summary(leaf)?.title || say("Note");
+    const day = format(dateOf(leaf.slice(4)), { dateStyle: "medium" });
+    return `${say("Daily note")} (${day})`;
   }
 
   note(leaf = this.editor.leaf): SharePayload {

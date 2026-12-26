@@ -48,7 +48,6 @@ import com.kodosi.mobile.chat.DayCapsule
 import com.kodosi.mobile.chat.LocalChatWritings
 import com.kodosi.mobile.chat.TurnEnd
 import com.kodosi.mobile.chat.WorkingLabel
-import com.kodosi.mobile.chat.dock.MentionSessions
 import com.kodosi.mobile.chat.pictures.ShownPictures
 import com.kodosi.mobile.chat.prose.ChatProse
 import com.kodosi.mobile.chat.prose.LocalProseShown
