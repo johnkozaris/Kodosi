@@ -1,8 +1,11 @@
 //! What the viewers type. The session confirms it in the same order.
 
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{HashMap, VecDeque},
+    sync::Arc,
+};
 
-use futures_util::{StreamExt as _, future::BoxFuture, stream::FuturesOrdered};
+use futures_util::future::BoxFuture;
 use tokio::{sync::watch, time::Instant};
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -79,7 +82,7 @@ struct Carried {
     replaced: CancellationToken,
     offset: u64,
     confirmed: u64,
-    answers: FuturesOrdered<BoxFuture<'static, (u64, bool)>>,
+    answers: VecDeque<(u64, Reply)>,
 }
 
 impl Carried {
@@ -89,8 +92,20 @@ impl Carried {
             replaced,
             offset,
             confirmed: offset,
-            answers: FuturesOrdered::new(),
+            answers: VecDeque::new(),
         }
+    }
+}
+
+/// Only a contiguous prefix may be confirmed, including during handover.
+/// An interrupted wait must leave the receiver at the front for the next poll.
+async fn receipt(answers: &mut VecDeque<(u64, Reply)>) -> Option<u64> {
+    let (_, answer) = answers.front_mut()?;
+    if matches!(answer.await, Ok(Ok(_))) {
+        answers.pop_front().map(|(end, _)| end)
+    } else {
+        answers.clear();
+        None
     }
 }
 
@@ -102,7 +117,7 @@ impl Drop for Carried {
         let mut confirmed = self.confirmed;
         let mut answers = std::mem::take(&mut self.answers);
         tokio::spawn(async move {
-            while let Some((end, true)) = answers.next().await {
+            while let Some(end) = receipt(&mut answers).await {
                 confirmed = end;
             }
             has.send_replace(Some((confirmed, Instant::now())));
@@ -171,12 +186,12 @@ impl Typed {
         tokio::select! {
             biased;
             () = line.replaced.cancelled() => Ok(LineNews::Replaced),
-            Some((offset, went_in)) = line.answers.next() => {
-                if !went_in {
+            next = receipt(&mut line.answers), if !line.answers.is_empty() => {
+                let Some(offset) = next else {
                     return Err(Error::Text(text!(
                         "The terminal did not accept input from this connection."
                     )));
-                }
+                };
                 line.confirmed = offset;
                 Ok(LineNews::Confirmed(offset))
             }
@@ -196,10 +211,7 @@ impl Typed {
         self.at = Some(Instant::now());
         if let Some(line) = &mut self.line {
             line.offset += length;
-            let end = line.offset;
-            line.answers.push_back(Box::pin(
-                async move { (end, matches!(answer.await, Ok(Ok(_)))) },
-            ));
+            line.answers.push_back((line.offset, answer));
         }
     }
 
@@ -265,6 +277,24 @@ mod tests {
         assert!(early.is_err(), "nobody knows yet whether they go in");
         answer.send(Ok(Value::Null)).unwrap();
         assert_eq!(has(&mut last).await, 12);
+
+        // A later success cannot fill a gap, whether this connection heard the refusal or not.
+        for heard in [false, true] {
+            for result in [
+                Err(Text::plain("The input queue is full.")),
+                Ok(Value::Null),
+            ] {
+                let (answer, taken) = oneshot::channel();
+                last.sent(1, taken);
+                answer.send(result).unwrap();
+            }
+            if heard {
+                assert!(last.next().await.is_err());
+            }
+            drop(last);
+            last = connect("laptop");
+            assert_eq!(has(&mut last).await, 12);
+        }
     }
 
     #[tokio::test(start_paused = true)]

@@ -195,9 +195,12 @@ impl LocalActor {
             TerminalControl::Input { bytes } => {
                 let input = self
                     .typing
-                    .awaited(bytes.into(), authorization, tells(reply));
+                    .awaited(bytes.into(), authorization.clone(), tells(reply));
                 if let Some(write) = input {
                     self.type_keys(write);
+                } else {
+                    // Stop this carrier before another queued key can follow a gap.
+                    authorization.cancel();
                 }
                 return;
             }
