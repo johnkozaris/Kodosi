@@ -7,6 +7,10 @@ import type { Pad, Step } from "../ink/pad";
 /** Ink on a picture ends where the picture does. */
 const SHOWN = "file:shown";
 
+interface Marked extends Ink {
+  strokes: Mark[];
+}
+
 /** What the hand drew, and what it took off. */
 type Drew = (add: readonly Stroke[], off: readonly Mark[]) => void;
 
@@ -19,8 +23,7 @@ export class MarkPad implements Pad {
   private readonly ground: HTMLElement;
   private readonly svg: SVGSVGElement;
   private readonly drew: Drew;
-  private shown: Ink = { height: WIDE, strokes: [] };
-  private marks: readonly Mark[] = [];
+  private shown: Marked = { height: WIDE, strokes: [] };
 
   constructor(ground: HTMLElement, drew: Drew) {
     this.ground = ground;
@@ -33,9 +36,8 @@ export class MarkPad implements Pad {
     ground.append(this.layer);
   }
 
-  show(marks: Mark[], height: number): void {
-    this.marks = marks;
-    this.shown = { height, strokes: marks };
+  show(strokes: Mark[], height: number): void {
+    this.shown = { height, strokes };
     redraw(this.svg, this.shown);
   }
 
@@ -55,7 +57,7 @@ export class MarkPad implements Pad {
 
   /** Others can draw meanwhile, so only what the hand did itself counts. */
   begin(): Step {
-    const before = this.marks;
+    const before = this.shown.strokes;
     return {
       put: (_, { strokes }) => {
         const [had, has] = [new Set<Stroke>(before), new Set(strokes)];
