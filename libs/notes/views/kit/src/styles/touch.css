@@ -177,6 +177,13 @@
     display: none;
   }
 
+  /* Its key can be out of view. */
+  .popover {
+    position-area: none;
+    inset: 0;
+    margin: auto;
+  }
+
   .rail-search-row,
   .sidebar .note-row-main,
   .list-empty {
