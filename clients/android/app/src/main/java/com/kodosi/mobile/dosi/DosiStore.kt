@@ -26,6 +26,8 @@ import kotlinx.coroutines.launch
 
 data class DosiState(
     val status: DosiStatus = DosiStatus(),
+    /** The runtime said how Dosi is. */
+    val known: Boolean = false,
     val snapshot: DosiSnapshot? = null,
     val items: List<DosiItem> = emptyList(),
     val earlier: Boolean = false,
@@ -115,9 +117,9 @@ class DosiStore(private val commands: CommandSink, private val scope: CoroutineS
         draft = MessageDraft(scope, unsent)
     }
 
-    /** The person wants Dosi to answer on this computer. */
     fun use(on: Boolean) = commands.perform("dosi.use", fields("on" to on))
 
+    /** The person wants Dosi to answer on this computer. */
     fun pick(computer: DosiComputer) {
         state.update { it.copy(status = it.status.copy(computer = computer)) }
         commands.perform("dosi.pick", fields("device" to computer.device))
@@ -131,7 +133,7 @@ class DosiStore(private val commands: CommandSink, private val scope: CoroutineS
         when (event.type) {
             "dosi.status" -> {
                 val status = event.value<DosiStatus>("dosi")
-                state.update { it.copy(status = status) }
+                state.update { it.copy(status = status, known = true) }
             }
 
             "dosi.canvases" -> {

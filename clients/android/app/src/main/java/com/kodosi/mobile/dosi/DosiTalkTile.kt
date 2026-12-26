@@ -31,9 +31,11 @@ class DosiTalkTile : TileService() {
 
     private fun show() {
         val tile = qsTile ?: return
+        val dosi = model.dosi.state.value
         tile.state = when {
             talk.phase != DosiTalk.Phase.OFF -> Tile.STATE_ACTIVE
-            model.dosi.state.value.status.on && talk.available -> Tile.STATE_INACTIVE
+            // The tile often starts the app, before anything is known of Dosi.
+            talk.available && (dosi.status.on || !dosi.known) -> Tile.STATE_INACTIVE
             else -> Tile.STATE_UNAVAILABLE
         }
         tile.updateTile()

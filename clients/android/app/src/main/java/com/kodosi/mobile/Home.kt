@@ -132,7 +132,7 @@ internal fun Home(model: AppModel) {
         val session = model.resolve(wanted)
         if (model.sessionTarget.compareAndSet(wanted, null) && session != null) visit(session.id)
     }
-    LaunchedEffect(model.dosiTalk.wanted) {
+    LaunchedEffect(model.dosiTalk.wanted, dosiOn) {
         if (model.dosiTalk.wanted) visit(null)
     }
     val invite by model.friendInvite.collectAsStateWithLifecycle()
