@@ -10,6 +10,7 @@ use uuid::Uuid;
 use super::{Client, Runtime, Scope};
 use crate::{
     Error, Result,
+    chat::ChatPerson,
     pipe::{BROWSER_PIPE, CHAT_PIPE, PipeEnds, SCREEN_PIPE, WINDOW_PIPE, shows_video},
     text::Text,
     video::{SHOWN_QUEUE, TOOK_QUEUE, VideoWatch},
@@ -237,6 +238,13 @@ impl Runtime {
             return Err(Error::Busy);
         }
         let carrier = self.clients.carrier(client.id)?;
+        let owner = self.entry(session).filter(|entry| !entry.is_owner);
+        let owner = owner.and_then(|entry| {
+            Some(ChatPerson {
+                id: entry.owner_user_id?,
+                name: entry.owner_name?,
+            })
+        });
         let (news, heard) = mpsc::unbounded_channel();
         let (close, closed) = oneshot::channel();
         tokio::spawn(
@@ -249,6 +257,7 @@ impl Runtime {
                         ChatReader::Other
                     }
                 }),
+                owner,
                 carrier,
                 scope: self.scope.clone(),
                 news: heard,

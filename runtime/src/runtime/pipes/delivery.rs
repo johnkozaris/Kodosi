@@ -15,7 +15,7 @@ use super::{
 };
 use crate::{
     EventBody,
-    chat::{ChatFrame, Frame},
+    chat::{ChatFrame, ChatPerson, Frame},
     clock::until,
     terminal::SessionChange,
     text::Text,
@@ -46,6 +46,8 @@ pub(super) enum ChatReader {
 pub(super) struct Delivery {
     pub(super) pipe: Uuid,
     pub(super) chat: Option<ChatReader>,
+    /// Whose session it is, when it is somebody else's.
+    pub(super) owner: Option<ChatPerson>,
     pub(super) carrier: Carrier,
     pub(super) scope: Scope,
     pub(super) news: mpsc::UnboundedReceiver<News>,
@@ -238,12 +240,21 @@ impl Delivery {
                 return false;
             }
         }
+        let frame = self.signed(&frame).unwrap_or(frame);
         // The words of a step are in the language of the device that shows them.
         let Ok(frame) = std::str::from_utf8(&frame) else {
             return true;
         };
         let frame = crate::text::rendered(frame, crate::text::language());
         self.deliver(frame.into_bytes()).await
+    }
+
+    /// The same frame with the owner of the session under the words that have no sender, if there are some.
+    fn signed(&self, frame: &[u8]) -> Option<Vec<u8>> {
+        let owner = self.owner.as_ref()?;
+        let mut frame = serde_json::from_slice::<ChatFrame>(frame).ok()?;
+        let signed = frame.sign(owner);
+        signed.then(|| serde_json::to_vec(&frame).ok()).flatten()
     }
 
     async fn tell_draft(&mut self, key: String) -> bool {

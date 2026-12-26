@@ -60,6 +60,8 @@ names another of your running agents so the two can talk, and you can hand an ag
 chat's agent, which reads the first agent's conversation and carries on without disturbing it.
 Messages relayed from another agent, project chat, or person appear as incoming multiplayer cards
 showing the sender's mark, owner, and clickable session or project chip instead of raw wrapper text.
+In somebody else's session, words without a known sender are the owner's: the first prompt, what
+they typed in the terminal, and the conversation from before you came.
 
 ### Sharing
 Share any session with friends or with a project, from any of your devices. Everyone with access

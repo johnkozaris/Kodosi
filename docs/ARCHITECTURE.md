@@ -267,11 +267,12 @@ sends the person's own words, because each device shows the words of Kodosi in i
 with a message stands in lines of Kodosi below the words: files and pictures, the sessions that they name,
 and the note that a question is about. The agent reads all of it. The chat reads those lines back from what
 the agent keeps and shows them apart, also in the conversations that a person can resume, and what it folds
-away can be opened. A message waits in one queue until the agent has read it. A link lets go of what still
-waits there when its conversation ends, so it goes into no later one. If the agent leaves in between, the
-message returns to its sender as unconfirmed and does not go out again. One that its sender took back goes
-nowhere, also when it comes later than the news of that. The host knows what the viewers have, and derives
-each update from that and from the chat as it is.
+away can be opened. Who wrote a message is known only for what came through the chat. In somebody else's
+session the viewer's runtime puts the owner's name under the rest. A message waits in one queue until the
+agent has read it. A link lets go of what still waits there when its conversation ends, so it goes into no
+later one. If the agent leaves in between, the message returns to its sender as unconfirmed and does not go
+out again. One that its sender took back goes nowhere, also when it comes later than the news of that. The
+host knows what the viewers have, and derives each update from that and from the chat as it is.
 
 The host turns an agent's history and its live events into one ordered view, and decides which items
 belong together, where each answer ends and which steps need attention. Dialogue and the previews of
