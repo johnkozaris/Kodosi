@@ -455,7 +455,9 @@ fn history<'a>(newest_first: impl Iterator<Item = &'a Entry>, limit: usize) -> D
 
 fn size(item: &DosiItem) -> usize {
     match &item.body {
-        DosiBody::Person { text, attachments } => {
+        DosiBody::Person {
+            text, attachments, ..
+        } => {
             text.len()
                 + attachments
                     .iter()

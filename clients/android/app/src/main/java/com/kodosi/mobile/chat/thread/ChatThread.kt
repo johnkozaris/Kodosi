@@ -134,7 +134,7 @@ internal fun ChatThread(
                     contentType = { _, row -> if (row is ChatRow.Item) row.body::class else row::class }
                 ) { index, row ->
                     val hit = find.hit(index)
-                    val found = hit?.targetId == row.id
+                    val found = hit != null && (hit.targetId == row.id || row is ChatRow.Person)
                     Box(Modifier.fillMaxWidth().padding(horizontal = 14.dp).matchMark(found).moving(this)) {
                         CompositionLocalProvider(LocalFindPassage provides find.passage(found)) {
                             ThreadRow(row, doing, agent, terminals, row.id == latestAnswerId, hit, openFile) {
@@ -176,7 +176,11 @@ private fun ThreadRow(
         is ChatRow.Day -> DayCapsule(ChatWords.day(row.at), Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 4.dp))
 
         is ChatRow.Person ->
-            if (row.said.relay != null) Relayed(row, row.said.relay, terminals, hold) else Said(row, terminals, hold)
+            if (row.said.relay != null) {
+                Relayed(row, row.said.relay, terminals, hold)
+            } else {
+                Said(row, terminals, revealNote = findHit?.targetId == noteOf(row.id), hold)
+            }
 
         is ChatRow.Head -> Row(Modifier.padding(top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             AgentMark(agent, 18.dp)

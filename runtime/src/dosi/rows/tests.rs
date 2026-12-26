@@ -127,6 +127,7 @@ fn replies_and_questions_keep_their_items_when_work_folds() {
     let file = || shows("file", Some("desk"));
     let person = DosiBody::Person {
         text: "Go".to_owned(),
+        from_note: None,
         attachments: Vec::new(),
     };
     let items = [

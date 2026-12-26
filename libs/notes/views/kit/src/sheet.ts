@@ -414,8 +414,7 @@ export class Sheet {
       },
     };
     if (leaf !== this.front.leaf) {
-      const page = this.book.page(leaf);
-      const note = page ? page.name || say("New note") : say("Daily note");
+      const note = this.outgoing.title(leaf);
       this.said.tell(say("{name} answered in “{note}”", { name, note }), show);
       return;
     }

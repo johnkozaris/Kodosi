@@ -144,6 +144,9 @@ internal fun Modifier.stepMatch(target: String?): Modifier {
     }
 }
 
+/** The words of the note under a message have a place of their own, because they are folded away. */
+internal fun noteOf(message: String) = "$message.note"
+
 internal data class ChatFindHit(
     val entryIndex: Int,
     val targetId: String,
@@ -237,6 +240,7 @@ internal fun ChatRow.findCandidates(index: Int, query: String): List<ChatFindHit
     }
     fun ChatBody.matches(live: Boolean): Boolean = when (this) {
         is ChatBody.Person -> text.has() || by?.name?.has() == true || files.any { it.name.has() } ||
+            fromNote?.name?.has() == true ||
             relay?.let { listOf(it.person, it.agentLabel, it.session, it.project).any { name -> name.has() } } == true
 
         is ChatBody.Text -> text.has(live)
@@ -275,9 +279,16 @@ internal fun ChatRow.findCandidates(index: Int, query: String): List<ChatFindHit
         else -> null
     }
     return when (this) {
-        is ChatRow.Person -> if (said.matches(false)) one() else emptyList()
+        is ChatRow.Person -> when {
+            said.matches(false) -> one()
+            said.fromNote?.text?.has() == true -> listOf(ChatFindHit(index, noteOf(id)))
+            else -> emptyList()
+        }
+
         is ChatRow.Item -> if (body.matches(live)) one() else emptyList()
+
         is ChatRow.Work -> items.mapNotNull { it.hit() }
+
         is ChatRow.Day, is ChatRow.Head, is ChatRow.Foot, ChatRow.Now -> emptyList()
     }
 }

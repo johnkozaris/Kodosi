@@ -195,8 +195,11 @@ impl Asking {
 
     async fn ask_from(&mut self, leaf: &str, id: &str) {
         let target = self.target();
-        self.page(json!({"type":"ask","id":id,"leaf":leaf,"target":target,"text":"What is this?"}))
-            .await;
+        self.page(
+            json!({"type":"ask","id":id,"leaf":leaf,"target":target,"text":"What is this?",
+            "note":"Whales","words":"It is as long as a bus.\n\nIt sings.","sketch":false}),
+        )
+        .await;
     }
 
     async fn ask_again(&mut self, id: &str) {
@@ -290,7 +293,10 @@ async fn a_question_reaches_its_conversation_once_and_the_answer_comes_over_a_la
     chat.shows("first").await;
     let sent = asking.heard().await;
     let words = ["do", "destination", "promptFor", "text", "waits"].map(|part| &sent[part]);
-    let expected = json!(["send", "first", "copilot", "What is this?", true]);
+    let asked = "What is this?\n\n\
+        [Kodosi] From the note \"Whales\". Your last message lands on that note, so let it be the answer itself, \
+        short and plain.\nIt is as long as a bus.\n\nIt sings.";
+    let expected = json!(["send", "first", "copilot", asked, true]);
     assert_eq!(json!(words), expected);
 
     // Nobody knows whether they arrived, and the person began another conversation.
@@ -459,14 +465,22 @@ async fn a_question_with_a_drawing_goes_into_the_conversation_that_dosi_has_by_t
     asking.runtime.tell_dosi_status(true);
     asking.runtime.dosi.renew().unwrap();
     let ink = crate::pipe::BASE64.encode(crate::files::picture_fixtures::SCREENSHOT);
-    asking.page(json!({"type":"ask","id":"whale","leaf":DAY,"target":"dosi","text":"What is this?","ink":ink}))
+    asking
+        .page(
+            json!({"type":"ask","id":"whale","leaf":DAY,"target":"dosi","text":"What is this?",
+        "note":"Whales","words":"It sings.","sketch":true,"ink":ink}),
+        )
         .await;
     assert_eq!(asking.state().await, "working");
     asking.runtime.dosi.renew().unwrap();
     asking.settle().await;
     assert_eq!(asking.state().await, "working");
-    let dosi = format!("{:?}", asking.runtime.dosi.snapshot());
-    assert_eq!(dosi.matches("What is this?").count(), 1, "{dosi}");
+    let dosi = json!(asking.runtime.dosi.snapshot());
+    let question = &dosi["queued"][0];
+    let shown = ["text", "fromNote"].map(|part| &question[part]);
+    let note = json!({"name":"Whales","text":"It sings."});
+    assert_eq!(json!(shown), json!(["What is this?", note]), "{dosi}");
+    assert_eq!(dosi.to_string().matches("What is this?").count(), 1);
     asking.runtime.here.dosi_canvas.stop().await;
     asking.runtime.notes.shutdown().await;
 }

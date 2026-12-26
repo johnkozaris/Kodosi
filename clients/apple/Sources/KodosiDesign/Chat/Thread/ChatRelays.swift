@@ -164,6 +164,7 @@ struct ChatRelayMessage: View {
 struct ChatOtherPerson: View {
     @Environment(\.theme) private var theme
     let said: ChatSaid
+    let fromNote: FromNoteLine?
     let targets: [MentionTarget]
     let person: ChatPerson
     let time: Date?
@@ -188,11 +189,16 @@ struct ChatOtherPerson: View {
                     ChatHandOffLine(handoff: handoff)
                         .padding(.horizontal, 12).padding(.vertical, 8)
                         .background { RaisedBackground(shape: BubbleShape(), fill: theme.colors.raised, elevation: .resting) }
-                } else if !said.text.isEmpty {
-                    MessageText(text: said.text, targets: targets)
-                        .appTextStyle(.body).lineSpacing(2).foregroundStyle(theme.colors.ink).messageTextSelection()
-                        .padding(.horizontal, 12).padding(.vertical, 8)
-                        .background { RaisedBackground(shape: BubbleShape(), fill: theme.colors.raised, elevation: .resting) }
+                } else if !said.text.isEmpty || fromNote != nil {
+                    VStack(alignment: .leading, spacing: 6) {
+                        if !said.text.isEmpty {
+                            MessageText(text: said.text, targets: targets)
+                                .appTextStyle(.body).lineSpacing(2).foregroundStyle(theme.colors.ink).messageTextSelection()
+                        }
+                        fromNote
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .background { RaisedBackground(shape: BubbleShape(), fill: theme.colors.raised, elevation: .resting) }
                 }
                 if !said.files.isEmpty {
                     MessageFiles(files: said.files.map(\.name))

@@ -766,6 +766,7 @@
         "person": {
           "by?": "ChatPerson | null",
           "files?": "[ChatFile]",
+          "fromNote?": "FromNote | null",
           "handoff?": "ChatMention | null",
           "mentions?": "[ChatMention]",
           "pictures?": "[ChatPicture]",
@@ -855,6 +856,7 @@
     "ChatQueued": {
       "by?": "ChatPerson | null",
       "files?": "[ChatFile]",
+      "fromNote?": "FromNote | null",
       "given?": "ChatGiven | null",
       "handoff?": "ChatMention | null",
       "id": "string",
@@ -1072,7 +1074,7 @@
     "DosiBody": {
       "by kind": {
         "notice": {"text":"string | null","tone":"DosiTone"},
-        "person": {"attachments?":"[DosiAttachment]","text":"string"},
+        "person": {"attachments?":"[DosiAttachment]","fromNote?":"FromNote | null","text":"string"},
         "question": {
           "answer": "[string] | null",
           "keys": "[string]",
@@ -1104,7 +1106,13 @@
     "DosiMood": "'off' | 'resting' | 'asking' | 'stuck' | 'stopping' | 'thinking' | 'talking' | 'reading' | 'working'",
     "DosiPage": {"earlier":"boolean","items":"[DosiItem]"},
     "DosiPlace": {"item":"string","key":"string","name?":"string | null","session":"string"},
-    "DosiQueued": {"attachments?":"[DosiAttachment]","id":"string","text":"string","voice?":"DosiVoice | null"},
+    "DosiQueued": {
+      "attachments?": "[DosiAttachment]",
+      "fromNote?": "FromNote | null",
+      "id": "string",
+      "text": "string",
+      "voice?": "DosiVoice | null"
+    },
     "DosiRow": {
       "canvas?": "string | null",
       "items": "[string]",
@@ -1193,6 +1201,7 @@
     },
     "FriendIdentityState": "'fixed' | 'changed'",
     "FriendRequestEntry": {"createdAt":"string","displayName":"string","handle":"string","userId":"string"},
+    "FromNote": {"name":"string","text?":"string"},
     "GitHubState": "'ready' | 'signedOut' | 'missing'",
     "Image": {"data":"string","height":"u32","mime":"string","width":"u32"},
     "Issue": {

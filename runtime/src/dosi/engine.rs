@@ -280,7 +280,8 @@ impl Engine {
     }
 
     pub(crate) fn snapshot(&self) -> DosiSnapshot {
-        let queued = self.queue.iter().map(|(message, _)| message.clone());
+        let queued = self.queue.iter();
+        let queued = queued.map(|(message, _)| message.clone().shown());
         DosiSnapshot {
             setup: AgentChoice {
                 agent: self.agent(),
@@ -391,6 +392,7 @@ impl Engine {
             DosiQueued {
                 id: turn.clone(),
                 text: text.trim().to_owned(),
+                from_note: None,
                 attachments,
                 voice,
             },

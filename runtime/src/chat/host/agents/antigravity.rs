@@ -26,6 +26,7 @@ use crate::{
             json::{list, number, text, words},
             state::{Chat, Doing},
         },
+        items::ChatPicture,
     },
     text::Text,
 };
@@ -53,7 +54,7 @@ pub(super) struct Antigravity {
     turn: Option<Turn>,
     items: Items,
     writing: Option<String>,
-    told: Option<String>,
+    told: Option<Told>,
     options: Vec<Value>,
     advertised: Vec<ChatCommand>,
     modes: Vec<String>,
@@ -61,6 +62,14 @@ pub(super) struct Antigravity {
     plan: Option<Arc<GroupedPlan>>,
     now: Option<ChatNow>,
     shown: HashSet<String>,
+}
+
+/// A message of a person that comes again in pieces, as it came so far.
+#[derive(Default)]
+struct Told {
+    item: Option<String>,
+    said: String,
+    pictures: Vec<ChatPicture>,
 }
 
 #[derive(Default, Clone, Copy)]

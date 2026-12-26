@@ -66,10 +66,11 @@ export class Outgoing {
     return this.payload(this.editor.leaf, words);
   }
 
-  private title(leaf: string): string {
+  /** What a page is called where it does not show itself. One without a name goes by its first words. */
+  title(leaf = this.editor.leaf): string {
     const page = this.book.page(leaf);
     if (!page) return `${say("Daily note")} (${leaf.slice(4)})`;
-    return page.name.trim() || say("Note");
+    return page.name.trim() || this.book.summary(leaf)?.title || say("Note");
   }
 
   note(leaf = this.editor.leaf): SharePayload {
@@ -91,9 +92,8 @@ export class Outgoing {
 
   /** The page for an agent as it is written, or a part of it. It also hears where a file lies. */
   forAgent(chosen: string): string {
-    const { leaf } = this.editor;
-    const { files } = this.book.body(leaf);
-    const words = nameFiles(chosen || this.words(leaf), (id) => {
+    const { text, files } = this.book.body(this.editor.leaf);
+    const words = nameFiles(chosen || text, (id) => {
       const { name, localPath } = files[id] ?? {};
       return localPath ? `${name} (${localPath})` : name;
     });

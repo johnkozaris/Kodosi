@@ -13,6 +13,7 @@ use crate::{
         MOST_MESSAGE,
         facts::ChatPeer,
         items::{ChatBody, ChatFile, ChatMention, ChatPerson, ChatPicture, ChatRelay},
+        note::FromNote,
     },
     files::MOST_MESSAGE_FILES,
 };
@@ -58,6 +59,7 @@ impl Peer {
 #[derive(Default)]
 pub(super) struct Message {
     pub(super) words: String,
+    pub(super) from_note: Option<FromNote>,
     pub(super) relay: Option<ChatRelay>,
     pub(super) mentions: Vec<ChatMention>,
     pub(super) handoff: Option<ChatMention>,
@@ -67,10 +69,12 @@ pub(super) struct Message {
 }
 
 impl From<String> for Message {
-    fn from(words: String) -> Self {
+    fn from(said: String) -> Self {
+        let (words, from_note) = FromNote::apart(&said);
         Self {
-            said: words.clone(),
-            words,
+            words: words.to_owned(),
+            from_note,
+            said,
             ..Self::default()
         }
     }
@@ -96,8 +100,7 @@ impl Message {
         Self {
             said: format!("{words}\n\n{lines}"),
             mentions: named.iter().map(|peer| peer.mention()).collect(),
-            words,
-            ..Self::default()
+            ..words.into()
         }
     }
 
@@ -147,11 +150,12 @@ impl Message {
         heard.mentions.reverse();
         heard.pictures.reverse();
         heard.files.reverse();
-        let relayed = parse_relay.then(|| relay::parse(words)).flatten();
-        (heard.words, heard.relay) = match relayed {
-            Some((words, relay)) => (words, Some(relay)),
-            None => (words.to_owned(), None),
-        };
+        if let Some((words, relay)) = parse_relay.then(|| relay::parse(words)).flatten() {
+            (heard.words, heard.relay) = (words, Some(relay));
+        } else {
+            let (words, from_note) = FromNote::apart(words);
+            (heard.words, heard.from_note) = (words.to_owned(), from_note);
+        }
         heard
     }
 }
@@ -165,6 +169,10 @@ pub(super) fn pictured(said: &str, by: Option<ChatPerson>, pictures: Vec<ChatPic
     let heard = Message::heard(said, by.is_none());
     ChatBody::Person {
         text: ends_of(&heard.words, MOST_MESSAGE),
+        from_note: heard.from_note.map(|note| FromNote {
+            text: ends_of(&note.text, MOST_MESSAGE),
+            ..note
+        }),
         by,
         relay: heard.relay,
         mentions: heard.mentions,
@@ -191,6 +199,7 @@ pub(crate) fn in_words(said: &str) -> String {
     let first = all(&[&from, &heard.words], ": ");
     let handoff = heard.handoff.map(|peer| format!("@{}", peer.name));
     let mut lines = vec![&*first];
+    lines.extend(heard.from_note.as_ref().map(|note| &*note.name));
     lines.extend(handoff.as_deref());
     lines.extend(heard.pictures.iter().map(|picture| &*picture.name));
     lines.extend(heard.files.iter().map(|file| &*file.name));

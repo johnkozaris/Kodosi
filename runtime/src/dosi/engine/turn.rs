@@ -172,6 +172,7 @@ impl Engine {
                 let text = self.compose(&message.text, context, message.voice, files);
                 let person = from_here.then_some(DosiBody::Person {
                     text: message.text,
+                    from_note: None,
                     attachments: message.attachments,
                 });
                 self.begin(agent, Some(message.id), person, text, message.voice);

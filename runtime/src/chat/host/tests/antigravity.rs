@@ -1,5 +1,6 @@
 use super::*;
 use crate::chat::{
+    FromNote,
     facts::ChatState,
     items::{ChatBody, ChatNote},
     questions::ChatAnswer,
@@ -48,6 +49,40 @@ fn antigravity_hears_the_answers_of_a_person_and_its_history_comes_back() {
     assert_eq!(
         states,
         [ToolState::Done, ToolState::Done, ToolState::Failed]
+    );
+}
+
+/// It brings the words of a message first, and each picture after them.
+#[test]
+fn a_question_from_a_note_comes_back_whole_when_antigravity_loads_its_history() {
+    let note = FromNote {
+        name: "Whales".to_owned(),
+        text: "They sing.".to_owned(),
+    };
+    let asked = note.asked("Why?", false);
+    let mut play = Play::new("antigravity");
+    for content in [
+        json!({"type":"text","text":asked}),
+        json!({"type":"image","mimeType":"image/png","data":""}),
+    ] {
+        let piece = json!({"sessionUpdate":"user_message_chunk","content":content});
+        play.take(update("first", piece));
+    }
+    let [item] = &play.view.items[..] else {
+        panic!("one message");
+    };
+    let ChatBody::Person {
+        text,
+        from_note,
+        pictures,
+        ..
+    } = &item.body
+    else {
+        panic!("a person wrote it");
+    };
+    assert_eq!(
+        (&**text, from_note, pictures.len()),
+        ("Why?", &Some(note), 1)
     );
 }
 

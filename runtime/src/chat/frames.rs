@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 
 use super::{
     facts::{ChatCommand, ChatFacts, ChatNow, ChatPeer, ChatSetting, ChatState},
-    items::{ChatItem, ChatQueued, TurnEnd},
+    items::{ChatBody, ChatItem, ChatPerson, ChatQueued, TurnEnd},
     questions::{ChatAnswer, ChatAsk},
     steps::{ChatHelper, ChatTask},
 };
@@ -42,6 +42,49 @@ pub enum Frame<Snapshot, Update> {
         key: String,
         draft: crate::chat::ChatDraft,
     },
+}
+
+impl ChatFrame {
+    /// Words without a known sender are the owner's: the first prompt, what they typed in the terminal, and a
+    /// conversation from before others came. Says whether there are some.
+    pub(crate) fn sign(&mut self, owner: &ChatPerson) -> bool {
+        fn sender(item: &mut ChatItem) -> Option<&mut Option<ChatPerson>> {
+            match &mut item.body {
+                ChatBody::Person {
+                    by, relay: None, ..
+                } => Some(by),
+                _ => None,
+            }
+        }
+        let mut senders = Vec::new();
+        match self {
+            Self::Snapshot(chat) => {
+                senders.extend(chat.items.iter_mut().filter_map(sender));
+                senders.extend(chat.queued.iter_mut().map(|queued| &mut queued.by));
+            }
+            Self::Update(update) => {
+                for change in &mut update.changes {
+                    match change {
+                        ChatChange::Insert { items, .. } => {
+                            senders.extend(items.iter_mut().filter_map(sender));
+                        }
+                        ChatChange::Item { item } => senders.extend(sender(item)),
+                        ChatChange::Queued { queued } => {
+                            senders.extend(queued.iter_mut().map(|queued| &mut queued.by));
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+        senders.retain(|by| by.is_none());
+        let unsigned = !senders.is_empty();
+        for by in senders {
+            *by = Some(owner.clone());
+        }
+        unsigned
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, specta::Type)]

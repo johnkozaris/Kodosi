@@ -42,6 +42,7 @@ impl Page<'_> {
         match body {
             ChatBody::Person {
                 text,
+                from_note,
                 by,
                 relay,
                 handoff,
@@ -58,7 +59,10 @@ impl Page<'_> {
                     (None, Some(handoff)) if text.is_empty() => {
                         format!("{who} handed over the work of {}.", handoff.name)
                     }
-                    _ => format!("{who}: {text}"),
+                    _ => match from_note {
+                        Some(note) => format!("{who}: {}", note.plain(text)),
+                        None => format!("{who}: {text}"),
+                    },
                 });
                 self.pictures("sent", pictures);
                 for file in files {

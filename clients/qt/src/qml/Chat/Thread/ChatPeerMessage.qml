@@ -9,9 +9,11 @@ Item {
     id: root
 
     signal linkActivated(string link)
+    signal noteToggled
     signal pictureOpened(string name)
 
     required property var line
+    required property bool noteOpen
     required property Models.SessionChat chat
     required property Look look
     required property bool pointed
@@ -181,6 +183,17 @@ Item {
                     look: root.look
                     Accessible.ignored: true
                     onLinkActivated: link => root.linkActivated(link)
+                }
+                Loader {
+                    active: !!root.line.fromNote
+                    visible: active
+                    sourceComponent: ChatFromNote {
+                        note: root.line.fromNote
+                        open: root.noteOpen
+                        look: root.look
+                        widest: said.widest
+                        onToggleRequested: root.noteToggled()
+                    }
                 }
                 Loader {
                     id: handed
