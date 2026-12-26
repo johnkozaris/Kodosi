@@ -50,8 +50,9 @@ struct Ask {
 /// so they arrive once and nowhere else.
 struct Words {
     name: String,
-    /// The conversation that they were first for, once they can have arrived there.
-    conversation: OnceLock<String>,
+    /// The conversation that they are for, or none when the person took them back before they left. Whoever comes
+    /// first decides that.
+    conversation: OnceLock<Option<String>>,
     arrived: AtomicBool,
 }
 
@@ -258,7 +259,7 @@ impl Runtime {
     fn let_go(&mut self, mut ask: Ask) {
         match &ask.step {
             // A chat can have them, and has to hear that. Another agent can get the question under its own name.
-            Step::Answer if ask.words.conversation.get().is_some() => {
+            Step::Answer if ask.words.conversation.get_or_init(|| None).is_some() => {
                 ask.question.id.clone_from(&ask.words.name);
                 ask.step = Step::TakeBack;
                 ask.going.get_or_insert_with(Going::begin).go_on(WAY);
@@ -281,15 +282,16 @@ impl Runtime {
         }
     }
 
-    /// The agent answered or refused the words. Another try is a new question.
-    fn ask_ended(&mut self, id: &str, outcome: Outcome) {
+    /// The agent answered or refused the words, so another try needs new ones.
+    fn ask_over(&mut self, id: &str, outcome: Outcome) {
         if let Some(ask) = self.asks.find(id) {
             (ask.step, ask.words) = (Step::Answer, Words::new());
         }
-        self.end_ask(id, outcome);
+        self.stop_asking(id, outcome);
     }
 
-    fn end_ask(&mut self, id: &str, outcome: Outcome) {
+    /// Another try goes on with the same words.
+    fn stop_asking(&mut self, id: &str, outcome: Outcome) {
         if let Some(ask) = self.asks.find(id) {
             (ask.going, ask.outcome) = (None, outcome);
         }
