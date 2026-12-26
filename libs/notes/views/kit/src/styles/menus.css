@@ -394,6 +394,11 @@
   cursor: progress;
 }
 
+/* In one line with what stands in its rows. */
+.gallery :is(.picker-heading, .pop-empty) {
+  padding-inline-start: 0.625rem;
+}
+
 /* What there is to know about the page, at the foot of its menu. */
 .facts {
   display: flex;
