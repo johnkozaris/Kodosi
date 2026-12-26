@@ -167,6 +167,8 @@
 "Open Kodosi on this computer to approve, or start the action in Kodosi on another of your devices.": "このコンピュータで Kodosi を開いて承認するか、別のデバイスの Kodosi から操作を開始してください。",
 "Other requests wait for your OK in the Kodosi app. Answer them first.": "ほかのリクエストが Kodosi アプリで OK を待っています。先にそちらに答えてください。",
 "Others": "ほかの参加者",
+"Picture": "画像",
+"Picture {number}": "画像 {number}",
 "Process termination was not confirmed in time.": "プロセスの終了を時間内に確認できませんでした。",
 "Project keys are missing.": "プロジェクトのキーがありません。",
 "This changed somewhere else at the same time. Try again.": "同時に別の場所で変更されました。もう一度お試しください。",

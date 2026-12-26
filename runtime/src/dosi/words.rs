@@ -3,23 +3,28 @@
 
 #[cfg(feature = "host")]
 use super::DosiQueued;
-use super::{DosiBody, DosiItem, DosiToolStatus, DosiWords};
+use super::{DosiAttachment, DosiBody, DosiItem, DosiToolStatus, DosiWords};
 #[cfg(feature = "host")]
 use crate::text::Language;
 use crate::{
     chat::FromNote,
     deeds::{self, Deed, DeedTarget},
+    files::is_picture_name,
     paths,
+    text::language,
 };
 
 impl DosiItem {
     /// The item as an app gets it. The log keeps what happened, not how it reads.
     pub(crate) fn shown(mut self) -> Self {
         if let DosiBody::Person {
-            text, from_note, ..
+            text,
+            from_note,
+            attachments,
         } = &mut self.body
         {
             take_apart(text, from_note);
+            name_pictures(attachments);
         } else if let DosiBody::Tool {
             action,
             target,
@@ -59,6 +64,7 @@ impl DosiQueued {
     /// The same for a message that waits.
     pub(super) fn shown(mut self) -> Self {
         take_apart(&mut self.text, &mut self.from_note);
+        name_pictures(&mut self.attachments);
         self
     }
 }
@@ -67,6 +73,18 @@ impl DosiQueued {
 fn take_apart(text: &mut String, from_note: &mut Option<FromNote>) {
     if let (words, Some(note)) = FromNote::apart(text) {
         (*text, *from_note) = (words.to_owned(), Some(note));
+    }
+}
+
+/// The file of a picture that nobody named has a name that says nothing to a person.
+fn name_pictures(files: &mut [DosiAttachment]) {
+    let unnamed = files.iter_mut().filter(|file| is_picture_name(&file.name));
+    for (number, file) in (1_usize..).zip(unnamed) {
+        let name = match number {
+            1 => text!("Picture"),
+            _ => text!("Picture {number}", number = number),
+        };
+        file.name = name.in_language(language());
     }
 }
 

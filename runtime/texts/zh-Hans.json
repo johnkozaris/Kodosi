@@ -167,6 +167,8 @@
 "Open Kodosi on this computer to approve, or start the action in Kodosi on another of your devices.": "请在此电脑上打开 Kodosi 进行批准，或在你的其他设备上通过 Kodosi 发起此操作。",
 "Other requests wait for your OK in the Kodosi app. Answer them first.": "还有其他请求正在 Kodosi 应用中等待你的确认。请先回复它们。",
 "Others": "其他人",
+"Picture": "图片",
+"Picture {number}": "图片 {number}",
 "Process termination was not confirmed in time.": "未能及时确认进程已终止。",
 "Project keys are missing.": "缺少项目密钥。",
 "This changed somewhere else at the same time. Try again.": "此内容同时在别处发生了更改。请重试。",
