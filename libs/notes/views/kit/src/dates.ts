@@ -90,7 +90,7 @@ export function formatShortTime(timestamp: number, todayDay: string): string {
   if (timestamp <= 0) return "";
   const date = new Date(timestamp);
   const ago = daysAgo(timestamp, todayDay);
-  if (ago <= 0) return format(date, { hour: "2-digit", minute: "2-digit" });
+  if (ago <= 0) return format(date, { timeStyle: "short" });
   if (ago === 1) return say("Yesterday");
   if (ago <= 6) return format(date, { weekday: "long" });
   return format(date, { day: "2-digit", month: "2-digit", year: "numeric" });
