@@ -7,7 +7,7 @@ use ghostty_vt::ContextSignal;
 
 use super::LocalActor;
 use crate::{
-    agents::{Agent, QuietHold, SessionFace},
+    agents::{Agent, SessionFace},
     network::PublishedFrame,
     terminal::{SessionView, status::ProgramStatusRecords, title::titles_look_same},
 };
@@ -72,15 +72,6 @@ impl LocalActor {
         self.record.set_stopped(true);
     }
 
-    /// The line that is typed now starts an agent. Its settings stay quiet, if it holds some.
-    pub(super) fn expect_agent(&mut self, quiet: Option<QuietHold>) {
-        // An agent that ended since the last check lets go of its own settings, not of these.
-        self.see_program(self.pty.foreground_process_group());
-        if let Some(hold) = quiet {
-            self.program.keep_quiet(hold);
-        }
-    }
-
     /// Asks the system for what no event tells: the folder and the program in front.
     pub(super) fn observe_foreground(&mut self) {
         if let Some(path) = self.pty.working_directory()
@@ -91,9 +82,6 @@ impl LocalActor {
         let group = self.pty.foreground_process_group();
         self.check_reporter(group);
         self.see_program(group);
-        let waits =
-            self.record.is_at_prompt() && (self.pty.reads_keys() || kodosi_pty::CONSOLE_HOST);
-        self.program.end_quiet(waits);
         if self.pty.foreground_is_child()
             && let Some(shell) = group
         {
@@ -121,7 +109,6 @@ impl LocalActor {
         let before = self.record.runs(program);
         if before.as_deref().is_some_and(crate::agents::is_agent_name) {
             self.typing.change_hands();
-            self.program.agent_ended();
         }
         self.record.set_prompt(prompt);
     }

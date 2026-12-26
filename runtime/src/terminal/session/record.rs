@@ -55,10 +55,6 @@ impl Record {
         self.now.borrow()
     }
 
-    pub(super) fn is_at_prompt(&self) -> bool {
-        *self.prompt.borrow()
-    }
-
     /// Changes the record. The host hears of it after this turn, the viewers at the next upkeep.
     fn change(&mut self, change: impl FnOnce(&mut TerminalMetadata) -> bool) {
         if !self.now.send_if_modified(change) {

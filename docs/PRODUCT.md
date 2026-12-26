@@ -251,13 +251,11 @@ conversation history remain with the provider. Kodosi launches an agent by typin
 a shell, passes a short note explaining that it's inside Kodosi, and makes the `kodosi` CLI and
 skills available. The agent decides when to use them. Kodosi never reads provider credentials.
 
-Copilot CLI is the one exception for settings. It only reads quiet output mode from its saved
-config file, so Kodosi temporarily updates that setting while Copilot runs and restores it
-afterward. Kodosi's chat reaches Copilot as an extension, which Copilot still calls experimental.
-Kodosi turns on that one feature with a variable in its own terminals, so the person's settings stay
-as they are, and approves its extension in each folder where it launches Copilot. Antigravity CLI
-loads plugins only from its own configuration folder, so Kodosi links its plugin there while Kodosi
-runs and removes it when Kodosi stops.
+Kodosi's chat reaches Copilot CLI as an extension, which Copilot still calls experimental. Kodosi
+turns on that one feature with a variable in its own terminals, so the person's settings stay as they
+are, and approves its extension in each folder where it launches Copilot. Antigravity CLI loads
+plugins only from its own configuration folder, so Kodosi links its plugin there while Kodosi runs
+and removes it when Kodosi stops.
 
 Antigravity CLI's terminal app has no interface for add-ons, so its chat runs Antigravity CLI's own
 server for editors in the session's terminal, which Google's terms allow for other apps. There it

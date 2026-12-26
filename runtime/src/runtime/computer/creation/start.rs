@@ -48,7 +48,6 @@ pub(super) struct Start {
 pub(in crate::runtime::computer) struct Restored {
     pub(in crate::runtime::computer) files: Option<Uuid>,
     pub(in crate::runtime::computer) screen: Option<PathBuf>,
-    pub(in crate::runtime::computer) quiet_settings: Option<PathBuf>,
     pub(in crate::runtime::computer) chat: Option<Agent>,
 }
 
@@ -92,15 +91,7 @@ impl Start {
         let its_chat = chat.handle.clone();
 
         // The agent's line and the terminal both take their time, and neither needs the other.
-        let line = first_line(
-            &launcher,
-            like,
-            agent,
-            line,
-            &name,
-            prompt.as_deref(),
-            restored.quiet_settings,
-        );
+        let line = first_line(&launcher, like, agent, line, &name, prompt.as_deref());
         let opened = Box::pin(async {
             let (program, arguments) =
                 session_program(&config, &launcher, &folder, resume.as_ref()).await?;
@@ -153,7 +144,7 @@ impl Start {
             let folder = Some(started.directory.clone());
             launcher.prepare(&line, folder).await;
             let terminal = started.terminal.as_ref().ok_or(Error::Stopped)?;
-            terminal.start(line.line, line.quiet)?;
+            terminal.start(line.line)?;
         }
         Ok(started)
     }
@@ -168,7 +159,6 @@ async fn first_line(
     line: Option<String>,
     name: &str,
     prompt: Option<&str>,
-    quiet_settings: Option<PathBuf>,
 ) -> Result<Option<Launch>> {
     let agent = match like {
         Some(running) => Some(launcher.start_like(running).await),
@@ -179,7 +169,7 @@ async fn first_line(
             let line = launcher.line(&agent, name, prompt).await;
             Some(line.map_err(Error::Invalid)?)
         }
-        (None, Some(line)) => Some(launcher.own_line(&line, prompt, quiet_settings).await),
+        (None, Some(line)) => Some(launcher.own_line(&line, prompt)),
         (None, None) => None,
     })
 }

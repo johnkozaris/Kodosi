@@ -191,6 +191,6 @@ async fn kodosi_leaves_no_plugin_in_antigravity_s_folder_when_it_stops() {
     assert!(!home.join(".gemini").exists());
     launcher.prepare_here(Agent::Antigravity, None, None);
     assert!(target.join("hooks.json").is_file());
-    launcher.clear_up().await;
+    launcher.clear_up();
     assert!(!target.exists());
 }

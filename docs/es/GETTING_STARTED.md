@@ -56,10 +56,8 @@ Los atajos siguen los predeterminados de Ghostty y se pueden personalizar en **A
   modo de permisos actual junto al modelo. En Linux y Windows, haz clic en **Más**. Selecciona
   **Preguntar** para que el agente te pida permiso primero. Con **Auto**, la propia comprobación
   de seguridad del agente aprueba lo que es seguro y te pregunta por lo demás.
-- En el mismo menú puedes elegir la verbosidad de salida para Claude Code, Codex, Copilot CLI y
-  Antigravity CLI en su terminal (por defecto usan **Breve**). Como Copilot CLI solo lee la
-  verbosidad desde sus ajustes guardados, Kodosi actualiza temporalmente la configuración de Copilot
-  mientras Copilot CLI se ejecuta en modo Breve y la restablece al terminar.
+- En el mismo menú puedes elegir la verbosidad de salida para Claude Code, Codex y Antigravity CLI
+  en su terminal (por defecto usan **Breve**).
 - Claude Code y Codex admiten un modo rápido (respuestas más rápidas a un coste mayor), que se
   activa junto a los selectores de modelo y esfuerzo. El modo rápido solo se aplica a ese inicio y
   vuelve a desactivarse la próxima vez.

@@ -57,11 +57,8 @@ Le scorciatoie riprendono quelle predefinite di Ghostty e si possono personalizz
   **Altro**. Seleziona **Chiedi** per far sì che l'agente chieda prima l'autorizzazione.
   Con **Auto**, il controllo di sicurezza dell'agente approva ciò
   che è sicuro e ti chiede conferma per il resto.
-- Nello stesso menu puoi regolare la verbosità dell'output per Claude Code, Codex, Copilot CLI e
-  Antigravity CLI nel suo terminale (il valore predefinito è **Essenziale**). Poiché Copilot CLI
-  legge la verbosità solo dalle proprie impostazioni salvate, Kodosi aggiorna temporaneamente la
-  configurazione di Copilot mentre Copilot CLI è in esecuzione in modalità Essenziale e la
-  ripristina al termine.
+- Nello stesso menu puoi regolare la verbosità dell'output per Claude Code, Codex e Antigravity CLI
+  nel suo terminale (il valore predefinito è **Essenziale**).
 - Claude Code e Codex supportano una modalità veloce (risposte più rapide a un costo maggiore),
   attivabile accanto ai selettori di modello e livello di ragionamento. Vale solo per quel singolo
   avvio e si disattiva di nuovo al lancio successivo.

@@ -9,14 +9,13 @@ use tokio::time::timeout;
 use super::{Chat, Flag, Known, Mode, ModelLine, PLAIN, Package, Plan};
 use crate::{
     agents::{
-        Agent, AgentModels, ModelContext, Output, Permissions, UsageLimit,
+        Agent, AgentModels, ModelContext, Permissions, UsageLimit,
         host::{
             Runner,
             accounts::read_text,
             copilot_words,
             manage::{Current, newest_release, package_version, page, version_in},
             models::{Cli, MOST_MODELS, every_level, levels, listed_values, model},
-            quiet::settings_file,
             server::{COPILOT_SERVER, Process},
             shell::RUN_TIME,
             usage::{limit, moment},
@@ -64,11 +63,6 @@ pub(super) static KNOWN: Known = Known {
         ],
         usual: Some(Permissions::Ask),
     },
-    // Its settings make it quiet, not its words.
-    output: Mode {
-        starts: &[(Output::Quiet, &[]), (Output::Standard, &[])],
-        ..Mode::NONE
-    },
     model_line: Some(ModelLine::Together("--effort=", "--context=")),
     resume: Some("--resume="),
     lists_conversations: true,
@@ -82,7 +76,6 @@ pub(super) static KNOWN: Known = Known {
         Some((account, folder)) => extension::allow(account, folder),
         None => Ok(()),
     },
-    quiet_settings: settings_file,
     models: |cli| Box::pin(models(cli)),
     plan: Some(Plan {
         arguments: COPILOT_SERVER,

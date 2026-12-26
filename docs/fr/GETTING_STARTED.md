@@ -58,10 +58,8 @@ Raccourcis** :
   Windows, cliquez sur **Plus**. Sélectionnez **Demander** pour que l’agent vous demande d’abord
   l’autorisation. Avec **Auto**, le contrôle de sécurité propre à l'agent
   approuve ce qui est sans risque et vous consulte pour le reste.
-- Dans ce même menu, vous pouvez régler la verbosité de sortie de Claude Code, Codex, Copilot CLI
-  et Antigravity CLI dans son terminal (réglée par défaut sur **Discrète**). Comme Copilot CLI ne lit
-  sa verbosité que dans ses réglages enregistrés, Kodosi modifie temporairement la configuration de
-  Copilot lorsque Copilot CLI tourne en mode Discrète, puis la rétablit ensuite.
+- Dans ce même menu, vous pouvez régler la verbosité de sortie de Claude Code, Codex et Antigravity
+  CLI dans son terminal (réglée par défaut sur **Discrète**).
 - Claude Code et Codex proposent un mode rapide (réponses plus rapides pour un coût plus élevé),
   activable à côté des sélecteurs de modèle et d'effort. Le mode rapide ne s'applique qu'à ce
   lancement et se désactive automatiquement au lancement suivant.

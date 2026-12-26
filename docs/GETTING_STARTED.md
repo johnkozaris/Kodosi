@@ -52,10 +52,8 @@ Shortcuts match Ghostty defaults and can be customized in **Settings › Shortcu
   irreversible actions. On Mac, click the current permission mode next to the model. On Linux
   and Windows, click **More**. Choose **Ask** if you want to approve actions first.
   **Auto** lets the agent's own safety check approve what's safe and ask you about the rest.
-- In the same menu, you can set the output verbosity for Claude Code, Codex, Copilot CLI, and
-  Antigravity CLI in its terminal (they default to **Quiet**). Because Copilot CLI only reads
-  verbosity from its saved settings, Kodosi temporarily updates Copilot's config while Copilot CLI
-  runs in Quiet mode and restores it afterward.
+- In the same menu, you can set the output verbosity for Claude Code, Codex, and Antigravity CLI in
+  its terminal (they default to **Quiet**).
 - Claude Code and Codex support a fast mode (faster responses at higher cost), toggled alongside
   the model and effort pickers. Fast mode applies only to that launch and resets to off next time.
 - For Copilot CLI models that offer a longer context window, pick it when you start a session. A

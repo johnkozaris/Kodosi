@@ -145,7 +145,6 @@ async fn the_files_sent_to_a_session_stay_where_its_agent_read_them_while_it_com
         browser: None,
         screen: false,
         chat: None,
-        quiet_settings: None,
         busy: false,
     });
     host.save(sessions.collect());

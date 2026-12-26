@@ -63,8 +63,6 @@ pub(super) struct Saved {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub screen: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub quiet_settings: Option<PathBuf>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chat: Option<Agent>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub busy: bool,
@@ -390,7 +388,6 @@ impl Here {
                 silent: terminal.chat.is_silent().await,
                 app_conversation: terminal.chat.app_conversation().await,
                 changed,
-                quiet_settings: terminal.quiet_settings().await.unwrap_or_default(),
             };
             launcher.line_back(agent, front).await
         })
@@ -450,12 +447,11 @@ impl Runtime {
             .map(|id| {
                 let local = &self.here.local[&id];
                 let back = local.conversation.line_back(lines.remove(&id), now);
-                let (line, quiet_settings) = match back {
-                    Some(back) => (Some(back.line), back.quiet_settings),
-                    None => {
-                        let agent = local.agent();
-                        (agent.and_then(|agent| agent.usual_line_back(&notes)), None)
-                    }
+                let line = match back {
+                    Some(back) => Some(back.line),
+                    None => local
+                        .agent()
+                        .and_then(|agent| agent.usual_line_back(&notes)),
                 };
                 let chat = line
                     .as_ref()
@@ -477,7 +473,6 @@ impl Runtime {
                     browser: canvas.browser,
                     screen: canvas.screen,
                     chat,
-                    quiet_settings,
                     busy: local.agent().is_some()
                         && self.local_entry(id).as_ref().is_some_and(restart::busy),
                 }
@@ -519,7 +514,6 @@ impl Runtime {
                 super::creation::Restored {
                     files: Some(saved.files.unwrap_or(saved.id)),
                     screen: Some(self.here.restore.screens.file(saved.id)),
-                    quiet_settings: saved.quiet_settings.clone(),
                     chat: saved.chat,
                 },
             ) {

@@ -215,7 +215,7 @@ impl Runtime {
         self.terminal_job(command, async move {
             let is_agent = agent.is_some();
             let launch = match (line, agent) {
-                (Some(line), None) => launcher.own_line(&line, None, None).await,
+                (Some(line), None) => launcher.own_line(&line, None),
                 (None, Some(agent)) => launcher
                     .line(&agent, &name, None)
                     .await
@@ -227,7 +227,7 @@ impl Runtime {
                 }
             };
             launcher.prepare(&launch, folder).await;
-            terminal.run(launch.line, launch.quiet).await?;
+            terminal.run(launch.line).await?;
             if is_agent {
                 let opens = launch.opens_in.map(crate::agents::Agent::name);
                 terminal.chat.opens_in(opens).await;

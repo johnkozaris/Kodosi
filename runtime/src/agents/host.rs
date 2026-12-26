@@ -11,7 +11,6 @@ mod manage;
 mod models;
 mod mount;
 mod plugins;
-mod quiet;
 mod quote;
 mod resume;
 mod runner;
@@ -29,7 +28,6 @@ pub(crate) use known::{
     claude_limits, codex_instructions, codex_limits, copilot_limits,
 };
 pub use launch::Launcher;
-pub(crate) use quiet::QuietHold;
 pub(crate) use resume::{AgentLine, Front, only_shows};
 pub(crate) use runner::{Runner, runner};
 pub(crate) use running::{NO_RUNNING_AGENT, asks};
