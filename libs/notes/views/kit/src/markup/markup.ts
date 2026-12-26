@@ -134,6 +134,11 @@ export class Markup {
     this.pen?.resume();
   }
 
+  /** The window or the letters have another size. */
+  onResize(): void {
+    this.line.fit();
+  }
+
   /** Puts it away, for this device only. */
   dismiss(): void {
     this.cancelPen();
@@ -171,7 +176,7 @@ export class Markup {
       if (event.target !== this.line.words) event.preventDefault();
     });
     keepCaret(foot);
-    new ResizeObserver(() => this.line.fit()).observe(root);
+    new ResizeObserver(() => this.onResize()).observe(root);
     new ResizeObserver(() => {
       root.style.setProperty("--foot", `${foot.offsetHeight}px`);
     }).observe(foot);

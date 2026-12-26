@@ -92,6 +92,20 @@ function dress({ theme = {}, language: spoken, scale = 1 }: Look): void {
   document.documentElement.lang = language();
 }
 
+/** Lets an app change how an open page looks. */
+function looks(page: { onResize(): void }): Pick<Hosted, "restyle" | "rescale"> {
+  return {
+    restyle: (theme) => {
+      restyle(theme);
+      page.onResize();
+    },
+    rescale: (scale) => {
+      rescale(scale);
+      page.onResize();
+    },
+  };
+}
+
 function penOf(page: { readonly pen: Handover | undefined; cancelPen(): void }): Pen {
   return {
     down: (x, y) => page.pen?.down(x, y),
@@ -117,15 +131,8 @@ export function hosted(options: Options, post: (frame: string) => void): Hosted 
     dismiss: () => sheet.dismiss(),
     save: () => sheet.save(),
     reopen: () => sheet.reopen(),
-    restyle: (theme) => {
-      restyle(theme);
-      sheet.onResize();
-    },
-    rescale: (scale) => {
-      rescale(scale);
-      sheet.onResize();
-    },
     pen: penOf(sheet),
+    ...looks(sheet),
   };
 }
 
@@ -138,9 +145,8 @@ export function marking(options: Look & MarkupHost, post: (frame: string) => voi
     show: () => markup.show(),
     hide: () => markup.hide(),
     dismiss: () => markup.dismiss(),
-    restyle,
-    rescale,
     pen: penOf(markup),
+    ...looks(markup),
   };
 }
 
