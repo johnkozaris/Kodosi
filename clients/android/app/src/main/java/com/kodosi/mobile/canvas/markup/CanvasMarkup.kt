@@ -113,7 +113,7 @@ private suspend fun AppModel.mark(
                 "key" to (item?.key ?: CanvasPart.BROWSER.key),
                 "pictures" to listOf(file.absolutePath),
                 "address" to address,
-                "note" to note
+                "text" to note
             )
         )
     } finally {

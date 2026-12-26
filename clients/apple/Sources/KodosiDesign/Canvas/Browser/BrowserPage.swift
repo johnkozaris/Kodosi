@@ -14,6 +14,7 @@ struct BrowserPage: View {
     let typing: Bool
     let ask: CanvasAsk?
     @Binding var keyRequest: Int
+    @Binding var writes: Bool
     @State private var tries = 0
     @State private var soundHint = false
     @FocusState private var answering: Bool
@@ -93,7 +94,7 @@ struct BrowserPage: View {
             BrowserPicture(feed: feed, shows: pictured && !blank, resting: showing == .resting)
         }
         if onScreen, pictured, browser.state == .awake {
-            BrowserInputArea(feed: feed, typing: typing, keyRequest: keyRequest, ask: ask)
+            BrowserInputArea(feed: feed, typing: typing, keyRequest: keyRequest, writes: $writes, ask: ask)
                 .allowsHitTesting(feed.window.dialog == nil)
         }
         if onScreen, showing == .live {

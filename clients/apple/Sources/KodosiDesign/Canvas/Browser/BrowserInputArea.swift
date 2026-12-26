@@ -6,6 +6,7 @@ struct BrowserInputArea {
     let feed: BrowserFeed
     let typing: Bool
     let keyRequest: Int
+    @Binding var writes: Bool
     let ask: CanvasAsk?
 }
 
@@ -25,6 +26,7 @@ struct BrowserInputArea {
             view.ask = ask
             view.notes = notes
             view.keyRequest = keyRequest
+            view.writes = { writes = $0 }
             view.show(shape: feed.window.shape)
             view.show(menu: feed.window.menu)
             view.show(dialog: feed.window.dialog)
@@ -41,6 +43,12 @@ struct BrowserInputArea {
 
         var ask: CanvasAsk?
         var notes: MyNotes?
+        var writes: (Bool) -> Void = { _ in }
+        /// The person used the keys here since the last click.
+        private var wrote = false {
+            didSet { if wrote != oldValue { writes(wrote) } }
+        }
+
         var keyRequest = 0 {
             didSet {
                 guard keyRequest != oldValue, window != nil else { return }
@@ -85,7 +93,19 @@ struct BrowserInputArea {
             }
         }
 
+        override func mouseDown(with event: NSEvent) {
+            wrote = false
+            super.mouseDown(with: event)
+        }
+
+        override func resignFirstResponder() -> Bool {
+            guard super.resignFirstResponder() else { return false }
+            wrote = false
+            return true
+        }
+
         override func keyDown(with event: NSEvent) {
+            wrote = true
             guard let dialog = feed.window.dialog else {
                 super.keyDown(with: event)
                 return

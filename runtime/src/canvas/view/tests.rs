@@ -24,3 +24,58 @@ fn a_question_about_the_canvas_carries_no_terminal_control_or_hidden_character()
     assert_eq!(long.chars().filter(|letter| *letter == 'é').count(), 300);
     assert!(!long.chars().any(crate::text::is_hidden));
 }
+
+/// Nothing covers what a person writes, nor another thing than the one that somebody draws on.
+#[test]
+fn marks_open_by_themselves_only_on_what_the_person_sees_and_not_over_their_writing() {
+    let holds = |key: &str, at: u64, open: bool| {
+        let file = |key: &str| File {
+            key: key.to_owned(),
+            changed: 1,
+        };
+        let marks = CanvasMarks {
+            key: key.to_owned(),
+            at,
+            open,
+        };
+        Action::Observe {
+            canvas: Some(Held {
+                files: vec![file("plan"), file("bill")],
+                marks: vec![marks],
+                ..Held::default()
+            }),
+            started: None,
+            connected: true,
+        }
+    };
+    let away = |drawn: bool| Action::PutAway {
+        key: "plan".to_owned(),
+        drawn,
+    };
+    let lost = Action::Observe {
+        canvas: None,
+        started: None,
+        connected: false,
+    };
+    let pick = Action::Pick {
+        key: "plan".to_owned(),
+    };
+    let mut view = step(View::default(), pick).view;
+    let mut opens = |action: Action, typing: bool| {
+        let seen = step(std::mem::take(&mut view), action);
+        let looked = step(seen.view, Action::Look { typing });
+        view = looked.view;
+        looked.marks
+    };
+    assert!(!opens(holds("bill", 1, true), false));
+    assert!(!opens(away(true), false));
+    assert!(!opens(holds("plan", 2, true), false), "it was away before");
+    assert!(!opens(lost, false));
+    assert!(!opens(holds("plan", 2, true), false), "it stays away");
+    assert!(!opens(holds("plan", 3, false), false), "nobody is there");
+    assert!(!opens(holds("plan", 3, true), true));
+    assert!(opens(holds("plan", 3, true), false), "somebody began again");
+    assert!(!opens(holds("bill", 1, true), false));
+    assert!(!opens(away(false), false));
+    assert!(opens(holds("plan", 4, true), false), "nothing was away");
+}

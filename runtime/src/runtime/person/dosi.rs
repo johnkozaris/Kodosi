@@ -110,6 +110,7 @@ impl Runtime {
     pub(in crate::runtime) fn tell_dosi_canvases(&mut self) {
         let canvases = self.dosi_canvases();
         if self.dosi_told.canvases.as_ref() != Some(&canvases) {
+            self.drafts.follow(self.scope.user.as_deref(), &canvases);
             self.dosi_told.canvases = Some(canvases.clone());
             self.emit(EventBody::DosiCanvases { canvases });
             self.tell_dosi_rows();

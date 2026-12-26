@@ -8,16 +8,18 @@ struct CanvasBrowserView: View {
     @AppStorage(BrowserHistory.storageKey) private var history = BrowserHistory()
     let browser: CanvasBrowser
     let feed: BrowserFeed
-    let session: RuntimeSession
-    var typing = false
-    var ask: CanvasAsk?
+    let thing: MarkedThing
+    let typing: Bool
+    let ask: CanvasAsk?
     /// Grows when the person opens a tab. It has no address yet, so the field asks for one.
     @State private var newTabs = 0
     /// Grows when a field above the page gives the keyboard to it.
     @State private var keyRequest = 0
+    /// The person writes in the page with the keys of a computer.
+    @State private var writes = false
 
     private var profile: BrowserHistory.Profile {
-        feed.historyProfile(for: session, browser: browser)
+        feed.historyProfile(for: thing.session, browser: browser)
     }
 
     private var tabs: [BrowserWindow.Tab] {
@@ -39,8 +41,11 @@ struct CanvasBrowserView: View {
             .disabled(browser.state != .awake)
             BrowserBar(browser: browser, feed: feed, tab: tab, history: history, profile: profile, newTabs: newTabs) { keyRequest += 1 }
                 .zIndex(1)
-            BrowserPage(browser: browser, feed: feed, session: session, blank: tab?.isBlank == true, loading: tab?.loading,
-                        typing: typing, ask: ask, keyRequest: $keyRequest)
+            BrowserPage(browser: browser, feed: feed, session: thing.session, blank: tab?.isBlank == true, loading: tab?.loading,
+                        typing: typing, ask: ask, keyRequest: $keyRequest, writes: $writes)
+                .marked(thing, by: PictureCamera(shows: .address(thing.shown.address ?? "")) { [thing] in
+                    try await thing.store.files.browser(in: thing.session.id)
+                }, typing: typing || writes)
         }
         .animation(theme.motion.fade, value: browser.state)
         // Clearing site data can reopen the same pages under new tab IDs.

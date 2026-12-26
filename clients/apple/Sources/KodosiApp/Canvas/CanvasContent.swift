@@ -45,9 +45,8 @@ public extension AppCore {
 /// What a session's canvas holds, under the header that each app gives it: the bar of its files, and what is open.
 public struct CanvasContent: View {
     @Environment(AppCore.self) private var app
+    @AppStorage(DocumentViewers.storageKey) private var viewers = DocumentViewers()
     @State private var frames = CanvasFrames()
-    @State private var markup: Markup?
-    @Binding private var marking: Bool
     private let session: RuntimeSession
     private let typing: Bool
     private let add: () -> Void
@@ -56,21 +55,13 @@ public struct CanvasContent: View {
     private let asked: () -> Void
     private let close: () -> Void
 
-    private struct Markup {
-        /// It goes back to the run of the session that it was taken from.
-        let session: RuntimeSession
-        let shown: CanvasShown
-        let picture: CGImage
-        var sending = false
-    }
-
-    /// `asked` runs when the session or Dosi has a question about the canvas, and `close` when a computer's window is done.
+    /// `asked` runs when a question about the canvas stands in the box of the session or of Dosi, and `close` when a
+    /// computer's window is done.
     public init(
-        session: RuntimeSession, marking: Binding<Bool>, typing: Bool = false, add: @escaping () -> Void, show: @escaping (CanvasSection) -> Void,
+        session: RuntimeSession, typing: Bool = false, add: @escaping () -> Void, show: @escaping (CanvasSection) -> Void,
         save: @escaping (String, Data) throws -> Void, asked: @escaping () -> Void, close: @escaping () -> Void,
     ) {
         self.session = session
-        _marking = marking
         self.typing = typing
         self.add = add
         self.show = show
@@ -104,7 +95,7 @@ public struct CanvasContent: View {
                     CanvasShelf(session: session, store: store, pick: pick, remove: remove, actions: menu)
                 } else if let current {
                     CanvasItemView(session: session, shown: current, store: store, frames: frames, pages: app.documentPages,
-                                   links: app.links(of: session), typing: typing, ask: ask(current))
+                                   marks: app.marksPages, links: app.links(of: session), typing: typing, ask: ask(current), sent: sentMarks)
                         .id(current.key)
                 } else if store.isOpening(session.id) {
                     Spinner(size: 20)
@@ -122,20 +113,6 @@ public struct CanvasContent: View {
                     ReadingBar(part: part)
                 }
             }
-        }
-        .allowsHitTesting(!marking)
-        .accessibilityHidden(markup != nil)
-        .overlay {
-            if let markup {
-                CanvasMarkupView(picture: markup.picture, title: markup.shown.title, sending: markup.sending, cancel: { marking = false },
-                                 send: { send($0, note: $1, from: markup) })
-            } else if marking {
-                Spinner(size: 20)
-            }
-        }
-        .task(id: marking) {
-            markup = nil
-            if marking { await beginMarkup() }
         }
         .onChange(of: current, initial: true) { _, current in
             if let current { store.saw(current, in: session.id) }
@@ -177,8 +154,8 @@ public struct CanvasContent: View {
         }
         if session.canAsk {
             Button(session.askTitle, icon: .messageAgent) { ask(about: .item(item), words: nil) }
-            if store.current(session) == .item(item), store.takesMarks(session) {
-                Button("Markup", icon: .edit) { marking = true }
+            if store.current(session) == .item(item), store.takesMarks(session, viewers: viewers) {
+                Button("Mark up", icon: .edit) { app.marksPages.press(item.key, in: session.id) }
             }
         }
         Divider()
@@ -229,64 +206,9 @@ public struct CanvasContent: View {
         }
     }
 
-    private func beginMarkup() async {
-        guard let shown = store.current(session) else { return marking = false }
-        do {
-            guard let picture = try await picture(of: shown) else { throw CanvasError.unreadable }
-            if !Task.isCancelled { markup = Markup(session: session, shown: shown, picture: picture) }
-        } catch {
-            guard !Task.isCancelled else { return }
-            marking = false
-            app.commands.report(error)
-        }
-    }
-
-    /// What the canvas shows now. A page looks as the person has it, and the browser takes its picture itself.
-    private func picture(of shown: CanvasShown) async throws -> CGImage? {
-        switch shown {
-        case let .item(item) where item.isPage:
-            if let page = await frames.picture(of: item.key) { return page }
-            return await app.documentPages.picture(of: item.key, in: session.id)
-        case let .item(item):
-            return try await AgentPicture.image(of: store.files.content(of: item, in: session.id).data, side: AgentPicture.shownSide)
-        case .browser:
-            return try await AgentPicture.image(of: store.files.browser(in: session.id), side: AgentPicture.shownSide)
-        case .screen:
-            return nil
-        }
-    }
-
     /// Without a chat the words stand in the terminal then, and the person sends them there.
-    private func send(_ picture: CGImage, note: String, from markup: Markup) {
-        self.markup?.sending = true
-        app.commands.attempt {
-            defer { self.markup?.sending = false }
-            guard let picture = await AgentPicture.ready(picture) else { throw CanvasError.unreadable }
-            try await store.mark(markup.shown, picture: picture, note: note, in: markup.session)
-            marking = false
-            if !session.isDosi, !session.chats { asked() }
-        }
-    }
-}
-
-/// Lets a person draw on what the canvas shows.
-public struct CanvasMarkupKey: View {
-    @Environment(AppCore.self) private var app
-    private let session: RuntimeSession
-    @Binding private var marking: Bool
-    private let size: CGFloat
-
-    public init(session: RuntimeSession, marking: Binding<Bool>, size: CGFloat) {
-        self.session = session
-        _marking = marking
-        self.size = size
-    }
-
-    public var body: some View {
-        if app.canvas.takesMarks(session) {
-            IconButton(title: "Markup", symbol: .edit, identifier: "canvas.markup", size: size) { marking = true }
-                .disabled(marking)
-        }
+    private func sentMarks() {
+        if let session = app.canvasSession(session.id), !session.isDosi, !session.chats { asked() }
     }
 }
 

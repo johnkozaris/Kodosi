@@ -3,7 +3,7 @@
 use std::collections::BTreeSet;
 
 use super::{
-    Command, MARK_NOTE_BYTES, PushEnvironment, PushPlatform, REPORT_NOTE_BYTES, StartSize,
+    Command, MARK_TEXT_BYTES, PushEnvironment, PushPlatform, REPORT_NOTE_BYTES, StartSize,
 };
 use crate::{
     Error, Result,
@@ -69,10 +69,10 @@ impl Command {
             Self::ReportFriend { note, .. } if !note.is_empty() => {
                 writing(note, "note", REPORT_NOTE_BYTES)?;
             }
-            Self::CanvasMark { pictures, note, .. } => {
+            Self::CanvasMark { pictures, text, .. } => {
                 message_files(pictures, &[])?;
-                if !note.trim().is_empty() {
-                    writing(note, "note", MARK_NOTE_BYTES)?;
+                if !text.trim().is_empty() {
+                    writing(text, "text", MARK_TEXT_BYTES)?;
                 }
             }
             Self::RegisterPush {

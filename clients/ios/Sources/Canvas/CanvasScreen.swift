@@ -31,9 +31,9 @@ struct CanvasScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @Environment(\.theme) private var theme
+    @AppStorage(DocumentViewers.storageKey) private var viewers = DocumentViewers()
     let sessionId: String
     @State private var typing = false
-    @State private var marking = false
     @State private var addingFile = false
     @State private var copy: CanvasCopy?
 
@@ -45,10 +45,11 @@ struct CanvasScreen: View {
         let session = model.canvasSession(sessionId)
         let current = session.flatMap(store.current)
         let shows = session.map(store.showsSomething) == true || store.isOpening(sessionId)
+        let marks = model.marksPages.isOpen(on: sessionId)
         NavigationStack {
             Group {
                 if let session {
-                    CanvasContent(session: session, marking: $marking, typing: typing && !model.locked, add: { addingFile = true },
+                    CanvasContent(session: session, typing: typing && !marks && !model.locked, add: { addingFile = true },
                                   show: { model.show($0, of: session) }, save: { copy = CanvasCopy(name: $0, data: $1) },
                                   asked: { dismiss() }, close: { dismiss() })
                 } else {
@@ -74,15 +75,15 @@ struct CanvasScreen: View {
                     }
                     .sharedBackgroundVisibility(.hidden)
                 }
-                if let session, store.takesMarks(session) {
-                    ToolbarItem(placement: .primaryAction) { CanvasMarkupKey(session: session, marking: $marking, size: 32) }
+                if let session, marks || store.takesMarks(session, viewers: viewers) {
+                    ToolbarItem(placement: .primaryAction) { CanvasMarksKey(session: session, store: store, pages: model.marksPages) }
                         .sharedBackgroundVisibility(.hidden)
                 }
                 if let session, let current, session.canControl, current.section != .files {
                     ToolbarItem(placement: .primaryAction) {
                         IconButton(title: "Keyboard", symbol: typing ? .hideKeyboard : .keyboard,
                                    identifier: "canvas.keyboard", size: 32, active: typing) { typing.toggle() }
-                            .disabled(current.section == .screen && !store.screenFeed(session.id).canControl)
+                            .disabled(marks || current.section == .screen && !store.screenFeed(session.id).canControl)
                     }
                     .sharedBackgroundVisibility(.hidden)
                 }

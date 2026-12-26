@@ -49,6 +49,8 @@ export interface Marking {
   /** The line to the sheet is there, for the first time or again. */
   attach(): void;
   deliver(frame: string): void;
+  /** Brings back what the person wrote before and did not send. */
+  write(words: string): void;
   show(): void;
   hide(): void;
   dismiss(): void;
@@ -142,6 +144,7 @@ export function marking(options: Look & MarkupHost, post: (frame: string) => voi
   return {
     attach: () => markup.attach(),
     deliver: (frame) => markup.take(JSON.parse(frame) as FromSheet),
+    write: (words) => markup.write(words),
     show: () => markup.show(),
     hide: () => markup.hide(),
     dismiss: () => markup.dismiss(),

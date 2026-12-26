@@ -51,6 +51,7 @@ public final class SessionStore {
     public let chats: ChatStore
     @ObservationIgnored public let links: PipeLinks
     @ObservationIgnored public let documentPages = CanvasDocumentPages()
+    @ObservationIgnored public let marksPages = CanvasMarksPages()
     @ObservationIgnored public let live: LiveTerminals
     /// Runs for every change of the list, also when it empties, before anything else reads it.
     @ObservationIgnored public var changed: (_ before: [RuntimeSession]) -> Void = { _ in }
@@ -76,6 +77,7 @@ public final class SessionStore {
         complete = false
         listed = false
         documentPages.closeAll()
+        marksPages.closeAll()
         observe()
     }
 
@@ -165,6 +167,7 @@ public final class SessionStore {
         let ids = Set(all.map(\.id))
         canvas.observe(all)
         documentPages.keep(ids)
+        marksPages.keep(ids)
         chats.keep(ids)
         keep(\.usingApp, all.first { $0.kind == .local && $0.window != nil })
     }

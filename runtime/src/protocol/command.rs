@@ -532,9 +532,9 @@ pub enum Command {
         strokes: Vec<notes::StrokeId>,
         #[serde(default)]
         sheet: String,
-        /// The drawing can say all by itself.
+        /// What the person asks. The drawing can say all by itself.
         #[serde(default)]
-        note: String,
+        text: String,
     },
     #[serde(rename = "canvas.document")]
     CanvasDocument {

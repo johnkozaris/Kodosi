@@ -7,6 +7,8 @@ public enum DraftPlace: Equatable, Sendable {
     case chat(session: String, conversation: String)
     /// The message box under the terminal of a session.
     case terminal(session: String)
+    /// The bar over what people marked on a canvas.
+    case marks(session: String, key: String)
     case project(String)
     case dosi
     /// The first words of a new session.
@@ -16,6 +18,7 @@ public enum DraftPlace: Equatable, Sendable {
         switch self {
         case let .chat(session, conversation): ["in": "chat", "sessionId": .string(session), "conversation": .string(conversation)]
         case let .terminal(session): ["in": "terminal", "sessionId": .string(session)]
+        case let .marks(session, key): ["in": "marks", "sessionId": .string(session), "key": .string(key)]
         case let .project(id): ["in": "project", "projectId": .string(id)]
         case .dosi: ["in": "dosi"]
         case .launcher: ["in": "launcher"]
@@ -43,7 +46,7 @@ public final class UnsentWords {
 
     private(set) var words = MessageWords()
     /// Counts the words that came back.
-    private(set) var restored = 0
+    public private(set) var restored = 0
     /// Where the engine keeps them, once what it kept there is here.
     @ObservationIgnored private(set) var place: DraftPlace?
     @ObservationIgnored private var opening: DraftPlace?

@@ -46,6 +46,7 @@ struct CanvasStage<Terminal: View>: View {
         16
     }
 
+    @Environment(AppDependencies.self) private var deps
     @Environment(\.theme) private var theme
     @Environment(\.tileRadius) private var radius
     let canvas: RuntimeSession?
@@ -58,8 +59,6 @@ struct CanvasStage<Terminal: View>: View {
     var projectEmbedded = false
     let hide: () -> Void
     @ContentBuilder let terminal: Terminal
-    /// The session whose canvas a person draws on. Its small view would lie over the keys for that.
-    @State private var marked: String?
 
     var body: some View {
         GeometryReader { geometry in
@@ -72,6 +71,8 @@ struct CanvasStage<Terminal: View>: View {
             let zoom = CanvasPair.zoom(tile: tile, stage: size)
             let seam = size.width - pair.panel
             let targetDepth: CGFloat = beside && !zoomed ? CanvasBody.waist : 0
+            // The small view of the session would lie over the keys of the marks.
+            let marks = canvas.map { deps.marksPages.isOpen(on: $0.id) } == true
             ZStack(alignment: .trailing) {
                 if open || always {
                     CanvasBody(look: look, seam: seam, depth: targetDepth, radius: radius, tab: tab,
@@ -88,14 +89,12 @@ struct CanvasStage<Terminal: View>: View {
                     .padding(.trailing, beside ? pair.panel : 0)
                     .transaction(value: open) { $0.animation = nil }
                     .transaction(value: arrangement.wide) { $0.animation = nil }
-                    .zIndex(open && marked == nil ? 2 : 0)
+                    .zIndex(open && !marks ? 2 : 0)
                 if let canvas {
                     CanvasPanel(session: canvas, look: look, wide: zoomed, isFocused: isFocused, projectEmbedded: projectEmbedded,
-                                marking: Binding { marked == canvas.id } set: { marked = $0 ? canvas.id : nil },
                                 widen: pair.narrow ? nil : { arrangement.wide = $0 }, hide: hide)
                         .frame(width: zoomed ? nil : pair.panel)
                         .id(canvas.id)
-                        .onDisappear { marked = nil }
                         .zIndex(1)
                 }
                 if beside, !zoomed {

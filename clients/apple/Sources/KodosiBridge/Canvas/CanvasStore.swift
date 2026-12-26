@@ -18,6 +18,7 @@ public final class CanvasStore {
         let drawn: Drawn
         let revealed: Bool
         let arrived: String?
+        let marks: Bool
     }
 
     struct Observed: Equatable {
@@ -39,7 +40,7 @@ public final class CanvasStore {
         }
     }
 
-    let commands: CommandSink
+    @ObservationIgnored public let commands: CommandSink
     let links: PipeLinks
     public let files: CanvasFiles
     private var drawn: [String: Drawn] = [:]
@@ -322,13 +323,18 @@ public final class CanvasStore {
         drawn[session]?.shelf == true
     }
 
-    /// A person can draw on what the canvas shows, for the agent that works there or for Dosi.
-    public func takesMarks(_ session: RuntimeSession) -> Bool {
-        session.canAsk && !showsShelf(session.id) && current(session)?.takesMarks == true
-    }
-
     public func showShelf(_ shown: Bool, in session: String) {
         step(session, ["type": "shelf", "shown": .bool(shown)])
+    }
+
+    /// The person sees what the canvas shows, with its marks closed. Says whether they open by themselves now.
+    public func look(at session: String, typing: Bool) -> Bool {
+        step(session, ["type": "look", "typing": .bool(typing)])?.marks == true
+    }
+
+    /// The person put the marks on this thing away. `drawn` says that there are some, which the canvas may hear of later.
+    public func putAwayMarks(on key: String, in session: String, drawn: Bool) {
+        step(session, ["type": "putAway", "key": .string(key), "drawn": .bool(drawn)])
     }
 
     public func isOpening(_ session: String) -> Bool {
@@ -418,17 +424,6 @@ public final class CanvasStore {
 
     public func trash(_ item: CanvasItem, in session: String) async throws {
         try await ask(session, ["type": "trash", "key": .string(item.key)])
-    }
-
-    /// Gives the picture that a person drew on to who works there: the agent of the session, or Dosi.
-    public func mark(_ thing: CanvasShown, picture: Data, note: String, in session: RuntimeSession) async throws {
-        try await AgentPicture.withFiles([picture]) { [commands] files in
-            _ = try await commands.request("canvas.mark", [
-                "sessionId": .string(session.id), "expectedRuntimeIncarnationId": .string(session.incarnationId),
-                "key": .string(thing.key), "pictures": .strings(files.map(\.path)), "address": thing.address.map(JSONValue.string),
-                "note": .string(note),
-            ])
-        }
     }
 
     private func ask(_ session: String, _ request: JSONValue) async throws {

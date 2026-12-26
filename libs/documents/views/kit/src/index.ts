@@ -124,6 +124,8 @@ function hosted(options: Options, post: (frame: string) => void) {
       else waitingPipe = null;
     },
     selection: () => editor?.selection() ?? "",
+    /** Where the file begins, below the bar. */
+    top: () => element.querySelector(".document-bar")?.getBoundingClientRect().bottom ?? 0,
     leave: () => leave().catch(console.error),
     restyle: (theme: Theme) => setTheme(element, theme),
     prefer: (preferences: Preferences) => setPreferences(element, options, preferences),

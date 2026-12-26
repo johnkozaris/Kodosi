@@ -10,7 +10,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::CanvasOpen;
+use super::{CanvasMarks, CanvasOpen};
 use crate::{
     paths::Place,
     pipe::{BROWSER_PIPE, SCREEN_PIPE},
@@ -56,6 +56,8 @@ pub struct Held {
     pub open: Option<CanvasOpen>,
     /// The last thing that changed on its own.
     pub change: Option<CanvasOpen>,
+    /// The things that people drew on.
+    pub marks: Vec<CanvasMarks>,
     /// Nothing that had changed by then is new: it came back with the session.
     pub restored: Option<u64>,
 }
@@ -79,6 +81,10 @@ impl Held {
             Kind::Browser => self.browser,
             Kind::Screen => self.screen.then_some(0),
         }
+    }
+
+    fn marks(&self, key: &str) -> Option<&CanvasMarks> {
+        self.marks.iter().find(|marks| marks.key == key)
     }
 
     fn things(&self) -> impl Iterator<Item = (&str, u64)> {
@@ -130,6 +136,9 @@ pub struct View {
     opened: u64,
     noticed: u64,
     shelf: bool,
+    /// The marks that the person put away, each with the time when somebody began to draw them. There is
+    /// none yet for those that this canvas did not hear of.
+    away: BTreeMap<String, Option<u64>>,
     /// The person closed the canvas. Only a show opens it again, not a change.
     shut: bool,
     /// A browser or a screen the person asked for that the host has not started yet.
@@ -172,6 +181,17 @@ pub enum Action {
     Shelf {
         shown: bool,
     },
+    /// The person sees the thing in front, without what others may have drawn on it. `typing` says
+    /// that they write in it now.
+    Look {
+        typing: bool,
+    },
+    /// The person puts the marks on a thing away. `drawn` says that there are some, which this canvas
+    /// may hear of later.
+    PutAway {
+        key: String,
+        drawn: bool,
+    },
     /// The person asked the host for a kind it does not have yet. Nothing ends the wait.
     Expect {
         kind: Option<Kind>,
@@ -203,10 +223,12 @@ pub struct Step {
     pub revealed: bool,
     /// A follow left this for the person to open.
     pub arrived: Option<String>,
+    /// Somebody draws on what the person looks at, so its marks open by themselves.
+    pub marks: bool,
 }
 
 pub fn step(mut view: View, action: Action) -> Step {
-    let (mut revealed, mut arrived) = (false, None);
+    let (mut revealed, mut arrived, mut marks) = (false, None, false);
     match action {
         Action::Observe {
             canvas,
@@ -238,6 +260,8 @@ pub fn step(mut view: View, action: Action) -> Step {
             view.chose(Some(Kind::Files));
             view.shelf = shown;
         }
+        Action::Look { typing } => marks = !typing && view.calls(),
+        Action::PutAway { key, drawn } => view.put_away(key, drawn),
         Action::Expect { kind } => view.expect(kind),
         Action::Follow { open, opens } => (revealed, arrived) = view.follow(open, opens),
     }
@@ -246,18 +270,23 @@ pub fn step(mut view: View, action: Action) -> Step {
         view,
         revealed,
         arrived,
+        marks,
     }
 }
 
 impl View {
-    fn drawn(&self) -> Drawn {
-        let current = match &self.picked {
+    /// The thing in front.
+    fn current(&self) -> Option<&str> {
+        match &self.picked {
             Some(Picked::EmptyFiles) => None,
-            Some(Picked::Item(key)) if self.held.changed(key).is_some() => Some(key.as_str()),
+            Some(Picked::Item(key)) if self.held.changed(key).is_some() => Some(key),
             _ => self.held.newest(None),
-        };
+        }
+    }
+
+    fn drawn(&self) -> Drawn {
         Drawn {
-            current: current.map(str::to_owned),
+            current: self.current().map(str::to_owned),
             empty_files: self.opening.is_none() && self.picked == Some(Picked::EmptyFiles),
             new: self
                 .held
@@ -276,7 +305,8 @@ impl View {
     }
 
     fn observe(&mut self, canvas: Option<Held>, started: Option<u64>, connected: bool) {
-        let known = started.is_some() || connected || canvas.is_some();
+        let heard = canvas.is_some();
+        let known = started.is_some() || connected || heard;
         let before = std::mem::replace(&mut self.held, canvas.unwrap_or_default());
         let held = &self.held;
         if self.since.is_none() && known {
@@ -286,6 +316,15 @@ impl View {
             self.noticed = started.unwrap_or_else(|| at(&held.change));
         }
         self.seen.retain(|key, _| held.changed(key).is_some());
+        if heard {
+            self.away.retain(|key, began| match held.marks(key) {
+                Some(marks) => {
+                    began.get_or_insert(marks.at);
+                    true
+                }
+                None => began.is_none(),
+            });
+        }
         if let Some(kind) = self.opening
             && held.kind_changed(kind).is_some()
         {
@@ -347,6 +386,19 @@ impl View {
         }
         if self.is_new(&key, changed) {
             self.seen.insert(key, changed);
+        }
+    }
+
+    /// Whether somebody draws on the thing in front now, and the person did not put that away.
+    fn calls(&self) -> bool {
+        let marks = self.current().and_then(|key| self.held.marks(key));
+        marks.is_some_and(|marks| marks.open && self.away.get(&marks.key) != Some(&Some(marks.at)))
+    }
+
+    fn put_away(&mut self, key: String, drawn: bool) {
+        let began = self.held.marks(&key).map(|marks| marks.at);
+        if drawn || began.is_some() {
+            self.away.insert(key, began);
         }
     }
 

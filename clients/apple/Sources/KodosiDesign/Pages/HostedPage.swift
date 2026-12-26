@@ -9,6 +9,7 @@ import WebKit
 class HostedPage {
     struct Kind: Sendable {
         static let document = Kind(name: "document", folder: "DocumentViews", isSealed: true)
+        static let marks = Kind(name: "marks", folder: "NotesViews")
         static let notes = Kind(name: "notes", folder: "NotesViews")
 
         let name: String
@@ -33,17 +34,22 @@ class HostedPage {
     @ObservationIgnored private let pause = ReloadPause()
     @ObservationIgnored private let calls: AsyncStream<Call>.Continuation
     @ObservationIgnored private var look: [String: String]
+    @ObservationIgnored private var scale: Double
     @ObservationIgnored private var tasks: [Task<Void, Never>] = []
 
-    init(_ kind: Kind, look: [String: String], links: CanvasLinks? = nil) {
+    var scheme: String { kind.scheme }
+
+    init(_ kind: Kind, look: [String: String], scale: Double = 1, links: CanvasLinks? = nil, typing: PageTyping? = nil) {
         self.kind = kind
         self.look = look
+        self.scale = scale
         var configuration = WebPage.Configuration()
         configuration.websiteDataStore = .nonPersistent()
         configuration.urlSchemeHandlers[URLScheme(kind.scheme)!] = ViewBundleHandler(folder: kind.folder, isSealed: kind.isSealed)
         configuration.upgradeKnownHostsToHTTPS = false
         scripts = configuration.userContentController
         links?.watch(scripts)
+        typing?.watch(scripts)
         page = WebPage(configuration: configuration, navigationDecider: CanvasNavigation(links: links) { $0.scheme == kind.scheme })
         let (stream, calls) = AsyncStream.makeStream(of: Call.self)
         self.calls = calls
@@ -64,7 +70,7 @@ class HostedPage {
         scripts.removeAllScriptMessageHandlers()
     }
 
-    /// What the page gets beside its look and its language: the inside of an object in its script, and the values in it. There
+    /// What the page gets beside its look, its scale and its language: the inside of an object in its script, and the values in it. There
     /// it can `tell(type, data)` something, and `ask(type, data)` for an answer.
     var options: (script: String, values: [String: any Sendable]) { ("", [:]) }
 
@@ -95,6 +101,13 @@ class HostedPage {
         call("restyle(look)", ["look": look])
     }
 
+    /// Its letters have another size.
+    func rescale(_ scale: Double) {
+        guard scale != self.scale else { return }
+        self.scale = scale
+        call("rescale(scale)", ["scale": scale])
+    }
+
     /// Somebody looks at it. Out of sight a page that stopped waits with its new start.
     func watch(_ watched: Bool) {
         pause.watch(watched)
@@ -123,11 +136,11 @@ class HostedPage {
                 const tell = (type, data) => webkit.messageHandlers.tell.postMessage({ type, data });
                 const ask = (type, data) => webkit.messageHandlers.ask.postMessage({ type, data });
                 window.\(kind.name)Host = window.\(kind.name)View.hosted(
-                  { theme, language, ready: () => tell("ready"), \(script) },
+                  { theme, language, scale, ready: () => tell("ready"), \(script) },
                   (frame) => tell("frame", frame),
                 );
                 """,
-                arguments: values.merging(["theme": look, "language": AppLanguage.current]) { own, _ in own },
+                arguments: values.merging(["theme": look, "language": AppLanguage.current, "scale": scale]) { own, _ in own },
                 contentWorld: .page,
             )
         } opened: {
