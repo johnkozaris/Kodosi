@@ -33,17 +33,20 @@ impl Acted {
     }
 }
 
-/// One action in a project: who acts, where, and what the project shows them now.
+/// One action in a project and the person who asked for it.
 struct Act<'a> {
     backend: &'a BackendClient,
     credentials: &'a Credentials,
     project: Uuid,
     /// New items get the id of the request.
     request: &'a str,
-    seen: &'a Snapshot,
 }
 
 impl Act<'_> {
+    async fn view(&self) -> Result<Snapshot> {
+        self.credentials.projects().await?.view(self.project)
+    }
+
     /// Writes an item of the project. `expected` is the version that the item has now.
     async fn write(&self, id: &str, expected: u64, payload: Payload) -> Result<Acted> {
         let item = named(id)?;
@@ -101,23 +104,21 @@ impl Act<'_> {
         &self,
         title: String,
         description: String,
-        mut repository_ids: Vec<String>,
+        repository_ids: Vec<String>,
         terminal_id: Option<String>,
         issue_repository_id: Option<String>,
     ) -> Result<Acted> {
-        let mut linked = None;
-        if let Some(id) = issue_repository_id {
-            let repository = repository(self.seen, &id)?;
-            let client = &self.backend.inner.http.client;
-            let issue = providers::create_issue(client, repository, &title, &description).await?;
-            linked = Some((repository, issue));
-            if !repository_ids.contains(&id) {
-                repository_ids.insert(0, id);
-            }
-        }
         let mut task = new_task(self.request, title, description, repository_ids);
         task.terminal_id = terminal_id;
-        if let Some((repository, issue)) = linked {
+        if let Some(id) = issue_repository_id {
+            let seen = self.view().await?;
+            let repository = repository(&seen, &id)?;
+            let client = &self.backend.inner.http.client;
+            let issue =
+                providers::create_issue(client, repository, &task.title, &task.description).await?;
+            if !task.repository_ids.contains(&id) {
+                task.repository_ids.insert(0, id);
+            }
             apply_linked_issue(&mut task, repository, issue);
         }
         self.write(self.request, 0, Payload::Task { task }).await
@@ -140,9 +141,11 @@ impl Act<'_> {
         note: Option<String>,
         terminal_id: Option<String>,
     ) -> Result<Acted> {
-        let known = self.seen.tasks.iter().find(|task| task.id == task_id);
-        let mut task = known
-            .cloned()
+        let seen = self.view().await?;
+        let mut task = seen
+            .tasks
+            .into_iter()
+            .find(|task| task.id == task_id)
             .ok_or_else(|| Error::Text(text!("This task is unavailable.")))?;
         match change {
             TaskChange::Claim => {
@@ -164,8 +167,7 @@ impl Act<'_> {
             task.note = note;
         }
         if let Some(issue) = &task.issue {
-            let repository = self
-                .seen
+            let repository = seen
                 .repositories
                 .iter()
                 .find(|repo| repo.id == issue.repository_id)
@@ -181,7 +183,7 @@ impl Act<'_> {
     async fn add_repository(&self, url: String, provider: Option<String>) -> Result<Acted> {
         let mut repository = providers::repository(&url, provider.as_deref())?;
         let same = |known: &&Repository| known.url.eq_ignore_ascii_case(&repository.url);
-        if let Some(existing) = self.seen.repositories.iter().find(same) {
+        if let Some(existing) = self.view().await?.repositories.iter().find(same) {
             return Ok(Acted::nothing_new(existing.id.clone()));
         }
         repository.id = named(self.request)?.to_string();
@@ -190,7 +192,8 @@ impl Act<'_> {
     }
 
     async fn issues(&self, repository_id: String) -> Result<Done> {
-        let repository = repository(self.seen, &repository_id)?;
+        let seen = self.view().await?;
+        let repository = repository(&seen, &repository_id)?;
         let client = &self.backend.inner.http.client;
         let issues = Some(providers::issues(client, repository, None).await?);
         Ok(Done::with(Reply::Acted {
@@ -200,7 +203,8 @@ impl Act<'_> {
     }
 
     async fn import_issue(&self, repository_id: String, number: u64) -> Result<Acted> {
-        let repository = repository(self.seen, &repository_id)?;
+        let seen = self.view().await?;
+        let repository = repository(&seen, &repository_id)?;
         let client = &self.backend.inner.http.client;
         let issue = providers::issues(client, repository, Some(number))
             .await?
@@ -211,7 +215,7 @@ impl Act<'_> {
             let linked = task.issue.as_ref();
             linked.is_some_and(|linked| linked.url == issue.url)
         };
-        if let Some(existing) = self.seen.tasks.iter().find(same) {
+        if let Some(existing) = seen.tasks.iter().find(same) {
             return Ok(Acted::nothing_new(existing.id.clone()));
         }
         let mut task = new_task(
@@ -243,20 +247,19 @@ impl BackendClient {
         if refreshed && !matches!(action, Action::Read { before: None }) {
             self.show_project(&credentials, project).await?;
         }
-        let seen = credentials.projects().await?.view(project)?;
-        #[cfg(feature = "host")]
-        if matches!(action, Action::Read { before: None }) {
-            self.sync_linked_issues(&credentials, project, &seen).await;
-        }
         let act = Act {
             backend: self,
             credentials: &credentials,
             project,
             request,
-            seen: &seen,
         };
         let acted = match action {
-            Action::Read { before: None } => Acted::default(),
+            Action::Read { before: None } => {
+                #[cfg(feature = "host")]
+                self.sync_linked_issues(&credentials, project, &act.view().await?)
+                    .await;
+                Acted::default()
+            }
             Action::Read {
                 before: Some(before),
             } => {

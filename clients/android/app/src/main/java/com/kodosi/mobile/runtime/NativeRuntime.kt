@@ -36,6 +36,8 @@ internal object NativeRuntime {
 
     @JvmStatic external fun isInvite(text: ByteArray): Boolean
 
+    @JvmStatic external fun isDeviceLink(text: ByteArray, approve: Boolean): Boolean
+
     @JvmStatic
     external fun canvasLink(link: ByteArray, home: ByteArray, files: ByteArray, tabs: ByteArray): ByteArray?
 

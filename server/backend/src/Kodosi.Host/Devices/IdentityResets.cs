@@ -1,6 +1,5 @@
 using Kodosi.Accounts;
 using Kodosi.Data;
-using Kodosi.Projects;
 using Kodosi.Security;
 using Microsoft.EntityFrameworkCore;
 
@@ -64,7 +63,7 @@ public sealed partial class DeviceService
         await db.DeviceLists.AnyAsync(x => x.UserId == userId, ct)
         || await db.Devices.AnyAsync(x => x.UserId == userId && !x.Revoked, ct);
 
-    private async Task<Replaced> ReplaceIdentityAsync(Guid userId, string deviceId, byte[] signingKey, CancellationToken ct)
+    private async Task<List<Device>> ReplaceIdentityAsync(Guid userId, string deviceId, byte[] signingKey, CancellationToken ct)
     {
         var reset = await db.IdentityResets.SingleOrDefaultAsync(x => x.UserId == userId, ct);
         if (reset is null || reset.DeviceId != deviceId || !reset.SigningPublicKey.AsSpan().SequenceEqual(signingKey)
@@ -78,17 +77,8 @@ public sealed partial class DeviceService
         await db.DeviceLinks.Where(x => x.UserId == userId && x.State == "pending")
             .ExecuteUpdateAsync(set => set.SetProperty(x => x.State, "cancelled"), ct);
         db.IdentityResets.Remove(reset);
-        var affected = await InvalidateUserSessionsAsync(userId, devices, ct);
         await db.SaveChangesAsync(ct);
-        return new(devices, affected);
-    }
-
-    private async Task PublishReplacedAsync(Guid userId, Replaced replaced, CancellationToken ct)
-    {
-        deviceSessions.Remove(userId);
-        foreach (var device in replaced.Devices) connections.RemoveDevice(userId, device.Id);
-        await PublishSessionChangesAsync(userId, replaced.Sessions, replaced.Devices, ct);
-        await ProjectMembership.NotifyProjectsOfAsync(db, connections, userId, ct);
+        return devices;
     }
 
     private static object ResetView(IdentityReset reset, DateTimeOffset now) => new
@@ -99,8 +89,6 @@ public sealed partial class DeviceService
         readyAtMs = reset.ReadyAt.ToUnixTimeMilliseconds(),
         ready = reset.ReadyAt <= now,
     };
-
-    private sealed record Replaced(List<Device> Devices, List<Session> Sessions);
 
     public sealed record ResetRequest(string DeviceId, string DeviceLabel, string SigningPublicKey);
 }

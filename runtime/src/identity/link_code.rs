@@ -86,6 +86,7 @@ pub(crate) struct ScannedLink {
 pub(crate) fn scanned_link(text: &str) -> Option<ScannedLink> {
     let (way, rest) = text.trim().strip_prefix(LINK)?.split_once('/')?;
     let (user_id, secret) = rest.split_once('#')?;
+    uuid::Uuid::try_parse(user_id).ok()?;
     let secret = match way {
         "approve" => LinkSecret::Typed(typed_code(secret)?),
         "join" => {
@@ -94,7 +95,7 @@ pub(crate) fn scanned_link(text: &str) -> Option<ScannedLink> {
         }
         _ => return None,
     };
-    (!user_id.is_empty()).then(|| ScannedLink {
+    Some(ScannedLink {
         user_id: user_id.to_owned(),
         secret,
     })

@@ -278,7 +278,7 @@ impl Runtime {
     }
 
     /// A short loss of the connection is no news, whichever side it comes from.
-    fn remote_status(&self, id: Uuid, online: bool) -> SessionStatus {
+    pub(super) fn remote_status(&self, id: Uuid, online: bool) -> SessionStatus {
         match self.views.loss(id) {
             Some(Loss::Brief | Loss::Felt) => SessionStatus::Running,
             _ if !online => SessionStatus::Offline,

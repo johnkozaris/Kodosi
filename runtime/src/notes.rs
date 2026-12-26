@@ -15,7 +15,7 @@ use tokio::{
     sync::{mpsc, oneshot},
     time::Instant,
 };
-use tokio_util::sync::DropGuard;
+use tokio_util::task::AbortOnDropHandle;
 use uuid::Uuid;
 
 use self::{
@@ -34,7 +34,7 @@ struct Open {
     desk: Arc<Desk>,
     ended: oneshot::Receiver<()>,
     reach: Reach,
-    trade: Option<DropGuard>,
+    trade: Option<AbortOnDropHandle<()>>,
 }
 
 pub(crate) struct Notebook {

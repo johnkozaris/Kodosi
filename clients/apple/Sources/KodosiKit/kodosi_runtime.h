@@ -355,6 +355,8 @@ int64_t kodosi_canvas_link(const uint8_t *link,
 
  bool kodosi_is_invite(const uint8_t *text, uintptr_t length) ;
 
+ bool kodosi_is_device_link(const uint8_t *text, uintptr_t length, bool approve) ;
+
 
 uint32_t kodosi_picture_side(const uint8_t *head,
                              uintptr_t head_length,
