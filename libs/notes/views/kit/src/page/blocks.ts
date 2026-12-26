@@ -67,12 +67,18 @@ export class Blocks {
     return best;
   }
 
-  block(line: Line, rows: string[], drawings: Map<string, HTMLElement>): HTMLElement {
+  /** `shown` is what showed the line until now. */
+  block(
+    line: Line,
+    rows: string[],
+    drawings: Map<string, HTMLElement>,
+    shown: HTMLElement | undefined,
+  ): HTMLElement {
     switch (line.kind) {
       case "ink":
         return this.drawing(line.text, drawings);
       case "file":
-        return this.fileBlock(line.text);
+        return shown ? this.fileAgain(shown) : this.fileBlock(line.text);
       case "code":
         return this.codeBlock(line);
       case "table":
@@ -172,6 +178,16 @@ export class Blocks {
     card.append(badge, info, actions);
     wrap.append(card);
     return wrap;
+  }
+
+  /** A file that shows already stays, or its picture would come once more with each new line. */
+  private fileAgain(element: HTMLElement): HTMLElement {
+    const svg = inkSheet(element);
+    if (svg && !this.unfilled.has(element)) {
+      const { height } = svg.viewBox.baseVal;
+      redraw(svg, this.editor.inks[element.dataset.ink ?? ""] ?? { height, strokes: [] });
+    }
+    return element;
   }
 
   later(element: HTMLElement): void {

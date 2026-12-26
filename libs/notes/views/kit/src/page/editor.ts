@@ -411,6 +411,7 @@ export class Editor {
   /** Whether an element shows this line. A person types into it, so it can hold other words by now. */
   private shows(element: HTMLElement | undefined, line: Line): boolean {
     const drawn = element && this.drawn.get(element);
+    if (line.kind === "file") return element?.dataset.file === line.text;
     if (!drawn) return !isTextLine(line);
     if (!sameLine(drawn, line)) return false;
     return (
@@ -464,7 +465,7 @@ export class Editor {
       const rows = [line.text];
       while (line.kind === "table" && lines[elements.length + rows.length]?.kind === "table")
         rows.push(lines[elements.length + rows.length]!.text);
-      const block = this.blocks.block(line, rows, drawings);
+      const block = this.blocks.block(line, rows, drawings, kept(at));
       children.push(block);
       elements.push(...rows.map(() => block));
     }
