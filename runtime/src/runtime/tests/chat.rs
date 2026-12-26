@@ -268,6 +268,19 @@ async fn a_dosi_upload_only_uses_the_chosen_owners_canvas_and_wont_join_a_replac
     );
     remote.dosi = true;
     runtime.replace_remotes(vec![remote.clone()]);
+    let mark = Command::CanvasMark {
+        request_id: Uuid::now_v7().to_string(),
+        session_id: remote.id.to_string(),
+        expected_runtime_incarnation_id: Uuid::now_v7().to_string(),
+        key: "/work/plan.png".into(),
+        picture: path.to_string_lossy().into_owned(),
+        address: None,
+        note: String::new(),
+    };
+    assert!(
+        matches!(runtime.mark_canvas(&mark), Err(Error::Stale)),
+        "never upload to a canvas that the person does not see"
+    );
     let mut events = runtime.clients.listen();
     runtime.command(&as_client(&runtime, send.clone()), Client::new(Origin::App));
     let (file, reply) = timeout(Duration::from_secs(5), async {
