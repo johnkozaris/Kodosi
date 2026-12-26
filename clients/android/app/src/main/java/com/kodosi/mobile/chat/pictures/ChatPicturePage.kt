@@ -82,7 +82,7 @@ internal fun PicturePage(
         val small = shownPicture(chat, PictureKey(name, small = true, Int.MAX_VALUE, Int.MAX_VALUE, fills = false))
         val full = if (current) {
             val box = Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat()) * TAP_ZOOM
-            val key = PictureKey(name, small = false, box.width.roundToInt(), box.height.roundToInt(), fills = false)
+            val key = PictureKey(name, small = false, box.width.roundToInt(), box.height.roundToInt(), fills = true)
             shownPicture(chat, key)
         } else {
             PictureShown()
@@ -94,6 +94,7 @@ internal fun PicturePage(
         SideEffect {
             zoom.area = area
             zoom.fit = fit
+            zoom.natural = viewed.picture.width / fit.width
             zoom.spec = zooming
         }
         val shape = RoundedCornerShape(Radius.md)

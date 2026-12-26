@@ -30,6 +30,9 @@ KPopover {
     readonly property real fitWidth: fitScale > 0 ? natural.width * fitScale : Math.min(box.width, box.height) / 2
     readonly property real fitHeight: fitScale > 0 ? natural.height * fitScale : fitWidth
     readonly property real mostZoom: fitScale > 0 ? Math.max(4, 2 / fitScale) : 4
+    // A long picture is a strip in its place, so it gets as wide as the room or as itself.
+    readonly property real nearZoom: fitScale > 0
+        ? Math.max(2.5, Math.min(1 / fitScale, Math.max(box.width / fitWidth, box.height / fitHeight))) : 2.5
     readonly property real reachX: Math.max(0, (fitWidth * zoom - box.width) / 2)
     readonly property real reachY: Math.max(0, (fitHeight * zoom - box.height) / 2)
     readonly property rect frame: Qt.rect(box.x + (box.width - fitWidth * zoom) / 2 + root.clamp(panX, reachX),
@@ -194,7 +197,7 @@ KPopover {
                 }
                 onDoubleTapped: point => {
                     if (root.inFrame(point.position.x, point.position.y))
-                        root.zoomAt(root.zoom > 1 ? 1 / root.zoom : 2.5, point.position.x, point.position.y, true)
+                        root.zoomAt(root.zoom > 1 ? 1 / root.zoom : root.nearZoom, point.position.x, point.position.y, true)
                 }
             }
             DragHandler {

@@ -26,6 +26,7 @@ import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.util.lerp
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -87,19 +88,26 @@ internal class PageZoom {
         private set
     var area = Rect.Zero
     var fit = Size.Zero
+
+    /** The zoom at which one pixel of the picture is one of the screen, or 0 while nobody knows its size. */
+    var natural = 0f
     var spec: AnimationSpec<Float> = snap()
     private var moving: Job? = null
 
+    /** The zoom of a double tap. A long picture is a strip in its place, so it gets as wide as the room or as itself. */
+    private val near get() = max(TAP_ZOOM, min(natural, max(area.width / fit.width, area.height / fit.height)))
+    private val most get() = max(4f, natural * 2)
+
     fun transform(centroid: Offset, pan: Offset, pinch: Float) {
         moving?.cancel()
-        val next = (scale * pinch).coerceIn(1f, MOST_ZOOM)
+        val next = (scale * pinch).coerceIn(1f, most)
         val factor = next / scale
         offset = held((centroid - area.center) * (1 - factor) + offset * factor + pan, next)
         scale = next
     }
 
     fun toggle(at: Offset, scope: CoroutineScope) {
-        val target = if (scale > 1f) 1f else TAP_ZOOM
+        val target = if (scale > 1f) 1f else near
         val goal = if (target == 1f) Offset.Zero else held((at - area.center) * (1 - target), target)
         val from = scale
         val start = offset
@@ -173,8 +181,6 @@ internal class ViewerMotion(private val scope: CoroutineScope, private val close
         }
     }
 }
-
-private const val MOST_ZOOM = 4f
 
 private const val FALL_CLOSES = 0.15f
 

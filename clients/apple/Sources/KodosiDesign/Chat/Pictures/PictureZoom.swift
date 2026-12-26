@@ -4,13 +4,21 @@ import CoreGraphics
 struct PicturePlace {
     let room: CGRect
     let fitted: CGSize
+    /// The zoom at which one pixel of the picture is one of the screen.
+    var natural: CGFloat = 1
+
+    /// The zoom of a double tap. A long picture is a strip in its place, so it gets as wide as the room or as itself.
+    var near: CGFloat {
+        max(2.5, min(natural, max(room.width / fitted.width, room.height / fitted.height)))
+    }
+
+    var most: CGFloat {
+        max(4, natural * 2)
+    }
 }
 
 /// How large a picture is in its place, and how far it was moved there.
 struct PictureZoom: Equatable {
-    private static let most: CGFloat = 4
-    private static let double: CGFloat = 2.5
-
     private(set) var scale: CGFloat = 1
     private(set) var offset = CGSize.zero
 
@@ -22,25 +30,25 @@ struct PictureZoom: Equatable {
         if zoomed {
             self = Self()
         } else if let place {
-            zoom(to: Self.double, at: point, in: place)
+            zoom(to: place.near, at: point, in: place)
         }
     }
 
     mutating func zoom(to scale: CGFloat, at point: CGPoint, in place: PicturePlace) {
-        self = scaled(to: min(max(scale, 1), Self.most), at: point, in: place)
+        self = scaled(to: min(max(scale, 1), place.most), at: point, in: place)
         move(from: offset, by: .zero, in: place)
     }
 
     /// Follows two fingers, with resistance beyond the smallest and the largest size.
     func pinched(by magnification: CGFloat, at point: CGPoint, in place: PicturePlace) -> Self {
-        let wanted = scale * magnification
-        let next = wanted < 1 ? 1 - (1 - wanted) * 0.4 : wanted > Self.most ? Self.most + (wanted - Self.most) * 0.3 : wanted
+        let (wanted, most) = (scale * magnification, place.most)
+        let next = wanted < 1 ? 1 - (1 - wanted) * 0.4 : wanted > most ? most + (wanted - most) * 0.3 : wanted
         return scaled(to: next, at: point, in: place)
     }
 
     mutating func settle(in place: PicturePlace?) {
         guard let place, zoomed else { return self = Self() }
-        scale = min(scale, Self.most)
+        scale = min(scale, place.most)
         move(from: offset, by: .zero, in: place)
     }
 

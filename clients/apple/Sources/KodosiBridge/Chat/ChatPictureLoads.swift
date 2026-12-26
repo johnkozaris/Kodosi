@@ -40,7 +40,8 @@ final class ChatPictureLoads {
         }
     }
 
-    private nonisolated static let mostSide = 4096
+    /// The pixels of a square with the first side, so that a long picture stays sharp. No layer is longer than the other.
+    private nonisolated static let (mostSide, longestSide) = (4096.0, 16384.0)
     private static let mostAtOnce = 4
     private static let smallMemory = memory(megabytes: 48)
     private static let wholeMemory = memory(megabytes: 128, count: 3)
@@ -87,7 +88,8 @@ final class ChatPictureLoads {
               width > 0, height > 0
         else { return nil }
         let longest = max(width, height)
-        let most = min(longest, mostSide)
+        let long = (Double(longest) / Double(min(width, height))).squareRoot()
+        let most = min(longest, Int(min(mostSide * long, longestSide)))
         var side = most
         if let pixels {
             let turned = (properties[kCGImagePropertyOrientation] as? Int ?? 1) > 4

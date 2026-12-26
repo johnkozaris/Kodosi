@@ -193,7 +193,8 @@ struct ChatPictureViewer: View {
             return PicturePlace(room: room, fitted: CGSize(width: side, height: side))
         }
         let fit = min(room.width / shape.width, room.height / shape.height, known ? Self.mostStretch / scale : .infinity)
-        return PicturePlace(room: room, fitted: CGSize(width: shape.width * fit, height: shape.height * fit))
+        return PicturePlace(room: room, fitted: CGSize(width: shape.width * fit, height: shape.height * fit),
+                            natural: 1 / (fit * scale))
     }
 
     private var place: PicturePlace? {
