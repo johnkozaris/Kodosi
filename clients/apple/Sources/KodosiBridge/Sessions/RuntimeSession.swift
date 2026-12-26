@@ -41,6 +41,10 @@ public struct TerminalContext: Decodable, Equatable, Sendable {
 public struct BranchChanges: Decodable, Equatable, Sendable {
     public let added: Int
     public let removed: Int
+
+    public var short: String {
+        "+\(added) \u{2212}\(removed)"
+    }
 }
 
 public struct TerminalPlace: Decodable, Equatable, Sendable {

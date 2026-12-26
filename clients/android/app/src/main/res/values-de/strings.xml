@@ -369,6 +369,7 @@
     </plurals>
     <string name="uploading">Datei wird gesendet</string>
     <string name="loading">Wird geladen</string>
+    <string name="did_not_load">Das wurde nicht geladen</string>
     <string name="reading_usage">Liest die Plannutzung</string>
     <string name="browser_address">Suchen oder Adresse eingeben</string>
     <string name="new_browser_tab">Neuer Tab</string>

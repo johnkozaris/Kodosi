@@ -370,6 +370,7 @@
     </plurals>
     <string name="uploading">Enviando archivo</string>
     <string name="loading">Cargando</string>
+    <string name="did_not_load">No se ha cargado</string>
     <string name="reading_usage">Leyendo el uso del plan</string>
     <string name="browser_address">Busca o escribe una dirección</string>
     <string name="new_browser_tab">Nueva pestaña</string>

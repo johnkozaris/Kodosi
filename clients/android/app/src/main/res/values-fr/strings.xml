@@ -370,6 +370,7 @@
     </plurals>
     <string name="uploading">Envoi du fichier</string>
     <string name="loading">Chargement</string>
+    <string name="did_not_load">Le chargement a échoué</string>
     <string name="reading_usage">Lecture de l\'utilisation du forfait</string>
     <string name="browser_address">Rechercher ou saisir une adresse</string>
     <string name="new_browser_tab">Nouvel onglet</string>

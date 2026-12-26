@@ -12,6 +12,9 @@ navigation:
   in JetBrains Mono at a user-selected font size in Settings (independent of Dynamic Type). The
   accessory key row above the keyboard adopts the terminal's theme, while the chat view follows
   the app's appearance.
+- On iPhone, the bar over a session gives its name all the room that the keys leave, and no key moves
+  when somebody comes. Who else is here stands below the name, before the place, which leaves out its
+  folder and then its computer when they do not fit. Beside the canvas key, the changes are in the menu.
 - Terminal keys stay on one row without scrolling. The small raised caps have touch targets at
   least 44 pt across. Control C, the arrows and Hide keyboard stay in reach. More holds Write a
   message and any other keys that don't fit.

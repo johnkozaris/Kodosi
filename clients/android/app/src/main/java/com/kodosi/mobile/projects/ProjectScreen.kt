@@ -5,6 +5,7 @@ import androidx.annotation.StringRes
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -41,9 +42,8 @@ import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.AvatarStack
 import com.kodosi.mobile.ui.DockItem
 import com.kodosi.mobile.ui.EmptyState
-import com.kodosi.mobile.ui.ErrorNote
 import com.kodosi.mobile.ui.Fading
-import com.kodosi.mobile.ui.KodosiTextButton
+import com.kodosi.mobile.ui.KodosiButton
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.OneLine
@@ -83,8 +83,14 @@ fun ProjectScreen(
     var beside by rememberSaveable(projectId) { mutableStateOf(ProjectPage.SESSIONS) }
     var info by rememberSaveable(projectId) { mutableStateOf(false) }
     val reading = key(projectId) { rememberLoading { model.projects.read(projectId) } }
+    // What is here stays as it is, and the rest comes by itself. So only a page with nothing on it says why.
+    val failure = reading.failure?.takeIf { snapshot == null }
     BackHandler(info) { info = false }
-    val draw: @Composable (ProjectPage) -> Unit = { shown ->
+    val draw: @Composable (ProjectPage) -> Unit = draw@{ shown ->
+        if (failure != null && shown != ProjectPage.SESSIONS) {
+            NotLoaded(failure, reading::again)
+            return@draw
+        }
         when (shown) {
             ProjectPage.CHAT -> ProjectConversation(
                 model,
@@ -142,12 +148,14 @@ fun ProjectScreen(
                 }
             }
         }
-        // What is here stays as it is, and the rest comes by itself. So only a page with nothing on it says why.
-        Unfolding(reading.failure.takeIf { snapshot == null }) { message ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ErrorNote(message, Modifier.weight(1f))
-                KodosiTextButton(stringResource(R.string.try_again), onClick = reading::again)
-            }
+    }
+}
+
+@Composable
+private fun NotLoaded(why: String, again: () -> Unit) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        EmptyState(stringResource(R.string.did_not_load), why, AppSymbol.OFFLINE) {
+            KodosiButton(stringResource(R.string.try_again), again)
         }
     }
 }

@@ -21,7 +21,10 @@ and ergonomics:
   regardless of the app's theme, using JetBrains Mono at 12 dp on phones and 14 dp on tablets
   (scaled by the terminal font setting rather than system font scale). Accessory keys above the
   keyboard render as small raised caps in the terminal's theme. A session's chat follows the app's
-  theme. The session header places its controls below the name when they do not fit beside it.
+  theme.
+- On a phone, the session header gives its name all the room that the keys leave, and no key moves
+  when somebody comes. Who else is here stands below the name, before the place, which leaves out its
+  folder and then its computer when they do not fit. Beside the canvas key, the changes are in the menu.
 - What an agent just showed on a canvas that is not in view appears as itself: the file's sheet and
   its name on one lifted capsule under the canvas key. The capsule is the key that opens it, so it
   has no Open key and no close key; a swipe sends it away, and it goes back into the canvas key by
