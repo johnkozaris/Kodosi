@@ -87,7 +87,10 @@ internal class CanvasMarks(
     }
 
     private fun ended(page: MarksPage, end: MarksEnd) {
-        if (this.page != page) return if (end.waits) Unit else close(page)
+        if (this.page != page) {
+            if (!end.waits) close(page)
+            return
+        }
         model.canvas.putAwayMarks(page.thing.session.id, page.thing.key, end.drawn)
         scope.launch {
             // It lies over the thing until that is as it was.

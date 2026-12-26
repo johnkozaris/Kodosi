@@ -121,8 +121,8 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
     val marked: @Composable (@Composable () -> Unit) -> Unit = {
         Marked(marks, front = sessionId to drawn.current, thing, waiting, it)
     }
-    // On a small phone the parts of the canvas need the header, and More has the marks too.
-    val roomToMark = LocalWindowInfo.current.containerDpSize.width >= 390.dp
+    // On a small phone the parts of the canvas need the header, and More has the marks too. Marks that wait still show there.
+    val showsMarks = open || waiting != null || LocalWindowInfo.current.containerDpSize.width >= 390.dp
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().background(KodosiTheme.colors.sheet)) {
             PageHeader(stringResource(R.string.canvas), back, titleContent = {
@@ -134,7 +134,7 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
                     }
                 }
             }, actions = {
-                if (mark != null && (roomToMark || open)) MarksKey(open, waits = !open && waiting != null, mark)
+                if (mark != null && showsMarks) MarksKey(open, waits = !open && waiting != null, mark)
                 if (menuItem != null || asks) {
                     CanvasMenuKey(
                         model,
