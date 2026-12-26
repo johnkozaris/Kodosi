@@ -6,18 +6,18 @@ import {
   type PageEntry,
 } from "@notes/contract";
 import { say } from "@notes/words";
-import { type Answer, pictureType } from "./answers";
+import { type Answer, pictureType } from "./agents/answers";
 import {
   base64ToBytes,
   type PickedFile,
   type PreparedAttachment,
   prepareAttachment,
-} from "./attachments";
-import type { Book } from "./book";
-import type { Editor } from "./editor";
-import { parseImportedMarkdown } from "./lines";
-import { blankPage } from "./list";
-import { isSketch, readSketch } from "./pencil";
+} from "./book/attachments";
+import type { Book } from "./book/book";
+import { blankPage } from "./book/list";
+import { isSketch, readSketch } from "./ink/pencil";
+import type { Editor } from "./page/editor";
+import { parseImportedMarkdown } from "./page/lines";
 
 /** A note in Markdown. One without a text could not be read. */
 interface ImportedMarkdown {

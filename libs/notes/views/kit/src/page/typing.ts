@@ -1,0 +1,415 @@
+import { composingKey } from "../dom";
+import { PAGE } from "../ink/ink";
+import { isBlockElement, type Selected } from "./caret";
+import type { Editor } from "./editor";
+import {
+  BLANK,
+  type Change,
+  continued,
+  cut,
+  ended,
+  indentLine,
+  insert,
+  isListKind,
+  isNonEditableBlock,
+  isTextLine,
+  joinBack,
+  joinForward,
+  type Line,
+  type LineKind,
+  split,
+  typed,
+} from "./lines";
+
+export interface TypingHooks {
+  typed(): void;
+  attachFiles(files: readonly File[]): void;
+  copied(line: number): void;
+}
+
+const PAUSE = 800;
+
+function runOf(target: EventTarget | null): HTMLElement | null {
+  return target instanceof Element ? target.closest<HTMLElement>(".text") : null;
+}
+
+/** The line that the browser made an element beside. The element is a copy of it. */
+function likeness({ dataset: { kind, indent, ordinal } }: HTMLElement): Line {
+  return {
+    kind: (kind as LineKind) ?? "text",
+    text: "",
+    ...(indent && { indent: Number(indent) }),
+    ...(kind === "ol" && { ordinal: Number(ordinal ?? 1) }),
+  };
+}
+
+/** Whether an element holds nothing but its words, or the break of an empty line. */
+export function tidy(element: HTMLElement): boolean {
+  const only = element.childNodes.length === 1 ? element.firstChild : null;
+  if (only instanceof Text) return only.data !== "" && !only.data.includes("\n");
+  return only instanceof HTMLElement && only.tagName === "BR";
+}
+
+/** The keys on the page: what is typed, composed, pasted and dropped. */
+export class Typing {
+  private line: number | undefined;
+  private at = 0;
+  /** Where a word is being composed: a run of text, a cell or a block of code. */
+  private composing: HTMLElement | undefined;
+  private armed = -1;
+  private readonly editor: Editor;
+  private readonly hooks: TypingHooks;
+
+  constructor(editor: Editor, hooks: TypingHooks) {
+    this.editor = editor;
+    this.hooks = hooks;
+    const { root, writing, hand } = editor;
+    root.addEventListener("beforeinput", (event) => this.before(event));
+    root.addEventListener("input", (event) => this.onInput(event));
+    root.addEventListener("keydown", (event) => this.key(event));
+    root.addEventListener("compositionstart", ({ target }) => {
+      this.composing = target as HTMLElement;
+      editor.hold();
+      editor.remember();
+    });
+    root.addEventListener("compositionend", () => this.composed());
+    writing.layer.addEventListener("keydown", (event) => {
+      if (hand.holds(PAGE) && (event.key === "Delete" || event.key === "Backspace")) {
+        event.preventDefault();
+        hand.discard();
+      } else this.key(event);
+    });
+  }
+
+  get composes(): boolean {
+    return this.composing !== undefined;
+  }
+
+  /** What comes next is a step of its own for undo. */
+  pause(): void {
+    this.at = 0;
+  }
+
+  private before(event: InputEvent): void {
+    this.line = undefined;
+    if (!runOf(event.target)) return;
+    const type = event.inputType;
+    if (type === "historyUndo" || type === "historyRedo") {
+      event.preventDefault();
+      // The keyboard can still compose the word at the caret.
+      if (this.composing) this.composed();
+      if (type === "historyUndo") this.editor.undo(true);
+      else this.editor.redo(true);
+      return;
+    }
+    if (this.composing || event.isComposing || type === "insertCompositionText") return;
+    this.editor.caret.clampCaretIntoLine();
+    const selected = this.editor.caret.selected();
+    if (!selected) return;
+    if (
+      type.startsWith("format") ||
+      type === "insertOrderedList" ||
+      type === "insertUnorderedList"
+    ) {
+      event.preventDefault();
+      return;
+    }
+    const { lines } = this.editor.page;
+    const whole = (): Change =>
+      selected.collapsed
+        ? { lines, caret: selected.to }
+        : cut(lines, selected.from, ended(lines, selected.from, selected.to));
+    if (type === "insertParagraph" || type === "insertLineBreak") {
+      event.preventDefault();
+      const cleared = whole();
+      this.editor.apply(split(cleared.lines, cleared.caret));
+      return;
+    }
+    if (type === "insertFromPaste" || type === "insertFromDrop" || type === "insertFromYank") {
+      const files = event.dataTransfer?.files;
+      if (files?.length) {
+        event.preventDefault();
+        this.hooks.attachFiles([...files]);
+        return;
+      }
+      event.preventDefault();
+      const cleared = whole();
+      const pasted = event.dataTransfer?.getData("text/plain") ?? "";
+      this.editor.apply(insert(cleared.lines, cleared.caret, pasted, this.editor.tasks));
+      return;
+    }
+    if (!selected.collapsed && selected.from.line !== selected.to.line) {
+      event.preventDefault();
+      const cleared = whole();
+      this.editor.apply(
+        event.data ? insert(cleared.lines, cleared.caret, event.data, this.editor.tasks) : cleared,
+      );
+      return;
+    }
+    if (selected.collapsed && type.startsWith("delete")) {
+      const { line, at } = selected.to;
+      if (type.endsWith("Backward") && at === 0) {
+        event.preventDefault();
+        this.back(line);
+        return;
+      }
+      if (type.endsWith("Forward") && at === (lines[line]?.text.length ?? 0)) {
+        event.preventDefault();
+        if (lines[line + 1]?.kind === "hr") {
+          this.editor.apply({ lines: lines.toSpliced(line + 1, 1), caret: { line, at } });
+          return;
+        }
+        const joined = joinForward(lines, line);
+        if (joined) this.editor.apply(joined);
+        return;
+      }
+    }
+    const now = event.timeStamp;
+    if (now - this.at > PAUSE) this.editor.remember();
+    this.at = now;
+    if (
+      selected.from.line === selected.to.line &&
+      (type === "insertText" || type === "deleteContentBackward" || type === "deleteContentForward")
+    ) {
+      const at = selected.from.line;
+      const node = this.editor.elements[at];
+      const line = this.editor.lines[at];
+      const ranges = event.getTargetRanges();
+      if (
+        node &&
+        line &&
+        isTextLine(line) &&
+        ranges.length === 1 &&
+        ranges.every((r) => node.contains(r.startContainer) && node.contains(r.endContainer))
+      )
+        this.line = at;
+    }
+  }
+
+  private onInput(event: Event): void {
+    const at = this.line;
+    this.line = undefined;
+    const run = runOf(event.target);
+    if (!run) return;
+    this.disarm();
+    if (at === undefined || !this.readTypedLine(at)) this.read(run);
+    this.hooks.typed();
+  }
+
+  private readTypedLine(at: number): boolean {
+    const node = this.editor.elements[at];
+    const line = this.editor.lines[at];
+    const selection = getSelection();
+    if (
+      this.composing ||
+      !node ||
+      !line ||
+      !node.isConnected ||
+      !selection?.isCollapsed ||
+      !node.contains(selection.anchorNode) ||
+      node.dataset.preview === "true" ||
+      !tidy(node)
+    )
+      return false;
+    const next = { ...line, text: node.textContent ?? "" };
+    if (typed(next, this.editor.tasks) !== next) return false;
+    this.editor.page = { ...this.editor.page, lines: this.editor.lines.with(at, next) };
+    this.editor.changed();
+    this.editor.checkSlash(this.editor.caret.selected());
+    return true;
+  }
+
+  /** Takes over what the browser made of a run of lines. */
+  private read(run: HTMLElement): void {
+    const { previousElementSibling: above, nextElementSibling: below } = run;
+    const from = above ? this.editor.elements.lastIndexOf(above as HTMLElement) + 1 : 0;
+    const until = below ? this.editor.lineOf(below) : this.editor.lines.length;
+    const nodes = [...run.childNodes];
+    const kept =
+      nodes.length === until - from && nodes.every((n, i) => n === this.editor.lineAt(from + i));
+    const { rows, owners } = this.rowsOf(run, kept);
+    this.editor.elements.splice(from, until - from, ...owners);
+    const caret = this.editor.caret.selected()?.to;
+    this.disarm();
+
+    let moved = caret;
+    const line = caret && rows[caret.line - from];
+    const converted = line && !this.composing ? typed(line, this.editor.tasks) : line;
+    if (caret && line && converted && converted !== line) {
+      const lost = line.text.length - converted.text.length;
+      rows[caret.line - from] = converted;
+      moved = { line: caret.line, at: Math.max(0, caret.at - lost) };
+      if (converted.kind === "hr") {
+        rows.splice(caret.line - from + 1, 0, BLANK);
+        moved = { line: caret.line + 1, at: 0 };
+      }
+    }
+    this.editor.replaceLines(this.editor.lines.toSpliced(from, until - from, ...rows));
+    const clean =
+      kept && moved === caret && owners.every((e) => e.dataset.preview === "true" || tidy(e));
+    // Until a word is composed, its line belongs to the browser.
+    if (!clean && !this.composing) {
+      this.editor.activeLine = moved?.line ?? -1;
+      this.editor.render();
+      if (converted?.kind === "code") this.editor.focusCode(moved!.line);
+      else if (moved) this.editor.caret.put(moved);
+    }
+    this.editor.changed();
+    this.editor.checkSlash(this.editor.caret.selected());
+  }
+
+  /** The lines that stand in a run of text now, and the element that shows each of them. */
+  private rowsOf(run: HTMLElement, kept: boolean): { rows: Line[]; owners: HTMLElement[] } {
+    const rows: Line[] = [];
+    const owners: HTMLElement[] = [];
+    const add = (owner: HTMLElement, line: Line, text: string) => {
+      rows.push(text === line.text ? line : { ...line, text });
+      owners.push(owner);
+    };
+    let loose = "";
+    for (const node of run.childNodes) {
+      const text = loose + (node.textContent ?? "");
+      const joined = text.replaceAll("\n", "");
+      loose = "";
+      const line = this.editor.lines[this.editor.lineOf(node)];
+      if (!(node instanceof HTMLElement)) {
+        // Words beside the lines belong to the line before them, or to the one after.
+        const last = rows.pop();
+        if (last) rows.push({ ...last, text: last.text + joined });
+        else loose = joined;
+      } else if (line && node.dataset.preview === "true") add(node, line, line.text);
+      else {
+        const [first = "", ...more] = kept ? [joined] : text.split("\n");
+        let own = line ?? continued(likeness(node), first);
+        if (!line) this.editor.mark(node, own);
+        add(node, own, first);
+        for (const part of more) {
+          own = continued(own, part);
+          add(node, own, part);
+        }
+      }
+    }
+    if (loose || !rows.length) add(run, BLANK, loose);
+    return { rows, owners };
+  }
+
+  composed(): void {
+    const run = runOf(this.composing ?? null);
+    this.composing = undefined;
+    if (run) this.read(run);
+    this.editor.free();
+  }
+
+  key(event: KeyboardEvent): void {
+    if (composingKey(event) || !(event.target instanceof HTMLElement)) return;
+    if (event.target.closest(".table-wrap, .code-block")) return;
+    if (isBlockElement(event.target)) {
+      this.keyOnBlock(event, event.target);
+      return;
+    }
+    const selected = this.editor.caret.selected();
+    const caret = selected?.collapsed ? selected.to : undefined;
+    if (caret && this.editor.writable) {
+      if (event.key === "Tab" && isListKind(this.editor.lines[caret.line]!.kind)) {
+        event.preventDefault();
+        const changed = indentLine(this.editor.lines, caret.line, event.shiftKey ? -1 : 1);
+        if (changed) this.editor.apply(changed);
+        return;
+      }
+      if (event.key === "Backspace" && caret.at === 0) {
+        event.preventDefault();
+        this.back(caret.line);
+        return;
+      }
+    }
+    const command = event.metaKey || event.ctrlKey;
+    if (command && !event.altKey) this.command(event, selected);
+    else if (caret && !command && !event.altKey && !event.shiftKey) this.leave(event, caret.line);
+  }
+
+  /** What a key does while the command key is down. */
+  private command(event: KeyboardEvent, selected?: Selected): void {
+    const { shiftKey: shift } = event;
+    const does = (): (() => void) | undefined => {
+      switch (event.key.toLowerCase()) {
+        case "b":
+          return () => this.editor.inserts.format("bold");
+        case "i":
+          return () => this.editor.inserts.format("italic");
+        case "e":
+          return () => this.editor.inserts.format("code");
+        case "x":
+          return shift ? () => this.editor.inserts.format("strike") : undefined;
+        case "z":
+          return () => (shift ? this.editor.redo(true) : this.editor.undo(true));
+        case "y":
+          return event.metaKey ? undefined : () => this.editor.redo(true);
+        case "enter":
+          return selected && this.editor.tasks
+            ? () => this.editor.toggle(selected.to.line)
+            : undefined;
+        case "c":
+          return selected?.collapsed ? () => this.hooks.copied(selected.to.line) : undefined;
+      }
+      return undefined;
+    };
+    const run = does();
+    if (!run) return;
+    event.preventDefault();
+    run();
+  }
+
+  private leave(event: KeyboardEvent, line: number): void {
+    const by = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+    const next = this.editor.lines[line + by];
+    if (!by || !next || isTextLine(next)) return;
+    const sel = getSelection();
+    const caret = sel?.rangeCount ? sel.getRangeAt(0).getClientRects()[0] : undefined;
+    const box = this.editor.lineAt(line)?.getBoundingClientRect();
+    if (caret && box) {
+      const room = by > 0 ? box.bottom - caret.bottom : caret.top - box.top;
+      if (room > caret.height / 2) return;
+    }
+    event.preventDefault();
+    this.editor.caret.put({ line: line + by, at: 0 });
+  }
+
+  private keyOnBlock(event: KeyboardEvent, block: HTMLElement): void {
+    const line = this.editor.lineOf(block);
+    if (line < 0 || !this.editor.writable) return;
+    if (event.metaKey || event.ctrlKey) {
+      this.command(event);
+      return;
+    }
+    const by = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+    if (event.altKey || (by && !this.editor.lines[line + by])) return;
+    if (by) this.editor.leaveBlock(block, by);
+    else if (event.key === "Enter") this.editor.apply(split(this.editor.lines, { line, at: 0 }));
+    else if (event.key !== "Backspace" && event.key !== "Delete") return;
+    else if (this.editor.hand.holds(block.dataset.ink)) this.editor.hand.discard();
+    else this.editor.remove(block);
+    event.preventDefault();
+  }
+
+  private back(line: number): void {
+    const { lines } = this.editor.page;
+    const joined = joinBack(lines, line);
+    if (joined) {
+      this.editor.apply(joined);
+    } else if (
+      lines[line - 1]?.kind === "hr" ||
+      (isNonEditableBlock(lines[line - 1]) && this.armed === line - 1)
+    ) {
+      this.editor.apply({ lines: lines.toSpliced(line - 1, 1), caret: { line: line - 1, at: 0 } });
+    } else if (isNonEditableBlock(lines[line - 1])) {
+      this.armed = line - 1;
+      this.editor.lineAt(line - 1)?.classList.add("armed");
+    }
+  }
+
+  disarm(): void {
+    if (this.armed < 0) return;
+    this.editor.lineAt(this.armed)?.classList.remove("armed");
+    this.armed = -1;
+  }
+}
