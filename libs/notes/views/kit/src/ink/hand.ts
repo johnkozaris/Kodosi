@@ -429,6 +429,8 @@ export class Hand {
       : undefined;
     const height = Math.max(ink.height, tall(lowest(strokes), this.bottom(id, ink)));
     this.drew(id, { ...ink, height, strokes: [...strokes] }, before);
+    // The key that did this had the keyboard, and it is a new one now.
+    if (held.length) this.surfaceFor(id)?.focus({ preventScroll: true });
   }
 
   private visibleInk(id: string): Ink | undefined {

@@ -62,7 +62,7 @@ const INLINE_SYNTAX = /(\*\*|~~|`|\*[^*\s]|https?:\/\/|\[[^\]]+\]\(http)/;
 export class Editor {
   readonly root = make("div", "lines");
   readonly rest = make("div", "rest");
-  readonly writing = new Writing(this.root, this.rest);
+  readonly writing = new Writing(this.root, this.rest, () => this.hand.mark());
   readonly caret = new Caret(this);
   readonly blocks: Blocks;
   readonly hand: Hand;

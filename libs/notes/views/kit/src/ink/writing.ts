@@ -106,7 +106,8 @@ export class Writing {
   private runway = 0;
   private day = "";
 
-  constructor(text: HTMLElement, rest: HTMLElement) {
+  /** `moved` runs when the words broke anew, and the ink on them went along. */
+  constructor(text: HTMLElement, rest: HTMLElement, moved: () => void) {
     this.text = text;
     this.rest = rest;
     this.background.setAttribute("aria-hidden", "true");
@@ -115,7 +116,10 @@ export class Writing {
     this.layer.setAttribute("role", "group");
     this.layer.setAttribute("aria-label", say("Ink"));
     this.layer.append(this.svg);
-    new ResizeObserver(() => this.layout()).observe(text);
+    new ResizeObserver(() => {
+      this.layout();
+      moved();
+    }).observe(text);
   }
 
   get ink(): Ink {
