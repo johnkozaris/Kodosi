@@ -35,7 +35,7 @@ export interface Surface {
 
 type Kind = "handwriting" | "drawing" | "shape";
 
-export function tall(reach: number, limit = Infinity): number {
+export function tall(reach: number, limit: number): number {
   const rows = Math.max(1, Math.ceil((reach + NEW_DRAWING / 2) / NEW_DRAWING));
   return Math.min(limit, rows * NEW_DRAWING);
 }

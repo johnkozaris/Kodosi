@@ -37,7 +37,7 @@ export function appendHighlighted(parent: Node, text: string, query: string): vo
   }
 }
 
-export function renderInline(text: string, hooks: InlineHooks, query = ""): DocumentFragment {
+export function renderInline(text: string, hooks: InlineHooks, query: string): DocumentFragment {
   const frag = document.createDocumentFragment();
   if (!text) {
     frag.appendChild(document.createElement("br"));

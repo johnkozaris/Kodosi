@@ -141,10 +141,14 @@ pub(in crate::runtime) async fn answer(
     .await
 }
 
-/// Takes back what the agent did not read yet. What it reads already stays with it.
-pub(in crate::runtime) async fn take_back(chat: &PipeEnds, prompt: String) {
-    if let Ok(frame) = serde_json::to_vec(&ChatRequest::Unqueue { id: prompt }) {
-        drop(chat.sender.send(frame).await);
+/// Takes back what the agent did not read yet. What it reads already stays with it. A connection that closes at
+/// once can leave this frame behind, so it stays until the chat says that no answer comes.
+pub(in crate::runtime) async fn take_back(chat: &mut PipeEnds, prompt: &str) {
+    let id = prompt.to_owned();
+    if let Ok(frame) = serde_json::to_vec(&ChatRequest::Unqueue { id })
+        && chat.sender.send(frame).await.is_ok()
+    {
+        drop(timeout(AGENT_WAIT, answer(chat, prompt)).await);
     }
 }
 

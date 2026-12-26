@@ -419,7 +419,8 @@ export class Sheet {
 
   private overlayChanged(): void {
     const picker = this.openPicker;
-    this.scroll.inert = this.layout.penPaper && !!picker;
+    // A touch beside an open picker only closes it. It draws nothing.
+    this.scroll.inert = !!picker && (this.layout.penPaper || this.layout.drawMode);
     const covered =
       !this.shell.inert &&
       !!(picker || this.noteMenu.open || this.paper.inert || document.querySelector(".lightbox"));

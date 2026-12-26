@@ -208,8 +208,8 @@ impl Runtime {
                 drop(step);
                 self.open_chat(id).map(|opening| {
                     let taking = async move {
-                        if let Ok(chat) = opening.await {
-                            take_back(&chat, message).await;
+                        if let Ok(mut chat) = opening.await {
+                            take_back(&mut chat, &message).await;
                         }
                     };
                     self.spawn_for_person(taking, move |_, ()| drop(lease));

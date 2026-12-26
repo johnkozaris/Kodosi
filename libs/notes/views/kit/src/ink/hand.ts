@@ -117,6 +117,9 @@ export class Hand {
     const drawing = this.startDrawing(surface);
     if (!drawing) return;
     this.editor.hold();
+    // The keys for undo reach the ink then. A pen beside the keyboard leaves the text its own.
+    if (!this.editor.root.contains(document.activeElement))
+      this.editor.writing.layer.focus({ preventScroll: true });
     const root = document.documentElement;
     root.dataset.drawing = "";
     const over = () => {
