@@ -116,6 +116,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         if terminating {
             return .terminateLater
         }
+        let chosen = quitChosen
+        quitChosen = false
         dependencies.updater.terminationRequested()
         let stopsHost = !dependencies.hostForeground
         let local = dependencies.sessions.entries.count(where: { $0.kind == .local })
@@ -146,7 +148,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             return .terminateLater
         }
         let guiding = PrivacyGuide.shared.isActive && !restarting
-        if !quitChosen, !storageBootstrap.isIsolated,
+        if !chosen, !storageBootstrap.isIsolated,
            !Self.systemQuits(NSAppleEventManager.shared().currentAppleEvent, guiding: guiding),
            let warning = Self.quitWarning(
                restarting: restarting,
