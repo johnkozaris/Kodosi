@@ -6,6 +6,7 @@ import { dayOf } from "./dates";
 import type { Editor } from "./editor";
 import { inkImage } from "./ink-image";
 import { plainTextOf } from "./lines";
+import { withoutGaps } from "./question";
 import type { SharePayload } from "./share";
 
 /** A message that a person goes on with in the chat. */
@@ -96,9 +97,10 @@ export class Outgoing {
   }
 
   /** Hands the words to an agent at once, or begins a message with them in its chat. */
-  async send(target: Target, { text }: SharePayload, immediate: boolean): Promise<void> {
+  async send(target: Target, payload: SharePayload, immediate: boolean): Promise<void> {
     const { id, name, session } = target;
-    if (!text.trim()) this.tell(say("Nothing to send"));
+    const text = withoutGaps(payload.text);
+    if (!text) this.tell(say("Nothing to send"));
     else if (immediate)
       this.book.askAgent({ leaf: this.editor.leaf, target: id, text, waits: false });
     else await this.showChat(session, name, { text });

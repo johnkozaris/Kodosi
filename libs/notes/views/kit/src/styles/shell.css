@@ -86,21 +86,45 @@
 }
 
 .sheet-inner {
-  /* Where the words and the blocks of a page start and end. */
-  --inset: calc(var(--margin) + var(--gap));
-  --inset-end: 0px;
+  /* The room beside the words and the blocks of a page, and the most that all of it takes. */
+  --from: calc(0.5rem + var(--margin) + var(--gap));
+  --to: clamp(1rem, 4cqi, 3rem);
+  --most: 46rem;
+  /* How far ink ran past the words. They give way where a small screen would cut it off. */
+  --bleed-left: 0;
+  --bleed-right: 0;
+  --wide: min(
+    min(100cqi, var(--most)) -
+    var(--from) -
+    var(--to),
+    (100cqi - var(--to)) /
+    (1 + var(--bleed-left)),
+    (100cqi - var(--from)) /
+    (1 + var(--bleed-right)),
+    100cqi /
+    (1 + var(--bleed-left) + var(--bleed-right))
+  );
+  --inset: clamp(
+    max(var(--from), var(--bleed-left) * var(--wide)),
+    var(--from) +
+    (100cqi - var(--from) - var(--wide) - var(--to)) /
+    2,
+    100cqi -
+    var(--wide) -
+    max(var(--to), var(--bleed-right) * var(--wide))
+  );
+  --inset-end: calc(100cqi - var(--inset) - var(--wide));
+  container-type: inline-size;
   flex: 1;
   display: flex;
   flex-direction: column;
   inline-size: 100%;
-  max-inline-size: 46rem;
-  margin-inline: auto;
-  padding: 1.5rem clamp(1rem, 4cqi, 3rem) 4rem 0.5rem;
+  padding-block: 1.5rem 4rem;
 }
 
 @media (pointer: coarse) {
   .sheet-inner {
-    max-inline-size: 64rem;
+    --most: 64rem;
   }
 }
 

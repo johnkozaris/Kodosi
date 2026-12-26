@@ -7,7 +7,7 @@ mod rows;
 mod said;
 mod status;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use super::{
     MOST_COMMANDS, MOST_OUTPUT,
@@ -34,6 +34,7 @@ pub(super) use status::Doing;
 
 const MOST_SETTINGS: usize = 256;
 const MOST_SIZES: usize = 1024;
+const MOST_SHOWS: usize = 64;
 
 #[derive(Default)]
 pub(super) struct Chat {
@@ -59,6 +60,8 @@ pub(super) struct Chat {
     gaps: Vec<(usize, usize)>,
     made: u64,
     home: Option<String>,
+    /// Each time that a file was shown on the canvas: the last item then, and the key of the file.
+    shows: VecDeque<(String, String)>,
     sizes: HashMap<String, (u32, u32)>,
     /// The chat as its viewers know it. Of the items it only knows what is new to them.
     told: ChatSnapshot,

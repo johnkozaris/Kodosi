@@ -491,7 +491,9 @@ export class Editor {
 
   private step(from: Moment[], to: Moment[], focus: boolean): void {
     if (!this.writable) return;
-    const moment = from.pop();
+    // A word that was composed and stayed as it was is no step.
+    let moment = from.pop();
+    while (moment && alike(moment.page, this.page)) moment = from.pop();
     if (!moment) return;
     const here = this.now();
     to.push(here);

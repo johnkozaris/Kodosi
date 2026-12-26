@@ -396,15 +396,16 @@ impl Engine {
         Ok(turn)
     }
 
-    /// What Dosi answered in a turn that is over, or why it did not.
-    pub(crate) fn said_in(&self, turn: &str) -> Option<crate::agents::Spoken> {
+    /// What Dosi answered in a turn that is over, or why it did not, and the keys of what it showed for that.
+    pub(crate) fn said_in(&self, turn: &str) -> Option<(crate::agents::Spoken, Vec<String>)> {
         let queued = self.queue.iter().any(|(message, _)| message.id == turn);
         let runs = self
             .unfinished()
             .is_some_and(|(running, _)| running == turn);
-        (!queued && !runs)
+        let said = (!queued && !runs)
             .then(|| self.chat.said_in(turn))
-            .flatten()
+            .flatten()?;
+        Some((said, self.chat.shown_in(turn)))
     }
 
     pub(crate) fn input_folder(&self) -> PathBuf {
@@ -483,13 +484,26 @@ impl Engine {
     }
 
     pub(crate) fn unqueue(&mut self, id: &str) -> Result<()> {
-        let before = self.queue.len();
-        self.queue.retain(|(queued, _)| queued.id != id);
-        if self.queue.len() < before {
-            self.chat.out.snapshot = true;
+        if self.left_queue(id) {
             return Ok(());
         }
         self.chat.unqueue(id)
+    }
+
+    /// Takes back what waits for its turn. A turn that runs goes on.
+    pub(crate) fn take_back(&mut self, turn: &str) -> Result<()> {
+        if self.left_queue(turn) {
+            return Ok(());
+        }
+        self.chat.take_back(turn).map(drop)
+    }
+
+    fn left_queue(&mut self, id: &str) -> bool {
+        let before = self.queue.len();
+        self.queue.retain(|(queued, _)| queued.id != id);
+        let left = self.queue.len() < before;
+        self.chat.out.snapshot |= left;
+        left
     }
 
     pub(crate) fn answer(&mut self, item: &str, choices: Vec<String>) -> Result<()> {

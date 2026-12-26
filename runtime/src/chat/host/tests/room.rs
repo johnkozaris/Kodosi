@@ -281,7 +281,10 @@ async fn one_who_waits_for_an_answer_hears_the_last_words_of_the_turn_that_read_
         send(&room.sam, &ChatRequest::AwaitAnswer { id: id.into() }).await;
     };
     let heard = async |room: &mut Room| loop {
-        if let ChatFrame::Answered { id, text, failure } = frame(&mut room.sam).await {
+        if let ChatFrame::Answered {
+            id, text, failure, ..
+        } = frame(&mut room.sam).await
+        {
             break (id, text, failure.map(|failure| failure.to_string()));
         }
     };

@@ -236,5 +236,6 @@
   "Reply ready from {name}": "{name}의 응답이 준비되었습니다",
   "Retry": "다시 시도",
   "Needs your answer": "답변 필요",
-  "Working…": "작업 중…"
+  "Working…": "작업 중…",
+  "Waiting…": "대기 중…"
 }

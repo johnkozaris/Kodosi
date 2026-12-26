@@ -120,18 +120,32 @@ pub(in crate::runtime) async fn give(
     }
 }
 
-/// Waits for what the agent says to words that its chat has. Nothing comes when the connection went.
-pub(in crate::runtime) async fn answer(chat: &mut PipeEnds, prompt: &str) -> Option<Spoken> {
+/// Waits for what the agent says to words that its chat has, and for the keys of the files that it showed for
+/// that. Nothing comes when the connection went.
+pub(in crate::runtime) async fn answer(
+    chat: &mut PipeEnds,
+    prompt: &str,
+) -> Option<(Spoken, Vec<String>)> {
     let id = prompt.to_owned();
     let waits = serde_json::to_vec(&ChatRequest::AwaitAnswer { id }).ok()?;
     chat.sender.send(waits).await.ok()?;
     heard(&mut chat.receiver, |frame| match frame {
-        Frame::Answered { id, text, failure } if id == prompt => {
-            Some(failure.map_or(Ok(text), Err))
-        }
+        Frame::Answered {
+            id,
+            text,
+            shown,
+            failure,
+        } if id == prompt => Some((failure.map_or(Ok(text), Err), shown)),
         _ => None,
     })
     .await
+}
+
+/// Takes back what the agent did not read yet. What it reads already stays with it.
+pub(in crate::runtime) async fn take_back(chat: &PipeEnds, prompt: String) {
+    if let Ok(frame) = serde_json::to_vec(&ChatRequest::Unqueue { id: prompt }) {
+        drop(chat.sender.send(frame).await);
+    }
 }
 
 fn away() -> Text {

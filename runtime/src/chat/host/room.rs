@@ -33,7 +33,7 @@ use crate::{
     chat::{
         AgentRuns, ChatAgent,
         frames::{ChatFrame, ChatRequest},
-        items::{ChatBody, ChatPerson},
+        items::ChatPerson,
         questions::{AskBody, ChatAnswer},
     },
     clock::until,
@@ -304,11 +304,7 @@ impl Room {
             return;
         }
         for (key, name) in files {
-            let is_shown = |body: &ChatBody| matches!(body, ChatBody::CanvasFile { key: shown, .. } if *shown == key);
-            if !self.chat.items().iter().any(|item| is_shown(&item.body)) {
-                let file = ChatBody::CanvasFile { key, name };
-                self.chat.push(crate::clock::now_ms(), file);
-            }
+            self.chat.showed(key, name);
         }
     }
 

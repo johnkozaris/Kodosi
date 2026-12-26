@@ -1,6 +1,6 @@
 import { make } from "./dom";
 import type { Editor } from "./editor";
-import { WIDE } from "./ink";
+import { BLEED, WIDE } from "./ink";
 
 export interface InkHost {
   readonly penFirst: boolean;
@@ -108,7 +108,10 @@ export class Handover {
     }
     const view = scroll.getBoundingClientRect();
     const page = editor.writing.layer.getBoundingClientRect();
-    const area = within(page, view);
+    const unit = page.width / WIDE;
+    const bleed = BLEED * unit;
+    const { left, top, width, height } = page;
+    const area = within(new DOMRect(left - bleed, top, width + 2 * bleed, height), view);
     if (!area) return { areas: [] };
     const holes: Rect[] = [];
     for (const control of [
@@ -129,7 +132,7 @@ export class Handover {
       areas: [rectOf(area)],
       holes,
       scale: devicePixelRatio,
-      unit: page.width / WIDE,
+      unit,
       width: nib.width,
       eraserWidth: 2 * eraserRadius,
       paint: this.painted,

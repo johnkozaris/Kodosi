@@ -3,7 +3,7 @@
 use super::Chat;
 use crate::{
     agents::{Said, Spoken, last_words, no_answer},
-    dosi::{DosiBody, DosiTone},
+    dosi::{DosiBody, DosiTone, DosiToolStatus},
     text::Text,
 };
 
@@ -45,5 +45,20 @@ impl Chat {
             None if said.is_empty() => Err(no_answer()),
             _ => Ok(text),
         })
+    }
+
+    /// The keys of what Dosi showed on its canvas in a turn.
+    pub(crate) fn shown_in(&self, turn: &str) -> Vec<String> {
+        let items = self.items();
+        let steps = items.iter().filter(|item| item.turn == turn);
+        let shown = steps.filter_map(|item| match &item.body {
+            DosiBody::Tool {
+                target: Some(target),
+                status: DosiToolStatus::Done,
+                ..
+            } => target.canvas.as_ref().map(|canvas| canvas.key.clone()),
+            _ => None,
+        });
+        shown.collect()
     }
 }

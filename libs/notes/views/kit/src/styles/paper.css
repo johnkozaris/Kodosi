@@ -14,9 +14,19 @@
 .stationery,
 .page-ink {
   position: absolute;
-  inset: 0 0 0 var(--inset);
-  overflow: clip;
   pointer-events: none;
+}
+
+.stationery {
+  inset: 0;
+  padding-inline: var(--inset) var(--inset-end);
+  background-origin: content-box;
+  background-clip: content-box;
+  overflow: clip;
+}
+
+.page-ink {
+  inset: 0 var(--inset-end) 0 var(--inset);
 }
 
 .column[data-template="narrow"] {
@@ -141,8 +151,8 @@
 .column[data-template="calendar"] .lines::before {
   content: "";
   display: block;
-  inline-size: calc(100% - var(--inset));
-  margin-block-end: var(--leading);
+  inline-size: var(--wide);
+  margin: 0 0 var(--leading) var(--inset);
 }
 
 .month-paper {

@@ -29,8 +29,6 @@ final class AppModel: AppCore {
         }
     }
 
-    // The computer whose Dosi the person chose here.
-
     @ObservationIgnored private var forgetting: Task<Void, Never>?
     @ObservationIgnored private var projectScreens: [String: ProjectScreenState] = [:]
 

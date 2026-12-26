@@ -118,7 +118,7 @@
 
 /* The key beside such a line keeps its place where the words begin further out. */
 .ln:is([data-kind="open"], [data-kind="done"], .named) {
-  padding-inline-start: calc(var(--margin) + var(--gap) - var(--inset));
+  padding-inline-start: max(0px, var(--margin) + var(--gap) - var(--inset));
 }
 
 .ln[data-kind="done"] {

@@ -1,29 +1,23 @@
-//! What the person asks agents from a note. Each question stays here until the person needs it no
-//! more, so its answer also comes when the connection broke, or when the notes were closed meanwhile.
+//! What the person asks agents from a note. A question stays here until the person puts it away, or asks
+//! another one where its answer shows. So the answer also comes when the connection broke, or when the notes
+//! were closed meanwhile.
 
-use std::{collections::HashSet, time::Duration};
+mod steps;
 
-use base64::Engine as _;
-use bytes::Bytes;
+use std::time::Duration;
+
 use notes::{Artwork, Asked, Outcome, Question, ToView};
 use tokio::time::Instant;
-use tokio_util::sync::{CancellationToken, DropGuard};
+use tokio_util::sync::DropGuard;
 use uuid::Uuid;
 
 use super::targets::{DOSI, chat_id, session_of};
-use crate::runtime::{
-    Client, Lease, Origin, Runtime,
-    person::dosi::keep_all,
-    pipes::{Missed, Prompt, answer, give, retry_wait},
-};
+use crate::runtime::{Client, Lease, Origin, Runtime, pipes::take_back};
 use crate::{
     Error, Result,
-    agents::{Agent, Spoken, no_answer},
-    dosi::{DosiAttachment, DosiComputer},
-    files::Attached,
+    agents::{Agent, no_answer},
+    dosi::DosiComputer,
     ids::parse_id,
-    pipe::{BASE64, PipeEnds},
-    terminal,
     text::Text,
 };
 
@@ -34,32 +28,34 @@ const CONNECT_WAIT: Duration = Duration::from_secs(30);
 #[derive(Default)]
 pub(in crate::runtime) struct Asks {
     open: Vec<Ask>,
+    /// Numbers what runs for the questions, so that an end that comes late changes nothing.
+    works: u64,
 }
 
 struct Ask {
     question: Question,
     name: String,
     outcome: Outcome,
+    /// What the chat of the agent knows the words by. Until the agent answers or refuses them, they go out
+    /// again under this name, so they arrive once.
+    message: Option<String>,
     /// How it goes on, until there is an answer or none will come.
     going: Option<Going>,
+    /// The picture that came with the answer. Its canvas can be out of reach when a page asks for it.
+    picture: Option<(String, Vec<u8>)>,
 }
 
 struct Going {
-    /// What the chat of the agent knows the words by.
-    message: String,
     to: To,
-    /// Where the agent shows what it draws, and what lay there before.
+    /// Where the agent shows what it draws, once that is known. It stays connected as long as the lease.
     canvas: Option<Uuid>,
-    before: HashSet<String>,
+    lease: Lease,
     step: Step,
-    /// The words go out until then, or not at all.
+    /// The step waits until `from`. Words that are not out by `until` stay here, and so do pictures that did not
+    /// come until then stay away.
+    from: Instant,
     until: Instant,
     failures: u32,
-    /// Keeps the session of another computer connected.
-    _lease: Lease,
-    /// Nobody needs the answer any more.
-    ended: CancellationToken,
-    _ends: DropGuard,
 }
 
 #[derive(Clone)]
@@ -73,24 +69,17 @@ enum To {
     Dosi(Option<DosiComputer>),
 }
 
-#[derive(PartialEq, Eq)]
 enum Step {
-    /// The next connection takes it on. `given` says whether the agent has the words.
-    Waits {
-        from: Instant,
-        given: bool,
-    },
-    Runs,
+    /// The agent does not have the words.
+    Give,
+    /// The agent has the words, and its chat tells the answer.
+    Hear,
+    /// The answer is here, but not what the agent showed for it.
+    Bring { text: String, keys: Vec<String> },
     /// Dosi answers in this turn.
     Turn(String),
-}
-
-/// How a connection to a chat ended.
-enum Heard {
-    Lost { given: bool },
-    Failed(Text),
-    Sent,
-    Answered(Spoken),
+    /// Something runs for it, which ends with this step.
+    Works { number: u64, _ends: DropGuard },
 }
 
 impl Asks {
@@ -98,65 +87,36 @@ impl Asks {
         self.open.iter_mut().find(|ask| ask.question.id == id)
     }
 
-    /// The question, if it still goes on under the same words.
-    fn going(&mut self, id: &str, message: &str) -> Option<&mut Going> {
-        let going = self.find(id)?.going.as_mut()?;
-        (going.message == message).then_some(going)
+    fn going(&mut self, id: &str) -> Option<&mut Going> {
+        self.find(id)?.going.as_mut()
+    }
+
+    /// The bytes of a picture that came with an answer.
+    pub(super) fn picture(&self, id: &str) -> Option<&[u8]> {
+        let mut pictures = self.open.iter().filter_map(|ask| ask.picture.as_ref());
+        let (_, bytes) = pictures.find(|(known, _)| known == id)?;
+        Some(bytes)
     }
 
     pub(in crate::runtime) fn due(&self) -> Option<Instant> {
         let going = self.open.iter().filter_map(|ask| ask.going.as_ref());
         let due = going.filter_map(|going| match going.step {
-            Step::Waits { from, given } if given || from > Instant::now() => Some(from),
-            Step::Waits { .. } => Some(going.until),
-            _ => None,
+            Step::Turn(_) | Step::Works { .. } => None,
+            _ if going.from > Instant::now() => Some(going.from),
+            // A connection that comes is a change, and so is a canvas.
+            Step::Give | Step::Bring { .. } => Some(going.until),
+            Step::Hear => None,
         });
         due.min()
     }
 }
 
-async fn attached(ink: Option<String>) -> Result<Attached> {
-    let reading = tokio::task::spawn_blocking(move || {
-        let ink = ink.map(|ink| BASE64.decode(ink)).transpose();
-        let ink = ink.map_err(|error| Error::Invalid(error.to_string()))?;
-        Attached::new(ink.map(Bytes::from).into_iter().collect(), Vec::new())
-    });
-    let unread = |error| Error::Other(format!("The ink was not read: {error}"));
-    reading.await.map_err(unread)?
-}
-
-/// Takes a question on over one connection: gives the agent the words that it does not have yet, and
-/// hears its answer.
-async fn converse(
-    opening: terminal::Answer<PipeEnds>,
-    question: Question,
-    message: String,
-    agent: Agent,
-    given: bool,
-) -> Heard {
-    let Ok(mut chat) = opening.await else {
-        return Heard::Lost { given };
-    };
-    if !given {
-        let prompt = Prompt {
-            id: message.clone(),
-            agent,
-            text: question.text,
-            attached: match attached(question.ink).await {
-                Ok(attached) => attached,
-                Err(error) => return Heard::Failed(error.text()),
-            },
-        };
-        match give(&mut chat, &prompt).await {
-            Ok(()) if question.waits => {}
-            Ok(()) => return Heard::Sent,
-            Err(Missed::Refused(why)) => return Heard::Failed(why),
-            // The next try brings the same message, which arrives once.
-            Err(Missed::Unsent | Missed::Unconfirmed) => return Heard::Lost { given: false },
-        }
+impl Going {
+    fn go_on(&mut self, step: Step, within: Duration) {
+        let now = Instant::now();
+        (self.step, self.from, self.until) = (step, now, now + within);
+        self.failures = 0;
     }
-    let answer = answer(&mut chat, &message).await;
-    answer.map_or(Heard::Lost { given: true }, Heard::Answered)
 }
 
 impl Runtime {
@@ -180,12 +140,17 @@ impl Runtime {
         if self.asks.find(&id).is_some() {
             return;
         }
-        // A page shows how far its last question is.
         let open = &mut self.asks.open;
-        open.retain(|ask| ask.going.is_some() || ask.question.leaf != question.leaf);
-        let finished = open.iter().position(|ask| ask.going.is_none());
+        // A page shows its last question, and the new one takes that place. An answer that nobody saw yet stays.
+        let here = |ask: &Ask| ask.question.waits && ask.question.leaf == question.leaf;
+        if question.waits
+            && let Some(last) = open.iter().rposition(here)
+            && open[last].going.is_none()
+        {
+            open.remove(last);
+        }
         if open.len() >= MOST_ASKS
-            && let Some(oldest) = finished
+            && let Some(oldest) = open.iter().position(|ask| ask.going.is_none())
         {
             open.remove(oldest);
         }
@@ -195,7 +160,9 @@ impl Runtime {
             name: target.map_or_default(|target| target.name.clone()),
             question,
             outcome: failed(&Error::Busy.text()),
+            message: None,
             going: None,
+            picture: None,
         });
         if room {
             self.ask_again(&id);
@@ -211,6 +178,7 @@ impl Runtime {
         let target = ask.question.target.clone();
         let going = self.begin_asking(&target);
         if let Some(ask) = self.asks.find(id) {
+            ask.picture = None;
             (ask.going, ask.outcome) = match going {
                 Ok(going) => (Some(going), Outcome::Working),
                 Err(error) => (None, failed(&error.text())),
@@ -219,268 +187,93 @@ impl Runtime {
         self.tell_asks();
     }
 
+    /// The person needs it no more. Words that still wait for the agent come back.
     pub(super) fn ask_done(&mut self, id: &str) {
-        self.asks.open.retain(|ask| ask.question.id != id);
+        let mut open = self.asks.open.iter();
+        let Some(at) = open.position(|ask| ask.question.id == id) else {
+            return;
+        };
+        let Ask { message, going, .. } = self.asks.open.remove(at);
         self.tell_asks();
+        let Some(Going {
+            to, step, lease, ..
+        }) = going
+        else {
+            return;
+        };
+        let taken = match (to, step, message) {
+            (To::Dosi(_), Step::Turn(turn), _) => self.dosi.take_back(&turn),
+            (To::Session { id, .. }, step, Some(message)) => {
+                drop(step);
+                self.open_chat(id).map(|opening| {
+                    let taking = async move {
+                        if let Ok(chat) = opening.await {
+                            take_back(&chat, message).await;
+                        }
+                    };
+                    self.spawn_for_person(taking, move |_, ()| drop(lease));
+                })
+            }
+            _ => Ok(()),
+        };
+        if let Err(error) = taken {
+            tracing::debug!(%error, "a question from a note was not taken back");
+        }
     }
 
-    /// Somebody signed in or out. What went on before that brings its result to nobody now.
-    pub(in crate::runtime) fn lose_asks(&mut self) {
-        for ask in &mut self.asks.open {
-            if ask.going.take().is_some() {
-                ask.outcome = failed(&out_of_reach(&ask.name));
+    /// Somebody signed in or out. What ran before that brings its result to nobody now, so it begins again.
+    pub(in crate::runtime) fn resume_asks(&mut self) {
+        let going = self.asks.open.iter_mut();
+        for going in going.filter_map(|ask| ask.going.as_mut()) {
+            if matches!(going.step, Step::Works { .. }) {
+                going.go_on(Step::Give, CONNECT_WAIT);
             }
         }
-        self.tell_asks();
     }
 
     fn begin_asking(&mut self, target: &str) -> Result<Going> {
         self.note_targets.find(target).ok_or(Error::NotFound)?;
-        let lease = Lease(Client::new(Origin::Command));
-        let (to, canvas) = if target == DOSI {
-            let computer = self.dosi_elsewhere();
-            let device = computer.as_ref().map(|computer| computer.device.as_str());
-            let canvas = self.dosi_canvas_of(device);
-            (To::Dosi(computer), canvas)
+        let to = if target == DOSI {
+            To::Dosi(self.dosi_elsewhere())
         } else {
             let id = parse_id(session_of(target).unwrap_or_default())?;
             let entry = self.entry(id).ok_or(Error::NotFound)?;
             let agent = entry.program.as_deref().and_then(Agent::named);
             let agent = agent.filter(|agent| chat_id(&entry, *agent) == target);
-            let to = To::Session {
+            To::Session {
                 id,
                 run: parse_id(&entry.incarnation_id)?,
                 agent: agent.ok_or(Error::NotFound)?,
-            };
-            (to, Some(id))
+            }
         };
-        if let Some(canvas) = canvas {
-            self.keep_connected(canvas, &lease.0)?;
-        }
-        let there = self.pictures().into_iter();
-        let there = there.filter(|picture| Some(picture.session) == canvas);
         let now = Instant::now();
-        let ended = CancellationToken::new();
         Ok(Going {
-            message: Uuid::now_v7().to_string(),
             to,
-            canvas,
-            before: there.map(|picture| picture.artwork.id).collect(),
-            step: Step::Waits {
-                from: now,
-                given: false,
-            },
+            canvas: None,
+            lease: Lease(Client::new(Origin::Command)),
+            step: Step::Give,
+            from: now,
             until: now + CONNECT_WAIT,
             failures: 0,
-            _lease: lease,
-            _ends: ended.clone().drop_guard(),
-            ended,
         })
     }
 
-    /// Takes on every question that waits for a connection, if there is one now.
-    pub(in crate::runtime) fn tend_asks(&mut self) {
-        let now = Instant::now();
-        let waits = |ask: &Ask| {
-            let going = ask.going.as_ref()?;
-            match going.step {
-                Step::Waits { from, given } if from <= now => {
-                    let late = !given && going.until <= now;
-                    let late = late.then(|| out_of_reach(&ask.name));
-                    Some((ask.question.id.clone(), given, late))
-                }
-                _ => None,
-            }
-        };
-        let due = self.asks.open.iter().filter_map(waits);
-        for (id, given, late) in due.collect::<Vec<_>>() {
-            let ended = match late {
-                Some(late) => Some(late),
-                None => self
-                    .go_on_asking(&id, given)
-                    .err()
-                    .map(|error| error.text()),
-            };
-            if let Some(why) = ended {
-                self.ask_ended(&id, failed(&why));
-            }
-        }
-    }
-
-    /// Without a connection it goes on waiting.
-    fn go_on_asking(&mut self, id: &str, given: bool) -> Result<()> {
-        let Some(going) = self.asks.find(id).and_then(|ask| ask.going.as_ref()) else {
-            return Ok(());
-        };
-        let (message, ended) = (going.message.clone(), going.ended.clone());
-        let step = match going.to.clone() {
-            To::Dosi(computer) => return self.ask_dosi(id, message, computer),
-            To::Session {
-                id: session,
-                run,
-                agent,
-            } => {
-                self.check_incarnation(session, run)?;
-                let opening = self.job_capacity().and_then(|()| self.open_chat(session));
-                match (opening, self.asks.find(id)) {
-                    (Ok(opening), Some(ask)) => {
-                        let question = ask.question.clone();
-                        let talk = converse(opening, question, message.clone(), agent, given);
-                        let talk = async move { ended.run_until_cancelled(talk).await };
-                        let id = id.to_owned();
-                        self.spawn_for_person(talk, move |runtime, heard| {
-                            if let Some(heard) = heard {
-                                runtime.ask_heard(&id, &message, heard);
-                            }
-                        });
-                        Step::Runs
-                    }
-                    (Err(_), _) if given => Step::Waits {
-                        from: Instant::now() + retry_wait(1),
-                        given,
-                    },
-                    _ => return Ok(()),
-                }
-            }
-        };
-        if let Some(going) = self.asks.find(id).and_then(|ask| ask.going.as_mut()) {
-            going.step = step;
-        }
-        Ok(())
-    }
-
-    fn ask_dosi(
-        &mut self,
-        id: &str,
-        message: String,
-        computer: Option<DosiComputer>,
-    ) -> Result<()> {
-        let Some(question) = self.asks.find(id).map(|ask| &ask.question) else {
-            return Ok(());
-        };
-        if question.ink.is_none() {
-            let text = question.text.clone();
-            let asked = self.dosi_asked(&text, Vec::new(), computer)?;
-            self.dosi_took(id, &message, asked);
-            return Ok(());
-        }
-        let device = computer.as_ref().map(|computer| computer.device.as_str());
-        let files = self.job_capacity().and_then(|()| self.dosi_files(device));
-        let (Ok((_, keep)), Some(ask)) = (files, self.asks.find(id)) else {
-            return Ok(());
-        };
-        let ink = ask.question.ink.clone();
-        if let Some(going) = &mut ask.going {
-            going.step = Step::Runs;
-        }
-        let id = id.to_owned();
-        let keeping = async move { keep_all(keep, attached(ink).await?).await };
-        self.spawn_for_person(keeping, move |runtime, files| {
-            runtime.dosi_drawing_ready(&id, &message, files);
-        });
-        Ok(())
-    }
-
-    fn dosi_asked(
-        &mut self,
-        text: &str,
-        files: Vec<DosiAttachment>,
-        computer: Option<DosiComputer>,
-    ) -> Result<Step> {
-        let turn = self.dosi.send(text, files, None, computer, None)?;
-        Ok(Step::Turn(turn))
-    }
-
-    fn dosi_drawing_ready(&mut self, id: &str, message: &str, files: Result<Vec<DosiAttachment>>) {
-        let Some(To::Dosi(computer)) = self.asks.going(id, message).map(|going| going.to.clone())
-        else {
-            return;
-        };
-        let text = self
-            .asks
-            .find(id)
-            .map_or_default(|ask| ask.question.text.clone());
-        match files.and_then(|files| self.dosi_asked(&text, files, computer)) {
-            Ok(asked) => self.dosi_took(id, message, asked),
-            Err(error) => self.ask_ended(id, failed(&error.text())),
-        }
-    }
-
-    /// Dosi has the words. A question that waits for no answer is over with that.
-    fn dosi_took(&mut self, id: &str, message: &str, asked: Step) {
-        if let Some(going) = self.asks.going(id, message) {
-            going.step = asked;
-        }
-        if self.asks.find(id).is_some_and(|ask| !ask.question.waits) {
-            self.ask_ended(id, Outcome::Sent);
-        }
-    }
-
-    /// Something in the conversation with Dosi changed, so an answer can be there.
-    pub(in crate::runtime) fn hear_dosi(&mut self) {
-        let turns = self.asks.open.iter().filter_map(|ask| {
-            let going = ask.going.as_ref()?;
-            let Step::Turn(turn) = &going.step else {
-                return None;
-            };
-            let said = self.dosi.said_in(turn)?;
-            Some((ask.question.id.clone(), said))
-        });
-        for (id, said) in turns.collect::<Vec<_>>() {
-            self.ask_answered(&id, said);
-        }
-    }
-
-    fn ask_heard(&mut self, id: &str, message: &str, heard: Heard) {
-        let Some(going) = self.asks.going(id, message) else {
-            return;
-        };
-        match heard {
-            Heard::Lost { given } => {
-                going.failures += 1;
-                going.step = Step::Waits {
-                    from: Instant::now() + retry_wait(going.failures),
-                    given,
-                };
-            }
-            Heard::Failed(why) => self.ask_ended(id, failed(&why)),
-            Heard::Sent => self.ask_ended(id, Outcome::Sent),
-            Heard::Answered(said) => self.ask_answered(id, said),
-        }
-    }
-
-    fn ask_answered(&mut self, id: &str, said: Spoken) {
-        let outcome = match said {
-            Ok(text) => match self.drawn_for(id) {
-                None if text.is_empty() => failed(&no_answer()),
-                artwork => Outcome::Answered { text, artwork },
-            },
-            Err(why) => failed(&why),
-        };
-        self.ask_ended(id, outcome);
-    }
-
-    /// What the agent showed on its canvas since it was asked, a drawing before a picture. It belongs to
-    /// this question then, and to no other one.
-    fn drawn_for(&mut self, id: &str) -> Option<Artwork> {
-        let pictures = self.pictures().into_iter();
-        let going = self.asks.find(id)?.going.as_ref()?;
-        let canvas = going.canvas;
-        let drawn = pictures
-            .filter(|picture| Some(picture.session) == canvas)
-            .map(|picture| picture.artwork)
-            .filter(|artwork| !going.before.contains(&artwork.id))
-            .min_by_key(|artwork| !artwork.name.to_ascii_lowercase().ends_with(".ink.svg"))?;
-        let others = self.asks.open.iter_mut();
-        for other in others.filter_map(|ask| ask.going.as_mut()) {
-            if other.canvas == canvas {
-                other.before.insert(drawn.id.clone());
-            }
-        }
-        Some(drawn)
+    /// The words did not get out in time. Nobody knows whether the agent has them, so they keep their name.
+    fn out_of_reach(&mut self, id: &str) {
+        let name = self.asks.find(id).map(|ask| ask.name.clone());
+        let name = name.unwrap_or_default();
+        let why = text!("Kodosi could not reach {name}. Try again.", name = name);
+        self.end_ask(id, failed(&why));
     }
 
     fn ask_ended(&mut self, id: &str, outcome: Outcome) {
+        if let Some(ask) = self.asks.find(id) {
+            ask.message = None;
+        }
+        self.end_ask(id, outcome);
+    }
+
+    fn end_ask(&mut self, id: &str, outcome: Outcome) {
         if let Some(ask) = self.asks.find(id) {
             (ask.going, ask.outcome) = (None, outcome);
         }
@@ -490,12 +283,15 @@ impl Runtime {
     }
 }
 
+fn answered(text: String, artwork: Option<Artwork>) -> Outcome {
+    if text.is_empty() && artwork.is_none() {
+        return failed(&no_answer());
+    }
+    Outcome::Answered { text, artwork }
+}
+
 fn failed(why: &Text) -> Outcome {
     Outcome::Failed {
         why: why.to_string(),
     }
-}
-
-fn out_of_reach(name: &str) -> Text {
-    text!("Kodosi could not reach {name}. Try again.", name = name)
 }

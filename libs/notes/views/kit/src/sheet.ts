@@ -252,7 +252,7 @@ export class Sheet {
         host.openChat && (({ target, ...draft }) => this.outgoing.openChat(target.session, draft)),
     });
     this.answers = new Answers({
-      waits: (session) => this.targets.find((one) => one.session === session)?.doing === "waits",
+      doing: (session) => this.targets.find((one) => one.session === session)?.doing,
       picture: (id) => this.book.picture(id),
       append: async (answer) => {
         const added = await this.incoming.answer(answer);
