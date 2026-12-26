@@ -551,9 +551,7 @@ export class Sheet {
       this.front.dress();
       this.pen?.update();
     }).observe(this.editor.root);
-    new ResizeObserver(() => {
-      this.paper.style.setProperty("--foot", `${this.foot.offsetHeight}px`);
-    }).observe(this.foot);
+    new ResizeObserver(() => this.fitFoot()).observe(this.foot);
     new ResizeObserver(() => {
       this.dock.fit();
       const active = document.activeElement;
@@ -626,8 +624,17 @@ export class Sheet {
     this.layout.openList(!this.layout.listOpen);
   }
 
+  /** The page ends where its foot begins. */
+  private fitFoot(): void {
+    this.paper.style.setProperty("--foot", `${this.foot.offsetHeight}px`);
+  }
+
+  /** The line that the person writes makes room for the bar that opens. */
   private toggleFormat(): void {
-    this.layout.setFormatOpen(!this.layout.formatOpen);
+    const open = !this.layout.formatOpen;
+    this.layout.setFormatOpen(open);
+    this.fitFoot();
+    if (open) this.editor.caret.reveal();
   }
 
   private runBlockAction(action: InsertAction, stripSlash: boolean): void {
