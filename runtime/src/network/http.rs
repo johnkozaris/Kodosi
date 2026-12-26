@@ -3,7 +3,7 @@
 use std::{sync::Arc, time::Duration};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
-use futures_util::future::BoxFuture;
+use futures_util::{TryFutureExt as _, future::BoxFuture};
 use reqwest::{Client, Method, RequestBuilder, Url};
 use serde::de::{DeserializeOwned, IgnoredAny};
 use serde_json::{Value, json};
@@ -115,13 +115,12 @@ impl Http {
         if checked.is_some_and(|at| at.elapsed() < Duration::from_secs(30)) {
             return Ok(());
         }
-        let response = self
+        let asked = self
             .client
             .get(self.url("health/live")?)
-            .timeout(Duration::from_secs(5))
-            .send()
-            .await?;
-        let value: Value = parse(&read(response).await?)?;
+            .timeout(Duration::from_secs(5));
+        let told = asked.send().err_into().and_then(read);
+        let value: Value = parse(&told.await.map_err(Error::only_asked)?)?;
         *checked = None;
         let reported = |name: &str| {
             value
@@ -213,14 +212,16 @@ impl Credentials {
             return Ok(session.token.clone());
         }
         let ask = |path: &'static str, body: Value| {
-            self.account.pass.show(move |token| {
+            let opening = self.account.pass.show(move |token| {
                 let body = body.clone();
                 async move {
                     self.http
                         .bearer::<Value>(Method::POST, path, &token, body)
                         .await
                 }
-            })
+            });
+            // What the person does comes after this.
+            opening.map_err(Error::only_asked)
         };
         let challenge = ask("api/me/devices/challenge", Value::Null).await?;
         let challenge_id = challenge
@@ -288,7 +289,8 @@ impl Credentials {
 
 impl<'a> Asker<'a> {
     pub(crate) async fn get<T: DeserializeOwned>(self, path: &str) -> Result<T> {
-        self.ask(Method::GET, path, Value::Null).await
+        let answer = self.ask(Method::GET, path, Value::Null);
+        answer.map_err(Error::only_asked).await
     }
 
     /// `Value::Null` sends no body.
@@ -320,8 +322,9 @@ impl<'a> Asker<'a> {
         if let Some(known) = known {
             request = request.header(reqwest::header::IF_NONE_MATCH, known);
         }
-        let answer = self.answer(request).await?;
+        let answer = self.answer(request).map_err(Error::only_asked);
         answer
+            .await?
             .map(|(body, tag)| Ok((parse(&body)?, tag)))
             .transpose()
     }
