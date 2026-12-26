@@ -153,9 +153,8 @@ export class Outgoing {
   /** Strokes as a PNG in base64, smaller when it would have more letters than that. */
   async image(strokes: readonly Stroke[], most = Infinity): Promise<string> {
     for (let pixels = MOST_PIXELS; pixels > 1; pixels /= 2) {
-      const blob = await inkImage(strokes, this.paper, pixels);
-      if (!blob) break;
-      const png = bytesToBase64(new Uint8Array(await blob.arrayBuffer()));
+      const png = await inkImage(strokes, this.paper, pixels);
+      if (!png) break;
       if (png.length <= most) return png;
     }
     throw new Error();

@@ -77,7 +77,7 @@
   .sheet-inner {
     --from: clamp(0.75rem, 2.5cqi, 1.5rem);
     --to: var(--from);
-    --most: 100cqi;
+    --most: 100%;
   }
 }
 
