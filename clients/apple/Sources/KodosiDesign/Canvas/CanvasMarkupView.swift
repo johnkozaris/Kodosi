@@ -85,6 +85,7 @@ public struct CanvasMarkupView: View {
     @State private var began: CGPoint?
     @State private var pen = MarkupPen.red
     @State private var note = ""
+    @FocusState private var writing: Bool
 
     public init(picture: CGImage, title: String, sending: Bool, cancel: @escaping () -> Void, send: @escaping (CGImage, String) -> Void) {
         self.picture = picture
@@ -155,8 +156,13 @@ public struct CanvasMarkupView: View {
                 .textFieldStyle(.plain).appTextStyle(.body)
                 .padding(.horizontal, 12).padding(.vertical, 8)
                 .background(theme.colors.well, in: RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
+                .focused($writing)
                 .onSubmit(finish)
                 .accessibilityIdentifier("canvas.markup.note")
+            #if os(macOS)
+                // The session behind the picture gets no keys.
+                .onAppear { writing = true }
+            #endif
             Button(action: finish) {
                 HStack(spacing: 6) {
                     if sending { Spinner(size: 12) } else { Image(icon: .send).font(.system(size: 12, weight: .semibold)) }

@@ -41,7 +41,7 @@ def runtime_texts() -> set[str]:
 
 def view_texts(library: str) -> set[str]:
     texts = set()
-    for path in ROOT.glob(f"libs/{library}/views/*/src/*.ts"):
+    for path in ROOT.glob(f"libs/{library}/views/*/src/**/*.ts"):
         for match in re.finditer(r'\bsay\(\s*("(?:[^"\\]|\\.)*")', path.read_text(encoding="utf-8")):
             texts.add(json.loads(match.group(1)))
     return texts

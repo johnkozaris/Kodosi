@@ -1,20 +1,20 @@
 import { MOST_PAGES, type PageEntry } from "@notes/contract";
 import { say } from "@notes/words";
-import type { Book } from "./book";
+import type { Head } from "./bars/head";
+import type { Said } from "./bars/said";
+import type { EditorChrome } from "./bars/toolbar";
+import type { Toolbox } from "./bars/toolbox";
+import type { Week } from "./bars/week";
+import type { Book } from "./book/book";
+import { blankPage } from "./book/list";
 import { dayOf, formatFullDateTime, formatShortTime } from "./dates";
-import type { Editor } from "./editor";
-import type { Head } from "./head";
 import { noRoom } from "./incoming";
 import type { Layout } from "./layout";
-import { countWords } from "./lines";
-import { blankPage } from "./list";
-import type { Margin } from "./margin";
-import type { Said } from "./said";
-import type { RailMode, Sidebar } from "./sidebar";
+import type { Editor } from "./page/editor";
+import { countWords } from "./page/lines";
+import type { Margin } from "./page/margin";
+import type { RailMode, Sidebar } from "./sidebar/sidebar";
 import { Soon } from "./time";
-import type { EditorChrome } from "./toolbar";
-import type { Toolbox } from "./toolbox";
-import type { Week } from "./week";
 
 interface Parts {
   readonly book: Book;

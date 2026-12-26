@@ -1,12 +1,12 @@
 import type { FileMeta, Stroke, Target } from "@notes/contract";
 import { say } from "@notes/words";
-import { base64ToBytes, bytesToBase64 } from "./attachments";
-import type { Book } from "./book";
+import { withoutGaps } from "./agents/question";
+import { base64ToBytes, bytesToBase64 } from "./book/attachments";
+import type { Book } from "./book/book";
 import { dayOf } from "./dates";
-import type { Editor } from "./editor";
-import { inkImage } from "./ink-image";
-import { plainTextOf } from "./lines";
-import { withoutGaps } from "./question";
+import { inkImage } from "./ink/image";
+import type { Editor } from "./page/editor";
+import { plainTextOf } from "./page/lines";
 import type { SharePayload } from "./share";
 
 /** A message that a person goes on with in the chat. */

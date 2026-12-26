@@ -14,6 +14,11 @@
   --accent-soft: light-dark(#f4dec8, #3e281c);
   --on-accent: light-dark(#fffaf3, #160e0a);
 
+  /* Pictures and sketches lie on light paper in every look, and so does the ink on them. The apps set the
+     colors above for the look that they have. */
+  --sheet: #fefbf5;
+  --sheet-ink: #25160e;
+
   --done: light-dark(#2f7d54, #7dbb99);
   --danger: light-dark(#b23a32, #e77a75);
   --glow-orange: #f08a4b;

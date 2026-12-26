@@ -1,10 +1,10 @@
 import { say } from "@notes/words";
+import type { Head } from "./bars/head";
+import type { EditorChrome } from "./bars/toolbar";
+import type { Toolbox } from "./bars/toolbox";
 import { button } from "./dom";
-import type { Editor } from "./editor";
-import type { InkHost } from "./handover";
-import type { Head } from "./head";
-import type { EditorChrome } from "./toolbar";
-import type { Toolbox } from "./toolbox";
+import type { InkHost } from "./ink/handover";
+import type { Editor } from "./page/editor";
 
 interface Parts {
   readonly ink: InkHost | undefined;

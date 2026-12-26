@@ -18,6 +18,8 @@ pub(super) const DOSI: &str = "dosi";
 pub(in crate::runtime) struct Targets {
     dosi: Option<Target>,
     sessions: Vec<Target>,
+    /// Whom the person asked last.
+    pub(super) last: Option<String>,
 }
 
 impl Targets {
@@ -96,8 +98,10 @@ impl Runtime {
 
     pub(super) fn tell_targets(&self) {
         if let Some(notebook) = self.notes.state() {
-            let targets = self.note_targets.all().cloned().collect();
-            self.notes.tell(notebook, ToView::Targets { targets });
+            let known = &self.note_targets;
+            let last = known.last.clone().filter(|id| known.find(id).is_some());
+            let targets = known.all().cloned().collect();
+            self.notes.tell(notebook, ToView::Targets { targets, last });
         }
     }
 }

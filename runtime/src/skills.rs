@@ -11,7 +11,7 @@ pub(crate) const PAGE: &str = include_str!("../skills/kodosi-canvas/assets/page.
 pub(crate) const DESKTOP: &str = include_str!("../skills/kodosi-desktop/SKILL.md");
 pub(crate) const DOCUMENTS: &str = include_str!("../skills/kodosi-documents/SKILL.md");
 pub(crate) const DRAWING: &str = include_str!("../skills/kodosi-drawing/SKILL.md");
-pub(crate) const PENCIL: &str = include_str!("../../libs/notes/views/kit/src/pencil.ts");
+pub(crate) const PENCIL: &str = include_str!("../../libs/notes/views/kit/src/ink/pencil.ts");
 pub(crate) const MEETING: &str = include_str!("../skills/kodosi-call-notes/SKILL.md");
 
 /// What every agent gets.

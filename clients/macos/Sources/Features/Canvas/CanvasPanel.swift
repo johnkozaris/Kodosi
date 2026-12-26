@@ -43,6 +43,11 @@ struct CanvasPanel: View {
         .onAppear {
             revealed = true
         }
+        .onChange(of: marking) { _, marking in
+            // The note of Markup had the keyboard until now.
+            guard !marking else { return }
+            if session.isDosi { deps.workbench.askDosi() } else { deps.stage.returnKeys() }
+        }
         .onHover { inside in withAnimation(theme.motion.hover) { hover.inside = inside } }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("canvas.\(AccessibilityIdentifier.token(session.id))")

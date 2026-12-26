@@ -370,11 +370,12 @@ impl Room {
     /// Takes back a message that the agent does not have, or closes what a command opened in the
     /// terminal. There an Escape would answer an open question.
     fn take_back(&mut self, id: &str) {
-        if !self.chat.queue.is_out(id) {
-            self.chat.queue.remove(id);
+        let name = self.name_of(id).unwrap_or(id).to_owned();
+        if !self.chat.queue.is_out(&name) {
+            self.chat.queue.remove(&name);
         } else if self.chat.asks.is_empty()
             && let Some(agent) = &mut self.agent
-            && agent.closes(&mut self.chat, id)
+            && agent.closes(&mut self.chat, &name)
         {
             self.press(Key::Escape);
         }
