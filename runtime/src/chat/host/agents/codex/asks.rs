@@ -7,7 +7,7 @@ use crate::chat::{
     facts::ChatMode,
     host::{
         MOST_QUESTIONS,
-        agents::bodies::question,
+        agents::bodies::{heard, question},
         asks::{Ask, Fields, Filled, Reply, answers_all, ask_name, refusal_words},
         json::{list, text},
         state::Chat,
@@ -15,6 +15,7 @@ use crate::chat::{
     questions::{AskAlways, AskBody, ChatAnswer, PlanChoice},
     steps::{ChatTool, ToolDetail, ToolKind, ToolState},
 };
+use crate::text::Text;
 
 impl Codex {
     pub(super) fn offer_plan(&mut self, chat: &mut Chat, turn: &Value) {
@@ -154,40 +155,50 @@ fn questions(chat: &mut Chat, ask: &str, params: &Value, at: u64) {
         ..ChatTool::new("request_user_input", ToolKind::Question, ToolState::Asking)
     };
     let item = chat.push(at, tool);
-    let ids = given.iter().map(|question| text(question, "id").to_owned());
+    let given = given.into_iter().cloned().collect();
     chat.ask(Ask {
-        fields: Some(Box::new(Questions(ids.collect()))),
+        fields: Some(Box::new(Questions(given))),
         then: [ToolState::Done; 2],
         ..Ask::new(ask, "", Some(item), AskBody::Question { questions })
     });
 }
 
-/// The names of the questions.
-struct Questions(Vec<String>);
+/// The questions as Codex asked them.
+struct Questions(Vec<Value>);
 
 impl Fields for Questions {
     /// Words instead of an answer go to the first question.
     fn fill(&self, answer: &ChatAnswer) -> Filled {
         let given = match (answer, refusal_words(answer)) {
             (ChatAnswer::Answers { answers }, _) if answers_all(answers, self.0.len()) => {
-                answers.clone()
+                let answers = self.0.iter().zip(answers);
+                let heard = answers.map(|(question, given)| heard(question, given));
+                heard.collect::<Option<Vec<_>>>()
             }
             (_, Some(words)) => {
                 let mut given = vec![Vec::new(); self.0.len()];
                 given[0] = vec![words.to_owned()];
-                given
+                Some(given)
             }
-            _ => return Filled::Wrong,
+            _ => None,
         };
-        let answers = self.0.iter().zip(given);
-        let answers = answers.map(|(id, given)| (id.clone(), json!({"answers": given})));
+        let Some(given) = given else {
+            return Filled::Wrong;
+        };
+        let answers = self
+            .0
+            .iter()
+            .map(|question| text(question, "id"))
+            .zip(given);
+        let answers = answers.map(|(id, given)| (id.to_owned(), json!({"answers": given})));
         Filled::Hears(json!({"answers": answers.collect::<Map<_, _>>()}))
     }
 
-    fn shown(&self, hears: &Value) -> Vec<String> {
-        let given = self.0.iter().map(|id| {
-            let given = list(&hears["answers"][id], "answers").filter_map(Value::as_str);
-            given.collect::<Vec<_>>().join(", ")
+    fn shown(&self, hears: &Value) -> Vec<Text> {
+        let given = self.0.iter().map(|question| {
+            let given = &hears["answers"][text(question, "id")];
+            let given = list(given, "answers").filter_map(Value::as_str);
+            Text::verbatim(given.collect::<Vec<_>>().join(", "))
         });
         given.collect()
     }

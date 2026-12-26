@@ -3,6 +3,7 @@
 use std::ops::Range;
 
 use super::{Chat, ChatBody, ChatItem, ChatNote, News, ToolDetail, ToolKind, ToolState};
+use crate::text::Text;
 
 /// The room of a chat, for words and steps together. Words can take all of it but the last steps.
 const MOST_ITEMS: usize = 8192;
@@ -22,6 +23,10 @@ enum Rank {
     Step,
     Preview,
     Highlight,
+}
+
+fn size(text: &Text) -> usize {
+    text.to_string().len()
 }
 
 impl ChatBody {
@@ -82,10 +87,10 @@ impl ChatBody {
                         q.question.len()
                             + q.options
                                 .iter()
-                                .map(|option| option.label.len() + option.description.len())
+                                .map(|option| size(&option.label) + option.description.len())
                                 .sum::<usize>()
                     });
-                    choices.chain(answers.iter().map(String::len)).sum()
+                    choices.chain(answers.iter().map(size)).sum()
                 }
                 None => 0,
             },

@@ -272,7 +272,8 @@ final class SessionChatTests {
         #expect(chat.canCompose && !chat.canTurnToQuestion && chat.draft == "Later")
     }
 
-    @Test func `form answers belong to the original question`() throws {
+    @Test func `form answers belong to the original question`() async throws {
+        try await open()
         func show(_ destination: String = "one", title: String = "Where?") {
             chat.receive(Data("""
             {"snapshot":{"destination":"\(destination)","revision":1,"state":"asking","facts":{},"items":[],"asks":[
@@ -284,16 +285,19 @@ final class SessionChatTests {
         }
         show()
         let first = try #require(chat.question)
-        chat.pick(["Zürich 🚃"], at: 0, for: first)
-        chat.pick(["Rail"], at: 1, for: first)
+        let picks: [[ChatPick]] = [[.words("Zürich 🚃")], [.option(0)]]
+        chat.pick(picks[0], at: 0, for: first)
+        chat.pick(picks[1], at: 1, for: first)
         chat.releaseIdleHistory()
         show()
-        #expect(chat.picks(for: first) == [0: ["Zürich 🚃"], 1: ["Rail"]])
+        #expect(chat.picks(for: first) == [0: picks[0], 1: picks[1]])
+        chat.answer(first, .answers(picks))
+        #expect(try sent()["answer"] as? NSDictionary == ["kind": "answers", "answers": [["Zürich 🚃"], [0]]])
         show(title: "When?")
         let next = try #require(chat.question)
-        chat.pick(["stale"], at: 0, for: first)
+        chat.pick([.words("stale")], at: 0, for: first)
         #expect(chat.picks(for: next).isEmpty)
-        chat.pick(["Tomorrow"], at: 0, for: next)
+        chat.pick([.words("Tomorrow")], at: 0, for: next)
         show("two", title: "When?")
         #expect(chat.picks(for: next).isEmpty)
     }

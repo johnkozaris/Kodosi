@@ -19,22 +19,22 @@ ColumnLayout {
     readonly property var picked: chat.picks
     readonly property var questions: ask.questions || []
     readonly property bool markRequired: questions.some(entry => entry.optional)
-    readonly property bool complete: questions.every((entry, index) => entry.optional || (picked[index] || []).some(value => value.trim().length > 0))
+    readonly property bool complete: questions.every((entry, index) => entry.optional || (picked[index] || []).some(value => String(value).trim().length > 0))
 
-    function choose(label: string, index: int): void {
+    function choose(option: int, index: int): void {
         if (ask.direct) {
-            chat.answer(ask.version, { kind: "answers", answers: [[label]] })
+            chat.answer(ask.version, { kind: "answers", answers: [[option]] })
             return
         }
         let chosen = (picked[index] || []).slice()
         if (questions[index].multiple) {
-            const at = chosen.indexOf(label)
+            const at = chosen.indexOf(option)
             if (at >= 0)
                 chosen.splice(at, 1)
             else
-                chosen.push(label)
+                chosen.push(option)
         } else {
-            chosen = questions[index].optional && chosen.includes(label) ? [] : [label]
+            chosen = questions[index].optional && chosen.includes(option) ? [] : [option]
         }
         chat.pick(ask.version, index, chosen)
     }
@@ -132,7 +132,7 @@ ColumnLayout {
                         multiple: asked.modelData.multiple
                         chosen: asked.chosen
                         look: root.look
-                        onPicked: label => root.choose(label, asked.index)
+                        onPicked: option => root.choose(option, asked.index)
                         onReached: option => root.reveal(option)
                     }
                 }

@@ -9,9 +9,10 @@ use super::{
 use crate::chat::{
     facts::ChatNow,
     host::{
-        MOST_TARGET,
-        agents::{bodies::sources, diff},
-        cut::start_of,
+        agents::{
+            bodies::{own_words, sources},
+            diff,
+        },
         json::{list, number, parts, said_in, text},
         mention::person,
         pictures,
@@ -156,15 +157,11 @@ impl Claude {
                             let given = result
                                 .get("answers")
                                 .and_then(|answers| answers.get(&question.question));
-                            start_of(
-                                given.and_then(Value::as_str).unwrap_or_default(),
-                                MOST_TARGET,
-                            )
-                            .to_owned()
+                            given.and_then(Value::as_str).unwrap_or_default()
                         })
                         .collect::<Vec<_>>();
                     if given.iter().any(|answer| !answer.is_empty()) {
-                        *answers = given;
+                        *answers = given.into_iter().map(own_words).collect();
                     }
                 }
                 _ => {}

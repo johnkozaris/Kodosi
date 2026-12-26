@@ -12,7 +12,8 @@ Item {
     required property var chosen
     required property Look look
 
-    signal picked(label: string)
+    /// The place of an answer.
+    signal picked(option: int)
     /// Somebody went to this answer with the keyboard.
     signal reached(option: Item)
 
@@ -38,7 +39,8 @@ Item {
                 id: option
 
                 required property var modelData
-                readonly property bool on: root.chosen.indexOf(modelData.label) >= 0
+                required property int index
+                readonly property bool on: root.chosen.indexOf(index) >= 0
 
                 width: list.width
                 implicitHeight: Math.max(28, words.implicitHeight + 14)
@@ -50,7 +52,7 @@ Item {
                 Accessible.description: modelData.description
                 Accessible.checked: on
                 onVisualFocusChanged: if (visualFocus) root.reached(option)
-                onClicked: root.picked(modelData.label)
+                onClicked: root.picked(index)
 
                 background: Item {
                     Raised {

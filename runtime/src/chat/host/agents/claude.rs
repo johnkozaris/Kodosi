@@ -15,15 +15,15 @@ use std::collections::{HashMap, VecDeque};
 
 use serde_json::{Value, json};
 
-use super::{Agent, Route, items::Items};
+use super::{Agent, Route, bodies::own_words, items::Items};
 use crate::{
     agents::AgentSettings,
     chat::{
         facts::{ChatFacts, ChatNow},
         host::{
-            MOST_OUTPUT, MOST_TARGET,
+            MOST_OUTPUT,
             command::is_command,
-            cut::{ends_of, start_of},
+            cut::ends_of,
             json::{list, number, text, words},
             state::{Chat, Doing},
         },
@@ -208,7 +208,7 @@ impl Agent for Claude {
             "mode" | "measure" | "model" | "effort" | "cwd" => self.fact(chat, kind, event),
             "compact" => self.compacts(chat, event, at),
             "failure" => {
-                let error = start_of(text(event, "error"), MOST_TARGET).to_owned();
+                let error = own_words(text(event, "error"));
                 let text = ends_of(text(event, "details"), MOST_OUTPUT);
                 chat.push(at, ChatNote::Failed { error, text });
             }

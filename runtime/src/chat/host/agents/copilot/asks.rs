@@ -18,6 +18,7 @@ use crate::chat::{
     questions::{AskAlways, AskBody, ChatAnswer, ChatQuestion, PlanChoice},
     steps::{ChatTool, ToolDetail, ToolKind, ToolState},
 };
+use crate::text::Text;
 
 fn plan_choice(action: &str) -> Option<PlanChoice> {
     match action {
@@ -47,7 +48,7 @@ pub(super) fn refusal(earlier: &Value) -> Option<&str> {
 }
 
 /// The answers to a form, as Copilot tells them to its model: a line for each field, after its title.
-pub(super) fn answered(questions: &[ChatQuestion], told: &str) -> Option<Vec<String>> {
+pub(super) fn answered(questions: &[ChatQuestion], told: &str) -> Option<Vec<Text>> {
     let fields = told.strip_prefix("User responded:")?;
     let answer = |question: &ChatQuestion| {
         let titles = [question.question.as_str(), question.header.as_str()];
@@ -56,7 +57,7 @@ pub(super) fn answered(questions: &[ChatQuestion], told: &str) -> Option<Vec<Str
             let mut titles = titles.iter();
             titles.find_map(|title| line.strip_prefix(title)?.strip_prefix(": "))
         });
-        answer.unwrap_or_default().to_owned()
+        Text::verbatim(answer.unwrap_or_default())
     };
     Some(questions.iter().map(answer).collect())
 }

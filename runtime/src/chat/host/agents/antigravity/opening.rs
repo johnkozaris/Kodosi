@@ -124,8 +124,7 @@ impl Antigravity {
         chat.linked = false;
         self.starting = false;
         self.conversation = None;
-        let error = cannot_reopen().in_language(crate::text::language());
-        chat.push(at, failed_note(&error, reason));
+        chat.push(at, failed_note(cannot_reopen(), reason));
     }
 }
 

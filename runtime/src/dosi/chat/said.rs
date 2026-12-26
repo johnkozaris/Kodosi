@@ -38,7 +38,7 @@ impl Chat {
             DosiBody::Notice {
                 tone: DosiTone::Failed | DosiTone::SignIn | DosiTone::Unsent,
                 text,
-            } => Some(text.clone().map_or_else(no_answer, Text::plain)),
+            } => Some(text.clone().map_or_else(no_answer, Text::verbatim)),
             _ => None,
         });
         let answer = match failure {

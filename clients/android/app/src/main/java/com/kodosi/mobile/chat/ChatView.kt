@@ -86,8 +86,10 @@ internal data class ChatView(
 
 @Stable
 internal class QuestionDraft(val questions: List<ChatQuestion>) {
-    private val chosen = mutableStateMapOf<Int, List<String>>()
-    val picked: Map<Int, List<String>> = chosen
+    private val chosen = mutableStateMapOf<Int, List<Int>>()
+
+    /** The places of the options that are chosen, for each question. */
+    val picked: Map<Int, List<Int>> = chosen
     val direct = questions.size == 1 && !questions[0].multiple && !questions[0].optional
     val fields = questions.map { if (!direct && it.options.isEmpty()) TextFieldState() else null }
 
@@ -96,19 +98,20 @@ internal class QuestionDraft(val questions: List<ChatQuestion>) {
             questions[index].optional || (fields[index]?.text?.isNotBlank() ?: !picked[index].isNullOrEmpty())
         }
 
-    fun pick(index: Int, label: String) {
+    fun pick(index: Int, option: Int) {
         val now = chosen[index].orEmpty()
         val question = questions[index]
         chosen[index] = when {
-            label in now && (question.optional || question.multiple) -> now - label
-            question.multiple -> now + label
-            else -> listOf(label)
+            option in now && (question.optional || question.multiple) -> now - option
+            question.multiple -> now + option
+            else -> listOf(option)
         }
     }
 
     fun answers(): ChatAnswer.Answers = ChatAnswer.Answers(
         questions.indices.map { index ->
-            fields[index]?.let { listOf(it.text.toString().trim()) } ?: picked[index].orEmpty()
+            fields[index]?.let { listOf(ChatPick.Words(it.text.toString().trim())) }
+                ?: picked[index].orEmpty().map { ChatPick.Option(it) }
         }
     )
 }

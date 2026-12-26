@@ -6,6 +6,7 @@ use super::{Claude, REFUSED_WITH_WORDS, started_with, tools::described};
 use crate::chat::{
     facts::{ChatMode, ChatNow},
     host::{
+        agents::bodies::heard,
         asks::{Ask, Fields, Filled, Reply, answers_all},
         json::{list, text},
         places::Places,
@@ -111,7 +112,10 @@ impl Fields for Questions {
         let mut input = self.0.clone();
         input["answers"] = json!({});
         for (question, answer) in questions.into_iter().zip(answers) {
-            input["answers"][text(question, "question")] = answer.join(", ").into();
+            let Some(heard) = heard(question, answer) else {
+                return Filled::Wrong;
+            };
+            input["answers"][text(question, "question")] = heard.join(", ").into();
         }
         Filled::Hears(json!({"behavior": "allow", "updatedInput": input}))
     }

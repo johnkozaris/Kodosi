@@ -13,7 +13,7 @@ use serde_json::Value;
 
 use super::{
     Agent, Route,
-    bodies::{failed_note, tasks},
+    bodies::{failed_note, own_words, tasks},
     calls::{Calls, outcome},
     items::Items,
 };
@@ -245,6 +245,7 @@ impl Agent for Antigravity {
 
 fn failed(chat: &mut Chat, error: &Value, at: u64) {
     let detail = error.pointer("/data/message").unwrap_or(&error["data"]);
-    let note = failed_note(text(error, "message"), detail.as_str().unwrap_or_default());
+    let error = own_words(text(error, "message"));
+    let note = failed_note(error, detail.as_str().unwrap_or_default());
     chat.push(at, note);
 }

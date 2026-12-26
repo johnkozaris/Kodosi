@@ -4,14 +4,18 @@ use std::ops::RangeInclusive;
 
 use serde_json::{Map, Value, json};
 
-use crate::chat::{
-    host::{
-        MOST_OPTIONS, MOST_QUESTIONS, MOST_TARGET,
-        asks::{Fields, Filled},
-        cut::start_of,
-        json::text,
+use super::bodies::own_words;
+use crate::{
+    chat::{
+        host::{
+            MOST_OPTIONS, MOST_QUESTIONS, MOST_TARGET,
+            asks::{Fields, Filled},
+            cut::start_of,
+            json::text,
+        },
+        questions::{ChatAnswer, ChatOption, ChatPick, ChatQuestion},
     },
-    questions::{ChatAnswer, ChatOption, ChatQuestion},
+    text::Text,
 };
 
 pub(super) struct Form(Vec<Field>);
@@ -32,7 +36,7 @@ enum Kind {
     Choice {
         multiple: bool,
         count: RangeInclusive<usize>,
-        options: Vec<(String, Value)>,
+        options: Vec<(Text, Value)>,
     },
 }
 
@@ -152,9 +156,10 @@ impl Fields for Form {
                 let mut fields = fields.iter().zip(answers);
                 fields.all(|(field, given)| field.answer(given, &mut content).is_some())
             }
-            (ChatAnswer::Deny { text: Some(words) }, [field]) if field.takes_text(words) => field
-                .answer(std::slice::from_ref(words), &mut content)
-                .is_some(),
+            (ChatAnswer::Deny { text: Some(words) }, [field]) if field.takes_text(words) => {
+                let words = ChatPick::Words(words.clone());
+                field.answer(&[words], &mut content).is_some()
+            }
             (ChatAnswer::Deny { .. }, _) => return Filled::Not,
             _ => false,
         };
@@ -165,7 +170,7 @@ impl Fields for Form {
         }
     }
 
-    fn shown(&self, hears: &Value) -> Vec<String> {
+    fn shown(&self, hears: &Value) -> Vec<Text> {
         let content = &hears["content"];
         self.0.iter().map(|field| field.shown(content)).collect()
     }
@@ -216,11 +221,11 @@ impl Kind {
                     || !(value.is_string() || value.is_number() || value.is_boolean())
                     || options
                         .iter()
-                        .any(|(name, id)| name == label || id == value)
+                        .any(|(name, id)| *name == Text::verbatim(label) || id == value)
                 {
                     return None;
                 }
-                options.push((label.to_owned(), value.clone()));
+                options.push((Text::verbatim(label), value.clone()));
             }
             let count = if multiple {
                 let count = size_range(schema, "minItems", "maxItems");
@@ -254,13 +259,17 @@ impl Kind {
                 multiple: false,
                 count: 1..=1,
                 options: vec![
-                    (text!("Yes").to_string(), Value::Bool(true)),
-                    (text!("No").to_string(), Value::Bool(false)),
+                    (text!("Yes"), Value::Bool(true)),
+                    (text!("No"), Value::Bool(false)),
                 ],
             }),
             _ => None,
         }
     }
+}
+
+fn is_called(label: &Text, words: &str) -> bool {
+    label.to_string() == words.trim()
 }
 
 fn size_range(schema: &Value, minimum: &str, maximum: &str) -> RangeInclusive<usize> {
@@ -273,34 +282,32 @@ impl Field {
         match &self.kind {
             Kind::Choice { options, .. } => {
                 (self.optional && self.other.is_some())
-                    || options.iter().any(|(label, _)| label == words.trim())
+                    || options.iter().any(|(label, _)| is_called(label, words))
             }
             Kind::Text(_) | Kind::Number { .. } => true,
         }
     }
 
-    fn answer(&self, given: &[String], content: &mut Map<String, Value>) -> Option<()> {
-        if self.optional && given.iter().all(|word| word.trim().is_empty()) {
+    fn answer(&self, given: &[ChatPick], content: &mut Map<String, Value>) -> Option<()> {
+        if self.optional && given.iter().all(ChatPick::is_blank) {
             return Some(());
         }
-        let first = given.first()?.trim();
-        if first.is_empty()
-            || given.len() > 1 && !matches!(self.kind, Kind::Choice { multiple: true, .. })
-        {
-            return None;
-        }
+        let words = match given {
+            [ChatPick::Words(words)] => words.trim(),
+            _ => "",
+        };
         let value = match &self.kind {
             Kind::Text(length) => {
-                if !length.contains(&first.chars().count()) {
+                if words.is_empty() || !length.contains(&words.chars().count()) {
                     return None;
                 }
-                Value::String(first.to_owned())
+                Value::String(words.to_owned())
             }
             Kind::Number { integer, range } => {
                 let value = if *integer {
-                    serde_json::Number::from(first.parse::<i64>().ok()?)
+                    serde_json::Number::from(words.parse::<i64>().ok()?)
                 } else {
-                    serde_json::Number::from_f64(first.parse().ok()?)?
+                    serde_json::Number::from_f64(words.parse().ok()?)?
                 };
                 if !range.contains(&value.as_f64()?) {
                     return None;
@@ -316,13 +323,18 @@ impl Field {
                 if !count.contains(&given.len()) || given.len() > options.len() {
                     return None;
                 }
-                for label in given {
-                    let label = label.trim();
-                    let Some((_, value)) = options.iter().find(|(name, _)| name == label) else {
-                        if given.len() != 1 || !self.optional {
+                for pick in given {
+                    let option = match pick {
+                        ChatPick::Option(place) => options.get(usize::try_from(*place).ok()?),
+                        ChatPick::Words(words) => {
+                            options.iter().find(|(label, _)| is_called(label, words))
+                        }
+                    };
+                    let Some((_, value)) = option else {
+                        if words.is_empty() || !self.optional {
                             return None;
                         }
-                        content.insert(self.other.clone()?, Value::String(label.to_owned()));
+                        content.insert(self.other.clone()?, Value::String(words.to_owned()));
                         return Some(());
                     };
                     if values.contains(value) {
@@ -341,7 +353,7 @@ impl Field {
         Some(())
     }
 
-    fn shown(&self, content: &Value) -> String {
+    fn shown(&self, content: &Value) -> Text {
         let mut labels = Vec::new();
         let given = &content[&self.name];
         for value in given
@@ -353,14 +365,19 @@ impl Field {
             {
                 labels.push(label.clone());
             } else if let Some(words) = value.as_str() {
-                labels.push(start_of(words, MOST_TARGET).to_owned());
+                labels.push(own_words(words));
             } else if value.is_number() {
-                labels.push(value.to_string());
+                labels.push(Text::verbatim(value.to_string()));
             }
         }
         if let Some(words) = self.other.as_ref().and_then(|key| content[key].as_str()) {
-            labels.push(start_of(words, MOST_TARGET).to_owned());
+            labels.push(own_words(words));
         }
-        labels.join(", ")
+        // Only a yes or a no is ours, and that stands alone.
+        if let [label] = labels.as_slice() {
+            return label.clone();
+        }
+        let labels = labels.iter().map(Text::to_string).collect::<Vec<_>>();
+        Text::verbatim(labels.join(", "))
     }
 }

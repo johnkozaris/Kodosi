@@ -40,7 +40,7 @@ import com.kodosi.mobile.chat.AskAlways
 import com.kodosi.mobile.chat.AskBody
 import com.kodosi.mobile.chat.ChatAnswer
 import com.kodosi.mobile.chat.ChatAsk
-import com.kodosi.mobile.chat.ChatOption
+import com.kodosi.mobile.chat.ChatPick
 import com.kodosi.mobile.chat.ChatQuestion
 import com.kodosi.mobile.chat.ChatReply
 import com.kodosi.mobile.chat.ChatToolDetail
@@ -355,11 +355,11 @@ private fun Questions(chat: SessionChat, view: ChatView, ask: ChatAsk, draft: Qu
                     if (question.options.isNotEmpty()) {
                         Options(question, draft.picked[index].orEmpty(), active, direct) {
                             if (direct) {
-                                if (chat.answer(ask, ChatAnswer.Answers(listOf(listOf(it.label))))) {
+                                if (chat.answer(ask, ChatAnswer.Answers(listOf(listOf(ChatPick.Option(it)))))) {
                                     haptics.performHapticFeedback(HapticFeedbackType.Confirm)
                                 }
                             } else {
-                                draft.pick(index, it.label)
+                                draft.pick(index, it)
                             }
                         }
                     }
@@ -380,13 +380,7 @@ private fun Questions(chat: SessionChat, view: ChatView, ask: ChatAsk, draft: Qu
 }
 
 @Composable
-private fun Options(
-    question: ChatQuestion,
-    chosen: List<String>,
-    open: Boolean,
-    direct: Boolean,
-    choose: (ChatOption) -> Unit
-) {
+private fun Options(question: ChatQuestion, chosen: List<Int>, open: Boolean, direct: Boolean, choose: (Int) -> Unit) {
     val colors = KodosiTheme.colors
     val chosenFace: @Composable (Modifier) -> Unit = { Box(it.raised(colors, RoundedCornerShape(7.dp))) }
     SlidingFace(chosenFace) { face ->
@@ -395,22 +389,22 @@ private fun Options(
                 .then(if (question.multiple) Modifier else Modifier.selectableGroup()),
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            question.options.forEach { option ->
-                val on = option.label in chosen
+            question.options.forEachIndexed { place, option ->
+                val on = place in chosen
                 val touch = rememberTouch()
                 Box(
                     Modifier.fillMaxWidth().sinking(touch.pressed).then(
                         if (question.multiple) {
-                            Modifier.toggleable(on, touch.source, null, open, Role.Checkbox) { choose(option) }
+                            Modifier.toggleable(on, touch.source, null, open, Role.Checkbox) { choose(place) }
                         } else {
                             val role = if (direct) Role.Button else Role.RadioButton
-                            Modifier.selectable(on, touch.source, null, open, role) { choose(option) }
+                            Modifier.selectable(on, touch.source, null, open, role) { choose(place) }
                         }
                     )
                 ) {
                     if (on) {
-                        val place = Modifier.matchParentSize()
-                        if (question.multiple) chosenFace(place) else face(place)
+                        val whole = Modifier.matchParentSize()
+                        if (question.multiple) chosenFace(whole) else face(whole)
                     }
                     Row(
                         Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(horizontal = 10.dp, vertical = 7.dp),

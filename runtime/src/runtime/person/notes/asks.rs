@@ -21,7 +21,11 @@ use crate::runtime::{
     Client, Lease, Origin, Runtime,
     pipes::{WAY, retry_wait},
 };
-use crate::{Error, network::STABLE_CONNECTION, text::Text};
+use crate::{
+    Error,
+    network::STABLE_CONNECTION,
+    text::{Text, language},
+};
 
 const MOST_ASKS: usize = 16;
 
@@ -293,8 +297,9 @@ impl Runtime {
     }
 }
 
+/// Only this device shows it.
 fn failed(why: &Text) -> Outcome {
     Outcome::Failed {
-        why: why.to_string(),
+        why: why.in_language(language()),
     }
 }

@@ -36,11 +36,11 @@ QVariantMap SessionChat::picks() const
     return asking() ? m_replies.at(m_current).picks : QVariantMap {};
 }
 
-void SessionChat::pick(quint32 version, int index, const QStringList& values)
+void SessionChat::pick(quint32 version, int index, const QVariantList& values)
 {
     if (version != m_askVersion || !m_visible || !asking() || index < 0 || index >= m_ask.value(u"questions"_s).toList().size())
         return;
-    m_replies[m_current].picks.insert(QString::number(index), values);
+    m_replies[m_current].picks.insert(QString::number(index), QVariant(values));
     emit picksChanged();
 }
 

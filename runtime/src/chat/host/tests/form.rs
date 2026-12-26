@@ -18,11 +18,9 @@ fn typed(words: &str) -> ChatAnswer {
     }
 }
 
-fn given(answers: &[&[&str]]) -> ChatAnswer {
-    let words = |answer: &&[&str]| answer.iter().map(|word| (*word).to_owned()).collect();
-    ChatAnswer::Answers {
-        answers: answers.iter().map(words).collect(),
-    }
+/// For each question the places of the options, or words.
+fn given(answers: Value) -> ChatAnswer {
+    serde_json::from_value(json!({"kind":"answers","answers":answers})).unwrap()
 }
 
 #[test]
@@ -33,28 +31,25 @@ fn an_agent_hears_each_answer_under_its_own_name_and_only_what_its_form_allows()
         "routes":{"title":"Routes","type":"array","items":{"anyOf":[{"title":"Rail","const":"train"},{"title":"Air","const":"flight"}]}},
         "seats":{"title":"Seats","type":"integer","minimum":1}
     }});
-    let cases: [(Value, ChatAnswer, Value); 13] = [
+    let cases: [(Value, ChatAnswer, Value); 14] = [
         (
             trip.clone(),
-            given(&[&["Zürich"], &["Rail", "Air"], &["2"]]),
+            given(json!([[0], [0, 1], ["2"]])),
             json!({"city":"zrh","routes":["train","flight"],"seats":2}),
         ),
         (
             trip.clone(),
-            given(&[&["Zürich"], &[""], &["2"]]),
+            given(json!([[0], [], ["2"]])),
             json!({"city":"zrh","seats":2}),
         ),
+        (trip.clone(), given(json!([[0], [0], ["0"]])), Value::Null),
         (
             trip.clone(),
-            given(&[&["Zürich"], &["Rail"], &["0"]]),
+            given(json!([["Elsewhere"], [0], ["2"]])),
             Value::Null,
         ),
-        (
-            trip.clone(),
-            given(&[&["Elsewhere"], &["Rail"], &["2"]]),
-            Value::Null,
-        ),
-        (trip.clone(), given(&[&["Zürich"], &["Rail"]]), Value::Null),
+        (trip.clone(), given(json!([[0], [2], ["2"]])), Value::Null),
+        (trip.clone(), given(json!([[0], [0]])), Value::Null),
         (
             field(json!({"type":"string"})),
             typed(" Montréal 🚃 "),
@@ -62,7 +57,7 @@ fn an_agent_hears_each_answer_under_its_own_name_and_only_what_its_form_allows()
         ),
         (
             field(json!({"type":"string","maxLength":1})),
-            given(&[&["aa"]]),
+            given(json!([["aa"]])),
             Value::Null,
         ),
         (
@@ -77,15 +72,19 @@ fn an_agent_hears_each_answer_under_its_own_name_and_only_what_its_form_allows()
         ),
         (
             field(json!({"type":"array","items":{"enum":["a","b"]},"minItems":2})),
-            given(&[&["a"]]),
+            given(json!([[0]])),
             Value::Null,
         ),
         (
             field(json!({"type":"boolean"})),
-            given(&[&["No"]]),
+            given(json!([[1]])),
             json!({"field":false}),
         ),
-        (field(json!({"type":"boolean"})), given(&[&[]]), json!({})),
+        (
+            field(json!({"type":"boolean"})),
+            given(json!([[]])),
+            json!({}),
+        ),
         (
             field(json!({"type":"string"})),
             ChatAnswer::Deny { text: None },
@@ -155,5 +154,21 @@ fn a_form_that_the_chat_cannot_show_whole_is_left_to_the_agent() {
         for play in asked(&schema) {
             assert!(play.view.asks.is_empty(), "{} {schema}", play.agent.name());
         }
+    }
+}
+
+#[test]
+fn a_yes_shows_in_the_language_of_the_reader_and_is_chosen_by_its_place() {
+    let schema = json!({"properties":{"sure":{"type":"boolean"}}});
+    for mut play in asked(&schema) {
+        let mut shown = serde_json::to_value(&play.view.asks[0].body).unwrap();
+        crate::text::render(&mut shown, crate::text::Language::German);
+        let options = &shown["questions"][0]["options"];
+        assert_eq!(*options, json!([{"label":"Ja"}, {"label":"Nein"}]));
+        let hears = play.answer(&given(json!([[0]])));
+        assert_eq!(
+            hears,
+            Some(json!({"action":"accept","content":{"sure":true}}))
+        );
     }
 }
