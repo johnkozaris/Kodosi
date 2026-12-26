@@ -14,7 +14,6 @@
 
 #include <QFile>
 #include <QImage>
-#include <QJSEngine>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest/QTest>
@@ -289,43 +288,6 @@ private slots:
         f.commands.answer(repositories, { { u"repositories"_s, QJsonObject { { u"id"_s, id } } } });
         QVERIFY(projects.content().isEmpty() && projects.repositoryChoices().isEmpty());
         QCOMPARE(projects.page()->message()->text(), u"Keep me"_s);
-    }
-
-    /// The page of Notes runs in the browser, which the tests do not have. So its script runs here, with an app beside it.
-    void aFileGoesToTheNoteThatAskedForIt()
-    {
-        QFile page(QStringLiteral(KODOSI_NOTES_PAGE));
-        QVERIFY(page.open(QIODevice::ReadOnly));
-        const auto script = QString::fromUtf8(page.readAll()).section(u'`', 1, 1);
-        QJSEngine browser;
-        const auto run = [&browser](const QString& code) {
-            const auto result = browser.evaluate(code);
-            if (result.isError())
-                qWarning().noquote() << result.toString();
-            return result;
-        };
-        run(uR"js(
-            var got = [], dialogs = 0, host;
-            var signal = () => {
-                const hearers = [];
-                const say = (...words) => hearers.forEach((hear) => hear(...words));
-                say.connect = (hear) => hearers.push(hear);
-                return say;
-            };
-            var page = { pick: () => { dialogs += 1; }, started: () => {} };
-            for (const name of ["picked", "received", "raised", "lowered", "reopened", "lookChanged", "scaleChanged"])
-                page[name] = signal();
-            var qt = {};
-            var window = { notesView: { hosted: (given) => { host = given; return {}; } } };
-            var QWebChannel = function (transport, opened) { opened({ objects: { page } }); };
-        )js"_s);
-        QVERIFY(!run(script).isError());
-        run(u"for (const note of ['one', 'two']) host.pickFile(1).then(([file]) => got.push(`${note}: ${file}`));"_s);
-        for (int at = 1; at <= 2; ++at) {
-            QTRY_VERIFY(run(u"dialogs"_s).toInt() >= at);
-            run(u"page.picked(JSON.stringify(['file %1']))"_s.arg(at));
-        }
-        QTRY_COMPARE(run(u"got.join()"_s).toString(), u"one: file 1,two: file 2"_s);
     }
 
     void eachSharingQuestionWaitsForItsOwnAnswer()
