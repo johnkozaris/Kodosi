@@ -120,19 +120,15 @@ impl Runtime {
         Ok(Some((canvas, keep)))
     }
 
-    pub(in crate::runtime) fn share_dosi(
-        &mut self,
-        account: Option<(Uuid, String)>,
-        new_scope: bool,
-    ) {
-        let settled = self.network.saved_sign_in() == network::SavedSignIn::Settled;
-        if new_scope || account.is_some() || settled {
-            self.dosi.share(account, network::host_label);
-        }
+    pub(in crate::runtime) fn share_dosi(&mut self, account: Option<(Uuid, String)>) {
+        self.dosi.share(account, network::host_label);
     }
 
     /// What follows here from something that Dosi said or did.
     pub(in crate::runtime) fn dosi_told_here(&mut self, out: &dosi::Output) {
+        if out.snapshot {
+            self.keep_dosi_canvas();
+        }
         if out.snapshot || !out.items.is_empty() {
             if let Some(canvas) = self.here.dosi_canvas.canvas() {
                 canvas

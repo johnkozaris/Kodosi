@@ -388,7 +388,6 @@ impl Runtime {
         mut door: Option<here::Door>,
     ) {
         let mut sign_ins = self.network.hear_sign_ins();
-        self.keep_dosi_canvas();
         self.emit(self.ready_event());
         self.notes_account();
         let network = self.network.clone();

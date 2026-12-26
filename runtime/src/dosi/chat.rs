@@ -174,6 +174,10 @@ impl Chat {
         }
     }
 
+    pub(crate) const fn is_chosen(&self) -> bool {
+        self.choice.is_some()
+    }
+
     pub(crate) fn turn_on(&mut self, on: bool) -> Result<()> {
         kodosi_os::fs::write_private(&self.store.root.join("use"), on.to_string().as_bytes())?;
         self.choice = Some(on);

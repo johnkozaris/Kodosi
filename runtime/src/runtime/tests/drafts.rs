@@ -104,7 +104,7 @@ async fn a_message_for_dosi_is_unsent_until_dosi_has_it_and_the_next_words_stay(
     send(&mut desk);
     assert_eq!(desk.kept().await, "First\nSecond", "Dosi did not take it");
     let runtime = &mut desk.runtime;
-    runtime.share_dosi(Some((Uuid::now_v7(), "laptop".to_owned())), true);
+    runtime.share_dosi(Some((Uuid::now_v7(), "laptop".to_owned())));
     let generation = runtime.dosi_chat().generation();
     runtime.dosi.synced(generation, Ok(DosiLog::default()));
     send(&mut desk);

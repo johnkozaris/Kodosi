@@ -9,7 +9,7 @@ use crate::{
     Command, Error, EventBody, Result,
     dosi::{DosiAttachment, DosiComputer, DosiContext, DosiLive, DosiRow, DosiStatus},
     files::{Attached, Picture, SentFile},
-    network,
+    network::{self, SavedSignIn},
     protocol::{DraftPlace, Reply, SessionEntry, SessionKind},
 };
 
@@ -78,6 +78,11 @@ pub(in crate::runtime) struct Told {
 }
 
 impl Told {
+    pub(in crate::runtime) fn status(&self) -> Option<EventBody> {
+        let dosi = self.status.clone()?;
+        Some(EventBody::DosiStatus { dosi })
+    }
+
     pub(in crate::runtime) fn rows(&self) -> EventBody {
         EventBody::DosiRows {
             from: 0,
@@ -303,10 +308,7 @@ impl Runtime {
     pub(in crate::runtime) fn dosi_command(&mut self, command: &Command) -> Result<()> {
         let mut reply = None;
         match command {
-            Command::DosiUse { on, .. } => {
-                self.dosi.turn_on(*on)?;
-                self.keep_dosi_canvas();
-            }
+            Command::DosiUse { on, .. } => self.dosi.turn_on(*on)?,
             Command::DosiSend {
                 text,
                 context,
@@ -355,11 +357,18 @@ impl Runtime {
     }
 
     pub(in crate::runtime) fn dosi_account(&mut self, new_scope: bool) {
-        let account = self.approved_account();
-        self.share_dosi(account, new_scope);
+        if new_scope || self.knows_dosi_account() {
+            let account = self.approved_account();
+            self.share_dosi(account);
+        }
         if new_scope {
             self.dosi_chat_mut().show_again();
         }
+    }
+
+    /// Whose chat it is shows once the saved sign-in is back, or when there is none.
+    fn knows_dosi_account(&self) -> bool {
+        self.approved_account().is_some() || self.network.saved_sign_in() == SavedSignIn::Settled
     }
 
     pub(in crate::runtime) fn dosi_computer(&self, device: &str) -> DosiComputer {
@@ -381,9 +390,12 @@ impl Runtime {
 
     /// Tells the apps how Dosi is. What the person has before them is no news.
     pub(in crate::runtime) fn tell_dosi_status(&mut self, changed: bool) {
-        let told = self.dosi_told.status.as_ref();
-        let news = told.is_some_and(|told| told.news);
-        if !changed && !(news && self.looks_at_dosi()) {
+        let due = match &self.dosi_told.status {
+            Some(told) => changed || (told.news && self.looks_at_dosi()),
+            // Without a choice of the person, the chat says whether Dosi is on.
+            None => self.dosi_chat().is_chosen() || self.knows_dosi_account(),
+        };
+        if !due {
             return;
         }
         let mut status = self.dosi_status();

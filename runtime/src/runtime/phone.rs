@@ -165,7 +165,6 @@ impl Runtime {
     pub(super) fn freshen_dosi(&mut self) {}
     pub(super) fn dosi_goes_on(&mut self) {}
     pub(super) async fn close_here(&mut self, _for_update: bool) {}
-    pub(super) fn keep_dosi_canvas(&mut self) {}
     pub(super) fn publish_locals(&mut self) {}
     pub(super) fn postpone_restart(&mut self) {}
     pub(super) fn account_leaves_here(&mut self, _next: Option<&String>) {}
@@ -259,7 +258,7 @@ impl Runtime {
         })
     }
 
-    pub(super) fn share_dosi(&mut self, account: Option<(Uuid, String)>, _new_scope: bool) {
+    pub(super) fn share_dosi(&mut self, account: Option<(Uuid, String)>) {
         let account = account.map(|(user, device)| Account {
             user,
             device,
