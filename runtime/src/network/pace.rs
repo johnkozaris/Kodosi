@@ -2,6 +2,9 @@
 
 use std::time::Duration;
 
+/// How long words of a person look for a way out, to the chat of an agent or into a project, before they come back.
+pub(crate) const WAY: Duration = Duration::from_secs(30);
+
 pub(crate) fn stagger(delay: Duration) -> Duration {
     let mut random = [0; 4];
     if aws_lc_rs::rand::fill(&mut random).is_err() {

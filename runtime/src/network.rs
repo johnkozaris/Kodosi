@@ -41,7 +41,7 @@ pub(crate) use backend_client::{
     DELETION_LIFE, LINK_LIFE, Marked, NoteWrite, NotesPage, Over, ProjectMember, SIGN_IN_LIFE,
     SavedSignIn, SignIn, Waits, shareable,
 };
-pub(crate) use pace::{Backoff, Moment, stagger};
+pub(crate) use pace::{Backoff, Moment, WAY, stagger};
 #[cfg(test)]
 pub(crate) use remote::test_remote_connection;
 pub(crate) use remote::{RemoteConnection, RemoteControl, RemoteUpdate};

@@ -425,6 +425,8 @@ struct FakeProject {
     refusals: std::sync::Mutex<std::collections::VecDeque<Value>>,
     trimmed: AtomicBool,
     cleared: AtomicU64,
+    /// It takes the next item, and its answer gets lost.
+    loses: AtomicBool,
 }
 
 impl FakeProject {
@@ -439,6 +441,7 @@ impl FakeProject {
             refusals: std::sync::Mutex::default(),
             trimmed: AtomicBool::default(),
             cleared: AtomicU64::default(),
+            loses: AtomicBool::default(),
         }
     }
 
@@ -533,6 +536,9 @@ impl FakeProject {
         if path == "/api/me/project-key" {
             return Value::Null;
         }
+        if path.ends_with("/keys") {
+            return json!({"ownerUserId":self.user,"members":[self.user],"version":1,"states":[]});
+        }
         if method == "GET" {
             return self.page(query);
         }
@@ -552,6 +558,14 @@ impl FakeProject {
             encoded,
             written["signature"].as_str().unwrap(),
         )
+    }
+
+    /// Whether this writes a message that is there already.
+    fn has(&self, line: &str) -> bool {
+        let items = self.items.lock().unwrap();
+        let mut messages = items.iter().filter(|item| item["kind"] == "message");
+        line.starts_with("PUT ")
+            && messages.any(|item| line.ends_with(item["id"].as_str().unwrap()))
     }
 
     fn take_requests(&self) -> Vec<String> {
@@ -584,7 +598,14 @@ async fn fake_project() -> (
             server.requests.lock().unwrap().push(request.line.clone());
             return (403, refusal);
         }
-        (200, server.answer(&request.line, &request.body))
+        if server.has(&request.line) {
+            return (409, json!({"error": "This item is there."}));
+        }
+        let answer = server.answer(&request.line, &request.body);
+        if server.loses.swap(false, Ordering::Relaxed) {
+            return (502, Value::Null);
+        }
+        (200, answer)
     })
     .await;
     let (storage, network) = client(&address);
@@ -706,6 +727,27 @@ async fn a_post_keeps_its_own_item_and_reads_only_what_others_wrote_in_between()
     assert!(post("again").await);
     let shown = credentials.projects().await.unwrap().show(project).unwrap();
     assert_eq!(texts(&shown), ["before", "mine", "theirs", "again"]);
+}
+
+/// The server took the message, and its answer got lost. The message goes out again and stands there once.
+#[tokio::test]
+async fn a_message_goes_out_again_and_arrives_once() {
+    let (_root, network, credentials, fake) = fake_project().await;
+    let project = fake.project;
+    fake.add(Uuid::now_v7(), 1, &message("before"));
+    network
+        .sync_project(&credentials, project, None)
+        .await
+        .unwrap();
+    fake.loses.store(true, Ordering::Relaxed);
+    let command = json!({"type":"project.act","requestId":Uuid::now_v7(),"projectId":project,
+        "action":{"type":"post","text":"mine"}});
+    let command = serde_json::from_value(command).unwrap();
+    let mut events = network.events();
+    drop(network.execute(&command, None).await.unwrap());
+    let told = heard(&mut events);
+    assert_eq!(texts(&shown(told.last().unwrap())), ["before", "mine"]);
+    assert_eq!(fake.items.lock().unwrap().len(), 2);
 }
 
 fn shown(event: &NetworkEvent) -> Snapshot {

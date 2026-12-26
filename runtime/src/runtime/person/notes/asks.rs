@@ -17,13 +17,10 @@ use tokio_util::sync::DropGuard;
 use uuid::Uuid;
 
 use super::targets::chat_of;
-use crate::runtime::{
-    Client, Lease, Origin, Runtime,
-    pipes::{WAY, retry_wait},
-};
+use crate::runtime::{Client, Lease, Origin, Runtime, pipes::retry_wait};
 use crate::{
     Error,
-    network::STABLE_CONNECTION,
+    network::{STABLE_CONNECTION, WAY},
     text::{Text, language},
 };
 

@@ -317,7 +317,10 @@ mod tests {
     use tokio::sync::mpsc;
 
     use super::*;
-    use crate::runtime::{person::notes::asks::Ask, pipes::WAY, tests::registry_fixture};
+    use crate::{
+        network::WAY,
+        runtime::{person::notes::asks::Ask, tests::registry_fixture},
+    };
 
     /// The page that asked is closed, and Dosi drew something for the answer on the canvas of this computer.
     #[cfg(feature = "host")]

@@ -1,8 +1,6 @@
 //! Words for one agent that a person did not write in its chat, but in the notes or on the canvas,
 //! for example. The runtime opens the chat for them as an app does, and closes it again.
 
-use std::time::Duration;
-
 use serde::{Deserialize, de::IgnoredAny};
 use tokio::{
     sync::mpsc,
@@ -16,14 +14,12 @@ use crate::{
     agents::{Agent, Spoken},
     chat::{ChatRequest, Frame},
     files::Attached,
+    network::WAY,
     pipe::{CHAT_PIPE, PipeEnds},
     protocol::message_wait,
     terminal::Answer,
     text::Text,
 };
-
-/// How long words have to get to the chat of their agent.
-pub(in crate::runtime) const WAY: Duration = Duration::from_secs(30);
 
 pub(in crate::runtime) struct Prompt {
     /// The same words under the same name arrive once.
