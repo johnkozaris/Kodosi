@@ -96,7 +96,9 @@ class ProjectStore(private val commands: CommandSink, private val scope: Corouti
         state.update { it.copy(snapshots = it.snapshots + (id to (it.snapshots[id]?.with(news) ?: news))) }
     }
 
-    fun refresh() = commands.perform("project.list")
+    suspend fun refresh() {
+        commands.request("project.list")
+    }
 
     suspend fun read(id: String, before: Long? = null) {
         val membership = membership(id) ?: return

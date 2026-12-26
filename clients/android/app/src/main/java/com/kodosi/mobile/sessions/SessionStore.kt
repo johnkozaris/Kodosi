@@ -62,6 +62,10 @@ class SessionStore(private val commands: CommandSink, private val screen: Screen
         screen.session = if (shown) sessionId else watching.takeIf { it != sessionId }
     }
 
+    suspend fun refresh() {
+        commands.request("session.list")
+    }
+
     suspend fun open(sessionId: String): OpenResult {
         val attempt = Any()
         opening[sessionId] = attempt
