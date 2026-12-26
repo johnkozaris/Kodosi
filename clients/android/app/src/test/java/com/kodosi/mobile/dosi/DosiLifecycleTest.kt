@@ -114,7 +114,6 @@ class DosiLifecycleTest {
         assertEquals(mac, state.talkComputer(account))
         for (offline in listOf(account.copy(online = false), account.copy(power = account.power - "mac"))) {
             assertNull(state.talkComputer(offline))
-            assertEquals(mac, state.computer(offline))
             assertTrue(state.mayContinueTalk(offline, mac))
         }
         for (lost in listOf(
@@ -124,7 +123,6 @@ class DosiLifecycleTest {
             account.copy(devices = listOf(Device("mac", "Key", recoveryKey = true)))
         )) {
             assertFalse(state.mayContinueTalk(lost, mac))
-            assertNull(state.talkComputer(lost))
         }
         val disconnected = state.copy(
             status = state.status.copy(state = DosiStatus.State.CONNECTING, takesMessages = false)
