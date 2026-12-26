@@ -1210,29 +1210,6 @@
     </message>
 </context>
 <context>
-    <name>ChatPeerMessage</name>
-    <message>
-        <source>%1: %2</source>
-        <translation>%1: %2</translation>
-    </message>
-    <message>
-        <source>Sent by</source>
-        <translation>보낸 사람:</translation>
-    </message>
-    <message>
-        <source>Sent by %1’s</source>
-        <translation>%1의</translation>
-    </message>
-    <message>
-        <source>Sent by your</source>
-        <translation>내</translation>
-    </message>
-    <message>
-        <source>%1 messages in %2</source>
-        <translation>%2의 메시지 %1개</translation>
-    </message>
-</context>
-<context>
     <name>ChatPictureViewer</name>
     <message>
         <source>Copied</source>
@@ -3481,6 +3458,29 @@
     <message>
         <source>Remove</source>
         <translation>제거</translation>
+    </message>
+</context>
+<context>
+    <name>PersonBubble</name>
+    <message>
+        <source>%1: %2</source>
+        <translation>%1: %2</translation>
+    </message>
+    <message>
+        <source>Sent by</source>
+        <translation>보낸 사람:</translation>
+    </message>
+    <message>
+        <source>Sent by %1’s</source>
+        <translation>%1의</translation>
+    </message>
+    <message>
+        <source>Sent by your</source>
+        <translation>내</translation>
+    </message>
+    <message>
+        <source>%1 messages in %2</source>
+        <translation>%2의 메시지 %1개</translation>
     </message>
 </context>
 <context>
