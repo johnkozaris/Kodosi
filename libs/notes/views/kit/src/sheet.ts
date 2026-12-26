@@ -1,29 +1,29 @@
 import type { Target, ToNotes, ToView } from "@notes/contract";
 import { say } from "@notes/words";
-import { Agents } from "./agents";
-import { Answers } from "./answers";
-import { Book } from "./book";
-import { SelectionBubble } from "./bubble";
+import { Agents } from "./agents/agents";
+import { Answers } from "./agents/answers";
+import { SelectionBubble } from "./bars/bubble";
+import { Head } from "./bars/head";
+import { Said } from "./bars/said";
+import { SlashMenu } from "./bars/slash";
+import { EditorChrome } from "./bars/toolbar";
+import { Toolbox } from "./bars/toolbox";
+import { Week } from "./bars/week";
+import { Book } from "./book/book";
 import { composingKey, dropZone, isOpen, leave, make } from "./dom";
-import { Editor } from "./editor";
-import type { InsertAction } from "./formats";
 import { Front } from "./front";
-import { Handover, type InkHost } from "./handover";
-import { Head } from "./head";
 import { Incoming, type Source } from "./incoming";
+import { Handover, type InkHost } from "./ink/handover";
 import { Layout } from "./layout";
-import { blocks } from "./lines";
-import { Margin } from "./margin";
-import { NoteMenu } from "./notemenu";
 import { Outgoing, type Sink } from "./outgoing";
-import { Said } from "./said";
+import { Editor } from "./page/editor";
+import type { InsertAction } from "./page/formats";
+import { blocks } from "./page/lines";
+import { Margin } from "./page/margin";
 import { type SharePayload, SharePopover } from "./share";
-import { Sidebar } from "./sidebar";
-import { SlashMenu } from "./slash";
+import { NoteMenu } from "./sidebar/notemenu";
+import { Sidebar } from "./sidebar/sidebar";
 import { listenForTaps } from "./taps";
-import { EditorChrome } from "./toolbar";
-import { Toolbox } from "./toolbox";
-import { Week } from "./week";
 
 export interface Host extends Source, Sink {
   readonly overlay?: ((open: boolean) => void) | undefined;
@@ -64,6 +64,7 @@ export class Sheet {
   private readonly outgoing: Outgoing;
   private readonly dropOverlay = make("div", "drop-overlay");
   private targets: readonly Target[] = [];
+  private lastAsked: string | undefined;
 
   private readonly host: Host;
 
@@ -84,8 +85,9 @@ export class Sheet {
       lost: () => this.said.tell(say("That attachment is no longer available to restore.")),
       standing: () => this.said.rest(),
       fileLoaded: (id) => this.editor.refreshFile(id),
-      targets: (targets) => {
+      targets: (targets, last) => {
         this.targets = targets;
+        this.lastAsked = last;
         this.sharePopover.refresh();
         this.agents.refresh();
         this.answers.refresh();
@@ -238,6 +240,7 @@ export class Sheet {
         };
       },
       targets: () => this.targets,
+      last: () => this.lastAsked,
       newSession: host.newSession,
       ask: ({ target, text, ink }, sketch) =>
         this.book.askAgent({

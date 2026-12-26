@@ -1,12 +1,12 @@
 import type { FileMeta, Stroke, Target } from "@notes/contract";
 import { say } from "@notes/words";
-import { base64ToBytes, bytesToBase64 } from "./attachments";
-import type { Book } from "./book";
+import { withoutGaps } from "./agents/question";
+import { base64ToBytes, bytesToBase64 } from "./book/attachments";
+import type { Book } from "./book/book";
 import { dayOf } from "./dates";
-import type { Editor } from "./editor";
-import { inkImage } from "./ink-image";
-import { plainTextOf } from "./lines";
-import { withoutGaps } from "./question";
+import { inkImage } from "./ink/image";
+import type { Editor } from "./page/editor";
+import { plainTextOf } from "./page/lines";
 import type { SharePayload } from "./share";
 
 /** A message that a person goes on with in the chat. */
@@ -153,9 +153,8 @@ export class Outgoing {
   /** Strokes as a PNG in base64, smaller when it would have more letters than that. */
   async image(strokes: readonly Stroke[], most = Infinity): Promise<string> {
     for (let pixels = MOST_PIXELS; pixels > 1; pixels /= 2) {
-      const blob = await inkImage(strokes, this.paper, pixels);
-      if (!blob) break;
-      const png = bytesToBase64(new Uint8Array(await blob.arrayBuffer()));
+      const png = await inkImage(strokes, this.paper, pixels);
+      if (!png) break;
       if (png.length <= most) return png;
     }
     throw new Error();

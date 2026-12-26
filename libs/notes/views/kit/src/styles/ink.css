@@ -32,7 +32,7 @@
 }
 
 .ln[data-kind="ink"]:has(> .sketch) {
-  background-color: light-dark(transparent, #fefbf5);
+  background-color: light-dark(transparent, var(--sheet));
 }
 
 .ln > .sketch {
@@ -46,6 +46,7 @@
 }
 
 .ln > .sketch + .ink-sheet {
+  --ink: var(--sheet-ink);
   position: relative;
   color-scheme: light;
   contain: paint;
@@ -77,7 +78,7 @@
   .sheet-inner {
     --from: clamp(0.75rem, 2.5cqi, 1.5rem);
     --to: var(--from);
-    --most: 100cqi;
+    --most: 100%;
   }
 }
 

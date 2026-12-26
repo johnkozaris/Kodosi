@@ -193,11 +193,11 @@ final class AppModel: AppCore {
     // MARK: Dosi
 
     override var dosiComputer: DosiComputer? {
-        dosiTalk.computer ?? dosi.status.computer.flatMap { trustedDosiComputer($0.device) }
+        dosiTalk.computer ?? dosi.status.computer
     }
 
     override func reachesDosi(on computer: DosiComputer?, withFiles: Bool) -> Bool {
-        guard let computer, !lock.locked, dosi.status.takesMessages, trustedDosiComputer(computer.device) != nil else { return false }
+        guard let computer, !lock.locked, dosi.status.takesMessages else { return false }
         return !withFiles || dosiTakesFiles(on: computer)
     }
 }

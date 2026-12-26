@@ -75,6 +75,5 @@
   max-inline-size: 100%;
   max-block-size: 9rem;
   border-radius: 0.5rem;
-  /* Dark ink on no ground needs light paper. */
-  background: #fefbf5;
+  background: var(--sheet);
 }

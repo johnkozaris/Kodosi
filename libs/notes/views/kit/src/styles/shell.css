@@ -86,35 +86,35 @@
 }
 
 .sheet-inner {
-  /* The room beside the words and the blocks of a page, and the most that all of it takes. */
+  /* The room beside the words and the blocks of a page, and the most that all of it takes. A part of it that is
+     as wide as the page can use these. */
   --from: calc(0.5rem + var(--margin) + var(--gap));
-  --to: clamp(1rem, 4cqi, 3rem);
+  --to: clamp(1rem, 4%, 3rem);
   --most: 46rem;
   /* How far ink ran past the words. They give way where a small screen would cut it off. */
   --bleed-left: 0;
   --bleed-right: 0;
   --wide: min(
-    min(100cqi, var(--most)) -
+    min(100%, var(--most)) -
     var(--from) -
     var(--to),
-    (100cqi - var(--to)) /
+    (100% - var(--to)) /
     (1 + var(--bleed-left)),
-    (100cqi - var(--from)) /
+    (100% - var(--from)) /
     (1 + var(--bleed-right)),
-    100cqi /
+    100% /
     (1 + var(--bleed-left) + var(--bleed-right))
   );
   --inset: clamp(
     max(var(--from), var(--bleed-left) * var(--wide)),
     var(--from) +
-    (100cqi - var(--from) - var(--wide) - var(--to)) /
+    (100% - var(--from) - var(--wide) - var(--to)) /
     2,
-    100cqi -
+    100% -
     var(--wide) -
     max(var(--to), var(--bleed-right) * var(--wide))
   );
-  --inset-end: calc(100cqi - var(--inset) - var(--wide));
-  container-type: inline-size;
+  --inset-end: calc(100% - var(--inset) - var(--wide));
   flex: 1;
   display: flex;
   flex-direction: column;

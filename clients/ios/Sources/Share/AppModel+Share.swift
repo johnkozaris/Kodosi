@@ -87,7 +87,7 @@ extension AppModel {
         guard inFront, account.isReady else { return connecting }
         switch target {
         case let .dosi(computer):
-            guard computer.device == dosiComputer?.device, trustedDosiComputer(computer.device) != nil else { return changed }
+            guard computer.device == dosiComputer?.device else { return changed }
             guard dosi.status.takesMessages, canChooseDosi(computer) else { return connecting }
             if !dosi.openQuestions.isEmpty { return waiting }
             if files, !dosiTakesFiles(on: computer) {

@@ -1,0 +1,569 @@
+import type { Body, Kind, Paper } from "@notes/contract";
+import { arrange, leave, make } from "../dom";
+import { Hand, type HandHooks } from "../ink/hand";
+import { PAGE, WIDE } from "../ink/ink";
+import { reanchor, Writing } from "../ink/writing";
+import { type BlockHooks, Blocks } from "./blocks";
+import { Caret, type Selected } from "./caret";
+import { renderInline } from "./inline";
+import { Inserts } from "./inserts";
+import {
+  BLANK,
+  isTextLine,
+  type Line,
+  type LineKind,
+  nearest,
+  type Place,
+  parse,
+  print,
+  split,
+  toggled,
+  words,
+} from "./lines";
+import { alike, canonicalPage, type Inks, type Page, sameLine } from "./page";
+import { Typing, type TypingHooks, tidy } from "./typing";
+
+type Input = "mixed" | "handwriting" | "keyboard";
+
+interface Hooks extends BlockHooks, HandHooks, TypingHooks {
+  changed(): void;
+  /** Whether a stroke or a word is under way, which nothing from elsewhere may interrupt. */
+  held(on: boolean): void;
+  linkClicked(url: string): void;
+  selectionChanged(): void;
+  slashChanged(query: string | undefined, anchor: DOMRect | undefined): void;
+}
+
+/** What a page is, beside what stands on it. */
+interface Look {
+  readonly name: string;
+  readonly kind: Kind | "days";
+  /** What stands there while the page is empty. */
+  readonly hint: string;
+  readonly writable: boolean;
+  /** The day that a printed paper on it is for. */
+  readonly day: string;
+}
+
+interface Turn extends Partial<Page> {
+  readonly lines: readonly Line[];
+  readonly caret?: Place | undefined;
+}
+
+export interface Moment {
+  readonly page: Page;
+  readonly caret: Place | undefined;
+}
+
+const MOST_UNDO = 200;
+const INLINE_SYNTAX = /(\*\*|~~|`|\*[^*\s]|https?:\/\/|\[[^\]]+\]\(http)/;
+
+/** One page of the notebook as the person sees and changes it. */
+export class Editor {
+  readonly root = make("div", "lines");
+  readonly rest = make("div", "rest");
+  readonly writing = new Writing(this.root, this.rest);
+  readonly caret = new Caret(this);
+  readonly blocks: Blocks;
+  readonly hand: Hand;
+  readonly typing: Typing;
+  readonly inserts = new Inserts(this);
+  private look: Look = { name: "", kind: "notes", hint: "", writable: false, day: "" };
+  private searchQuery = "";
+  private readonly hooks: Hooks;
+  /** The name of the page that shows. */
+  leaf = "";
+  page: Page = { lines: [BLANK], inks: {}, files: {} };
+  private printed: { readonly lines: readonly Line[]; readonly text: string } | undefined;
+  /** What shows each line. A table is one element for all of its lines. */
+  elements: HTMLElement[] = [];
+  /** The line that an element was drawn for. */
+  private readonly drawn = new WeakMap<HTMLElement, Line>();
+  private past: Moment[] = [];
+  private future: Moment[] = [];
+  activeLine = -1;
+  scroller: HTMLElement | undefined;
+  private accepting: Input = "mixed";
+
+  constructor(hooks: Hooks) {
+    this.hooks = hooks;
+    this.root.setAttribute("role", "group");
+    this.blocks = new Blocks(this, hooks);
+    this.hand = new Hand(this, hooks);
+    this.typing = new Typing(this, hooks);
+    this.root.addEventListener("focusout", () => {
+      requestAnimationFrame(() => {
+        if (!this.root.contains(document.activeElement)) {
+          this.setActiveLine(-1);
+          this.hooks.slashChanged(undefined, undefined);
+          this.hooks.selectionChanged();
+        }
+      });
+    });
+    document.addEventListener("selectionchange", () => this.onSelectionChange());
+
+    this.rest.addEventListener("click", (event) => {
+      if (event.pointerType !== "pen" && !this.hand.drawWithPointer) this.writeOn(event.clientY);
+    });
+    this.render();
+  }
+
+  get lines(): readonly Line[] {
+    return this.page.lines;
+  }
+
+  get markdown(): string {
+    const { lines } = this.page;
+    if (this.printed?.lines !== lines) this.printed = { lines, text: print(lines) };
+    return this.printed.text;
+  }
+
+  get inks(): Inks {
+    return this.page.inks;
+  }
+
+  get files(): Page["files"] {
+    return this.page.files;
+  }
+
+  get writable(): boolean {
+    return this.look.writable;
+  }
+
+  /** On a page of prompts, brackets are only brackets. */
+  get tasks(): boolean {
+    return this.look.kind !== "copy";
+  }
+
+  get input(): Input {
+    return this.accepting;
+  }
+
+  set input(input: Input) {
+    this.accepting = input;
+    this.hand.drop();
+    if (input === "handwriting") {
+      leave(this.root);
+      const selection = getSelection();
+      if (selection?.anchorNode && this.root.contains(selection.anchorNode))
+        selection.removeAllRanges();
+      this.activeLine = -1;
+    }
+    this.render();
+  }
+
+  get canType(): boolean {
+    return this.writable && this.input !== "handwriting";
+  }
+
+  get canUndo(): boolean {
+    return this.writable && this.past.length > 0;
+  }
+
+  get canRedo(): boolean {
+    return this.writable && this.future.length > 0;
+  }
+
+  undo(focus = false): void {
+    this.step(this.past, this.future, focus);
+  }
+
+  redo(focus = false): void {
+    this.step(this.future, this.past, focus);
+  }
+
+  setSearchQuery(query: string): void {
+    if (this.searchQuery === query) return;
+    this.searchQuery = query;
+    this.refreshPreviews();
+  }
+
+  refreshFile(id: string): void {
+    for (const [at, old] of this.elements.entries()) {
+      if (old.dataset.file !== id) continue;
+      const fresh = this.blocks.fileBlock(id);
+      this.blocks.forget(old);
+      old.replaceWith(fresh);
+      this.elements[at] = fresh;
+      if (this.hand.holds(old.dataset.ink)) this.hand.mark();
+    }
+    this.hooks.surfacesChanged();
+  }
+
+  activeKind(): LineKind | undefined {
+    const line = this.caret.lineInHand();
+    return line === undefined ? undefined : this.lines[line]?.kind;
+  }
+
+  setPaper(paper: Paper | undefined): void {
+    if (!this.writable || this.activePaper() === paper) return;
+    this.remember();
+    const strokes = this.inks[PAGE]?.strokes ?? [];
+    const inks = { ...this.inks };
+    if (strokes.length || paper) inks[PAGE] = { height: WIDE, strokes, ...(paper && { paper }) };
+    else delete inks[PAGE];
+    this.page = { ...this.page, inks };
+    this.layoutWriting();
+    this.hooks.changed();
+  }
+
+  activePaper(): Paper | undefined {
+    return this.inks[PAGE]?.paper;
+  }
+
+  layoutWriting(): void {
+    this.writing.template(this.activePaper(), this.look.day);
+    this.writing.show(this.inks[PAGE], this.lines, this.elements);
+  }
+
+  replaceLines(lines: readonly Line[], inks = this.inks, files = this.files): void {
+    const page = inks[PAGE];
+    if (page) {
+      const moved = reanchor(page, this.lines, lines);
+      if (moved !== page) inks = { ...inks, [PAGE]: moved };
+    }
+    this.page = canonicalPage(lines, inks, files);
+  }
+
+  /** Shows a page. The one that shows already keeps the caret, and what is under way. */
+  show(leaf: string, body: Body, look: Look): void {
+    const again = leaf === this.leaf;
+    if (!again) this.finish();
+    const locks = look.writable !== this.writable;
+    this.look = look;
+    this.root.dataset.kind = look.kind;
+    this.root.style.setProperty("--hint", JSON.stringify(look.hint));
+    for (const part of [this.root, ...this.root.querySelectorAll(":scope > .text")])
+      part.setAttribute("aria-label", look.name);
+    const clean = canonicalPage(parse(body.text, this.tasks), body.ink, body.files);
+    const kept = this.hand.busy || this.typing.composes || alike(clean, this.page);
+    if (again && !locks && kept) return;
+    if (locks) this.hand.drop();
+    const caret = again ? this.caret.selected()?.to : undefined;
+    const line = caret ? this.lines[caret.line] : undefined;
+    this.leaf = leaf;
+    this.page = clean;
+    [this.past, this.future] = [[], []];
+    this.activeLine = caret?.line ?? -1;
+    this.render();
+    if (!caret || !line) return;
+    const near = nearest(clean.lines, line, caret.line);
+    const at =
+      near >= 0 && Math.abs(near - caret.line) <= 8
+        ? near
+        : Math.min(caret.line, clean.lines.length - 1);
+    this.caret.put({ line: at, at: Math.min(caret.at, clean.lines[at]?.text.length ?? 0) });
+  }
+
+  /** Ends what is under way, while the page that it is for still shows. */
+  finish(): void {
+    this.hand.abandon();
+    leave(this.root);
+    if (this.typing.composes) this.typing.composed();
+  }
+
+  changed(): void {
+    this.hooks.changed();
+  }
+
+  hold(): void {
+    this.hooks.held(true);
+  }
+
+  /** What came from elsewhere can show once the work at hand is on the page. */
+  free(): void {
+    queueMicrotask(() => {
+      if (!this.hand.busy && !this.typing.composes) this.hooks.held(false);
+    });
+  }
+
+  focusEnd(): void {
+    const last = this.lines.findLastIndex(isTextLine);
+    if (last >= 0) this.caret.put({ line: last, at: this.lines[last]?.text.length ?? 0 });
+  }
+
+  focusStart(): void {
+    const first = this.lines.findIndex(isTextLine);
+    if (first >= 0) this.caret.put({ line: first, at: 0 });
+  }
+
+  toggle(line: number): void {
+    if (!this.writable || !this.tasks || !this.lines[line]) return;
+    const focused = this.root.contains(document.activeElement);
+    const caret = focused ? (this.caret.selected()?.to ?? { line, at: 0 }) : undefined;
+    const top = this.scroller?.scrollTop;
+    this.apply({ lines: toggled(this.lines, line), caret }, false);
+    if (this.scroller && top !== undefined) this.scroller.scrollTop = top;
+  }
+
+  lineAt(index: number): HTMLElement | undefined {
+    return this.elements[index];
+  }
+
+  lineOf(element: Node | undefined): number {
+    return this.elements.indexOf(element as HTMLElement);
+  }
+
+  wordsOf(line: number): string {
+    return words(this.lines, { line, at: 0 }, { line, at: this.lines[line]?.text.length ?? 0 });
+  }
+
+  private onSelectionChange(): void {
+    this.caret.clampCaretIntoLine();
+    const sel = this.caret.selected();
+    if (sel?.collapsed) this.setActiveLine(sel.to.line);
+    this.checkSlash(sel);
+    this.hooks.selectionChanged();
+  }
+
+  setActiveLine(next: number): void {
+    if (next === this.activeLine) return;
+    const prev = this.activeLine;
+    this.activeLine = next;
+    if (prev >= 0) this.syncLineDisplay(prev, false);
+    if (next >= 0) this.syncLineDisplay(next, true);
+  }
+
+  private refreshPreviews(): void {
+    for (let i = 0; i < this.lines.length; i += 1) {
+      if (i !== this.activeLine) this.syncLineDisplay(i, false);
+    }
+  }
+
+  private syncLineDisplay(index: number, raw: boolean): void {
+    const line = this.lines[index];
+    const el = this.elements[index];
+    if (!line || !el || !isTextLine(line)) return;
+    const drawn = el.dataset.preview === "true";
+    if (!drawn && (raw || !this.isRich(line))) return;
+    const at = drawn ? this.caret.selected()?.to : undefined;
+    this.dressLine(el, line, raw);
+    if (at?.line === index && !el.dataset.preview && document.activeElement?.contains(el))
+      this.caret.put({ line: index, at: Math.min(at.at, line.text.length) }, false);
+  }
+
+  private isRich({ text }: Line): boolean {
+    return INLINE_SYNTAX.test(text) || this.searchQuery.length > 0;
+  }
+
+  /** Shows a line with its marks drawn, or as it is written while the caret is in it. */
+  private dressLine(element: HTMLElement, line: Line, raw: boolean): void {
+    this.drawn.set(element, line);
+    if (raw || !this.isRich(line)) {
+      delete element.dataset.preview;
+      element.replaceChildren(line.text || document.createElement("br"));
+    } else {
+      element.dataset.preview = "true";
+      const onLink = (url: string) => this.hooks.linkClicked(url);
+      element.replaceChildren(renderInline(line.text, { onLink }, this.searchQuery));
+    }
+  }
+
+  checkSlash(sel: Selected | undefined): void {
+    const line = sel?.collapsed && this.canType ? this.lines[sel.to.line] : undefined;
+    const asks = line?.kind === "text" && line.text.startsWith("/") && !line.text.includes(" ");
+    if (!sel || !line || !asks) this.hooks.slashChanged(undefined, undefined);
+    else
+      this.hooks.slashChanged(
+        line.text.slice(1),
+        this.lineAt(sel.to.line)?.getBoundingClientRect(),
+      );
+  }
+
+  /** Whether an element shows this line. A person types into it, so it can hold other words by now. */
+  private shows(element: HTMLElement | undefined, line: Line): boolean {
+    const drawn = element && this.drawn.get(element);
+    if (!drawn) return !isTextLine(line);
+    if (!sameLine(drawn, line)) return false;
+    return (
+      element.dataset.preview === "true" || (tidy(element) && element.textContent === line.text)
+    );
+  }
+
+  /** The element that a line can keep: those above the first change and below the last one. */
+  private kept(): (at: number) => HTMLElement | undefined {
+    const { elements, lines } = this;
+    const shift = elements.length - lines.length;
+    let head = 0;
+    while (head < lines.length && this.shows(elements[head], lines[head]!)) head++;
+    let tail = lines.length;
+    while (
+      tail > head + Math.max(0, -shift) &&
+      this.shows(elements[tail - 1 + shift], lines[tail - 1]!)
+    )
+      tail--;
+    return (at) => (at < head ? elements[at] : at >= tail ? elements[at + shift] : undefined);
+  }
+
+  render(): void {
+    this.hand.abandon();
+    this.typing.disarm();
+    const { lines } = this.page;
+    const kept = this.kept();
+    const runs = [...this.root.querySelectorAll<HTMLElement>(":scope > .text")];
+    const drawings = this.blocks.start();
+    const children: HTMLElement[] = [];
+    const elements: HTMLElement[] = [];
+    let run: HTMLElement[] | undefined;
+    const endRun = () => {
+      if (!run) return;
+      const text = runs.shift() ?? this.run();
+      text.contentEditable = String(this.canType);
+      arrange(text, run);
+      children.push(text);
+      run = undefined;
+    };
+    while (elements.length < lines.length) {
+      const at = elements.length;
+      const line = lines[at]!;
+      if (isTextLine(line)) {
+        const element = this.element(line, at, kept(at));
+        (run ??= []).push(element);
+        elements.push(element);
+        continue;
+      }
+      endRun();
+      const rows = [line.text];
+      while (line.kind === "table" && lines[elements.length + rows.length]?.kind === "table")
+        rows.push(lines[elements.length + rows.length]!.text);
+      const block = this.blocks.block(line, rows, drawings);
+      children.push(block);
+      elements.push(...rows.map(() => block));
+    }
+
+    endRun();
+    this.elements = elements;
+    arrange(this.root, children);
+    this.layoutWriting();
+    this.blocks.end();
+    this.hand.mark();
+  }
+
+  private run(): HTMLElement {
+    const run = document.createElement("div");
+    run.className = "text";
+    run.setAttribute("role", "textbox");
+    run.setAttribute("aria-multiline", "true");
+    run.setAttribute("aria-label", this.look.name);
+    return run;
+  }
+
+  private element(line: Line, index: number, kept: HTMLElement | undefined): HTMLElement {
+    const raw = index === this.activeLine;
+    if (kept) {
+      const preview = !raw && this.isRich(line);
+      if (preview !== (kept.dataset.preview === "true")) this.dressLine(kept, line, raw);
+      return kept;
+    }
+    const element = document.createElement("div");
+    element.className = "ln";
+    this.mark(element, line);
+    this.dressLine(element, line, raw);
+    return element;
+  }
+
+  /** Gives an element the look of its line. */
+  mark({ dataset }: HTMLElement, { kind, indent, ordinal = 1 }: Line): void {
+    dataset.kind = kind;
+    if (indent) dataset.indent = String(indent);
+    else delete dataset.indent;
+    if (kind === "ol") dataset.ordinal = String(ordinal);
+    else delete dataset.ordinal;
+  }
+
+  /** Gives a block other lines, while its element stays as it is. */
+  rewrite(block: HTMLElement, lines: readonly Line[], step = false): void {
+    const from = this.lineOf(block);
+    if (from < 0) return;
+    const count = this.elements.lastIndexOf(block) + 1 - from;
+    if (step || lines.length !== count) this.remember();
+    this.replaceLines(this.lines.toSpliced(from, count, ...lines));
+    this.elements.splice(from, count, ...lines.map(() => block));
+    this.layoutWriting();
+    this.hooks.changed();
+  }
+
+  remove(block: HTMLElement): void {
+    const from = this.lineOf(block);
+    if (from < 0 || !this.writable) return;
+    const lines = this.lines.toSpliced(from, this.elements.lastIndexOf(block) + 1 - from);
+    const line = lines.findLastIndex((other, at) => at < from && isTextLine(other));
+    this.apply({
+      lines: lines.length ? lines : [BLANK],
+      caret: { line: Math.max(0, line), at: lines[line]?.text.length ?? 0 },
+    });
+  }
+
+  leaveBlock(block: HTMLElement, by: -1 | 1): void {
+    const from = this.lineOf(block);
+    if (from < 0) return;
+    const line = by < 0 ? Math.max(0, from - 1) : this.elements.lastIndexOf(block) + 1;
+    if (line < this.lines.length)
+      this.caret.put({ line, at: by < 0 ? this.lines[line]!.text.length : 0 });
+    else this.apply({ lines: [...this.lines, BLANK], caret: { line, at: 0 } });
+  }
+
+  now(): Moment {
+    const line = this.caret.current();
+    return {
+      page: this.page,
+      caret: this.caret.selected()?.to ?? (line === undefined ? undefined : { line, at: 0 }),
+    };
+  }
+
+  remember(moment = this.now()): void {
+    this.past.push(moment);
+    if (this.past.length > MOST_UNDO) this.past.shift();
+    this.future = [];
+  }
+
+  /** Makes another page of this one, in one step for undo. Without a caret the focus stays where it is. */
+  apply({ lines, caret, inks, files }: Turn, reveal = true): void {
+    this.remember();
+    this.typing.pause();
+    this.replaceLines(lines, inks, files);
+    this.activeLine = caret?.line ?? -1;
+    this.render();
+    if (caret) this.caret.put(caret, reveal);
+    this.hooks.changed();
+  }
+
+  private step(from: Moment[], to: Moment[], focus: boolean): void {
+    if (!this.writable) return;
+    // A word that was composed and stayed as it was is no step.
+    let moment = from.pop();
+    while (moment && alike(moment.page, this.page)) moment = from.pop();
+    if (!moment) return;
+    const here = this.now();
+    to.push(here);
+    this.page = moment.page;
+    this.activeLine = moment.caret?.line ?? -1;
+    this.render();
+    const caret = moment.caret ?? here.caret;
+    if (focus && caret)
+      this.caret.put({ line: Math.min(caret.line, this.lines.length - 1), at: caret.at });
+    this.hooks.changed();
+  }
+
+  focusCode(line: number): void {
+    requestAnimationFrame(() =>
+      this.lineAt(line)?.querySelector<HTMLElement>(".code-body")?.focus(),
+    );
+  }
+
+  private writeOn(y: number): void {
+    const { lines } = this.page;
+    if (!this.canType) return;
+    if (this.writing.ink.strokes.length) {
+      const step = Number.parseFloat(getComputedStyle(this.root).lineHeight);
+      const below = Math.max(0, y - this.rest.getBoundingClientRect().top);
+      const rows = Math.min(512, 1 + Math.floor(below / step));
+      const extended = [...lines, ...Array<Line>(rows).fill(BLANK)];
+      this.apply({ lines: extended, caret: { line: extended.length - 1, at: 0 } });
+    } else if (!isTextLine(lines.at(-1) ?? BLANK)) {
+      this.apply(split(lines, { line: lines.length - 1, at: 0 }));
+    } else {
+      this.focusEnd();
+    }
+  }
+}

@@ -155,6 +155,7 @@ impl Runtime {
             open.remove(oldest);
         }
         let room = open.len() < MOST_ASKS;
+        self.note_targets.last = Some(question.target.clone());
         let target = self.note_targets.find(&question.target);
         self.asks.open.push(Ask {
             name: target.map_or_default(|target| target.name.clone()),
@@ -202,7 +203,7 @@ impl Runtime {
             return;
         };
         let taken = match (to, step, message) {
-            (To::Dosi(_), Step::Turn(turn), _) => self.dosi.take_back(&turn),
+            (To::Dosi(_), Step::Turn(turn), _) => self.dosi.take_back(&turn).map(drop),
             (To::Session { id, .. }, step, Some(message)) => {
                 drop(step);
                 self.open_chat(id).map(|opening| {

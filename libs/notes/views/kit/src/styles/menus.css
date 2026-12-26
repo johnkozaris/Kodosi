@@ -214,7 +214,8 @@
     position-area: block-end;
     position-try-fallbacks: flip-block;
     inset: auto;
-    margin: 0.375rem 0;
+    /* It stays off the edge of the window. The ones below stand at the edge of their key. */
+    margin: 0.375rem 0.5rem;
   }
 
   .cat-menu-popover,
@@ -222,6 +223,7 @@
   .info-popover {
     position-area: block-end span-inline-end;
     position-try-fallbacks: flip-inline, flip-block;
+    margin-inline: 0;
     transform-origin: top left;
   }
 
@@ -229,6 +231,7 @@
   .more-popover {
     position-area: block-end span-inline-start;
     position-try-fallbacks: flip-inline, flip-block;
+    margin-inline: 0;
     transform-origin: top right;
   }
 
@@ -236,6 +239,7 @@
     position-anchor: --filter;
     position-area: block-start span-inline-end;
     position-try-fallbacks: flip-block, flip-inline;
+    margin-inline: 0;
     transform-origin: bottom left;
   }
 

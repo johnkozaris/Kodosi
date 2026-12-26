@@ -15,8 +15,7 @@ impl Room {
         if let Some(viewer) = self.viewers.get_mut(&viewer) {
             viewer.looks = false;
         }
-        let taken = self.taken.iter().find(|taken| taken.id == id);
-        let name = taken.and_then(|taken| taken.name.clone());
+        let name = self.name_of(&id).map(str::to_owned);
         self.awaited.push(Awaited { viewer, id, name });
     }
 
