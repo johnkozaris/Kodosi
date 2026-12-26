@@ -1,5 +1,6 @@
 import Kodosi 1.0
 import QtQuick
+import QtQuick.Layouts
 import Kodosi.Models 1.0 as Models
 
 Item {
@@ -23,6 +24,7 @@ Item {
         }
 
         KButton {
+            Layout.fillWidth: true
             visible: root.local
             text: qsTr("Open in its app")
             iconName: "open"
@@ -30,6 +32,7 @@ Item {
             onClicked: Models.DesktopFiles.openPath(root.item.recoveredPath || root.item.key)
         }
         KButton {
+            Layout.fillWidth: true
             text: qsTr("Save a copy")
             iconName: "save"
             onClicked: Models.CanvasFiles.saveCopy(root.sessionId, root.item.key)

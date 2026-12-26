@@ -322,21 +322,21 @@ Item {
                             text: root.emptyFiles ? qsTr("No files yet") : qsTr("The canvas shows nothing.")
                             color: KodosiTheme.inkMuted
                         }
-                        Flow {
+                        KeyRow {
                             anchors.horizontalCenter: parent.horizontalCenter
-                            width: root.emptyFiles ? addFile.implicitWidth : parent.width
+                            width: Math.min(implicitWidth, room)
                             visible: root.session.canControl === true
-                            spacing: 8
+                            room: parent.width
 
                             KButton {
-                                id: addFile
-
+                                Layout.fillWidth: true
                                 compact: true
                                 iconName: "doc-add"
                                 text: qsTr("Add a file…")
                                 onClicked: Models.DesktopFiles.requestFiles(root.sessionId)
                             }
                             KButton {
+                                Layout.fillWidth: true
                                 visible: !root.emptyFiles
                                 compact: true
                                 iconName: "browser-a"
@@ -344,6 +344,7 @@ Item {
                                 onClicked: Models.Canvas.show(root.sessionId, "browser")
                             }
                             KButton {
+                                Layout.fillWidth: true
                                 visible: !root.emptyFiles && root.session.showsScreen === true
                                 compact: true
                                 iconName: "display"
