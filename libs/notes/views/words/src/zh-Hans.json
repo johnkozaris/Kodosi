@@ -230,5 +230,6 @@
   "Pens on the right": "笔放在右侧",
   "Return to the pen after erasing": "擦除后返回笔",
   "Shapes": "形状",
-  "Wide": "宽行距"
+  "Wide": "宽行距",
+  "Ask {name}": "向 {name} 提问"
 }

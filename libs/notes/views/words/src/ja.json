@@ -230,5 +230,6 @@
   "Pens on the right": "ペンを右に置く",
   "Return to the pen after erasing": "消した後にペンに戻る",
   "Shapes": "図形",
-  "Wide": "広い罫線"
+  "Wide": "広い罫線",
+  "Ask {name}": "{name}に質問"
 }

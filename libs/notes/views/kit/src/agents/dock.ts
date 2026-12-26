@@ -10,8 +10,8 @@ export type Answered = Extract<Asked, { state: "answered" }>;
 interface Hooks {
   /** Sends a question. Says whether it is on its way. */
   ask(target: Target, words: string, sketch: boolean): Promise<boolean>;
-  /** Sends a question that failed once more, as it was. */
-  again(id: string): void;
+  /** Sends a question that failed once more, as it was, to the one that the page names now. */
+  again(id: string, target: string): void;
   /** The person needs a question no more. */
   done(id: string): void;
   /** Puts an answer below everything on the page. */
@@ -32,13 +32,20 @@ interface Row {
   readonly ask: Asked;
   readonly phase: Phase;
   readonly words: string;
+  /** The key that sends it once more. It waits while there is nobody for the question. */
+  readonly again?: { readonly words: string; readonly target: string | undefined };
 }
 
 const TALLEST = 120;
 
-function rowOf(ask: Asked, doing: Target["doing"] | undefined): Row {
+/** `agent` is the one that was asked, if it can still be asked, and `other` the one that stands on the bar. */
+function rowOf(ask: Asked, agent: Target | undefined, other: Target | undefined): Row {
   const { name } = ask;
-  if (ask.state === "failed") return { ask, phase: "failed", words: ask.why };
+  const doing = agent?.doing;
+  if (ask.state === "failed") {
+    const words = agent || !other ? say("Try again") : say("Ask {name}", { name: other.name });
+    return { ask, phase: "failed", words: ask.why, again: { words, target: (agent ?? other)?.id } };
+  }
   if (ask.state === "answered") {
     const words = `${say("{name} answered", { name })}\n${plainTextOf(ask.text)}`;
     return { ask, phase: "answered", words: words.trim().replace(/\n+/g, "\n") };
@@ -134,7 +141,7 @@ export class Dock {
     });
     this.card.append(this.list, this.long, bar);
     this.root.append(this.card, this.openKey);
-    this.drawTarget();
+    this.draw();
   }
 
   fold(folded: boolean): void {
@@ -161,8 +168,7 @@ export class Dock {
     [this.targets, this.last] = [targets, last];
     this.chosen = started ?? this.find(chosen?.id) ?? chosen ?? this.usual;
     if (isOpen(this.agents)) this.drawAgents();
-    this.drawAsks();
-    this.drawTarget();
+    this.draw();
   }
 
   /** A person who comes back finds an agent that is there. */
@@ -174,8 +180,7 @@ export class Dock {
   show(leaf: string): void {
     this.leaf = leaf;
     this.subject.release();
-    this.drawAsks();
-    this.drawTarget();
+    this.draw();
   }
 
   /** Takes the questions that are open, about all pages. */
@@ -186,8 +191,7 @@ export class Dock {
       if (ask.state === "answered" && before.get(ask.id) === "working" && ask.leaf !== this.leaf)
         this.hooks.answered(ask);
     }
-    this.drawAsks();
-    this.drawTarget();
+    this.draw();
   }
 
   private find(id: string | undefined): Target | undefined {
@@ -206,7 +210,7 @@ export class Dock {
 
   private choose(target: Target | undefined): void {
     this.chosen = target;
-    this.drawTarget();
+    this.draw();
   }
 
   /** Whether an answer should be a sketch. */
@@ -218,7 +222,8 @@ export class Dock {
     this.sketchKey.setAttribute("aria-pressed", String(on));
   }
 
-  private drawTarget(): void {
+  private draw(): void {
+    this.drawAsks();
     const { target, chosen, targets } = this;
     const { newSession } = this.hooks;
     this.root.hidden = !chosen && !newSession && !this.list.childElementCount;
@@ -307,7 +312,10 @@ export class Dock {
   private drawAsks(): void {
     const rows = this.asks
       .filter(({ leaf, state }) => leaf === this.leaf && state !== "sent")
-      .map((ask) => rowOf(ask, this.targets.find((one) => one.session === ask.session)?.doing));
+      .map((ask) => {
+        const agent = this.targets.find(({ session }) => session === ask.session);
+        return rowOf(ask, agent, this.target);
+      });
     // A key that somebody presses stays under the finger as long as its row says the same.
     const drawn = JSON.stringify(rows);
     if (drawn === this.drawn) return;
@@ -323,7 +331,7 @@ export class Dock {
     this.hooks.changed();
   }
 
-  private row({ ask, phase, words }: Row): HTMLElement {
+  private row({ ask, phase, words, again }: Row): HTMLElement {
     const { id, state } = ask;
     const row = make("div", "dock-row");
     row.dataset.phase = phase;
@@ -333,11 +341,14 @@ export class Dock {
       const key = button("dock-act", name);
       key.addEventListener("click", () => run(key));
       row.append(key);
+      return key;
     };
-    const { open, again, append, done } = this.hooks;
+    const { open, append, done } = this.hooks;
     if (open) act(say("Open chat"), () => open(ask));
-    if (state === "failed") act(say("Try again"), () => again(id));
-    else if (state === "answered")
+    if (again) {
+      const { target } = again;
+      act(again.words, () => target && this.hooks.again(id, target)).disabled = !target;
+    } else if (state === "answered")
       act(say("Append below"), async (key) => {
         key.disabled = true;
         await append(ask);

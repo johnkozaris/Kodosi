@@ -304,8 +304,10 @@ pub enum ToNotes {
     },
     Artwork(ArtworkRequest),
     Ask(Question),
+    /// The words and the picture are here still. The page says who gets them now.
     AskAgain {
         id: String,
+        target: String,
     },
     /// The page needs the question and its answer no more.
     AskDone {

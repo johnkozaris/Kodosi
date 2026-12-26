@@ -45,7 +45,10 @@ pub enum Outside {
     Opened,
     Artwork(ArtworkRequest),
     Ask(Question),
-    AskAgain(String),
+    AskAgain {
+        id: String,
+        target: String,
+    },
     AskDone(String),
 }
 
@@ -185,7 +188,7 @@ impl Notes {
                 outside = Some(Outside::Ask(question));
             }
             ToNotes::Artwork(_) | ToNotes::Ask(_) => {}
-            ToNotes::AskAgain { id } => outside = Some(Outside::AskAgain(id)),
+            ToNotes::AskAgain { id, target } => outside = Some(Outside::AskAgain { id, target }),
             ToNotes::AskDone { id } => outside = Some(Outside::AskDone(id)),
             ToNotes::Search { view: to, query } => {
                 let leaves = self.search(&query);

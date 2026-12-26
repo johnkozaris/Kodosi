@@ -230,5 +230,6 @@
   "Pens on the right": "Bolígrafos a la derecha",
   "Return to the pen after erasing": "Volver al bolígrafo después de borrar",
   "Shapes": "Formas",
-  "Wide": "Ancho"
+  "Wide": "Ancho",
+  "Ask {name}": "Preguntar a {name}"
 }

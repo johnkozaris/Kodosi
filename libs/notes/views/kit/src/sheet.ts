@@ -246,7 +246,7 @@ export class Sheet {
         else this.said.tell(say("Could not send to {name}", { name }));
         return !!sent;
       },
-      again: (id) => this.book.askAgentAgain(id),
+      again: (id, target) => this.book.askAgentAgain(id, target),
       done: (id) => this.book.forgetAnswer(id),
       append: async (ask) => {
         if (await this.incoming.answer(ask)) this.book.forgetAnswer(ask.id);

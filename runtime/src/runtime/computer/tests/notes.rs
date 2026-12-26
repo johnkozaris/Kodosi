@@ -303,7 +303,10 @@ async fn a_question_that_cannot_go_out_ends_and_never_goes_out_later() {
 
     for _ in 0..2 {
         runtime.notes_answer(::notes::Answer {
-            outside: Some(::notes::Outside::AskAgain("whale".to_owned())),
+            outside: Some(::notes::Outside::AskAgain {
+                id: "whale".to_owned(),
+                target: target.clone(),
+            }),
             ..::notes::Answer::default()
         });
         runtime.tend_asks();

@@ -244,8 +244,8 @@ export class Book {
     this.post({ type: "tools", ...tools });
   }
 
-  askAgentAgain(id: string): void {
-    this.post({ type: "askAgain", id });
+  askAgentAgain(id: string, target: string): void {
+    this.post({ type: "askAgain", id, target });
   }
 
   /** The page needs the question and its answer no more. */
