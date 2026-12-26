@@ -390,8 +390,8 @@
     <string name="screen_main_display">メインディスプレイ</string>
     <string name="screen_display">ディスプレイ %1$d</string>
     <string name="screen_window">ウインドウ</string>
-    <string name="takeover_opt_in">Copilot Decisions を使用</string>
-    <string name="takeover_disclosure">一致しないフレーズと操作項目の名前が Copilot に送られます。リクエストはアカウントの利用枠を消費します。</string>
+    <string name="takeover_opt_in">Copilot</string>
+    <string name="takeover_disclosure">一致しない語句とコントロール名を Copilot に送り、プランの利用枠を使います。</string>
     <string name="takeover_no_match">一致する操作項目がありません</string>
     <string name="control_stop">操作を終了</string>
     <string name="control_sent">入力を送信済み</string>

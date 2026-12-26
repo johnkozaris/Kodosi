@@ -392,8 +392,8 @@
     <string name="screen_main_display">Κύρια οθόνη</string>
     <string name="screen_display">Οθόνη %1$d</string>
     <string name="screen_window">Παράθυρο</string>
-    <string name="takeover_opt_in">Χρήση του Copilot Decisions</string>
-    <string name="takeover_disclosure">Το Copilot λαμβάνει τις φράσεις χωρίς αντιστοίχιση και τα ονόματα των στοιχείων ελέγχου. Τα αιτήματα μετρούν στο όριο του λογαριασμού σας.</string>
+    <string name="takeover_opt_in">Copilot</string>
+    <string name="takeover_disclosure">Το Copilot λαμβάνει φράσεις που δεν αναγνωρίστηκαν και ονόματα στοιχείων ελέγχου. Χρησιμοποιεί το πρόγραμμά σου.</string>
     <string name="takeover_no_match">Δεν βρέθηκε αντίστοιχο στοιχείο</string>
     <string name="control_stop">Διακοπή ελέγχου</string>
     <string name="control_sent">Η εντολή στάλθηκε</string>

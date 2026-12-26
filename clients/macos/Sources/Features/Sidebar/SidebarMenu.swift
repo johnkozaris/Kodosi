@@ -78,7 +78,13 @@ private struct SidebarMenuList: View {
     @Environment(AppDependencies.self) private var deps
     @Environment(\.theme) private var theme
     @Environment(\.closePanel) private var close
-    @State private var usage = false
+    private enum Flyout { case usage, takeover }
+    @State private var flyout: Flyout?
+
+    private func showing(_ item: Flyout) -> Binding<Bool> {
+        Binding { flyout == item } set: { flyout = $0 ? item : nil }
+    }
+
     let signOut: () -> Void
 
     private var takeoverSession: RuntimeSession? {
@@ -93,17 +99,18 @@ private struct SidebarMenuList: View {
         VStack(alignment: .leading, spacing: 2) {
             Group {
                 PanelMenuRow(Text("Machines"), icon: .machines, identifier: "sidebar.machines") { deps.workbench.showMachines() }
+                    .onHover(perform: closeFlyout)
                 if let session = takeoverSession {
-                    TakeoverKey(DesktopTools(session, store: deps.canvas), inMenu: true)
+                    TakeoverKey(DesktopTools(session, store: deps.canvas), flyout: showing(.takeover))
                 }
                 if deps.notes.notebook != nil {
                     PanelMenuRow(Text("Notes"), icon: .notes, identifier: "sidebar.notes") { deps.openNotes() }
+                        .onHover(perform: closeFlyout)
                 }
             }
-            .onHover(perform: closeUsage)
             if showsUsage {
-                UsageMenuRow(launcher: deps.launcher, open: $usage)
-                    .kodosiFlyout(isPresented: usage) {
+                UsageMenuRow(launcher: deps.launcher, open: showing(.usage))
+                    .kodosiFlyout(isPresented: flyout == .usage) {
                         UsagePanel(launcher: deps.launcher, start: start)
                     }
                     .transition(.opacity)
@@ -127,7 +134,7 @@ private struct SidebarMenuList: View {
                     PanelMenuRow(Text("Sign out…"), icon: .leave, identifier: "sidebar.signOut", action: signOut)
                 }
             }
-            .onHover(perform: closeUsage)
+            .onHover(perform: closeFlyout)
         }
         .padding(6)
         .panelMenuWidth(224)
@@ -139,8 +146,8 @@ private struct SidebarMenuList: View {
         deps.launcher.installed.contains(where: \.reportsUsage)
     }
 
-    private func closeUsage(_ inside: Bool) {
-        if inside { usage = false }
+    private func closeFlyout(_ inside: Bool) {
+        if inside { flyout = nil }
     }
 
     private func start(_ info: AgentInfo, _ account: AgentAccount) {

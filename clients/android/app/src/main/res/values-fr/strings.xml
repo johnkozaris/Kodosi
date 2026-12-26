@@ -394,8 +394,8 @@
     <string name="screen_main_display">Écran principal</string>
     <string name="screen_display">Écran %1$d</string>
     <string name="screen_window">Fenêtre</string>
-    <string name="takeover_opt_in">Utiliser Copilot Decisions</string>
-    <string name="takeover_disclosure">Copilot reçoit les phrases sans correspondance et les noms des commandes. Les requêtes utilisent le quota de votre compte.</string>
+    <string name="takeover_opt_in">Copilot</string>
+    <string name="takeover_disclosure">Copilot reçoit les phrases non reconnues et les noms des commandes. Votre forfait est utilisé.</string>
     <string name="takeover_no_match">Aucune commande correspondante</string>
     <string name="control_stop">Arrêter le contrôle</string>
     <string name="control_sent">Saisie envoyée</string>

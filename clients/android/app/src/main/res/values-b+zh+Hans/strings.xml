@@ -390,8 +390,8 @@
     <string name="screen_main_display">主显示器</string>
     <string name="screen_display">显示器 %1$d</string>
     <string name="screen_window">窗口</string>
-    <string name="takeover_opt_in">使用 Copilot Decisions</string>
-    <string name="takeover_disclosure">Copilot 会收到未匹配的短语和控件名称。请求会使用你的账户额度。</string>
+    <string name="takeover_opt_in">Copilot</string>
+    <string name="takeover_disclosure">未匹配的短语和控件名称会发送给 Copilot，并占用套餐额度。</string>
     <string name="takeover_no_match">没有匹配的控件</string>
     <string name="control_stop">停止控制</string>
     <string name="control_sent">已发送输入</string>

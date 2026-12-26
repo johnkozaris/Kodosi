@@ -6204,58 +6204,6 @@
         }
       }
     },
-    "Copilot receives unmatched phrases and control names. Requests use your account’s allowance." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copilot erhält nicht zugeordnete Formulierungen und die Namen der Bedienelemente. Anfragen nutzen dein Kontingent."
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Το Copilot λαμβάνει τις φράσεις χωρίς αντιστοίχιση και τα ονόματα των στοιχείων ελέγχου. Τα αιτήματα μετρούν στο όριο του λογαριασμού σας."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copilot recibe las frases sin coincidencia y los nombres de los controles. Las solicitudes consumen la cuota de tu cuenta."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copilot reçoit les phrases sans correspondance et les noms des commandes. Les requêtes utilisent le quota de votre compte."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copilot riceve le frasi senza corrispondenza e i nomi dei controlli. Le richieste consumano la quota del tuo account."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "一致しないフレーズと操作項目の名前が Copilot に送られます。リクエストはアカウントの利用枠を消費します。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "일치하지 않는 문구와 항목 이름이 Copilot에 전송됩니다. 요청은 계정의 사용량에 포함됩니다."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copilot 会收到未匹配的短语和控件名称。请求会使用你的账户额度。"
-          }
-        }
-      }
-    },
     "Copy" : {
       "localizations" : {
         "de" : {
@@ -19168,58 +19116,6 @@
         }
       }
     },
-    "Use Copilot Decisions" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copilot Decisions verwenden"
-          }
-        },
-        "el" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Χρήση του Copilot Decisions"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Usar Copilot Decisions"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Utiliser Copilot Decisions"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Usa Copilot Decisions"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copilot Decisions を使用"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Copilot Decisions 사용"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "使用 Copilot Decisions"
-          }
-        }
-      }
-    },
     "Use my recovery key" : {
       "localizations" : {
         "de" : {
@@ -22284,6 +22180,110 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Kodosi 会收到对方的用户名和你在这里写的内容。"
+          }
+        }
+      }
+    },
+    "Stays on this device." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bleibt auf diesem Gerät."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Μένει σε αυτή τη συσκευή."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se queda en este dispositivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout reste sur cet appareil."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resta su questo dispositivo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このデバイス内で処理します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 기기에서만 처리합니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仅在此设备上处理。"
+          }
+        }
+      }
+    },
+    "Unmatched phrases and control names go to Copilot and use your plan." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copilot erhält nicht erkannte Sätze und Namen von Bedienelementen. Das zählt zu deinem Kontingent."
+          }
+        },
+        "el" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Το Copilot λαμβάνει φράσεις που δεν αναγνωρίστηκαν και ονόματα στοιχείων ελέγχου. Χρησιμοποιεί το πρόγραμμά σου."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copilot recibe frases no reconocidas y nombres de controles. Se usa tu plan."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copilot reçoit les phrases non reconnues et les noms des commandes. Votre forfait est utilisé."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copilot riceve le frasi non riconosciute e i nomi dei controlli. Usa il tuo piano."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一致しない語句とコントロール名を Copilot に送り、プランの利用枠を使います。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "일치하지 않는 문구와 컨트롤 이름을 Copilot에 보내며 요금제 한도를 사용합니다."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未匹配的短语和控件名称会发送给 Copilot，并占用套餐额度。"
           }
         }
       }

@@ -394,8 +394,8 @@
     <string name="screen_main_display">Monitor principale</string>
     <string name="screen_display">Monitor %1$d</string>
     <string name="screen_window">Finestra</string>
-    <string name="takeover_opt_in">Usa Copilot Decisions</string>
-    <string name="takeover_disclosure">Copilot riceve le frasi senza corrispondenza e i nomi dei controlli. Le richieste consumano la quota del tuo account.</string>
+    <string name="takeover_opt_in">Copilot</string>
+    <string name="takeover_disclosure">Copilot riceve le frasi non riconosciute e i nomi dei controlli. Usa il tuo piano.</string>
     <string name="takeover_no_match">Nessun controllo corrispondente</string>
     <string name="control_stop">Termina controllo</string>
     <string name="control_sent">Input inviato</string>

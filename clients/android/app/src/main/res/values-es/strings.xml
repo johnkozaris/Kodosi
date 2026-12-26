@@ -394,8 +394,8 @@
     <string name="screen_main_display">Pantalla principal</string>
     <string name="screen_display">Pantalla %1$d</string>
     <string name="screen_window">Ventana</string>
-    <string name="takeover_opt_in">Usar Copilot Decisions</string>
-    <string name="takeover_disclosure">Copilot recibe las frases sin coincidencia y los nombres de los controles. Las solicitudes consumen la cuota de tu cuenta.</string>
+    <string name="takeover_opt_in">Copilot</string>
+    <string name="takeover_disclosure">Copilot recibe frases no reconocidas y nombres de controles. Se usa tu plan.</string>
     <string name="takeover_no_match">No hay ningún control que coincida</string>
     <string name="control_stop">Dejar de controlar</string>
     <string name="control_sent">Entrada enviada</string>
