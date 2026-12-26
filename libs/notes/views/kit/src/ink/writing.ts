@@ -112,7 +112,6 @@ export class Writing {
     this.rest = rest;
     this.background.setAttribute("aria-hidden", "true");
     this.layer.dataset.ink = PAGE;
-    this.layer.tabIndex = -1;
     this.layer.setAttribute("role", "group");
     this.layer.setAttribute("aria-label", say("Ink"));
     this.layer.append(this.svg);

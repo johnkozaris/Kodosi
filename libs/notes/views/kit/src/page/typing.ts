@@ -1,5 +1,4 @@
 import { composingKey } from "../dom";
-import { PAGE } from "../ink/ink";
 import { isBlockElement, type Selected } from "./caret";
 import type { Editor } from "./editor";
 import { retyped } from "./inline";
@@ -64,7 +63,7 @@ export class Typing {
   constructor(editor: Editor, hooks: TypingHooks) {
     this.editor = editor;
     this.hooks = hooks;
-    const { root, writing, hand } = editor;
+    const { root } = editor;
     root.addEventListener("beforeinput", (event) => this.before(event));
     root.addEventListener("input", (event) => this.onInput(event));
     root.addEventListener("keydown", (event) => this.key(event));
@@ -74,12 +73,7 @@ export class Typing {
       editor.remember();
     });
     root.addEventListener("compositionend", () => this.composed());
-    writing.layer.addEventListener("keydown", (event) => {
-      if (hand.holds(PAGE) && (event.key === "Delete" || event.key === "Backspace")) {
-        event.preventDefault();
-        hand.discard();
-      } else this.key(event);
-    });
+    document.addEventListener("keydown", (event) => this.beside(event));
   }
 
   get composes(): boolean {
@@ -99,8 +93,8 @@ export class Typing {
       event.preventDefault();
       // The keyboard can still compose the word at the caret.
       if (this.composing) this.composed();
-      if (type === "historyUndo") this.editor.undo(true);
-      else this.editor.redo(true);
+      if (type === "historyUndo") this.editor.undo();
+      else this.editor.redo();
       return;
     }
     if (this.composing || event.isComposing || type === "insertCompositionText") return;
@@ -330,6 +324,16 @@ export class Typing {
     else if (caret && !command && !event.altKey && !event.shiftKey) this.leave(event, caret.line);
   }
 
+  /** Ink takes no keyboard. The keys for undo and Delete are for it while nothing that one can write in has them. */
+  private beside(event: KeyboardEvent): void {
+    const { key, target } = event;
+    if (event.defaultPrevented || composingKey(event) || !(target instanceof HTMLElement)) return;
+    if (target.isContentEditable || target.matches("input, textarea")) return;
+    if (key === "Delete" || key === "Backspace") {
+      if (this.editor.hand.discard()) event.preventDefault();
+    } else if ((event.metaKey || event.ctrlKey) && !event.altKey) this.command(event);
+  }
+
   /** What a key does while the command key is down. */
   private command(event: KeyboardEvent, selected?: Selected): void {
     const { shiftKey: shift } = event;
@@ -344,9 +348,9 @@ export class Typing {
         case "x":
           return shift ? () => this.editor.inserts.format("strike") : undefined;
         case "z":
-          return () => (shift ? this.editor.redo(true) : this.editor.undo(true));
+          return () => (shift ? this.editor.redo() : this.editor.undo());
         case "y":
-          return event.metaKey ? undefined : () => this.editor.redo(true);
+          return event.metaKey ? undefined : () => this.editor.redo();
         case "enter":
           return selected && this.editor.tasks
             ? () => this.editor.toggle(selected.to.line)
