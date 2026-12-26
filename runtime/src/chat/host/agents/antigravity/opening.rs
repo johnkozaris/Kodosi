@@ -4,8 +4,9 @@ use serde_json::{Value, json};
 
 use super::{Antigravity, Offers, SIGN_IN, failed};
 use crate::{
+    agents::Agent,
     chat::{
-        facts::ChatFacts,
+        facts::{ChatFacts, draft_key},
         host::{
             agents::bodies::failed_note,
             json::{list, text, words},
@@ -45,10 +46,8 @@ impl Antigravity {
             ..Self::default()
         };
         let facts = ChatFacts {
-            agent: Some(Self::NAME.to_owned()),
-            draft_key: crate::chat::facts::draft_key(Self::NAME, resume.as_deref()),
             folder: Some(self.folder.clone()).filter(|folder| !folder.is_empty()),
-            ..ChatFacts::default()
+            ..ChatFacts::of(Agent::Antigravity, resume.as_deref())
         };
         chat.greeted(same, facts);
         chat.set_commands([]);
@@ -91,7 +90,7 @@ impl Antigravity {
 
     /// The conversation is there. It starts once it works as the person chose.
     fn opened(&mut self, chat: &mut Chat, result: &Value) {
-        let key = crate::chat::facts::draft_key(Self::NAME, self.conversation.as_deref());
+        let key = draft_key(Agent::Antigravity, self.conversation.as_deref());
         chat.change_facts(|facts| facts.draft_key = key);
         self.finish_writing(chat);
         self.took(chat, result);

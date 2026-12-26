@@ -733,12 +733,5 @@
         <item quantity="other">%d 个文件</item>
     </plurals>
     <string name="markup">标注</string>
-    <string name="markup_note_hint">添加关于标注的说明…</string>
-    <string name="send_to_chat">发送到聊天</string>
-    <string name="undo">撤销</string>
-    <string name="clear">清除</string>
-    <string name="pen_red">红色</string>
-    <string name="pen_blue">蓝色</string>
-    <string name="pen_ink">墨水</string>
-    <string name="pen_highlight">高亮</string>
+    <string name="marks_wait">这里有标注</string>
 </resources>

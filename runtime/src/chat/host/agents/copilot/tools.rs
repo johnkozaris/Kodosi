@@ -159,15 +159,6 @@ pub(super) fn saved_pictures(data: &Value, drew: bool) -> Option<String> {
     (!files.is_empty()).then_some(files)
 }
 
-pub(super) fn is_picture(attached: &Value) -> bool {
-    let path = text(attached, "path").to_ascii_lowercase();
-    attached.get(pictures::KEY).is_some()
-        || text(attached, "type") == "file"
-            && [".png", ".jpg", ".jpeg", ".gif", ".webp"]
-                .iter()
-                .any(|kind| path.ends_with(kind))
-}
-
 fn change_of(old: &str, new: &str, path: &str) -> Option<ToolDetail> {
     if old.is_empty() && new.is_empty() {
         return None;

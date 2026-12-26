@@ -15,9 +15,9 @@ use std::collections::{HashMap, VecDeque};
 
 use serde_json::{Value, json};
 
-use super::{Agent, Route, bodies::own_words, items::Items};
+use super::{Adapter, Route, bodies::own_words, items::Items};
 use crate::{
-    agents::AgentSettings,
+    agents::{Agent, AgentSettings},
     chat::{
         facts::{ChatFacts, ChatNow},
         host::{
@@ -75,8 +75,6 @@ pub(super) struct Claude {
 }
 
 impl Claude {
-    pub(super) const NAME: &'static str = "claude";
-
     fn item_of(&self, call: &str) -> Option<&String> {
         self.calls.get(call).filter(|item| !item.is_empty())
     }
@@ -108,8 +106,8 @@ impl Claude {
             facts.mode = facts.mode.or(started_in);
             let effort = started_with(event, "--effort").map(str::to_owned);
             facts.effort = facts.effort.take().or(effort);
-            facts.agent = Some(Self::NAME.to_owned());
-            facts.draft_key = crate::chat::facts::draft_key(Self::NAME, Some(conversation));
+            facts.agent = Some(Agent::Claude.name().to_owned());
+            facts.draft_key = crate::chat::facts::draft_key(Agent::Claude, Some(conversation));
             facts.folder = words(event, "cwd").or_else(|| facts.folder.take());
         });
         if let Some(usage) = event.get("usage") {
@@ -149,9 +147,9 @@ impl Claude {
     }
 }
 
-impl Agent for Claude {
-    fn name(&self) -> &'static str {
-        Self::NAME
+impl Adapter for Claude {
+    fn kind(&self) -> Agent {
+        Agent::Claude
     }
 
     fn runs(&self, _facts: &ChatFacts) -> AgentSettings {

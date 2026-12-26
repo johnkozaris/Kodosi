@@ -1,4 +1,5 @@
 import Foundation
+import KodosiBridge
 import KodosiTerminal
 
 /// What the runtime tells a terminal's view beside its output.
@@ -28,5 +29,15 @@ enum TerminalControl: Decodable {
         case "term.resizeRejected": self = try .resize(request: request(), accepted: false, reason: reason())
         default: self = .other
         }
+    }
+}
+
+public extension TerminalViewport {
+    /// As the runtime takes it.
+    var fields: [String: JSONValue] {
+        [
+            "cols": .uint(UInt64(columns)), "rows": .uint(UInt64(rows)),
+            "cellWidthPixels": .uint(UInt64(cellWidthPixels)), "cellHeightPixels": .uint(UInt64(cellHeightPixels)),
+        ]
     }
 }

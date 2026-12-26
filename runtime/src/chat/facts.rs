@@ -3,6 +3,8 @@
 use serde::{Deserialize, Serialize};
 
 use super::is_zero;
+#[cfg(feature = "host")]
+use crate::agents::Agent;
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
@@ -57,8 +59,21 @@ pub struct ChatFacts {
 }
 
 #[cfg(feature = "host")]
-pub(super) fn draft_key(agent: &str, conversation: Option<&str>) -> Option<String> {
+impl ChatFacts {
+    /// What is known as soon as this agent is there, in this conversation.
+    pub(super) fn of(agent: Agent, conversation: Option<&str>) -> Self {
+        Self {
+            agent: Some(agent.name().to_owned()),
+            draft_key: draft_key(agent, conversation),
+            ..Self::default()
+        }
+    }
+}
+
+#[cfg(feature = "host")]
+pub(super) fn draft_key(agent: Agent, conversation: Option<&str>) -> Option<String> {
     let conversation = conversation.filter(|name| !name.is_empty())?;
+    let agent = agent.name();
     Some(crate::hex::sha256_hex(
         format!("{agent}\0{conversation}").as_bytes(),
     ))

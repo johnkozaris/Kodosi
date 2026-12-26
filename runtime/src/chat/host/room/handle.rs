@@ -18,7 +18,7 @@ use tokio_util::sync::DropGuard;
 use super::{Key, Press, Room, STEPS};
 use crate::{
     Error,
-    agents::PlanReading,
+    agents::{Agent, PlanReading},
     chat::{
         ChatAgent,
         frames::ChatRequest,
@@ -193,11 +193,7 @@ impl ChatHandle {
     }
 
     /// Hands this agent, and no other, a text that it reads as it is.
-    pub(crate) async fn prompt(
-        &self,
-        agent: crate::agents::Agent,
-        text: String,
-    ) -> crate::Result<()> {
+    pub(crate) async fn prompt(&self, agent: Agent, text: String) -> crate::Result<()> {
         let (reply, sent) = oneshot::channel();
         let step: Step = Box::new(move |room| {
             Box::pin(async move {
@@ -227,7 +223,7 @@ impl ChatHandle {
         .await;
     }
 
-    pub(crate) async fn opens_in(&self, agent: Option<&'static str>) {
+    pub(crate) async fn opens_in(&self, agent: Option<Agent>) {
         self.step(move |room| room.opens = agent).await;
     }
 

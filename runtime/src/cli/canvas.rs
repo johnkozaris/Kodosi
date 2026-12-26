@@ -35,21 +35,19 @@ pub(super) enum CanvasAction {
     },
 }
 
-pub(super) fn canvas_here(context: &Context) -> Result<(Uuid, &Value)> {
-    let session = super::this_session()
-        .and_then(|id| Uuid::parse_str(&id).ok())
-        .and_then(|id| Some((id, &context.session(id).ok()?["canvas"])));
-    session
+/// What has the canvas that this command works on: the session that it runs in, or Dosi on this
+/// computer. Both have an `id`, an `incarnationId` and a `canvas`.
+pub(super) fn here(context: &Context) -> Result<&Value> {
+    super::this_session()
+        .and_then(|id| context.session(Uuid::parse_str(&id).ok()?).ok())
         .or_else(|| dosi_canvas(context))
         .ok_or_else(|| Error::Invalid(NO_SESSION.to_owned()))
 }
 
-fn dosi_canvas(context: &Context) -> Option<(Uuid, &Value)> {
+fn dosi_canvas(context: &Context) -> Option<&Value> {
     std::env::var_os(crate::dosi::TOKEN_VARIABLE)?;
     let mut canvases = rows(context.latest("dosi.canvases"), "canvases");
-    let here = canvases.find(|canvas| canvas["kind"] == "local")?;
-    let id = Uuid::parse_str(here["id"].as_str()?).ok()?;
-    Some((id, &here["canvas"]))
+    canvases.find(|canvas| canvas["kind"] == "local")
 }
 
 pub(super) async fn without_session(action: &Action, data_root: &Path) -> Result<Option<u8>> {
@@ -81,8 +79,7 @@ pub(super) async fn without_session(action: &Action, data_root: &Path) -> Result
 
 /// Runs a command on the canvas of this session, from this folder, and gives its exit code.
 pub(super) async fn use_here(mut command: Value, cli: &mut Cli) -> Result<u8> {
-    let (session, _) = canvas_here(&cli.context)?;
-    command["sessionId"] = json!(session);
+    command["sessionId"] = here(&cli.context)?["id"].clone();
     command["folder"] = json!(path(Path::new("."))?);
     let event = cli.request(command).await?;
     let answer = &event["answer"];
@@ -125,7 +122,8 @@ pub(super) fn show(things: &[PathBuf]) -> Result<Value> {
 }
 
 pub(super) async fn run(action: Option<CanvasAction>, cli: &mut Cli) -> Result<()> {
-    let (session, canvas) = canvas_here(&cli.context)?;
+    let here = here(&cli.context)?;
+    let canvas = &here["canvas"];
     let Some(CanvasAction::Remove { names, all }) = action else {
         return cli.show(canvas, &listed(canvas));
     };
@@ -137,7 +135,7 @@ pub(super) async fn run(action: Option<CanvasAction>, cli: &mut Cli) -> Result<(
     let keys = names.iter().map(|name| key(canvas, name));
     let keys = keys.collect::<Result<Vec<_>>>()?;
     let request = json!({"type":"remove","keys":keys});
-    let command = json!({"type":"canvas.request","sessionId":session,"request":request});
+    let command = json!({"type":"canvas.request","sessionId":here["id"],"request":request});
     let words = |_: &Value, _: &Context| {
         let gone = if names.is_empty() {
             "its files".to_owned()

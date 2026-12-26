@@ -29,6 +29,7 @@ data class Canvas(
     val screen: CanvasScreen? = null,
     val open: CanvasOpen? = null,
     val change: CanvasOpen? = null,
+    val marks: List<Marks> = emptyList(),
     val restored: Long? = null,
     val home: String = ""
 ) {
@@ -45,6 +46,7 @@ data class Canvas(
             "screen" to (screen != null),
             "open" to open?.let { fields("key" to it.key, "at" to it.at) },
             "change" to change?.let { fields("key" to it.key, "at" to it.at) },
+            "marks" to marks.map { fields("key" to it.key, "at" to it.at, "open" to it.open) },
             "restored" to restored
         )
 
@@ -67,6 +69,10 @@ data class Canvas(
     )?.decodeToString()?.ifEmpty { null }
 
     fun availableFile(key: String): CanvasItem? = items.firstOrNull { it.key == key && it.available }
+
+    /** Somebody drew on a thing. It is [open] while anybody still has the marks there open. */
+    @Serializable
+    data class Marks(val key: String, val at: Long, val open: Boolean)
 }
 
 /** What the runtime's canvas view says to draw for one session. */
@@ -110,8 +116,9 @@ data class CanvasItem(
     /** An app shows it as a page: its own, or the one that its computer writes for it. */
     val isPage: Boolean get() = kind == Kind.PAGE || hasPreview
 
-    /** A person can draw on what it shows, and send that to the agent. */
-    val takesMarks: Boolean get() = !missing && (isPage || kind == Kind.PICTURE)
+    /** A person can draw on what it shows, and send that to the agent. A [disabled] viewer shows nothing. */
+    fun takesMarks(disabled: Set<View>): Boolean =
+        !missing && (isPage || kind == Kind.PICTURE || (view != null && view !in disabled))
 }
 
 @Serializable

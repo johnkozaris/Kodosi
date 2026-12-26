@@ -29,6 +29,8 @@ final class MarksPage: HostedPage {
     let thing: MarkedThing
     /// The person opened it, so it gets the keyboard.
     var asked = false
+    /// Where the thing begins in its view.
+    @ObservationIgnored var left: CGFloat = 0
     /// What the person wrote here and did not send.
     @ObservationIgnored let words: UnsentWords
     @ObservationIgnored private let camera: any MarksCamera
@@ -97,7 +99,7 @@ final class MarksPage: HostedPage {
         switch question {
         case "see":
             do {
-                let (place, still) = try await camera.see()
+                let (place, still) = try await camera.see(from: left)
                 return ["place": place.fields, "picture": still.fields]
             } catch {
                 thing.store.commands.report(error)

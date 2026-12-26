@@ -32,7 +32,7 @@ public struct AgentControls {
     }
 
     public var current: AgentSettings {
-        (session.programSettings ?? AgentSettings()).applying(pending)
+        session.programSettings ?? AgentSettings()
     }
 
     public var models: AgentModels? {

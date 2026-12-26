@@ -1,16 +1,13 @@
 //! The order that a person gave to the sessions of a folder and to the folders of a computer.
 
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, BTreeSet, HashMap},
     path::Path,
 };
 
 use serde::{Deserialize, Serialize};
 
-use super::{
-    entry::keep_newest,
-    groups::{device_of, folder_of, is_on},
-};
+use super::groups::{device_of, folder_of, is_on};
 use crate::{protocol::SessionEntry, saver::Saver};
 
 const MOST_PLACES: usize = 128;
@@ -164,6 +161,14 @@ fn rearrange(kept: &mut Vec<String>, mut moved: Vec<String>) {
         kept[slot] = id;
     }
     kept.splice(end..end, moved);
+}
+
+/// Of things with the same name only the last one stays.
+pub(super) fn keep_newest<T>(items: &mut Vec<T>, id: impl Fn(&T) -> &str) {
+    let mut newest = BTreeSet::new();
+    items.reverse();
+    items.retain(|item| newest.insert(id(item).to_owned()));
+    items.reverse();
 }
 
 /// Keeps the list short: what the person sees now goes last.

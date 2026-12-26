@@ -68,7 +68,6 @@ fn refusals() -> Vec<Text> {
         text!("Approve this device before you use shared sessions."),
         text!("Choose another person."),
         text!("Delete your account on the account page of the sign-in service."),
-        text!("Invalid device code."),
         text!("Invite an accepted friend."),
         text!("Leave a project before you join or make another."),
         text!("Leave the project to leave its shared sessions."),

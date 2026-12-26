@@ -64,6 +64,20 @@
             guard allowsFocus else { return false }
             return super.becomeFirstResponder()
         }
+
+        /// SwiftUI can ask for the keyboard before the view is in its window.
+        override public func didMoveToWindow() {
+            super.didMoveToWindow()
+            takeRequestedFocus()
+        }
+
+        func takeRequestedFocus() {
+            Task { [weak self] in
+                await Task.yield()
+                guard let self, requestedFocus, window != nil, !isFirstResponder else { return }
+                becomeFirstResponder()
+            }
+        }
     }
 
     @MainActor

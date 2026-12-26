@@ -12,7 +12,6 @@ use tokio::{
 use super::WeakChat;
 use crate::{
     chat::{
-        SMALL_PICTURE_SIDE,
         frames::{ChatFrame, ChatRequest, PicturePart},
         host::pictures::Cache,
         items::ChatPerson,
@@ -22,7 +21,9 @@ use crate::{
     text::Text,
 };
 
+const MOST_ID: usize = 64;
 const MOST_PICTURES_AT_ONCE: usize = 8;
+const SMALL_PICTURE_SIDE: u32 = 640;
 
 /// What a person asks, with the files of a message or why they cannot be taken.
 type Asked = (ChatRequest, Result<Attached, Text>);
@@ -156,7 +157,7 @@ fn read_request(frame: &[u8]) -> Option<Asked> {
     else {
         return Some((request, Ok(Attached::default())));
     };
-    if !crate::chat::is_message_id(id) || destination.len() > crate::chat::MOST_MESSAGE_ID {
+    if !(1..=MOST_ID).contains(&id.len()) || destination.len() > MOST_ID {
         tracing::warn!("a chat message came with an id that it does not take");
         return None;
     }

@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 
-use super::{Copilot, tools::is_picture};
+use super::Copilot;
 use crate::{
     chat::{
         host::{
@@ -226,4 +226,13 @@ impl Copilot {
             }
         }
     }
+}
+
+fn is_picture(attached: &Value) -> bool {
+    let path = text(attached, "path").to_ascii_lowercase();
+    attached.get(pictures::KEY).is_some()
+        || text(attached, "type") == "file"
+            && [".png", ".jpg", ".jpeg", ".gif", ".webp"]
+                .iter()
+                .any(|kind| path.ends_with(kind))
 }

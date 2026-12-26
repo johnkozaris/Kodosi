@@ -29,6 +29,8 @@ export class Sight {
   readonly root = make("div", "scroll");
   /** The line of the page at the top. */
   top = 0;
+  /** Where the person was, while the page shows what they write about. */
+  private home: number | undefined;
   private readonly camera: Camera;
   private readonly ground: Ground;
   private readonly shared: Shared;
@@ -51,15 +53,20 @@ export class Sight {
     root.addEventListener("scroll", () => this.moved(), { passive: true });
     const steer = () => {
       this.steers = true;
+      this.home = undefined;
     };
     for (const sign of ["pointerdown", "wheel", "keydown"] as const)
       root.addEventListener(sign, steer, { passive: true });
-    new ResizeObserver(() => this.settle()).observe(root);
   }
 
   /** The pictures are of what this device shows. */
   get isOwn(): boolean {
     return !!this.seen && this.ground.place === this.seen;
+  }
+
+  /** The line that the person went to. */
+  get line(): number {
+    return this.home ?? this.top;
   }
 
   /** Pixels of the screen in one pixel of the page. */
@@ -82,14 +89,14 @@ export class Sight {
 
   /** Another picture is there, at the line that somebody saw first. */
   start(): void {
-    this.top = this.ground.first;
-    this.settle();
+    this.settle(this.ground.first);
     void this.fill();
   }
 
-  /** The window has another size, and the page the same line at the top. */
-  private settle(): void {
-    if (this.ground.scrolls) this.root.scrollTop = this.top * this.zoom;
+  /** The window has another size, and the page the same line at the top. What fits begins at its own. */
+  settle(line = this.ground.scrolls ? this.line : 0): void {
+    [this.top, this.home] = [line, undefined];
+    this.root.scrollTop = line * this.zoom;
   }
 
   private moved(): void {
@@ -125,16 +132,34 @@ export class Sight {
 
   /** Shows whose pen it is. Whoever only looks on sees where it draws, above the last `below` pixels. */
   follow(mark: Mark, below: number): void {
+    const place = this.placeOf(mark);
+    if (place && mark.by) this.name(mark.by, place.right, place.bottom);
+    if (!this.steers) this.reveal(mark, below, mayMove() ? "smooth" : "instant");
+  }
+
+  /** The person writes about this mark, so it stays above the last `below` pixels until there is more room. */
+  keep(mark: Mark, below: number): void {
+    const { line } = this;
+    if (this.reveal(mark, below, "instant")) this.home = line;
+  }
+
+  /** Says whether the page had to move. */
+  private reveal(mark: Mark, below: number, behavior: ScrollBehavior): boolean {
     const { ground, root } = this;
+    const place = this.placeOf(mark);
+    if (!place) return false;
+    const from = ground.root.offsetTop;
+    const [top, bottom, free] = [from + place.top, from + place.bottom, root.clientHeight - below];
+    if (top >= root.scrollTop && bottom <= root.scrollTop + free) return false;
+    root.scrollTo({ top: (top + bottom - free) / 2, behavior });
+    return true;
+  }
+
+  /** Where a mark lies on the pictures, in pixels of the screen. */
+  private placeOf(mark: Mark): { top: number; right: number; bottom: number } | undefined {
     const box = strokeBox(mark);
-    if (!box) return;
-    const unit = ground.root.clientWidth / WIDE;
-    const [top, right, bottom] = [box.top * unit, box.right * unit, box.bottom * unit];
-    if (mark.by) this.name(mark.by, right, bottom);
-    if (this.steers) return;
-    if (top >= root.scrollTop && bottom <= root.scrollTop + root.clientHeight - below) return;
-    const behavior = mayMove() ? "smooth" : "instant";
-    root.scrollTo({ top: (top + bottom - root.clientHeight) / 2, behavior });
+    const unit = this.ground.root.clientWidth / WIDE;
+    return box && { top: box.top * unit, right: box.right * unit, bottom: box.bottom * unit };
   }
 
   /** The name of a person stands beside their last stroke for a moment. */

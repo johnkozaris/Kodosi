@@ -1,12 +1,15 @@
 //! Plays what an agent reports into a chat, and follows it as an app does.
 
 use super::{super::senders::Senders, *};
-use crate::chat::{
-    frames::{ChatChange, ChatSnapshot, ChatUpdate},
-    host::state::Doing,
-    items::{ChatBody, ChatItem, ChatPerson, TurnEnd},
-    questions::ChatAnswer,
-    steps::{ChatTool, ToolDetail},
+use crate::{
+    agents::Agent,
+    chat::{
+        frames::{ChatChange, ChatSnapshot, ChatUpdate},
+        host::state::Doing,
+        items::{ChatBody, ChatItem, ChatPerson, TurnEnd},
+        questions::ChatAnswer,
+        steps::{ChatTool, ToolDetail},
+    },
 };
 
 pub(super) const AGENTS: [&str; 4] = ["claude", "copilot", "codex", "antigravity"];
@@ -14,7 +17,7 @@ pub(super) const AGENTS: [&str; 4] = ["claude", "copilot", "codex", "antigravity
 /// An agent, its chat, and a person who looks at it and writes.
 pub(super) struct Play {
     pub(super) chat: Chat,
-    pub(super) agent: Box<dyn Agent>,
+    pub(super) agent: Box<dyn agents::Adapter>,
     pub(super) view: ChatSnapshot,
     pub(super) sent: Vec<Value>,
     pub(super) open: Vec<Value>,
@@ -30,7 +33,9 @@ impl Play {
         Self {
             view: chat.snapshot(),
             chat,
-            agent: agents::named(name).expect("an agent"),
+            agent: Agent::named(name)
+                .and_then(agents::adapter)
+                .expect("an agent"),
             sent: Vec::new(),
             open: Vec::new(),
         }
@@ -55,7 +60,7 @@ impl Play {
     }
 
     pub(super) fn greets(&mut self, session: &str) {
-        let name = self.agent.name();
+        let name = self.agent.kind().name();
         self.take(json!({
             "k":"hello", "agent":name, "session":session, "cwd":"/home/sam/shop", "settings":true,
             "start":{"resume":session}, "started":{"agentCapabilities":{"loadSession":true}},
@@ -201,7 +206,7 @@ impl Play {
         let works = matches!(self.agent.does(), Doing::Works(_));
         let got = self.got_last(words);
         let (n, named) = (got["n"].clone(), named(got));
-        match self.agent.name() {
+        match self.agent.kind().name() {
             "claude" => {
                 if !works {
                     self.take(json!({"k":"turn"}));
@@ -237,7 +242,7 @@ impl Play {
     /// counts them.
     pub(super) fn recalls(&mut self, before: &Self, messages: &[&str]) {
         let messages = messages.iter();
-        match self.agent.name() {
+        match self.agent.kind().name() {
             "claude" => {
                 let rows = messages.map(|words| {
                     let row = json!({"k":"row","door":"prompt","id":words,"said":words});
@@ -265,7 +270,7 @@ impl Play {
     }
 
     pub(super) fn says_back(&mut self, words: &str) {
-        match self.agent.name() {
+        match self.agent.kind().name() {
             "claude" => self.take(json!({"k":"row","door":"response",
                 "content":[{"type":"text","text":words}]})),
             "copilot" => self.take(json!({"k":"event","type":"assistant.message",
@@ -284,7 +289,7 @@ impl Play {
 
     /// The turn of the agent is over.
     pub(super) fn rests(&mut self) {
-        match self.agent.name() {
+        match self.agent.kind().name() {
             "claude" => self.take(json!({"k":"turnEnd","reason":"answer"})),
             "copilot" => self.take(json!({"k":"event","type":"session.idle","data":{}})),
             "codex" => self.note("turn/completed", json!({"turn":{"status":"completed"}})),

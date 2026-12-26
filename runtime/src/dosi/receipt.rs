@@ -203,16 +203,3 @@ pub(super) fn words(command: &str) -> Vec<String> {
     }
     words
 }
-
-pub(super) fn unwrap_shell(command: &str) -> String {
-    let words = words(command);
-    match words.as_slice() {
-        [shell, flag, inner]
-            if matches!(flag.as_str(), "-c" | "-lc")
-                && matches!(paths::name(shell), "sh" | "bash" | "zsh" | "fish") =>
-        {
-            inner.clone()
-        }
-        _ => command.to_owned(),
-    }
-}

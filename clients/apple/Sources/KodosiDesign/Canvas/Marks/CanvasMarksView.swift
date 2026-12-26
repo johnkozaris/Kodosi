@@ -28,13 +28,15 @@ private struct MarksCover: ViewModifier {
         let open = thing.pages.isOpen(key, in: session)
         let marks = thing.session.canvas?.marks(on: key)
         content
-            // The words of the marks bring up the keyboard of a phone. What lies under them stays as it is.
-            .ignoresSafeArea(open ? .keyboard : [], edges: .bottom)
             .allowsHitTesting(!open)
             .accessibilityHidden(open)
             .overlay {
-                if open, ready { MarksView(thing: thing, camera: camera) }
+                if open, ready {
+                    GeometryReader { MarksView(thing: thing, camera: camera, left: $0.safeAreaInsets.leading) }
+                }
             }
+            // The words of the marks bring up the keyboard of a phone. Nothing here gets smaller for it.
+            .ignoresSafeArea(open ? .keyboard : [], edges: .bottom)
             .onChange(of: Sight(marks: marks, open: open, typing: typing, onScreen: onScreen), initial: true) {
                 if onScreen, !open, thing.session.canAsk, thing.store.look(at: session, typing: typing) {
                     thing.pages.open(key, in: session, asked: false)
@@ -51,19 +53,23 @@ private struct MarksView: View {
     private var dress = PageDress()
     let thing: MarkedThing
     let camera: any MarksCamera
+    /// So far from the edge of the screen the thing begins: an iPhone on its side keeps it off the round corners.
+    let left: CGFloat
     @State private var page: MarksPage?
     @State private var top: CGFloat = 0
 
-    init(thing: MarkedThing, camera: any MarksCamera) {
+    init(thing: MarkedThing, camera: any MarksCamera, left: CGFloat) {
         self.thing = thing
         self.camera = camera
+        self.left = left
     }
 
     var body: some View {
         ZStack {
             if let page {
                 HostedPageView(page: page, takesInput: page.ready, asked: page.asked)
-                    .background(theme.colors.sheet)
+                    .apart()
+                    .background(theme.colors.sheet, ignoresSafeAreaEdges: [])
                     .opacity(page.ready ? 1 : 0)
                     .padding(.top, top)
                     .onChange(of: page.words.restored) { page.write() }
@@ -73,6 +79,7 @@ private struct MarksView: View {
             top = await camera.top()
             guard !Task.isCancelled else { return }
             page = thing.pages.enter(thing) { MarksPage(thing, camera: camera, look: dress.look, scale: dress.scale) }
+            page?.left = left
             page?.watch(onScreen)
         }
         .onDisappear { page?.watch(false) }
@@ -83,6 +90,35 @@ private struct MarksView: View {
         .accessibilityIdentifier("canvas.marks")
     }
 }
+
+private extension View {
+    /// Keeps a web view in its place to the point. On a phone SwiftUI lays it under the edges of the screen or tells it of
+    /// them where it ends before them.
+    func apart() -> some View {
+        #if os(iOS)
+            Apart(content: self)
+        #else
+            self
+        #endif
+    }
+}
+
+#if os(iOS)
+    private struct Apart<Content: View>: UIViewControllerRepresentable {
+        let content: Content
+
+        func makeUIViewController(context _: Context) -> UIHostingController<AnyView> {
+            let controller = UIHostingController(rootView: AnyView(EmptyView()))
+            controller.safeAreaRegions = []
+            controller.view.backgroundColor = .clear
+            return controller
+        }
+
+        func updateUIViewController(_ controller: UIHostingController<AnyView>, context: Context) {
+            controller.rootView = AnyView(content.environment(\.self, context.environment))
+        }
+    }
+#endif
 
 /// The switch for the marks on what a canvas shows. It is lit while they are open, and has a dot while they wait.
 public struct CanvasMarksKey: View {
@@ -123,6 +159,7 @@ public struct CanvasMarksKey: View {
             .buttonStyle(PressScaleStyle())
             .tip(Text("Mark up", bundle: .module))
             .accessibilityLabel(Text("Mark up", bundle: .module))
+            .accessibilityHint(waits ? Text("There are marks on this", bundle: .module) : Text(verbatim: ""))
             .accessibilityAddTraits(open ? [.isToggle, .isSelected] : .isToggle)
             .accessibilityIdentifier("canvas.markup")
         }

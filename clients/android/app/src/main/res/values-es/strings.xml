@@ -773,12 +773,5 @@
         <item quantity="other">%d archivos</item>
     </plurals>
     <string name="markup">Anotar</string>
-    <string name="markup_note_hint">Añade una nota sobre tu anotación…</string>
-    <string name="send_to_chat">Enviar al chat</string>
-    <string name="undo">Deshacer</string>
-    <string name="clear">Borrar</string>
-    <string name="pen_red">Rojo</string>
-    <string name="pen_blue">Azul</string>
-    <string name="pen_ink">Tinta</string>
-    <string name="pen_highlight">Resaltador</string>
+    <string name="marks_wait">Hay anotaciones aquí</string>
 </resources>

@@ -7,6 +7,7 @@ import com.kodosi.mobile.runtime.NativeRuntime
 import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.Words
 import com.kodosi.mobile.runtime.fields
+import com.kodosi.mobile.runtime.flag
 import com.kodosi.mobile.runtime.string
 import com.kodosi.mobile.runtime.value
 import com.kodosi.mobile.sessions.RuntimeSession
@@ -160,6 +161,14 @@ class CanvasStore(private val commands: CommandSink, private val words: Words, p
 
     fun shelf(session: String, shown: Boolean) {
         step(session, fields("type" to "shelf", "shown" to shown))
+    }
+
+    /** Whether the marks on the thing in front open by themselves. [typing] says that the person writes in it now. */
+    fun look(session: String, typing: Boolean): Boolean =
+        step(session, fields("type" to "look", "typing" to typing))?.flag("marks") == true
+
+    fun putAwayMarks(session: String, key: String, drawn: Boolean) {
+        step(session, fields("type" to "putAway", "key" to key, "drawn" to drawn))
     }
 
     /** Asks the host for a browser or a screen the canvas does not have yet. The canvas shows it once it is there. */

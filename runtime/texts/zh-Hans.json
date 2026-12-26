@@ -79,7 +79,6 @@
 "Import issues from a computer.": "请在电脑上导入 Issue。",
 "Input delivery is unconfirmed. Check the terminal before sending again.": "尚未确认输入是否送达。请先检查终端，再决定是否重新发送。",
 "Install Claude Code, Codex, or Copilot CLI, then choose it for Dosi in Settings.": "请安装 Claude Code、Codex 或 Copilot CLI，然后在设置中为 Dosi 选择它。",
-"Invalid device code.": "设备验证码无效。",
 "Invite": "邀请",
 "Invite an accepted friend.": "请邀请已确认的好友。",
 "Invite {person} to {project}?": "邀请 {person} 加入 {project}？",

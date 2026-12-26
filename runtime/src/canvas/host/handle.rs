@@ -26,7 +26,6 @@ use super::{
     render,
     show::{Show, ShowResult},
     task::Task,
-    viewers::not_the_owner,
 };
 use crate::shared_screen::{ScreenHost, ScreenState};
 use crate::{
@@ -562,4 +561,8 @@ impl CanvasHandle {
 
 pub(super) fn pictures(data_root: &Path, id: Uuid) -> PathBuf {
     data_root.join("render").join(id.to_string())
+}
+
+fn not_the_owner() -> Text {
+    text!("Only the other devices of this computer's owner watch its screen.")
 }

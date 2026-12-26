@@ -34,8 +34,6 @@ pub(crate) fn input_lost() -> crate::text::Text {
 pub(crate) fn agent_asks() -> crate::text::Text {
     text!("The agent in this session waits for a person's answer. Try again later.")
 }
-#[cfg(feature = "host")]
-pub(crate) const NO_AGENT: &str = "No agent in this session reports its state, so it gets no messages. If it just started, send the message again in a moment. Otherwise type into it with kodosi session input.";
 
 pub use colors::{TerminalColors, scrollback_bytes};
 pub use context::{ContextPlace, PlaceKind, TerminalContext};

@@ -59,13 +59,32 @@ jobs:
           $version = (Get-Content VERSION).Trim()
           Add-AppxPackage -Path (Resolve-Path "clients\qt\build\release\Kodosi-$version.msixbundle").Path
       - name: Run kodosi from the package
-        timeout-minutes: 5
+        timeout-minutes: 15
         shell: pwsh
         run: |
           $version = (Get-Content VERSION).Trim()
-          $output = & "$env:LOCALAPPDATA\Microsoft\WindowsApps\kodosi.exe" --version
-          if ($LASTEXITCODE -ne 0 -or "$output" -notmatch [regex]::Escape($version)) {
-            throw "kodosi --version printed '$output'"
+          $debugger = "${env:ProgramFiles(x86)}\Windows Kits\10\Debuggers\x64\cdb.exe"
+          $good = $true
+          foreach ($program in (Resolve-Path "clients\qt\build\windows-release\layout\kodosi.exe").Path,
+              "$((Get-AppxPackage com.kodosi.Kodosi).InstallLocation)\kodosi.exe",
+              "$env:LOCALAPPDATA\Microsoft\WindowsApps\kodosi.exe") {
+            $output = "$env:RUNNER_TEMP\version.txt"
+            $kodosi = Start-Process $program -ArgumentList --version -RedirectStandardOutput $output -NoNewWindow -PassThru
+            $null = $kodosi.Handle
+            if ($kodosi.WaitForExit(60000)) {
+              "$program ends with $($kodosi.ExitCode): $(Get-Content $output)"
+              if ($kodosi.ExitCode -ne 0 -or "$(Get-Content $output)" -notmatch [regex]::Escape($version)) { $good = $false }
+              continue
+            }
+            $good = $false
+            "$program does not end. It printed: $(Get-Content $output)"
+            Get-Process kodosi, WerFault -ErrorAction SilentlyContinue | Format-Table Id, Name, StartTime, CPU
+            foreach ($process in Get-Process kodosi) { & $debugger -pv -p $process.Id -c "~*kn 60; lm; q" }
+            Stop-Process -Name kodosi -Force
+          }
+          if (-not $good) {
+            Get-WinEvent -LogName Application -MaxEvents 20 | Format-List TimeCreated, ProviderName, Message
+            throw "kodosi --version did not print $version"
           }
       - name: Remove the package
         timeout-minutes: 5

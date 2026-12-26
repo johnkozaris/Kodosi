@@ -4,7 +4,7 @@ use serde_json::Value;
 
 use super::{
     Antigravity, MOST_SHOWN,
-    tools::{content_text, described, news, pictures_of},
+    tools::{described, news, pictures_of},
 };
 use crate::chat::{
     facts::ChatNow,
@@ -54,9 +54,10 @@ impl Antigravity {
             self.show_pictures(chat, at, vec![pictures::of(content).unwrap_or_default()]);
             return;
         }
-        let Some(more) = content_text(update).filter(|more| !more.is_empty()) else {
+        let more = text(content, "text");
+        if text(content, "type") != "text" || more.is_empty() {
             return;
-        };
+        }
         self.told = None;
         if self.turn.is_some() {
             self.now = Some(if thought {

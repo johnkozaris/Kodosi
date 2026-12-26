@@ -204,16 +204,6 @@ pub(super) fn blocked(dialog: &Dialog, command: &str, person: bool) -> CanvasAns
     CanvasAnswer::Text { text, code: 1 }
 }
 
-pub(super) fn box_arguments(target: &str) -> [String; 4] {
-    // get box treats -- as a selector. CSS whitespace keeps a literal selector from becoming a driver flag.
-    let selector = if target.starts_with('-') {
-        format!(" {target}")
-    } else {
-        target.to_owned()
-    };
-    ["--json".into(), "get".into(), "box".into(), selector]
-}
-
 async fn read_most(
     pipe: Option<impl tokio::io::AsyncRead + Unpin>,
 ) -> std::io::Result<(Vec<u8>, bool)> {

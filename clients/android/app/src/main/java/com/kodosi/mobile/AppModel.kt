@@ -10,6 +10,7 @@ import com.kodosi.mobile.account.AppLock
 import com.kodosi.mobile.account.SignIn
 import com.kodosi.mobile.canvas.CanvasStore
 import com.kodosi.mobile.canvas.files.DocumentPages
+import com.kodosi.mobile.canvas.marks.CanvasMarks
 import com.kodosi.mobile.canvas.video.StreamingWifi
 import com.kodosi.mobile.canvas.video.VideoPipes
 import com.kodosi.mobile.chat.ChatStore
@@ -122,6 +123,7 @@ class AppModel(
         .also { dosiTalk.changed = it::report }
     internal val documents = DocumentPages(application, links, scope, ::notify)
     internal val notes = NotesPages(application, commands, scope)
+    internal val marks = CanvasMarks(application, this, scope)
     internal val shares = IncomingShares(this, application, scope)
 
     /** What the person wrote for a session that they have not started. */
@@ -310,6 +312,7 @@ class AppModel(
         dosi.reset()
         firstWords.forget()
         MessageReader.stop()
+        marks.reset()
         documents.reset()
         canvas.reset()
         chats.reset()

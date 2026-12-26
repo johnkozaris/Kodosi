@@ -201,7 +201,7 @@ fn usage(result: &Value) -> String {
         let reset = left.filter(|left| *left > 0);
         let reset = reset.map(|left| format!("resets in {}", countdown(left)));
         let notes: Vec<_> = level.into_iter().chain(reset).collect();
-        let used = format!("{} {}%", window(limit), limit["used"]);
+        let used = format!("{} {}%", text(limit, "window"), limit["used"]);
         if notes.is_empty() {
             used
         } else {
@@ -222,22 +222,6 @@ fn usage(result: &Value) -> String {
         "No signed-in account reports plan limits.".to_owned()
     } else {
         accounts.join("\n")
-    }
-}
-
-fn window(limit: &Value) -> String {
-    let scope = limit["scope"].as_str();
-    let period = match limit["minutes"].as_u64() {
-        None => return scope.unwrap_or("month").to_owned(),
-        Some(1440) => "day".to_owned(),
-        Some(10080) => "week".to_owned(),
-        Some(minutes) if minutes % 1440 == 0 => format!("{}d", minutes / 1440),
-        Some(minutes) if minutes % 60 == 0 => format!("{}h", minutes / 60),
-        Some(minutes) => format!("{minutes}m"),
-    };
-    match scope {
-        Some(name) => format!("{name} · {period}"),
-        None => period,
     }
 }
 

@@ -476,35 +476,5 @@ impl Talk {
     }
 }
 
-pub(crate) fn told_note(told: &[String]) -> String {
-    let lines: Vec<String> = told.iter().map(|line| format!("\"{line}\"")).collect();
-    format!(
-        "(Kodosi's voice told the person since their last message: {})",
-        lines.join(" ")
-    )
-}
-
-pub(crate) const CONTINUES: &str = "(The person went on speaking before you answered. Their last \
-    message and this one are one message: answer them together.)";
-
-pub(crate) fn heard_note(heard: &Heard) -> String {
-    match (heard.heard.is_empty(), &heard.cut_off) {
-        (true, Some(cut_off)) => format!(
-            "(The person stopped your last answer while the voice said: \"{cut_off}\" They heard \
-             nothing after it.)"
-        ),
-        (false, Some(cut_off)) => format!(
-            "(The person stopped your last answer. They heard: \"{}\" The voice was at: \
-             \"{cut_off}\" They heard nothing after it.)",
-            heard.heard
-        ),
-        (false, None) => format!(
-            "(The person spoke over the end of your last answer. They heard: \"{}\")",
-            heard.heard
-        ),
-        (true, None) => "(The person stopped your last answer before they heard it.)".to_owned(),
-    }
-}
-
 #[cfg(test)]
 mod tests;

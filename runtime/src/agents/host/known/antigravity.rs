@@ -10,10 +10,7 @@ use crate::agents::{
         manage::page,
         models::{Cli, MOST_MODELS, model},
         server::Process,
-        usage::{
-            MOST_ACCOUNT_CHARS, PlanReading, SESSION_MINUTES, WEEK_MINUTES, limit, moment,
-            scope_name,
-        },
+        usage::{PlanReading, SESSION_MINUTES, WEEK_MINUTES, limit, moment, scope_name},
     },
 };
 
@@ -22,6 +19,7 @@ const QUIET: &str = r#"{"verbosity":"low","showTips":false,"showFeedbackSurvey":
 const DETAILED: &str = r#"{"verbosity":"high","showThinking":true}"#;
 const TITLE: &str = r#"{"title":{"command":"kodosi internal-title","type":"command"}}"#;
 const LEVELS: [&str; 5] = ["low", "medium", "high", "xhigh", "max"];
+const MOST_ACCOUNT_CHARS: usize = 256;
 const PLATFORM: Option<&str> = if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
     Some("darwin_arm64")
 } else if cfg!(all(windows, target_arch = "x86_64")) {

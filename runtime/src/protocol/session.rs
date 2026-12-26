@@ -25,10 +25,12 @@ pub struct SessionEntry {
     pub program_outside: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub program_note: Option<Text>,
+    /// What its agent works with, once the changes that still wait are made.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub program_settings: Option<crate::agents::AgentSettings>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub program_live: Option<crate::agents::AgentLive>,
+    /// The changes that wait for the end of its turn.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub program_pending: Option<crate::agents::AgentSettings>,
     pub prompt: bool,

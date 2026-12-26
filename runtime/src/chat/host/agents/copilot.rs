@@ -13,9 +13,9 @@ use std::collections::{HashMap, VecDeque};
 
 use serde_json::Value;
 
-use super::{Agent, Route, bodies::tasks, items::Items};
+use super::{Adapter, Route, bodies::tasks, items::Items};
 use crate::{
-    agents::AgentSettings,
+    agents::{Agent, AgentSettings},
     chat::{
         facts::{ChatFacts, ChatMode, ChatNow},
         host::{
@@ -65,8 +65,6 @@ pub(super) struct Copilot {
 }
 
 impl Copilot {
-    pub(super) const NAME: &'static str = "copilot";
-
     fn hello(&mut self, chat: &mut Chat, event: &Value) {
         let session = words(event, "session");
         let same = session.is_some() && session == self.session;
@@ -78,14 +76,12 @@ impl Copilot {
             ..Self::default()
         };
         let facts = ChatFacts {
-            agent: Some(Self::NAME.to_owned()),
-            draft_key: crate::chat::facts::draft_key(Self::NAME, self.session.as_deref()),
             model: words(event, "model"),
             effort: words(event, "effort"),
             mode: self.mode(),
             folder: words(event, "cwd"),
             context: facts::context(&event["context"]),
-            ..ChatFacts::default()
+            ..ChatFacts::of(Agent::Copilot, self.session.as_deref())
         };
         chat.greeted(same, facts);
         chat.set_commands(native_commands(OWN));
@@ -175,9 +171,9 @@ impl Copilot {
     }
 }
 
-impl Agent for Copilot {
-    fn name(&self) -> &'static str {
-        Self::NAME
+impl Adapter for Copilot {
+    fn kind(&self) -> Agent {
+        Agent::Copilot
     }
 
     fn runs(&self, facts: &ChatFacts) -> AgentSettings {

@@ -98,7 +98,7 @@ fn an_agent_hears_each_answer_under_its_own_name_and_only_what_its_form_allows()
                 Value::String(_) => Some(json!({"action":"decline"})),
                 content => Some(json!({"action":"accept","content":content})),
             };
-            let name = play.agent.name();
+            let name = play.agent.kind().name();
             assert_eq!(play.answer(&answer), hears, "{name} {schema} {answer:?}");
             assert_eq!(play.view.asks.is_empty(), hears.is_some(), "{name}");
         }
@@ -152,7 +152,11 @@ fn a_form_that_the_chat_cannot_show_whole_is_left_to_the_agent() {
         json!({"properties":{"route":{"type":"string","enum":many}}}),
     ] {
         for play in asked(&schema) {
-            assert!(play.view.asks.is_empty(), "{} {schema}", play.agent.name());
+            assert!(
+                play.view.asks.is_empty(),
+                "{} {schema}",
+                play.agent.kind().name()
+            );
         }
     }
 }

@@ -8,7 +8,7 @@ use super::Claude;
 use crate::chat::{
     host::{
         MOST_OUTPUT,
-        agents::Agent,
+        agents::Adapter,
         cut::start_of,
         json::{list, said_in, text},
         state::Chat,

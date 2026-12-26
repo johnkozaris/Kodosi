@@ -227,11 +227,11 @@ private extension LiveTerminal {
         guard canResize, connection.isOpen, renderer.nativeSurfaceGeneration == fit.surface, asked?.fit != fit,
               viewport.columns > 0, viewport.rows > 0, viewport.cellWidthPixels > 0, viewport.cellHeightPixels > 0 else { return }
         let request = UUIDv7.generate()
-        let sent = commands.send("session.resize", [
+        let fields: [String: JSONValue] = [
             "sessionId": .string(session), "requestId": .string(request), "expectedRuntimeIncarnationId": .string(incarnation),
-            "view": .uint(connection.view), "cols": .uint(UInt64(viewport.columns)), "rows": .uint(UInt64(viewport.rows)),
-            "cellWidthPixels": .uint(UInt64(viewport.cellWidthPixels)), "cellHeightPixels": .uint(UInt64(viewport.cellHeightPixels)),
-        ])
+            "view": .uint(connection.view),
+        ]
+        let sent = commands.send("session.resize", .object(fields.merging(viewport.fields) { $1 }))
         guard CommandSink.didAcceptSynchronously(sent) else { return }
         asked = (request, fit)
         #if os(macOS)

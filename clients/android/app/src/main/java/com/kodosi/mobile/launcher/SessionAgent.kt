@@ -38,7 +38,7 @@ internal fun AgentSettingsSection(model: AppModel, session: RuntimeSession) {
     if (!session.changesAgent()) return
     val readsModels = session.readsModels(live)
     val waiting = session.programPending ?: AgentSettings()
-    val current = (session.programSettings ?: AgentSettings()).applying(waiting)
+    val current = session.programSettings ?: AgentSettings()
     val models = rememberAgentModels(model, session, readsModels)
     val work = key(session.id, session.program) { rememberWork() }
     val rows = AgentRows(session.agent, models.catalog, current, waiting, !work.busy && session.canControl) { change ->

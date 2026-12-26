@@ -25,7 +25,7 @@ use super::{
     state::{Chat, Doing},
 };
 use crate::{
-    agents::{AgentSettings, GroupedPlan, SessionFace},
+    agents::{Agent, AgentSettings, GroupedPlan, SessionFace},
     chat::facts::ChatFacts,
     text::Text,
 };
@@ -56,13 +56,13 @@ pub(crate) struct ChatAgent {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct AgentRuns {
-    pub agent: crate::agents::Agent,
+    pub agent: Agent,
     pub settings: AgentSettings,
 }
 
 /// The translation of an agent's words into its chat, and of what people do there into words for it.
-pub(super) trait Agent: Send {
-    fn name(&self) -> &'static str;
+pub(super) trait Adapter: Send {
+    fn kind(&self) -> Agent;
 
     /// Takes what the link of the agent reports.
     fn apply(&mut self, chat: &mut Chat, event: &Value);
@@ -150,12 +150,13 @@ pub(super) trait Agent: Send {
     }
 }
 
-pub(super) fn named(name: &str) -> Option<Box<dyn Agent>> {
-    match name {
-        Claude::NAME => Some(Box::new(Claude::default())),
-        Codex::NAME => Some(Box::new(Codex::default())),
-        Copilot::NAME => Some(Box::new(Copilot::default())),
-        Antigravity::NAME => Some(Box::new(Antigravity::default())),
-        _ => None,
-    }
+/// The one for this agent, if it has a chat.
+pub(super) fn adapter(agent: Agent) -> Option<Box<dyn Adapter>> {
+    Some(match agent {
+        Agent::Claude => Box::new(Claude::default()),
+        Agent::Codex => Box::new(Codex::default()),
+        Agent::Copilot => Box::new(Copilot::default()),
+        Agent::Antigravity => Box::new(Antigravity::default()),
+        Agent::Cursor | Agent::Opencode => return None,
+    })
 }

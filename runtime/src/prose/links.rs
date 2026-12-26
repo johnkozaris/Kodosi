@@ -3,6 +3,7 @@
 use std::{ops::Range, path::Path};
 
 use super::{MOST_TARGET, Run, person::Writer};
+use crate::paths::begins_a_path;
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) enum Target {
@@ -286,10 +287,7 @@ pub(super) fn file(path: &str, folder: Option<&str>, written: bool) -> Option<St
     if path.is_empty() {
         return None;
     }
-    let rooted = ["/", "~/", "./", "../"]
-        .iter()
-        .any(|start| path.starts_with(start));
-    if !written && !rooted && !path.rsplit('/').next().is_some_and(has_extension) {
+    if !written && !begins_a_path(path) && !path.rsplit('/').next().is_some_and(has_extension) {
         return None;
     }
     if path.starts_with("~/") {

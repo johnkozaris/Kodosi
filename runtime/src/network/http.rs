@@ -8,10 +8,9 @@ use reqwest::{Client, Method, RequestBuilder, Url};
 use serde::de::{DeserializeOwned, IgnoredAny};
 use serde_json::{Value, json};
 use tokio::sync::Mutex;
-use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use super::{Error, Identity, Result, backend_client::Account, invalid, proofs};
+use super::{Error, Identity, Result, backend_client::Account, invalid, proofs, wire};
 use crate::{
     identity::{crypto, keys::DeviceKeys},
     text::Text,
@@ -224,21 +223,12 @@ impl Credentials {
             opening.map_err(Error::only_asked)
         };
         let challenge = ask("api/me/devices/challenge", Value::Null).await?;
-        let challenge_id = challenge
-            .get("challengeId")
-            .and_then(Value::as_str)
-            .and_then(|s| Uuid::parse_str(s).ok())
-            .ok_or_else(|| invalid("Backend device challenge is invalid."))?;
-        let challenge_bytes = challenge
-            .get("challengeBytes")
-            .and_then(Value::as_str)
-            .and_then(|bytes| BASE64.decode(bytes).ok())
-            .ok_or_else(|| invalid("Backend device challenge is absent."))?;
+        let challenge_id = wire::id(&challenge, "challengeId")?;
         let preimage = proofs::device_session(
             &self.user_id,
             &self.keys.device_id,
             &challenge_id,
-            &challenge_bytes,
+            &wire::decode_b64(&challenge, "challengeBytes", 32)?,
         )?;
         let signature = crypto::sign(self.keys.signing_key(), &preimage)?;
         let proof = json!({
@@ -247,13 +237,7 @@ impl Credentials {
             "signature": BASE64.encode(signature),
         });
         let opened = ask("api/me/device-sessions", proof).await?;
-        let token = Zeroizing::new(
-            opened
-                .get("session")
-                .and_then(Value::as_str)
-                .ok_or_else(|| invalid("Backend device session is absent."))?
-                .to_owned(),
-        );
+        let token = Zeroizing::new(wire::text(&opened, "session")?.to_owned());
         *held = Some(DeviceSession {
             user_id: self.user_id.clone(),
             device_id: self.keys.device_id.clone(),
