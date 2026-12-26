@@ -45,7 +45,9 @@ export class Subject {
 
   /** Whether an agent cannot get all of the words at once. */
   get isLong(): boolean {
-    return this.words.length > MOST_WORDS;
+    // This is asked with each letter, and nearly no note comes near the limit.
+    const written = this.chosen || this.editor.markdown;
+    return written.length > MOST_WORDS / 2 && this.words.length > MOST_WORDS;
   }
 
   private get words(): string {

@@ -1,9 +1,8 @@
 import { MOST_PAGES, type PageEntry } from "@notes/contract";
 import { say } from "@notes/words";
 import type { Head } from "./bars/head";
-import type { Rail } from "./bars/rail";
 import type { Said } from "./bars/said";
-import type { TopBar } from "./bars/topbar";
+import type { Facts, TopBar } from "./bars/topbar";
 import type { Week } from "./bars/week";
 import type { Book } from "./book/book";
 import { blankPage } from "./book/list";
@@ -25,7 +24,6 @@ interface Parts {
   readonly sidebar: Sidebar;
   readonly topbar: TopBar;
   readonly week: Week;
-  readonly rail: Rail;
   readonly layout: Layout;
   readonly scroll: HTMLElement;
   /** Whether the person has the notes before them. */
@@ -120,11 +118,7 @@ export class Front {
     const { leaf, markdown: text, inks: ink, files } = editor;
     const typing = book.body(leaf).text !== text;
     book.edited(leaf, { text, ink, files });
-    if (typing) {
-      this.dress();
-      this.updateMeta();
-    }
-    this.parts.changed();
+    if (typing) this.dress();
     this.settled();
     this.around.in(AROUND_WITHIN);
   }
@@ -286,10 +280,8 @@ export class Front {
       scroll.scrollTop = place;
       this.positions.delete(leaf);
     }
-    this.updateMeta();
     this.dress();
     this.settled();
-    this.parts.changed();
     said.rest();
     if (writable && this.wantsFocus) this.focus();
   }
@@ -353,17 +345,17 @@ export class Front {
     week.draw(this.day, this.today, (day) => book.summary(`day:${day}`)?.title);
   }
 
-  private updateMeta(): void {
+  /** What there is to know about the page. */
+  get facts(): Facts {
     const { page } = this;
-    const { topbar, editor } = this.parts;
-    topbar.tell({
+    return {
       isDay: !page,
       isPrompt: page?.kind === "copy",
       pinned: page?.pinned === true,
       created: formatFullDateTime(page?.createdAt ?? 0),
       updated: formatFullDateTime(page?.updatedAt || page?.createdAt || 0),
-      ...countWords(editor.lines),
-    });
+      ...countWords(this.parts.editor.lines),
+    };
   }
 
   dress(): void {
@@ -371,10 +363,12 @@ export class Front {
     margin.draw(!editor.tasks);
   }
 
+  /** Something else stands on the page now. */
   private settled(): void {
-    const { topbar, editor, rail } = this.parts;
-    rail.setPaper(editor.paper);
+    const { topbar, editor } = this.parts;
     topbar.steps(editor.canUndo, editor.canRedo);
+    topbar.refresh();
+    this.parts.changed();
   }
 
   private focus(): void {
