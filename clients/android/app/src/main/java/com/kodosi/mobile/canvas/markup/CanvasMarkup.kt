@@ -54,7 +54,6 @@ internal fun CanvasMarkup(model: AppModel, marking: CanvasMarking, view: FileVie
         model.runAction { picture = model.picture(session.id, item, view) ?: AgentPictures.unreadable(context) }
         if (picture == null) close()
     }
-    BackHandler { if (!sending) close() }
     // The empty input keeps every touch from the canvas below.
     Box(
         Modifier.fillMaxSize().semantics { paneTitle = markup }.pointerInput(Unit) {},
@@ -62,6 +61,7 @@ internal fun CanvasMarkup(model: AppModel, marking: CanvasMarking, view: FileVie
     ) {
         val taken = picture
         if (taken == null) {
+            BackHandler(onBack = close)
             LateSpinner()
         } else {
             val title = item?.name ?: session.canvas?.browser?.title ?: stringResource(R.string.browser)
