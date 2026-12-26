@@ -3,6 +3,7 @@ import { isImageMime } from "../book/attachments";
 import { arrange, leave, make } from "../dom";
 import { Hand, type HandHooks } from "../ink/hand";
 import { PAGE, WIDE } from "../ink/ink";
+import { Lasso, type LassoHooks } from "../ink/lasso";
 import { type BlockHooks, Blocks } from "./blocks";
 import { Caret, type Selected } from "./caret";
 import { renderInline } from "./inline";
@@ -27,7 +28,7 @@ import { reanchor, Writing } from "./writing";
 
 type Input = "mixed" | "handwriting" | "keyboard";
 
-interface Hooks extends BlockHooks, HandHooks, TypingHooks {
+interface Hooks extends BlockHooks, HandHooks, LassoHooks, TypingHooks {
   changed(): void;
   /** Whether a stroke or a word is under way, which nothing from elsewhere may interrupt. */
   held(on: boolean): void;
@@ -64,10 +65,11 @@ const INLINE_SYNTAX = /(\*\*|~~|`|\*[^*\s]|https?:\/\/|\[[^\]]+\]\(http)/;
 export class Editor {
   readonly root = make("div", "lines");
   readonly rest = make("div", "rest");
-  readonly writing = new Writing(this.root, this.rest, () => this.hand.mark());
+  readonly writing = new Writing(this.root, this.rest, () => this.lasso.mark());
   readonly caret = new Caret(this);
   readonly blocks: Blocks;
   readonly pad = new PagePad(this);
+  readonly lasso: Lasso;
   readonly hand: Hand;
   readonly typing: Typing;
   readonly inserts = new Inserts(this);
@@ -93,7 +95,8 @@ export class Editor {
     this.hooks = hooks;
     this.root.setAttribute("role", "group");
     this.blocks = new Blocks(this, hooks);
-    this.hand = new Hand(this.pad, hooks);
+    this.lasso = new Lasso(this.pad, hooks);
+    this.hand = new Hand(this.pad, hooks, this.lasso);
     this.typing = new Typing(this, hooks);
     this.root.addEventListener("focusout", () => {
       requestAnimationFrame(() => {
@@ -161,7 +164,7 @@ export class Editor {
 
   set input(input: Input) {
     this.accepting = input;
-    this.hand.drop();
+    this.lasso.drop();
     if (input === "handwriting") {
       leave(this.root);
       const selection = getSelection();
@@ -205,7 +208,7 @@ export class Editor {
       this.blocks.forget(old);
       old.replaceWith(fresh);
       this.elements[at] = fresh;
-      if (this.hand.holds(old.dataset.ink)) this.hand.mark();
+      if (this.lasso.holds(old.dataset.ink)) this.lasso.mark();
     }
     this.hooks.surfacesChanged();
   }
@@ -266,7 +269,7 @@ export class Editor {
     const clean = canonicalPage(parse(body.text, this.tasks), body.ink, body.files);
     const kept = this.hand.busy || this.typing.composes || alike(clean, this.page);
     if (again && !locks && kept) return;
-    if (locks) this.hand.drop();
+    if (locks) this.lasso.drop();
     const caret = again ? this.caret.selected()?.to : undefined;
     const line = caret ? this.lines[caret.line] : undefined;
     this.leaf = leaf;
@@ -471,7 +474,7 @@ export class Editor {
     arrange(this.root, children);
     this.layoutWriting();
     this.blocks.end();
-    this.hand.mark();
+    this.lasso.mark();
   }
 
   private run(): HTMLElement {

@@ -272,7 +272,7 @@ export class Sheet {
     });
     this.rail = new Rail({
       changed: () => {
-        if (this.rail.inHand.mode !== "lasso") this.editor.hand.unchoose();
+        if (this.rail.inHand.mode !== "lasso") this.editor.lasso.release();
         this.keepTools();
         this.layout.sync();
       },
@@ -576,7 +576,7 @@ export class Sheet {
     const { layout } = this;
     if (this.openPicker || document.querySelector(".lightbox")) return false;
     if (layout.overlay && layout.listOpen) layout.openList(false);
-    else if (this.editor.hand.unchoose()) return true;
+    else if (this.editor.lasso.release()) return true;
     else if (layout.focused) layout.focus(false);
     else if (layout.drawMode) layout.usePens(false);
     else if (layout.formatOpen) layout.setFormatOpen(false);

@@ -330,7 +330,7 @@ export class Typing {
     if (event.defaultPrevented || composingKey(event) || !(target instanceof HTMLElement)) return;
     if (target.isContentEditable || target.matches("input, textarea")) return;
     if (key === "Delete" || key === "Backspace") {
-      if (this.editor.hand.discard()) event.preventDefault();
+      if (this.editor.lasso.discard()) event.preventDefault();
     } else if ((event.metaKey || event.ctrlKey) && !event.altKey) this.command(event);
   }
 
@@ -393,7 +393,7 @@ export class Typing {
     if (by) this.editor.leaveBlock(block, by);
     else if (event.key === "Enter") this.editor.apply(split(this.editor.lines, { line, at: 0 }));
     else if (event.key !== "Backspace" && event.key !== "Delete") return;
-    else if (this.editor.hand.holds(block.dataset.ink)) this.editor.hand.discard();
+    else if (this.editor.lasso.holds(block.dataset.ink)) this.editor.lasso.discard();
     else this.editor.remove(block);
     event.preventDefault();
   }

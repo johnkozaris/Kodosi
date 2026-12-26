@@ -74,7 +74,7 @@ export class PagePad implements Pad {
         if (svg) redraw(svg, ink);
         if (!overlay && ink.height !== before.page.inks[id]?.height) editor.layoutWriting();
       }
-      editor.hand.mark();
+      editor.lasso.mark();
     } else this.remove(id);
     if (unchanged(before.page, editor.page, id)) return;
     editor.typing.pause();
