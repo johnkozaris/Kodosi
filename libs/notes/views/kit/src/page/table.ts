@@ -1,6 +1,7 @@
 import { say } from "@notes/words";
 import { composingKey, iconButton, make } from "../dom";
 import type { IconName } from "../signs";
+import { hasMore } from "./caret";
 import { TABLE_RULE } from "./lines";
 
 function splitCells(line: string): string[] {
@@ -75,9 +76,12 @@ export function renderTableBlock(
     } else if (event.key === "Enter" && !event.shiftKey) {
       if (r + 1 < rows.length) focus(r + 1, c);
       else addRow(c);
-    } else if (event.key === "ArrowUp" && r === 0) hooks.onExit(-1);
-    else if (event.key === "ArrowDown" && r === rows.length - 1) hooks.onExit(1);
-    else return;
+    } else if (!event.shiftKey && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+      const by = event.key === "ArrowUp" ? -1 : 1;
+      if (hasMore(table.rows[r]!.cells[c]!, by)) return;
+      if (rows[r + by]) focus(r + by, c);
+      else hooks.onExit(by);
+    } else return;
     event.preventDefault();
   };
 

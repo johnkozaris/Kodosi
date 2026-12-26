@@ -31,6 +31,18 @@ function lettersTo(element: Node, node: Node, offset: number): number {
   return before.toString().length;
 }
 
+/** Whether some of an element's words show above the line that the caret is in, or below it. */
+export function hasMore(element: Element, by: -1 | 1): boolean {
+  const selection = getSelection();
+  // Where a line wraps, the caret has a place at the end of one row and one at the start of the next, where it shows.
+  const caret = selection?.rangeCount && [...selection.getRangeAt(0).getClientRects()].at(-1);
+  if (!caret) return false;
+  const words = document.createRange();
+  words.selectNodeContents(element);
+  const { top, bottom } = words.getBoundingClientRect();
+  return (by < 0 ? caret.top - top : bottom - caret.bottom) > caret.height / 2;
+}
+
 /** Where the person is in the text of an editor, by line and letter. */
 export class Caret {
   private readonly editor: Editor;

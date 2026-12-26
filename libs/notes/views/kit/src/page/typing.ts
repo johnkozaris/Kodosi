@@ -1,5 +1,5 @@
 import { composingKey } from "../dom";
-import { isBlockElement, type Selected } from "./caret";
+import { hasMore, isBlockElement, type Selected } from "./caret";
 import type { Editor } from "./editor";
 import { retyped } from "./inline";
 import {
@@ -398,14 +398,7 @@ export class Typing {
     const by = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
     const { lines } = this.editor;
     const next = lines[line + by];
-    if (!by || !next || isTextLine(next)) return;
-    const sel = getSelection();
-    const caret = sel?.rangeCount ? sel.getRangeAt(0).getClientRects()[0] : undefined;
-    const box = this.editor.lineAt(line)?.getBoundingClientRect();
-    if (caret && box) {
-      const room = by > 0 ? box.bottom - caret.bottom : caret.top - box.top;
-      if (room > caret.height / 2) return;
-    }
+    if (!by || !next || isTextLine(next) || hasMore(this.editor.elements[line]!, by)) return;
     event.preventDefault();
     this.editor.goBeside(line, by);
   }
