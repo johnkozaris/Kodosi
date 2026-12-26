@@ -6,7 +6,6 @@ use crate::{
     book,
     contract::{Edit, EditPart, MOST_EDIT_BYTES, MOST_EDIT_PARTS, ToNotes, ToView},
     edit::EditBase,
-    merge,
     store::Receipt,
 };
 
@@ -95,7 +94,7 @@ impl Notes {
             merged.tidy();
             merged
         } else {
-            merge::body(&base, &mine, &now)
+            self.merged(&leaf, &base, &mine, &now)
         };
         let lost = self.without_bytes(&merged, &now);
         merged.lose(&lost);

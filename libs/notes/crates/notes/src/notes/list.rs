@@ -1,4 +1,8 @@
-use std::{collections::BTreeSet, io};
+use std::{
+    collections::BTreeSet,
+    io,
+    time::{SystemTime, UNIX_EPOCH},
+};
 
 use super::{Notes, leaves::MOST_UNIT_BYTES};
 use crate::{
@@ -79,6 +83,22 @@ impl Notes {
             }
         }
         self.publish_list(now, Some(view), out)
+    }
+
+    /// Says in the list that somebody wrote on this page now.
+    pub(super) fn touch(&mut self, leaf: &str, out: &mut Vec<ToView>) -> io::Result<()> {
+        let (before, mut list) = (self.list().clone(), self.list().clone());
+        let page = list
+            .pages
+            .iter_mut()
+            .find(|page| leaf.strip_prefix("page:") == Some(&page.id));
+        if let (Some(page), Some(next)) = (page, self.replica(PAGES)) {
+            let now = SystemTime::now().duration_since(UNIX_EPOCH);
+            page.updated_at = now.map_or(0, |now| now.as_millis() as i64);
+            self.write(PAGES, next, Unit::Pages(list))?;
+            self.publish_list(before, None, out)?;
+        }
+        Ok(())
     }
 
     /// Lists from here and from other devices both come here once they are on the disk. Only then

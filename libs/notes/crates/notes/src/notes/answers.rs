@@ -10,7 +10,6 @@ use crate::{
     book::{self, File},
     chunks,
     contract::ToView,
-    ink::PAGE,
     merge, sketch,
 };
 
@@ -35,13 +34,44 @@ pub enum Landed {
     Full,
 }
 
-/// The last reply, with its page before and after.
+/// The last answer, as a page of its own, and the page that it came to.
 #[derive(Debug)]
 pub(super) struct Landing {
     leaf: String,
     rev: u32,
+    answer: Body,
     before: Body,
-    after: Body,
+}
+
+impl Landing {
+    /// What stands above the answer, as long as that is the last on the page and is as it came.
+    fn above(&self, page: &Body) -> Option<Body> {
+        let mut above = page.clone();
+        let text = page.text.strip_suffix(&self.answer.text)?;
+        let gap = format!("\n{SPACE}\n");
+        above.replace_text(text.strip_suffix(&gap).unwrap_or(text).to_owned());
+        above
+            .ink
+            .retain(|id, ink| self.answer.ink.get(id) != Some(ink));
+        above
+            .files
+            .retain(|id, _| !self.answer.files.contains_key(id));
+        let things = |page: &Body| page.ink.len() + page.files.len();
+        (things(&above) + things(&self.answer) == things(page)).then_some(above)
+    }
+}
+
+/// A page with an answer below all that is on it.
+fn with_below(page: &Body, answer: &Body) -> Body {
+    let mut both = page.clone();
+    if page.is_blank() {
+        both.text.clone_from(&answer.text);
+    } else {
+        both.text += &format!("\n{SPACE}\n{}", answer.text);
+    }
+    both.ink.extend(answer.ink.clone());
+    both.files.extend(answer.files.clone());
+    both
 }
 
 impl Notes {
@@ -56,25 +86,27 @@ impl Notes {
         if !self.holds(&leaf) {
             return Ok((Landed::Nowhere, Answer::default()));
         }
-        let before = self.body(&leaf)?;
-        let mut after = before.clone();
+        let mut answer = Body::default();
         let mut lines = quoted(&words);
         if let Some(file) = shown {
-            lines.extend(self.lay(file, &mut after)?);
+            lines.extend(self.lay(file, &mut answer)?);
         }
-        after.text = below(&before, &lines);
+        answer.text = lines.iter().flat_map(|line| [line, "\n"]).collect();
+        let before = self.body(&leaf)?;
+        let after = with_below(&before, &answer);
         if lines.is_empty() || !self.put(&leaf, after.clone(), None)? {
-            self.drop_files(after.files.into_keys())?;
+            self.drop_files(answer.files.into_keys())?;
             return Ok((Landed::Full, Answer::default()));
         }
         let mut out = vec![ToView::Leaf(self.state(leaf.clone())?)];
         self.tell_days(&leaf, &before, &after, &mut out);
+        self.touch(&leaf, &mut out)?;
         let rev = self.past.rev(&leaf);
         self.landed = Some(Landing {
             leaf: leaf.clone(),
             rev,
+            answer,
             before,
-            after,
         });
         out.push(ToView::Answered { leaf, rev, name });
         let answer = Answer {
@@ -85,7 +117,20 @@ impl Notes {
         Ok((Landed::OnPage, answer))
     }
 
-    /// Takes the last reply off its page, and nothing that was written since.
+    /// What a view makes of a page that is not as it knew it. An answer that it does not know of stays below all
+    /// that it wrote.
+    pub(super) fn merged(&self, leaf: &str, base: &Body, mine: &Body, now: &Body) -> Body {
+        let last = self
+            .landed
+            .as_ref()
+            .filter(|last| last.leaf == leaf && !base.text.contains(&last.answer.text));
+        match last.and_then(|last| Some((last, last.above(now)?))) {
+            Some((last, above)) => with_below(&merge::body(base, mine, &above), &last.answer),
+            None => merge::body(base, mine, now),
+        }
+    }
+
+    /// Takes the last answer off its page, and nothing that was written since.
     pub(super) fn take_off(
         &mut self,
         leaf: &str,
@@ -95,13 +140,16 @@ impl Notes {
         let landing = self
             .landed
             .take_if(|last| last.leaf == leaf && last.rev == rev);
-        let Some(Landing { before, after, .. }) = landing else {
+        let Some(last) = landing else {
             return Ok(());
         };
         let now = self.body(leaf)?;
-        let body = merge::body(&after, &before, &now);
+        let body = last.above(&now).unwrap_or_else(|| {
+            let came = with_below(&last.before, &last.answer);
+            merge::body(&came, &last.before, &now)
+        });
         if self.put(leaf, body.clone(), None)? {
-            self.drop_files(now.files.keys().cloned().collect::<Vec<_>>())?;
+            self.drop_files(last.answer.files.into_keys())?;
             out.push(ToView::Leaf(self.state(leaf.to_owned())?));
             self.tell_days(leaf, &now, &body, out);
         }
@@ -136,19 +184,6 @@ impl Notes {
         body.files.insert(id.clone(), meta);
         Ok(Some(format!("![](file:{id})")))
     }
-}
-
-/// The text of a page with these lines below all that is on it, and an empty one to go on with.
-fn below(page: &Body, lines: &[String]) -> String {
-    let lines = lines.join("\n");
-    if page.is_blank() {
-        return format!("{lines}\n");
-    }
-    let ink = page.ink.get(PAGE);
-    let written = ink.is_some_and(|ink| !ink.strokes.is_empty());
-    // Ink has its place by the number of its line, so all that stands above stays as it is.
-    let gap = if written { SPACE } else { "" };
-    format!("{}\n{gap}\n{lines}\n", page.text)
 }
 
 /// An answer in the one quiet style of a quote, whatever headings and lists the agent used. Code and tables keep

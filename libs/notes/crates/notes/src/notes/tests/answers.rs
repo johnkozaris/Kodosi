@@ -65,8 +65,9 @@ fn an_answer_stands_below_the_ink_on_every_device_and_moves_nothing() {
     assert_eq!(after.text, format!("Sync\n\n\n![](space:)\n{below}"));
     assert_eq!((landed, &after.ink), (Landed::OnPage, &page.ink));
     assert_eq!(heard[0]["body"]["text"], after.text);
+    assert!(heard[1]["pages"][0]["updatedAt"].as_u64().unwrap() > 0);
     assert_eq!(
-        heard[1],
+        heard[2],
         json!({"type": "answered", "leaf": LEAF, "rev": heard[0]["rev"], "name": "Dosi"})
     );
 
@@ -77,6 +78,52 @@ fn an_answer_stands_below_the_ink_on_every_device_and_moves_nothing() {
     let (_, heard) = device.answered(DAY, "A whale.", None);
     assert_eq!(heard[0]["body"]["text"], "> A whale.\n");
     assert_eq!(heard[1]["days"][0]["title"], "A whale.");
+}
+
+/// The view sends what the person typed until the answer came, and does not know of the answer yet.
+#[test]
+fn an_answer_stays_below_what_somebody_writes_while_it_comes() {
+    for (before, first, second) in [
+        (
+            "Sync",
+            "Sync\n\nWhy one queue?\n",
+            "Sync\n\nWhy one queue?\n\nAnd why here?",
+        ),
+        ("Sync\n", "Sync\n\n", "Sync\n\n- [ ] Ask Ana"),
+        ("", "Why?", "Why one queue?\n"),
+    ] {
+        let mut device = Device::new();
+        device.list("v", 1, &["one"]);
+        device.write(LEAF, before);
+        let one = device.edit("v", LEAF, &whole(before, first));
+        let sketch = file("whale.ink.svg", "image/svg+xml", SKETCH);
+        let (_, heard) = device.answered(LEAF, "A whale.", sketch);
+        let below = heard[0]["body"]["text"].as_str().unwrap();
+        let below = &below[below.find("> A whale.").unwrap()..];
+
+        let mut two = one.clone();
+        (two["seq"], two["base"]) = (
+            json!(one["seq"].as_u64().unwrap() + 1),
+            json!({"after": one["seq"]}),
+        );
+        two["change"] = whole(first, second);
+        for (edit, text) in [(one, first), (two, second)] {
+            let saved = &device.send(&edit)[0];
+            assert_eq!(
+                saved["body"]["text"],
+                format!("{text}\n![](space:)\n{below}")
+            );
+            assert_eq!(saved["body"]["ink"].as_object().unwrap().len(), 1);
+        }
+        device.take_off(LEAF, &heard[0]["rev"]);
+        assert_eq!(
+            device.body(LEAF),
+            Body {
+                text: second.into(),
+                ..Body::default()
+            }
+        );
+    }
 }
 
 #[test]
@@ -110,6 +157,32 @@ fn undo_takes_an_answer_off_and_nothing_that_was_written_since() {
         assert_eq!(files.count(), 0);
         assert!(device.take_off(LEAF, &heard[0]["rev"]).is_empty());
     }
+}
+
+/// What somebody drew on the answer stays too, on the last line that is left.
+#[test]
+fn undo_takes_no_ink_along_that_was_drawn_on_the_answer() {
+    let (mut device, page) = note();
+    let (_, heard) = device.answered(LEAF, "A whale.", None);
+    let mut marked = device.body(LEAF);
+    let mut mark = handwriting(9, 1).swap_remove(0);
+    mark.row = Some(4);
+    marked
+        .ink
+        .get_mut(PAPER)
+        .unwrap()
+        .strokes
+        .push(mark.clone());
+    device.put(LEAF, marked);
+    device.take_off(LEAF, &heard[0]["rev"]);
+    let left = device.body(LEAF);
+    assert_eq!(left.text, page.text);
+    mark.row = Some(2);
+    let strokes = &left.ink[PAPER].strokes;
+    assert_eq!(
+        strokes.split_last().unwrap(),
+        (&mark, &page.ink[PAPER].strokes[..])
+    );
 }
 
 #[test]
