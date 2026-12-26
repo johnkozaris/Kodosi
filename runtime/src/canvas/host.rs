@@ -1,6 +1,7 @@
 //! The canvas of a session of this computer: its files, its shared browser and its screen.
 
 use super::Canvas;
+use crate::pipe::{BROWSER_PIPE, SCREEN_PIPE};
 
 mod attach;
 mod browser;
@@ -15,6 +16,7 @@ mod measure;
 mod page;
 mod profiles;
 mod render;
+mod sheets;
 mod show;
 mod task;
 #[cfg(test)]
@@ -33,6 +35,14 @@ pub(crate) use viewers::Viewers;
 impl Canvas {
     fn is_empty(&self) -> bool {
         self.items.is_empty() && self.browser.is_none() && self.screen.is_none()
+    }
+
+    fn holds(&self, key: &str) -> bool {
+        match key {
+            BROWSER_PIPE => self.browser.is_some(),
+            SCREEN_PIPE => self.screen.is_some(),
+            key => self.items.iter().any(|item| item.key == key),
+        }
     }
 }
 

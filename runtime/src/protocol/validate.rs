@@ -69,8 +69,11 @@ impl Command {
             Self::ReportFriend { note, .. } if !note.is_empty() => {
                 writing(note, "note", REPORT_NOTE_BYTES)?;
             }
-            Self::CanvasMark { note, .. } if !note.trim().is_empty() => {
-                writing(note, "note", MARK_NOTE_BYTES)?;
+            Self::CanvasMark { pictures, note, .. } => {
+                message_files(pictures, &[])?;
+                if !note.trim().is_empty() {
+                    writing(note, "note", MARK_NOTE_BYTES)?;
+                }
             }
             Self::RegisterPush {
                 platform,

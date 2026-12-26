@@ -111,7 +111,7 @@ private suspend fun AppModel.mark(
             session,
             fields(
                 "key" to (item?.key ?: CanvasPart.BROWSER.key),
-                "picture" to file.absolutePath,
+                "pictures" to listOf(file.absolutePath),
                 "address" to address,
                 "note" to note
             )

@@ -374,7 +374,7 @@ void CanvasModel::mark(
 {
     const auto file = agentPictureFile();
     QJsonObject fields { { u"sessionId"_s, sessionId }, { u"expectedRuntimeIncarnationId"_s, incarnation }, { u"key"_s, key },
-        { u"picture"_s, file }, { u"note"_s, note } };
+        { u"pictures"_s, QJsonArray { file } }, { u"note"_s, note } };
     if (!address.isEmpty())
         fields[u"address"_s] = address;
     QThreadPool::globalInstance()->start([owner = QPointer(this), sessionId, picture, file, fields] {

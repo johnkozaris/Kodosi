@@ -511,8 +511,8 @@ pub enum Command {
         #[serde(default)]
         page: bool,
     },
-    /// Gives a picture of a thing on the canvas that a person drew on to who works there: the
-    /// agent of this run of the session, or Dosi.
+    /// Gives pictures of a thing on the canvas that people drew on to who works there: the agent
+    /// of this run of the session, or Dosi.
     #[serde(rename = "canvas.mark")]
     CanvasMark {
         request_id: String,
@@ -521,11 +521,17 @@ pub enum Command {
         #[check(text(crate::canvas::MOST_KEY))]
         key: String,
         #[check(files)]
-        picture: String,
-        /// The page in the picture, if it shows the browser. Another one can be open by now.
+        pictures: Vec<String>,
+        /// The page in the pictures, if they show the browser. Another one can be open by now.
         #[serde(default)]
         #[check(text(crate::canvas::MOST_URL))]
         address: Option<String>,
+        /// The strokes in the pictures, and the sheet that they leave once the agent has them.
+        #[serde(default)]
+        #[specta(type = Vec<u64>)]
+        strokes: Vec<notes::StrokeId>,
+        #[serde(default)]
+        sheet: String,
         /// The drawing can say all by itself.
         #[serde(default)]
         note: String,

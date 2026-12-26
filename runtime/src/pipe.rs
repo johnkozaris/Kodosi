@@ -16,6 +16,9 @@ pub const CHAT_PIPE: &str = "chat";
 pub(crate) const BROWSER_PIPE: &str = "browser";
 pub(crate) const SCREEN_PIPE: &str = "screen";
 pub(crate) const WINDOW_PIPE: &str = "desktop-window";
+/// What people draw together on a thing of the canvas. The key of the thing comes after it.
+#[cfg(feature = "host")]
+pub(crate) const SHEET_PIPE: &str = "sheet:";
 pub(crate) const PIPE_QUEUE: usize = 64;
 pub const MOST_PIPE_FRAME: usize = 64 * 1024 * 1024;
 pub(crate) const PART_BYTES: usize = 256 * 1024;

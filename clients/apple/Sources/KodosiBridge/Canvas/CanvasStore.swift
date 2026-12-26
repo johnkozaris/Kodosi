@@ -425,7 +425,7 @@ public final class CanvasStore {
         try await AgentPicture.withFiles([picture]) { [commands] files in
             _ = try await commands.request("canvas.mark", [
                 "sessionId": .string(session.id), "expectedRuntimeIncarnationId": .string(session.incarnationId),
-                "key": .string(thing.key), "picture": .string(files[0].path), "address": thing.address.map(JSONValue.string),
+                "key": .string(thing.key), "pictures": .strings(files.map(\.path)), "address": thing.address.map(JSONValue.string),
                 "note": .string(note),
             ])
         }
