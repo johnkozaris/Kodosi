@@ -31,9 +31,9 @@ impl Room {
             };
             let said = match &awaited.name {
                 Some(name) => chat.said_to(name),
-                None => Some(Err(no_answer())),
+                None => Some((Err(no_answer()), Vec::new())),
             };
-            let Some(said) = said else {
+            let Some((said, shown)) = said else {
                 return true;
             };
             let (text, failure) = match said {
@@ -44,7 +44,13 @@ impl Room {
                 returned.extend(awaited.name.clone());
             }
             let id = awaited.id.clone();
-            if !viewer.show(encoded(&ChatFrame::Answered { id, text, failure })) {
+            let answered = ChatFrame::Answered {
+                id,
+                text,
+                shown,
+                failure,
+            };
+            if !viewer.show(encoded(&answered)) {
                 viewers.remove(&awaited.viewer);
             }
             false

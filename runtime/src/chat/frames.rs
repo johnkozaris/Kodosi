@@ -29,6 +29,9 @@ pub enum Frame<Snapshot, Update> {
     Answered {
         id: String,
         text: String,
+        /// The files that it showed on the canvas for that, by their keys there.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        shown: Vec<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         failure: Option<crate::text::Text>,
     },

@@ -10,7 +10,7 @@ use crate::{
     agents::{Agent, SessionFace},
     canvas::{CanvasAnswer, view::question},
     ids::parse_id,
-    protocol::Reply,
+    protocol::{Reply, SessionKind},
     terminal::Board,
 };
 
@@ -50,10 +50,11 @@ impl Runtime {
         let text = format!("{about}{}", note.trim());
         let pictures = vec![picture.clone()];
         if entry.dosi {
+            let elsewhere = entry.kind == SessionKind::Remote;
             let message = ForDosi {
                 text,
                 context: None,
-                device: entry.host_device_id,
+                device: entry.host_device_id.filter(|_| elsewhere),
             };
             return self.send_files_to_dosi(command, message, pictures, Vec::new());
         }

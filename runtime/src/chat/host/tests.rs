@@ -66,9 +66,8 @@ fn the_reply_replay_matches_the_reconnected_transcript() {
     assert!(reconnected);
 }
 
-#[test]
-fn a_message_gets_its_own_answer_although_one_turn_reads_several() {
-    let person = |words: &str| ChatBody::Person {
+fn person(words: &str) -> ChatBody {
+    ChatBody::Person {
         text: words.to_owned(),
         by: None,
         relay: None,
@@ -76,11 +75,16 @@ fn a_message_gets_its_own_answer_although_one_turn_reads_several() {
         handoff: None,
         pictures: Vec::new(),
         files: Vec::new(),
-    };
+    }
+}
+
+#[test]
+fn a_message_gets_its_own_answer_although_one_turn_reads_several() {
     let step = || ChatBody::Tool {
         tool: Box::new(ChatTool::new("view", ToolKind::Read, ToolState::Done)),
     };
     let answer = |words: &str| Some(Ok(words.to_owned()));
+    let said_to = |chat: &Chat, message: &str| chat.said_to(message).map(|(said, _)| said);
     let mut chat = Chat::at_home(None);
     chat.linked = true;
 
@@ -88,9 +92,9 @@ fn a_message_gets_its_own_answer_although_one_turn_reads_several() {
     chat.push(0, said("I look at it."));
     chat.push(0, step());
     chat.push(0, said("A whale."));
-    assert_eq!(chat.said_to(&whale), None, "it can still say more");
+    assert_eq!(said_to(&chat, &whale), None, "it can still say more");
     let shark = chat.push(0, person("And that?"));
-    assert_eq!(chat.said_to(&whale), answer("A whale."));
+    assert_eq!(said_to(&chat, &whale), answer("A whale."));
     chat.push(0, said("A shark."));
     chat.push(0, step());
     chat.push(0, said("The tests pass."));
@@ -101,23 +105,65 @@ fn a_message_gets_its_own_answer_although_one_turn_reads_several() {
             ms: 1,
         },
     );
-    assert_eq!(chat.said_to(&whale), answer("A whale."));
+    assert_eq!(said_to(&chat, &whale), answer("A whale."));
     assert_eq!(
-        chat.said_to(&shark),
+        said_to(&chat, &shark),
         answer("A shark.\n\nThe tests pass."),
         "it can answer first and go on with its work"
+    );
+
+    let end = || ChatBody::Turn {
+        end: TurnEnd::Done,
+        ms: 1,
+    };
+    let duck = chat.push(0, person("And this one?"));
+    chat.push(0, step());
+    chat.push(0, person("And the last one?"));
+    chat.push(0, said("A duck."));
+    chat.push(0, step());
+    chat.push(0, said("A heron."));
+    chat.push(0, end());
+    assert_eq!(
+        said_to(&chat, &duck),
+        answer("A duck.\n\nA heron."),
+        "nobody knows which words were for which message"
     );
 
     let first = chat.push(0, person("Both of them?"));
     let second = chat.push(0, person("In one picture?"));
     chat.push(0, said("Yes, both."));
-    assert_eq!(chat.said_to(&first), None);
+    assert_eq!(said_to(&chat, &first), None);
     chat.leave();
     for message in [&first, &second] {
-        assert_eq!(chat.said_to(message), answer("Yes, both."), "it is gone");
+        assert_eq!(said_to(&chat, message), answer("Yes, both."), "it is gone");
     }
     let last = chat.push(0, person("Hello?"));
-    assert!(matches!(chat.said_to(&last), Some(Err(_))));
+    assert!(matches!(said_to(&chat, &last), Some(Err(_))));
+}
+
+#[test]
+fn an_answer_names_the_files_that_were_shown_for_it() {
+    let mut chat = Chat::at_home(None);
+    chat.linked = true;
+    let show = |chat: &mut Chat, name: &str| chat.showed(format!("/{name}"), name.to_owned());
+    let end = || ChatBody::Turn {
+        end: TurnEnd::Done,
+        ms: 1,
+    };
+    show(&mut chat, "old.png");
+    let whale = chat.push(0, person("Draw a whale."));
+    show(&mut chat, "whale.ink.svg");
+    chat.push(0, said("Here it is."));
+    chat.push(0, end());
+    let again = chat.push(0, person("Make it larger."));
+    show(&mut chat, "whale.ink.svg");
+    chat.push(0, said("It is larger now."));
+    chat.push(0, end());
+    show(&mut chat, "later.png");
+    for message in [&whale, &again] {
+        let (_, shown) = chat.said_to(message).unwrap();
+        assert_eq!(shown, ["/whale.ink.svg"], "one row, but shown twice");
+    }
 }
 
 #[test]

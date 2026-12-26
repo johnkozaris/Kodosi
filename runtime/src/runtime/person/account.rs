@@ -51,7 +51,7 @@ impl Runtime {
         self.publish_catalog();
         self.publish_power();
         self.dosi_account(true);
-        self.lose_asks();
+        self.resume_asks();
         self.notes_account();
         self.notes_orphan();
         Ok(())

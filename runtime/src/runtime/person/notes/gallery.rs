@@ -100,41 +100,68 @@ impl Runtime {
         let Some(notebook) = self.notes.state() else {
             return;
         };
-        let choices = self.pictures().into_iter();
         let Some(id) = &request.id else {
+            let choices = self.pictures().into_iter().take(MOST_CHOICES);
             let gallery = ToView::Gallery {
                 to: request.view,
                 request: request.request,
-                items: choices
-                    .take(MOST_CHOICES)
-                    .map(|choice| choice.artwork)
-                    .collect(),
+                items: choices.map(|choice| choice.artwork).collect(),
             };
             return self.notes.tell(notebook, gallery);
         };
+        // It came with an answer, so it is here already.
+        if let Some(bytes) = self.asks.picture(id) {
+            let data = BASE64.encode(bytes);
+            return self.bring_artwork(notebook, request, Some(data));
+        }
         // Never turn a name from a note into a file read. Only the exact revision
         // still offered by the person's own canvas can cross into Notes.
-        let chosen = choices
-            .into_iter()
-            .find(|choice| choice.artwork.id == *id)
-            .and_then(|choice| Some((self.canvas_target(choice.session).ok()?, choice.item)))
-            .filter(|_| self.job_capacity().is_ok());
-        let Some((canvas, item)) = chosen else {
+        let mut choices = self.pictures().into_iter();
+        let chosen = choices.find(|choice| choice.artwork.id == *id);
+        let reading = chosen.and_then(|choice| self.read_picture(choice));
+        let Some(reading) = reading.filter(|_| self.job_capacity().is_ok()) else {
             return self.bring_artwork(notebook, request, None);
         };
-        self.spawn_for_person(whole(canvas, item), move |runtime, bytes| {
-            runtime.bring_artwork(notebook, request, bytes);
+        self.spawn_for_person(reading, move |runtime, bytes| {
+            let offered = |choice: Choice| Some(choice.artwork.id) == request.id;
+            let bytes = bytes.filter(|_| runtime.pictures().into_iter().any(offered));
+            let data = bytes.map(|bytes| BASE64.encode(bytes));
+            runtime.bring_artwork(notebook, request, data);
         });
     }
 
-    fn bring_artwork(&self, notebook: u64, request: ArtworkRequest, bytes: Option<Vec<u8>>) {
-        let offered = |choice: Choice| Some(choice.artwork.id) == request.id;
-        let bytes = bytes.filter(|_| self.pictures().into_iter().any(offered));
+    /// All of a picture, while its canvas is in reach.
+    pub(super) fn read_picture(
+        &self,
+        choice: Choice,
+    ) -> Option<impl Future<Output = Option<Vec<u8>>> + Send + use<>> {
+        Some(whole(self.canvas_target(choice.session).ok()?, choice.item))
+    }
+
+    /// What of these files a note can take from a canvas, a drawing before a picture and the newest first. Nothing
+    /// is known of a canvas that is not in reach.
+    pub(super) fn picture_of(&self, canvas: Uuid, shown: &[String]) -> Option<Option<Choice>> {
+        let id = canvas.to_string();
+        let canvases = self.dosi_canvases();
+        let mut entries = self.session_entries().chain(canvases);
+        entries.find(|entry| entry.id == id && entry.canvas.is_some())?;
+        let pictures = self.pictures().into_iter();
+        let there =
+            pictures.filter(|choice| choice.session == canvas && shown.contains(&choice.item.key));
+        Some(there.min_by_key(|choice| !is_drawing(&choice.artwork.name)))
+    }
+
+    fn bring_artwork(&self, notebook: u64, request: ArtworkRequest, data: Option<String>) {
         let artwork = ToView::Artwork {
             to: request.view,
             request: request.request,
-            data: bytes.map(|bytes| BASE64.encode(bytes)),
+            data,
         };
         self.notes.tell(notebook, artwork);
     }
+}
+
+/// A sketch whose paths a note can take in. Another picture goes in as it is.
+fn is_drawing(name: &str) -> bool {
+    name.to_ascii_lowercase().ends_with(".ink.svg")
 }

@@ -1,6 +1,6 @@
-//! What an agent said to one message.
+//! What an agent said to one message, and what it showed for it.
 
-use super::Chat;
+use super::{Chat, MOST_SHOWS};
 use crate::{
     agents::{Said, Spoken, last_words, no_answer},
     chat::items::{ChatBody, ChatItem, ChatNote, TurnEnd},
@@ -8,10 +8,29 @@ use crate::{
 };
 
 impl Chat {
-    /// Its answer to this message, once it is there, or why there is none.
-    pub(in crate::chat::host) fn said_to(&self, message: &str) -> Option<Spoken> {
+    /// Notes that a file is on the canvas. It has one row in the chat, also when it is shown again.
+    pub(in crate::chat::host) fn showed(&mut self, key: String, name: String) {
+        let mut rows = self.items.iter().map(|item| &item.body);
+        if !rows
+            .any(|body| matches!(body, ChatBody::CanvasFile { key: shown, .. } if *shown == key))
+        {
+            let key = key.clone();
+            self.push(crate::clock::now_ms(), ChatBody::CanvasFile { key, name });
+        }
+        if let Some(last) = self.items.last() {
+            self.shows.push_back((last.id.clone(), key));
+        }
+        if self.shows.len() > MOST_SHOWS {
+            self.shows.pop_front();
+        }
+    }
+
+    /// Its answer to this message, once it is there, or why there is none. With it come the keys of the
+    /// files that it showed for that.
+    pub(in crate::chat::host) fn said_to(&self, message: &str) -> Option<(Spoken, Vec<String>)> {
         let Some(read) = self.items.iter().rposition(|item| item.id == message) else {
-            return self.queue.refusal_of(message).map(Err);
+            let refusal = self.queue.refusal_of(message)?;
+            return Some((Err(refusal), Vec::new()));
         };
         let after = &self.items[read + 1..];
         let over = after
@@ -28,19 +47,25 @@ impl Chat {
         // An agent that is gone says no more.
         let gone = || (!self.linked).then_some((after.len(), TurnEnd::Stopped));
         let (over, end) = over.or_else(gone)?;
+        let shown = self.shown_from(&self.items[read..=read + over]);
         let part = after[..over].iter().map(|item| &item.body);
         let said = part.clone().map(|body| match body {
             ChatBody::Text { text, .. } => Said::Words(text),
             ChatBody::Tool { .. } => Said::Step,
             _ => Said::Nothing,
         });
-        let text = if self.worked_at(read) {
+        // Its last words can be about something else when it was at work before, or read more meanwhile.
+        let mixed = self.worked_at(read)
+            || part
+                .clone()
+                .any(|body| matches!(body, ChatBody::Person { .. }));
+        let text = if mixed {
             all_words(said)
         } else {
             last_words(said)
         };
         if !text.is_empty() || end == TurnEnd::Done {
-            return Some(Ok(text));
+            return Some((Ok(text), shown));
         }
         let failure = part.rev().find_map(|body| match body {
             ChatBody::Note {
@@ -48,11 +73,16 @@ impl Chat {
             } => Some(Text::plain(error.clone())),
             _ => None,
         });
-        Some(Err(failure.unwrap_or_else(no_answer)))
+        Some((Err(failure.unwrap_or_else(no_answer)), shown))
     }
 
-    /// Whether the agent was at work when it read this item. It can answer at once then and go on with its
-    /// work, so its last words can be about something else.
+    fn shown_from(&self, part: &[ChatItem]) -> Vec<String> {
+        let shows = self.shows.iter();
+        let shows = shows.filter(|(last, _)| part.iter().any(|item| item.id == *last));
+        shows.map(|(_, key)| key.clone()).collect()
+    }
+
+    /// Whether the agent was at work when it read this item.
     fn worked_at(&self, read: usize) -> bool {
         let before = self.items[..read].iter().rev().map(|item| &item.body);
         let mut turn = before.take_while(|body| !matches!(body, ChatBody::Turn { .. }));

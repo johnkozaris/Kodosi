@@ -314,6 +314,7 @@ async fn a_question_that_cannot_go_out_ends_and_never_goes_out_later() {
     // Nobody waits for ever after a new sign-in.
     runtime.network.assume_nobody();
     runtime.synchronize_account().unwrap();
+    runtime.tend_asks();
     shows(&mut runtime, "failed").await;
     runtime.notes.shutdown().await;
 }

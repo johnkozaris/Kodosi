@@ -6,7 +6,7 @@
         {"update":"ChatUpdate"},
         {"answerRejected":"string"},
         {"sent":{"id":"string","refusal?":"string | null"}},
-        {"answered":{"failure?":"string | null","id":"string","text":"string"}},
+        {"answered":{"failure?":"string | null","id":"string","shown?":"[string]","text":"string"}},
         {"picture":"PicturePart"},
         {"draft":{"draft":"ChatDraft","key":"string"}}
       ]
