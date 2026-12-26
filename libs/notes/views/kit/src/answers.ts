@@ -1,4 +1,4 @@
-import type { Artwork, Asked } from "@notes/contract";
+import type { Artwork, Asked, Target } from "@notes/contract";
 import { say } from "@notes/words";
 import { base64ToBytes } from "./attachments";
 import { button, icon, iconButton, make } from "./dom";
@@ -19,8 +19,8 @@ export interface Answer {
 }
 
 interface Hooks {
-  /** Whether the agent of this session waits for the person. */
-  waits(session: string | undefined): boolean;
+  /** What the agent of this session does now, if it can be reached. */
+  doing(session: string | undefined): Target["doing"] | undefined;
   picture(id: string): Promise<string | undefined>;
   append(answer: Answer): Promise<boolean>;
   /** The sketch that the question was about, if it can take another one now. */
@@ -38,8 +38,8 @@ export class Answers {
   private readonly hooks: Hooks;
   private asks: readonly Asked[] = [];
   private leaf = "";
-  private drawn: (Drawn & { readonly of: string }) | undefined;
-  /** The answer whose picture is on its way, and the one whose picture did not come. */
+  /** The picture that came last, the one on its way, and one that did not come. */
+  private drawn: (Drawn & { readonly id: string }) | undefined;
   private loading = "";
   private lost = "";
 
@@ -88,9 +88,10 @@ export class Answers {
       head.append(title, keys);
       this.root.append(head);
       if (ask.state === "working") {
-        const waits = this.hooks.waits(ask.session);
-        const state = waits ? say("Needs your answer") : say("Working…");
-        title.append(make("span", `answer-state${waits ? " waits" : ""}`, `· ${state}`));
+        const doing = this.hooks.doing(ask.session);
+        const state = make("span", "answer-state", `· ${progress(doing)}`);
+        state.classList.toggle("waits", doing === "waits");
+        title.append(state);
       } else if (ask.state === "failed") this.root.append(make("p", "answer-failure", ask.why));
       else if (ask.state === "answered") this.drawAnswer(ask, keys);
       if (ask.state !== "working")
@@ -118,13 +119,13 @@ export class Answers {
 
   private drawAnswer(ask: Extract<Asked, { state: "answered" }>, keys: HTMLElement): void {
     const { id, name, text, artwork, sketch } = ask;
-    const drawn = this.drawn?.of === id ? this.drawn : undefined;
+    const drawn = this.drawn?.id === artwork?.id ? this.drawn : undefined;
     const append = this.key(keys, "primary", say("Append below"), async () => {
       append.disabled = true;
       if (await this.hooks.append({ by: name, text, drawn })) this.hooks.done(id);
       append.disabled = false;
     });
-    const waits = !!artwork && !drawn && this.lost !== id;
+    const waits = !!artwork && !drawn && this.lost !== artwork.id;
     append.disabled = waits || !(text || drawn);
     const replace = sketch && drawn?.sketch && this.hooks.replaces(sketch);
     if (replace && drawn.sketch) {
@@ -143,23 +144,30 @@ export class Answers {
       body.append(picture);
     }
     this.root.append(body);
-    if (artwork && waits) void this.load(id, artwork);
+    if (artwork && waits) void this.load(artwork);
   }
 
-  private async load(of: string, { id, name }: Artwork): Promise<void> {
-    if (this.loading === of) return;
-    this.loading = of;
+  private async load({ id, name }: Artwork): Promise<void> {
+    if (this.loading === id) return;
+    this.loading = id;
     const data = await this.hooks.picture(id);
-    if (this.loading === of) this.loading = "";
+    if (this.loading === id) this.loading = "";
     if (data) {
       const source = isSketch(name) && new TextDecoder().decode(base64ToBytes(data));
-      this.drawn = { of, name, data, sketch: source ? readSketch(source) : undefined };
+      this.drawn = { id, name, data, sketch: source ? readSketch(source) : undefined };
     } else {
-      this.lost = of;
+      this.lost = id;
       this.hooks.tell(say("Could not import {name}", { name }));
     }
-    if (this.shown?.id === of) this.draw();
+    const { shown } = this;
+    if (shown?.state === "answered" && shown.artwork?.id === id) this.draw();
   }
+}
+
+/** An agent that does nothing now has not read the question yet. */
+function progress(doing: Target["doing"] | undefined): string {
+  if (doing === "waits") return say("Needs your answer");
+  return doing === "works" ? say("Working…") : say("Waiting…");
 }
 
 export function pictureType(name: string): string {

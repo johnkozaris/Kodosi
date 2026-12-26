@@ -160,11 +160,12 @@ export class Hand {
 
   private surface(target: EventTarget | null): HTMLElement | undefined {
     if (this.editor.input === "keyboard") return;
-    if (target === this.editor.rest || target === this.editor.root)
-      return this.editor.writing.layer;
-    if (!(target instanceof Element) || !this.editor.root.contains(target)) return;
+    const { rest, root, writing } = this.editor;
+    // A click that ends a stroke goes to the layer, which had the pointer until then.
+    if (target === rest || target === root || target === writing.layer) return writing.layer;
+    if (!(target instanceof Element) || !root.contains(target)) return;
     if (target.closest("button, .file-img-bar")) return;
-    if (target.closest(".text")) return this.editor.writing.layer;
+    if (target.closest(".text")) return writing.layer;
     return target.closest<HTMLElement>(".ln[data-ink]") ?? undefined;
   }
 

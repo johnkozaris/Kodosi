@@ -236,5 +236,6 @@
   "Reply ready from {name}": "Respuesta lista de {name}",
   "Retry": "Reintentar",
   "Needs your answer": "Necesita tu respuesta",
-  "Working…": "Trabajando…"
+  "Working…": "Trabajando…",
+  "Waiting…": "En espera…"
 }

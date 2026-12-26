@@ -91,16 +91,18 @@ export class Typing {
 
   private before(event: InputEvent): void {
     this.line = undefined;
-    const type = event.inputType;
-    if (this.composing || event.isComposing || type === "insertCompositionText") return;
     if (!runOf(event.target)) return;
-    this.editor.caret.clampCaretIntoLine();
+    const type = event.inputType;
     if (type === "historyUndo" || type === "historyRedo") {
       event.preventDefault();
+      // The keyboard can still compose the word at the caret.
+      if (this.composing) this.composed();
       if (type === "historyUndo") this.editor.undo(true);
       else this.editor.redo(true);
       return;
     }
+    if (this.composing || event.isComposing || type === "insertCompositionText") return;
+    this.editor.caret.clampCaretIntoLine();
     const selected = this.editor.caret.selected();
     if (!selected) return;
     if (
