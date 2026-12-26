@@ -47,12 +47,17 @@ internal fun interface ViewReply {
 /** A web view that reads only what the app gives it. */
 @SuppressLint("SetJavaScriptEnabled")
 internal fun sealedWeb(context: Context): WebView = WebView(context).apply {
+    // Without this a part of a page that is as high as the window has no height at all.
+    layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
     settings.javaScriptEnabled = true
     settings.allowFileAccess = false
     settings.allowContentAccess = false
     settings.domStorageEnabled = false
     settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
     settings.setSupportMultipleWindows(false)
+    // A page says how small its letters are. Android would draw none under 8 pixels.
+    settings.minimumFontSize = 1
+    settings.minimumLogicalFontSize = 1
 }
 
 /** The words that [script] gives, if any. A page that is gone never answers: the question ends with its [lifetime]. */
@@ -135,8 +140,6 @@ internal abstract class ViewHost(
     protected open fun follow(address: String) {}
 
     private fun createWeb(): WebView = sealedWeb(context).also { web ->
-        web.layoutParams =
-            ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         web.setBackgroundColor(Color.Transparent.toArgb())
         zoom?.let { web.settings.textZoom = it }
         web.webChromeClient = object : WebChromeClient() {

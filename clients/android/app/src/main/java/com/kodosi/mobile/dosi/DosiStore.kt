@@ -40,26 +40,21 @@ data class DosiState(
         if (listening && status.mood == DosiMood.RESTING) DosiMood.LISTENING else status.mood
 }
 
-fun DosiState.computers(account: AccountState): List<DosiComputer> {
-    val able = account.computers.mapNotNull { account.otherDevice(it.deviceId) }
-    return (able.map { DosiComputer(it.deviceId, it.label) } + listOfNotNull(computer(account)))
+fun DosiState.computers(account: AccountState): List<DosiComputer> =
+    (account.computers.map { DosiComputer(it.deviceId, it.label) } + listOfNotNull(status.computer))
         .distinctBy(DosiComputer::device)
-}
 
 internal fun DosiState.talkComputer(account: AccountState): DosiComputer? {
     if (!account.isReady || !account.online || !status.takesMessages) return null
-    return computer(account)?.takeIf { account.isOnline(it.device) }
+    return status.computer?.takeIf { account.isOnline(it.device) }
 }
 
+/** Dosi hears the person's voice there, so a talk ends when the list of devices trusts the computer no more. */
 internal fun DosiState.mayContinueTalk(account: AccountState, computer: DosiComputer): Boolean =
     account.isReady && status.takesMessages && account.otherDevice(computer.device) != null
 
-/** Dosi hears a person's voice, so a computer counts only while the list of devices trusts it. */
-fun DosiState.computer(account: AccountState): DosiComputer? =
-    status.computer?.takeIf { account.otherDevice(it.device) != null }
-
 fun DosiState.canvas(account: AccountState, talking: DosiComputer? = null): RuntimeSession? =
-    (talking ?: computer(account))?.let { chosen ->
+    (talking ?: status.computer)?.let { chosen ->
         canvases.firstOrNull { it.hostDeviceId == chosen.device && it.isOwner && it.ownerUserId == account.userId }
     }
 
@@ -177,7 +172,7 @@ class DosiStore(private val commands: CommandSink, private val scope: CoroutineS
 
     internal fun canSubmit(account: AccountState, hasFiles: Boolean = draft.attachments.items.isNotEmpty()): Boolean {
         val current = state.value
-        if (!current.status.takesMessages || current.computer(account) == null) return false
+        if (!current.status.takesMessages || current.status.computer == null) return false
         if (!hasFiles) return true
         val canvas = current.canvas(account) ?: return false
         return canvas.isConnected && account.isOnline(canvas.hostDeviceId)
@@ -185,7 +180,7 @@ class DosiStore(private val commands: CommandSink, private val scope: CoroutineS
 
     internal fun submit(account: AccountState) {
         if (!canSubmit(account)) return
-        val computer = state.value.computer(account) ?: return
+        val computer = state.value.status.computer ?: return
         val message = draft
         if (!message.ready) return
         scope.launch(start = CoroutineStart.UNDISPATCHED) {

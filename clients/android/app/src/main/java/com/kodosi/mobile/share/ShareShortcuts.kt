@@ -11,7 +11,6 @@ import androidx.annotation.WorkerThread
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.MainActivity
 import com.kodosi.mobile.R
-import com.kodosi.mobile.dosi.computer
 import com.kodosi.mobile.sessions.RuntimeSession
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -47,7 +46,7 @@ internal object ShareShortcuts {
 
             else -> {
                 val dosi = listOf(DOSI to context.getString(R.string.dosi))
-                dosi.takeIf { model.dosi.state.value.computer(account) != null }.orEmpty() + targets(sessions.sessions)
+                dosi.takeIf { model.dosi.state.value.status.computer != null }.orEmpty() + targets(sessions.sessions)
             }
         }
     }

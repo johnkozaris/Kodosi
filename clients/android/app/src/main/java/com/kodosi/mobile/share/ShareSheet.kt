@@ -36,7 +36,6 @@ import com.kodosi.mobile.account.AccountState
 import com.kodosi.mobile.chat.dock.DraftRow
 import com.kodosi.mobile.dosi.DosiComputer
 import com.kodosi.mobile.dosi.DosiState
-import com.kodosi.mobile.dosi.computer
 import com.kodosi.mobile.dosi.computers
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.sessions.SessionFace
@@ -190,7 +189,7 @@ private fun LazyListScope.toDosi(
     account: AccountState,
     dosi: DosiState
 ) {
-    val computer = dosi.computer(account)?.takeIf { it.device == target.device }
+    val computer = dosi.status.computer?.takeIf { it.device == target.device }
     val hasFiles = share.attachments.items.isNotEmpty()
     if (computer != null) {
         item { Text("${stringResource(R.string.dosi)} · ${computer.name}", color = KodosiTheme.colors.ink) }

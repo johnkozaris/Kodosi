@@ -73,7 +73,7 @@ fun DosiScreen(
     val account by model.account.state.collectAsStateWithLifecycle()
     val computers = state.computers(account)
     val talk = model.dosiTalk
-    val computer = talk.computer ?: state.computer(account)
+    val computer = talk.computer ?: state.status.computer
     val shown = state.canvas(account, talk.computer)
     val draft = model.dosi.draft
     val attachments = rememberDockAttachments(draft.attachments, draft.scope)

@@ -1,6 +1,7 @@
 package com.kodosi.mobile.canvas.markup
 
 import android.graphics.Bitmap
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -89,10 +90,13 @@ internal fun MarkupView(
     val strokes = remember { mutableStateListOf<MarkupStroke>() }
     var pen by remember { mutableStateOf(MarkupPen.RED) }
     val note = rememberTextFieldState()
+    val empty = strokes.isEmpty() && note.text.isBlank()
+    // Going back leaves a drawing alone. Only "Cancel" throws it away.
+    BackHandler { if (empty && !sending) cancel() }
     Column(Modifier.fillMaxSize().background(KodosiTheme.colors.sheet).statusBarsPadding()) {
         if (!compactIme()) MarkupTools(title, strokes, pen, { pen = it }, enabled = !sending, cancel)
         MarkupPad(picture, title, strokes, pen, enabled = !sending, Modifier.weight(1f))
-        MarkupNote(note, ready = !sending && (strokes.isNotEmpty() || note.text.isNotBlank()), sending) {
+        MarkupNote(note, ready = !empty && !sending, sending) {
             send(strokes.toList(), note.text.toString())
         }
     }
