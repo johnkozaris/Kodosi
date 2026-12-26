@@ -523,6 +523,34 @@ async fn a_second_invitation_of_a_friend_leaves_the_project_readable() {
     assert_eq!(read.states.keys().copied().collect::<Vec<_>>(), [1]);
 }
 
+#[tokio::test]
+async fn a_project_that_a_second_invitation_took_from_an_older_version_is_there_again() {
+    let (keys, identity) = person();
+    let user = identity.user_id.clone();
+    let (project, cached, _) = signed_project(&keys, identity);
+    let (storage, network) = fixture();
+    let credentials = project_credentials(&network, user.clone(), Arc::new(keys));
+    network.inner.projects.lock().await.generation = credentials.generation;
+    let heads = storage.path().join("network/room-heads.json");
+    std::fs::create_dir_all(heads.parent().unwrap()).unwrap();
+    let newest = *cached.states.last_key_value().unwrap().0;
+    // Only what an older version noted counts, and only one state too many. The server can take nothing else back.
+    for (version, kept, readable) in [
+        (newest + 1, json!(null), true),
+        (newest + 2, json!(null), false),
+        (newest + 1, json!(true), false),
+    ] {
+        let mut head = json!({"version": version, "hash": "never kept", "owner_root": null});
+        if kept == true {
+            head["kept"] = kept;
+        }
+        let saved = json!({&user: {project.to_string(): head}});
+        std::fs::write(&heads, saved.to_string()).unwrap();
+        let read = network.remember_project(&credentials, project, cached.clone());
+        assert_eq!(read.await.is_ok(), readable, "{head}");
+    }
+}
+
 fn continued(keys: &DeviceKeys, cached: &CachedProject, created_at_ms: u64) -> CachedProject {
     let previous = cached.states.last_key_value().unwrap().1;
     let mut state = previous.state.clone();

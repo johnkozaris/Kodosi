@@ -101,6 +101,9 @@ struct Head {
     version: u64,
     hash: String,
     owner_root: Option<identity::pins::Root>,
+    /// The server has this one. Version 0.4.13 could also note one that the server never kept.
+    #[serde(default)]
+    kept: bool,
 }
 type Heads = BTreeMap<String, BTreeMap<Uuid, Head>>;
 
@@ -1052,7 +1055,9 @@ impl BackendClient {
         let (path, mut heads) = self.project_heads()?;
         let known = heads.entry(credentials.user_id.clone()).or_default();
         if known.get(&project).is_some_and(|head| {
-            head.version > current.state.version
+            // A second invitation of the same person in version 0.4.13 left one state too many.
+            let never_kept = !head.kept && head.version == current.state.version + 1;
+            head.version > current.state.version && !never_kept
                 || cached
                     .states
                     .get(&head.version)
@@ -1070,6 +1075,7 @@ impl BackendClient {
                     .first_key_value()
                     .and_then(|(_, first)| first.state.members.get(&first.state.owner_user_id))
                     .and_then(|owner| owner.root().ok()),
+                kept: true,
             },
         );
         kodosi_os::fs::write_private(&path, &serde_json::to_vec(&heads)?)?;
