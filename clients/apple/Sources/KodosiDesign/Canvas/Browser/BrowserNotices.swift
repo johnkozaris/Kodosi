@@ -7,32 +7,40 @@ import UniformTypeIdentifiers
 
 #if os(macOS)
     struct BrowserDownloads: View {
+        @Environment(\.theme) private var theme
         let feed: BrowserFeed
         let session: RuntimeSession
         @State private var open = false
 
         var body: some View {
             IconButton(title: "Downloads", bundle: .module, symbol: .download, identifier: "canvas.browser.downloads",
-                       size: CanvasBar.key, open: open) { open.toggle() }
-                .kodosiPopover(isPresented: $open, alignment: .trailing) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Downloads", bundle: .module).appTextStyle(.subhead).fontWeight(.semibold)
-                        ViewThatFits(in: .vertical) {
-                            files.fixedSize(horizontal: false, vertical: true)
-                            ScrollView { files }
+                       size: CanvasBar.key, open: open)
+            {
+                feed.dismissDownload()
+                open.toggle()
+            }
+            .kodosiPopover(isPresented: $open, alignment: .trailing) {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 6) {
+                        Text("Downloads", bundle: .module).fontWeight(.semibold)
+                        if let host = session.otherComputer {
+                            Text(verbatim: host).foregroundStyle(theme.colors.inkMuted)
                         }
                     }
-                    .frame(width: 304).frame(maxHeight: 320).padding(14)
+                    .appTextStyle(.subhead)
+                    ViewThatFits(in: .vertical) {
+                        files.fixedSize(horizontal: false, vertical: true)
+                        ScrollView { files }
+                    }
                 }
+                .frame(width: 304, alignment: .leading).frame(maxHeight: 320).padding(14)
+            }
         }
 
         private var files: some View {
             VStack(alignment: .leading, spacing: 12) {
                 ForEach(feed.window.downloads.reversed()) { download in
-                    DownloadRow(download: download, session: session) {
-                        feed.dismissDownload(download)
-                        open = false
-                    }
+                    DownloadRow(words: download.fileName, download: download, session: session) { open = false }
                 }
             }
         }
@@ -41,19 +49,10 @@ import UniformTypeIdentifiers
 
 private struct DownloadRow: View {
     @Environment(\.theme) private var theme
+    let words: String
     let download: BrowserWindow.Download
     let session: RuntimeSession
     let finish: () -> Void
-
-    var message: String {
-        if !download.done {
-            String(localized: "Downloading \(download.fileName)", bundle: .module)
-        } else if let host = session.otherComputer {
-            String(localized: "Downloaded \(download.fileName) on \(host)", bundle: .module)
-        } else {
-            String(localized: "Downloaded \(download.fileName)", bundle: .module)
-        }
-    }
 
     var body: some View {
         HStack(alignment: download.done ? .firstTextBaseline : .center, spacing: 9) {
@@ -63,7 +62,7 @@ private struct DownloadRow: View {
                 Spinner(size: 12)
             }
             VStack(alignment: .leading, spacing: 5) {
-                Text(message).foregroundStyle(theme.colors.ink).lineLimit(1).truncationMode(.middle)
+                Text(words).foregroundStyle(theme.colors.ink).lineLimit(1).truncationMode(.middle)
                     .help(Text(verbatim: download.fileName))
                 #if os(macOS)
                     if let file = download.localFile(in: session) {
@@ -93,10 +92,19 @@ struct DownloadNotice: View {
     let session: RuntimeSession
     let dismiss: () -> Void
 
+    private var message: String {
+        if !download.done {
+            String(localized: "Downloading \(download.fileName)", bundle: .module)
+        } else if let host = session.otherComputer {
+            String(localized: "Downloaded \(download.fileName) on \(host)", bundle: .module)
+        } else {
+            String(localized: "Downloaded \(download.fileName)", bundle: .module)
+        }
+    }
+
     var body: some View {
-        let row = DownloadRow(download: download, session: session, finish: dismiss)
         HStack(spacing: 9) {
-            row
+            DownloadRow(words: message, download: download, session: session, finish: dismiss)
             RemoveKey(size: CanvasBar.close, title: String(localized: "Dismiss", bundle: .module),
                       identifier: "canvas.browser.dismissDownload", action: dismiss)
         }
@@ -104,7 +112,7 @@ struct DownloadNotice: View {
         .raised(Radius.lg, fill: theme.colors.lifted, elevation: .floating)
         .accessibilityIdentifier("canvas.browser.download")
         .onChange(of: download, initial: true) { _, _ in
-            AccessibilityNotification.Announcement(row.message).post()
+            AccessibilityNotification.Announcement(message).post()
         }
     }
 }

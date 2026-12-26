@@ -24,7 +24,9 @@ public final class BrowserFeed: VideoFeed {
     #endif
     private var framing = VideoZoom()
     public var dismissedHighlight: UInt64?
-    private var downloadNotices: [BrowserWindow.Download]?
+    /// The newest download that began or ended while this device watched. The window has all of them.
+    public private(set) var download: BrowserWindow.Download?
+    @ObservationIgnored private var knowsDownloads = false
     private let viewer: String?
     private let channel: VideoChannel<BrowserMessage>
     private var listener: BrowserSound?
@@ -100,12 +102,8 @@ public final class BrowserFeed: VideoFeed {
         keepPicture()
     }
 
-    public var download: BrowserWindow.Download? {
-        downloadNotices?.last
-    }
-
-    public func dismissDownload(_ download: BrowserWindow.Download) {
-        downloadNotices?.removeAll { $0 == download }
+    public func dismissDownload() {
+        download = nil
     }
 
     public var listening: Bool {
@@ -369,13 +367,10 @@ public final class BrowserFeed: VideoFeed {
     }
 
     private func updateDownloads(_ downloads: [BrowserWindow.Download]) {
-        guard downloadNotices != nil else {
-            downloadNotices = downloads.filter { !$0.done }
-            return
-        }
-        guard downloads != window.downloads else { return }
-        downloadNotices?.removeAll { !downloads.contains($0) }
-        downloadNotices?.append(contentsOf: downloads.filter { !window.downloads.contains($0) })
+        // What was done before this device came is no news.
+        let news = downloads.last { !window.downloads.contains($0) && (knowsDownloads || !$0.done) }
+        knowsDownloads = true
+        download = news ?? download.flatMap { downloads.contains($0) ? $0 : nil }
     }
 
     private func keep(_ changed: [String: String], of tabs: [BrowserWindow.Tab]) {

@@ -40,7 +40,7 @@ struct BrowserPage: View {
         }
         .overlay(alignment: .topTrailing) {
             if onScreen, showing == .live, let download = feed.download {
-                DownloadNotice(download: download, session: session) { feed.dismissDownload(download) }
+                DownloadNotice(download: download, session: session) { feed.dismissDownload() }
                     .padding(12)
             }
         }
