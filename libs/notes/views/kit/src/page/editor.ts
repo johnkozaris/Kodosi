@@ -85,6 +85,7 @@ export class Editor {
   activeLine = -1;
   scroller: HTMLElement | undefined;
   private accepting: Input = "mixed";
+  private penned = false;
 
   constructor(hooks: Hooks) {
     this.hooks = hooks;
@@ -205,24 +206,32 @@ export class Editor {
     return line === undefined ? undefined : this.lines[line]?.kind;
   }
 
-  setPaper(paper: Paper | undefined): void {
-    if (!this.writable || this.activePaper() === paper) return;
+  /** A page for a pen has dots until the person picks another paper. */
+  get paper(): Paper {
+    const ink = this.inks[PAGE];
+    return ink?.paper ?? (this.penned || ink?.strokes.length ? "dots" : "blank");
+  }
+
+  set paper(paper: Paper) {
+    if (!this.writable || this.inks[PAGE]?.paper === paper) return;
     this.remember();
     const strokes = this.inks[PAGE]?.strokes ?? [];
-    const inks = { ...this.inks };
-    if (strokes.length || paper) inks[PAGE] = { height: WIDE, strokes, ...(paper && { paper }) };
-    else delete inks[PAGE];
-    this.page = { ...this.page, inks };
+    this.page = {
+      ...this.page,
+      inks: { ...this.inks, [PAGE]: { height: WIDE, strokes, paper } },
+    };
     this.layoutWriting();
     this.hooks.changed();
   }
 
-  activePaper(): Paper | undefined {
-    return this.inks[PAGE]?.paper;
+  /** Whether pens lie beside the page. */
+  set pens(out: boolean) {
+    this.penned = out;
+    this.writing.template(this.paper, this.look.day);
   }
 
   layoutWriting(): void {
-    this.writing.template(this.activePaper(), this.look.day);
+    this.writing.template(this.paper, this.look.day);
     this.writing.show(this.inks[PAGE], this.lines, this.elements);
   }
 
@@ -285,6 +294,13 @@ export class Editor {
     queueMicrotask(() => {
       if (!this.hand.busy && !this.typing.composes) this.hooks.held(false);
     });
+  }
+
+  /** Goes on below everything, also the handwriting. */
+  writeBelow(): void {
+    const lines = this.inserts.cleared();
+    if (lines === this.lines) this.focusEnd();
+    else this.apply({ lines: [...lines, BLANK], caret: { line: lines.length, at: 0 } });
   }
 
   focusEnd(): void {

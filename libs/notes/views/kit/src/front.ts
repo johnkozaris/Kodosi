@@ -1,9 +1,9 @@
 import { MOST_PAGES, type PageEntry } from "@notes/contract";
 import { say } from "@notes/words";
 import type { Head } from "./bars/head";
+import type { Rail } from "./bars/rail";
 import type { Said } from "./bars/said";
 import type { EditorChrome } from "./bars/toolbar";
-import type { Toolbox } from "./bars/toolbox";
 import type { Week } from "./bars/week";
 import type { Book } from "./book/book";
 import { blankPage } from "./book/list";
@@ -25,7 +25,7 @@ interface Parts {
   readonly sidebar: Sidebar;
   readonly chrome: EditorChrome;
   readonly week: Week;
-  readonly toolbox: Toolbox;
+  readonly rail: Rail;
   readonly layout: Layout;
   readonly paper: HTMLElement;
   readonly scroll: HTMLElement;
@@ -387,9 +387,9 @@ export class Front {
   }
 
   private settled(): void {
-    const { editor, toolbox } = this.parts;
-    toolbox.setPaper(editor.activePaper());
-    toolbox.history(editor.canUndo, editor.canRedo);
+    const { chrome, editor, rail } = this.parts;
+    rail.setPaper(editor.paper);
+    chrome.steps(editor.canUndo, editor.canRedo);
   }
 
   private focus(): void {

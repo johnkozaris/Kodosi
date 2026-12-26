@@ -18,8 +18,7 @@
   }
 
   .day:hover,
-  .step:hover,
-  .tool:not(:disabled, [aria-pressed="true"]):hover {
+  .step:hover {
     color: var(--ink);
   }
 
@@ -42,14 +41,15 @@
   }
 
   :is(.cat-menu-main, .share-action):not(.is-chosen):hover,
-  :is(.pick-row, .pick-other, .dock-agent, .dock-sketch):not(
+  :is(.tool, .choice, .switch, .pick-row, .pick-other, .dock-agent, .dock-sketch):not(
     :disabled,
-    [aria-pressed="true"]
+    [aria-pressed="true"],
+    [aria-checked="true"]:not(.switch)
   ):hover {
     background: color-mix(in srgb, var(--ink) 6%, transparent);
   }
 
-  .dock-ask:not(:disabled):hover {
+  :is(.dock-ask, .ask-key):not(:disabled):hover {
     filter: brightness(0.94);
   }
 
@@ -67,10 +67,6 @@
       inset 1px 1px 0 var(--glint),
       0 0 0 0.5px var(--edge);
     color: var(--ink);
-  }
-
-  .paper-choice:hover .paper-sample {
-    border-color: var(--accent);
   }
 
   .row-more {

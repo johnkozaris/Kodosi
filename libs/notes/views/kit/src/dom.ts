@@ -200,10 +200,10 @@ export function leave(root: Node): void {
 
 export function pickerHeading(menu: HTMLElement): HTMLElement {
   const row = make("div", "picker-heading");
-  const close = iconButton("tool", "close", say("Close"));
+  const close = toolButton("tool", "close", say("Close"));
   close.popoverTargetElement = menu;
   close.popoverTargetAction = "hide";
-  row.append(make("div", "pop-heading", menu.getAttribute("aria-label")!), close);
+  row.append(make("h3", "", menu.getAttribute("aria-label")!), close);
   return row;
 }
 

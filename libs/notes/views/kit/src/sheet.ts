@@ -5,13 +5,14 @@ import { Gallery } from "./agents/gallery";
 import { Subject } from "./agents/subject";
 import { SelectionBubble } from "./bars/bubble";
 import { Head } from "./bars/head";
+import { Rail } from "./bars/rail";
 import { Said } from "./bars/said";
 import { SlashMenu } from "./bars/slash";
 import { EditorChrome } from "./bars/toolbar";
-import { Toolbox } from "./bars/toolbox";
 import { Week } from "./bars/week";
 import { Book } from "./book/book";
 import { composingKey, dropZone, isOpen, leave, make } from "./dom";
+import { watchFingers } from "./fingers";
 import { Front } from "./front";
 import { Incoming, type Source } from "./incoming";
 import { Handover, type InkHost } from "./ink/handover";
@@ -24,7 +25,6 @@ import { Margin } from "./page/margin";
 import { type SharePayload, SharePopover } from "./share";
 import { NoteMenu } from "./sidebar/notemenu";
 import { Sidebar } from "./sidebar/sidebar";
-import { listenForTaps } from "./taps";
 
 export interface Host extends Source, Sink {
   readonly overlay?: ((open: boolean) => void) | undefined;
@@ -53,7 +53,7 @@ export class Sheet {
   private readonly popovers: readonly HTMLElement[];
   private covered = false;
   private readonly week: Week;
-  private readonly toolbox: Toolbox;
+  private readonly rail: Rail;
   readonly pen: Handover | undefined;
 
   private readonly shell = make("div", "shell");
@@ -89,6 +89,10 @@ export class Sheet {
       fileLoaded: (id) => this.editor.refreshFile(id),
       targets: (targets, last) => this.dock.offer(targets, last),
       asked: (asks) => this.dock.take(asks),
+      tools: (tools) => {
+        this.dock.sketch = tools.sketch;
+        this.rail.lay(tools);
+      },
       searched: (query, leaves) => this.sidebar.searchResult(query, leaves),
     });
     this.said = new Said(this.book, {
@@ -103,8 +107,10 @@ export class Sheet {
         if (on) this.book.drafts.hold(this.front.leaf);
         else this.book.drafts.release();
       },
-      erased: () => this.toolbox.erased(),
+      inHand: () => this.rail.inHand,
+      erased: () => this.rail.erased(),
       saveInk: (strokes) => void this.outgoing.saveInk(strokes),
+      askAboutInk: () => void this.dock.send(),
       copied: (line) => void this.outgoing.copy(this.thing(line)),
       getFile: (id) => this.book.files.get(id),
       saveFile: (id, meta) => this.outgoing.saveAttachment(id, meta),
@@ -155,9 +161,9 @@ export class Sheet {
         toggleSidebar: () => this.toggleSidebar(),
         newNote: () => this.front.create(),
         toggleFormatBar: () => this.toggleFormatBar(),
-        toggleDrawMode: () => this.layout.setDrawMode(!this.layout.drawMode),
-        toolsAtBottom: () => this.layout.toolsAtBottom,
-        moveTools: () => this.layout.moveTools(),
+        togglePens: () => this.layout.usePens(!this.layout.pensOut),
+        undo: () => this.step(false),
+        redo: () => this.step(true),
         addPicture: () => this.gallery.root.showPopover(),
         attachFile: () => this.incoming.pickFiles(),
         togglePin: () => this.book.pin(this.front.leaf),
@@ -236,7 +242,8 @@ export class Sheet {
         if (leaf !== this.front.leaf) return false;
         const sent =
           question && (await this.book.askAgent({ leaf, target, ...question, waits: true }));
-        if (!sent) this.said.tell(say("Could not send to {name}", { name }));
+        if (sent) this.rail.write();
+        else this.said.tell(say("Could not send to {name}", { name }));
         return !!sent;
       },
       again: (id) => this.book.askAgentAgain(id),
@@ -255,31 +262,21 @@ export class Sheet {
       },
       open: host.openChat && (({ session, name }) => void this.outgoing.openChat(session, name)),
       newSession: host.newSession,
+      wished: () => this.keepTools(),
       changed: () => this.pen?.update(),
     });
-    this.toolbox = new Toolbox({
+    this.rail = new Rail({
       changed: () => {
-        this.editor.hand.mode = this.toolbox.doing;
-        this.editor.hand.shapeKind = this.toolbox.shape;
-        this.editor.hand.nib = this.toolbox.pen;
-        this.editor.hand.eraserRadius = this.toolbox.eraserRadius;
-        this.pen?.update();
-      },
-      toggled: () => {
+        if (this.rail.inHand.mode !== "lasso") this.editor.hand.unchoose();
+        this.keepTools();
         this.layout.sync();
-        this.pen?.refresh();
       },
-      selection: () => this.editor.hand.selectedStrokes(),
-      painted: (color) => this.editor.hand.paint(color),
-      paperChanged: (paper) => this.editor.setPaper(paper),
-      undo: () => {
-        this.editor.undo();
-        this.pen?.refresh();
+      paperChanged: (paper) => {
+        this.editor.paper = paper;
       },
-      redo: () => {
-        this.editor.redo();
-        this.pen?.refresh();
-      },
+      finger: () => this.layout.finger,
+      drawWithFinger: (on) => this.layout.drawWithFinger(on),
+      beside: () => !this.layout.narrow,
     });
 
     this.head = new Head({
@@ -297,27 +294,24 @@ export class Sheet {
       this.chrome.morePopover,
       this.chrome.infoPopover,
       this.head.categoryPopover,
-      this.toolbox.choices,
-      this.toolbox.shapes,
-      this.toolbox.papers,
+      ...this.rail.popovers,
     ];
     this.layout = new Layout({
       ink: host.ink,
       shell: this.shell,
       sidebar: this.sidebar.root,
       paper: this.paper,
-      stage: this.stage,
       sheet: this.sheetInner,
-      week: this.week.root,
       head: this.head,
       chrome: this.chrome,
-      toolbox: this.toolbox,
+      rail: this.rail,
       editor: this.editor,
       reshaped: () => {
         if (!this.layout.narrow) this.front.widened();
       },
       listed: () => this.front.drawSidebar(),
       changed: () => this.overlayChanged(),
+      penned: () => this.pen?.refresh(),
     });
     this.front = new Front({
       book: this.book,
@@ -328,7 +322,7 @@ export class Sheet {
       sidebar: this.sidebar,
       chrome: this.chrome,
       week: this.week,
-      toolbox: this.toolbox,
+      rail: this.rail,
       layout: this.layout,
       paper: this.paper,
       scroll: this.scroll,
@@ -349,9 +343,10 @@ export class Sheet {
     this.pen = host.ink
       ? new Handover(host.ink, {
           editor: this.editor,
+          inHand: () => this.rail.inHand,
           scroll: this.scroll,
           said: this.said.root,
-          floating: [this.toolbox.root, this.dock.root],
+          floating: [this.rail.root, this.dock.root],
           covered: () => this.covered,
         })
       : undefined;
@@ -387,7 +382,7 @@ export class Sheet {
 
   hide(): void {
     this.cancelPen();
-    this.layout.backToPen();
+    this.layout.closed();
     this.noteMenu.hide();
     this.openPicker?.hidePopover();
     this.editor.finish();
@@ -439,7 +434,7 @@ export class Sheet {
     this.sheetInner.append(this.head.root, column);
     this.scroll.append(this.sheetInner);
     this.foot.append(this.said.root, this.dock.root);
-    this.stage.append(this.scroll, this.foot);
+    this.stage.append(this.scroll, this.rail.root, this.foot);
     this.editor.scroller = this.scroll;
     this.editor.writing.watch(this.scroll);
 
@@ -449,7 +444,6 @@ export class Sheet {
     this.paper.append(
       this.chrome.topBar,
       this.chrome.formatBar,
-      this.toolbox.root,
       this.stage,
       this.week.root,
       this.chrome.mobileDock,
@@ -501,17 +495,14 @@ export class Sheet {
 
     document.addEventListener("keydown", (event) => this.onGlobalKey(event));
 
-    listenForTaps((fingers) => {
-      if (
-        this.layout.penFirst ||
-        this.paper.inert ||
-        this.scroll.inert ||
-        this.toolbox.root.hidden ||
-        !this.editor.writable
-      )
-        return;
-      if (fingers === 2) this.editor.undo();
-      else if (fingers === 3) this.editor.redo();
+    watchFingers(this.scroll, {
+      draws: () => this.layout.drawMode,
+      joined: () => this.cancelPen(),
+      tapped: (fingers) => {
+        const { layout, paper, scroll, editor } = this;
+        if (layout.penFirst || !layout.pensOut || paper.inert || scroll.inert) return;
+        if (editor.writable && fingers < 4) this.step(fingers === 3);
+      },
     });
 
     new ResizeObserver(() => this.front.dress()).observe(this.editor.root);
@@ -563,7 +554,7 @@ export class Sheet {
     if (this.openPicker || document.querySelector(".lightbox")) return false;
     if (layout.overlaySidebar && !layout.sidebarCollapsed) layout.setSidebarCollapsed(true);
     else if (this.editor.hand.unchoose()) return true;
-    else if (layout.drawMode) layout.setDrawMode(false);
+    else if (layout.drawMode) layout.usePens(false);
     else if (layout.formatOpen) layout.setFormatOpen(false);
     else if (this.host.close) this.host.close();
     else return false;
@@ -572,6 +563,17 @@ export class Sheet {
 
   onResize(): void {
     this.layout.resize();
+  }
+
+  private step(redo: boolean): void {
+    if (redo) this.editor.redo();
+    else this.editor.undo();
+    this.pen?.refresh();
+  }
+
+  /** The person finds the pens and the bar as they left them. */
+  private keepTools(): void {
+    this.book.keepTools({ ...this.rail.kept, sketch: this.dock.sketch });
   }
 
   private toggleSidebar(): void {
@@ -586,7 +588,7 @@ export class Sheet {
     if (action === "file" || action === "ink") {
       if (stripSlash) this.editor.inserts.block(action, true);
       if (action === "file") this.incoming.pickFiles();
-      else this.layout.setDrawMode(true);
+      else this.layout.usePens(true);
       return;
     }
     if (this.editor.input === "handwriting") this.layout.setFormatOpen(true);

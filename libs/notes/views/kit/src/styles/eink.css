@@ -2,10 +2,6 @@
   display: none;
 }
 
-.erase-once span {
-  display: none;
-}
-
 :root[data-paper="on"] {
   --accent-soft: light-dark(#e6e6e6, #333333);
   --on-accent: light-dark(#ffffff, #000000);
@@ -39,9 +35,34 @@
   opacity: 1;
 }
 
-:root[data-paper="on"] :is(.bar-btn, .dock-btn, .dock-sketch)[aria-pressed="true"] {
+:root[data-paper="on"]
+  :is(.bar-btn, .dock-btn, .dock-sketch, .tool, .choice, .swatch, .width):is(
+    [aria-pressed="true"],
+    [aria-checked="true"]
+  ) {
   background: var(--ink);
   color: var(--on-accent);
+}
+
+/* The ink of a pen shows on black too. */
+:root[data-paper="on"] .tool[aria-pressed="true"] .nib {
+  box-shadow: 0 0 0 1px var(--surface);
+}
+
+:root[data-paper="on"] .width[aria-checked="true"]:not(.eraser)::before {
+  background: currentColor;
+}
+
+:root[data-paper="on"] .swatch::before {
+  outline: 1.5px solid var(--surface);
+  outline-offset: 0;
+}
+
+:root[data-paper="on"] .switch:not([aria-checked="true"])::after {
+  border: 1.5px solid var(--ink);
+  background:
+    radial-gradient(circle 0.34375rem, var(--ink) 96%, transparent) 0 0 / 1.0625rem 100% no-repeat,
+    var(--surface);
 }
 
 :root[data-paper="on"] .mark {
@@ -53,9 +74,7 @@
   background: var(--ink);
 }
 
-:root[data-paper="on"] .tools,
 :root[data-paper="on"] .popover,
-:root[data-paper="on"] .lasso-actions,
 :root[data-paper="on"] .ctx-menu {
   border: 1.5px solid var(--ink);
   box-shadow: none;
@@ -67,10 +86,6 @@
 
 :root[data-paper="on"] :is(.column, .paper-sample)[data-template="thin"] {
   --guide: color-mix(in srgb, var(--ink) 32%, transparent);
-}
-
-:root[data-paper="on"] .paper-choice[aria-pressed="true"] .paper-sample {
-  outline: 2px solid var(--ink);
 }
 
 :root[data-paper="on"] :is(.stationery, .paper-sample)[data-template="dots"] {
@@ -85,7 +100,7 @@
     --caption: 0.875rem;
   }
 
-  :root[data-paper="on"] :is(.bar-btn, .tool, .fmt-btn, .bubble-btn) svg {
+  :root[data-paper="on"] :is(.bar-btn, .fmt-btn, .bubble-btn) svg {
     inline-size: 1.375rem;
     block-size: 1.375rem;
   }
@@ -96,50 +111,8 @@
     min-inline-size: max(var(--tap), 2.375rem);
   }
 
-  :root[data-paper="on"] :is(.bar-btn, .stamp-btn, .paper-choice, .fmt-btn) {
+  :root[data-paper="on"] :is(.bar-btn, .stamp-btn, .fmt-btn) {
     font-size: 0.875rem;
-  }
-
-  :root[data-paper="on"] .tool[aria-pressed="true"] {
-    background: var(--ink);
-    color: var(--on-accent);
-  }
-
-  :root[data-paper="on"] .nib[aria-pressed="true"] {
-    background: var(--raised);
-    border: 2px solid var(--ink);
-  }
-
-  :root[data-paper="on"] .nib .dot {
-    inline-size: 1.375rem;
-    block-size: calc(var(--dot) * 0.45);
-    border-radius: 99px;
-    transform: rotate(-22deg);
-    box-shadow: none;
-  }
-
-  :root[data-paper="on"] .nib .dot[data-tool="marker"] {
-    inline-size: 1.375rem;
-    block-size: calc(var(--dot) + 0.125rem);
-    border-radius: 0.15rem;
-    transform: none;
-    border: 1px solid var(--ink);
-  }
-
-  :root[data-paper="on"] .erase-once {
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    border-radius: 0.625rem;
-  }
-
-  :root[data-paper="on"] .erase-once svg {
-    block-size: 1rem;
-  }
-
-  .erase-once span {
-    display: block;
-    font: 600 0.625rem / 1.1 var(--sans);
   }
 
   @container (inline-size < 47rem) {
@@ -148,19 +121,6 @@
         flex-basis: 100%;
         block-size: 0;
         margin: 0;
-      }
-
-      :root[data-paper="on"] .tools:not(.is-collapsed) {
-        border-radius: 1.5rem;
-      }
-
-      :root[data-paper="on"] .tools-body {
-        flex-wrap: wrap;
-        justify-content: center;
-      }
-
-      :root[data-paper="on"] .tools-body .sep {
-        display: none;
       }
     }
   }
@@ -175,8 +135,8 @@
   .shell[data-pen-tablet] .head-cat,
   .shell[data-pen-tablet] .search-well,
   :root[data-paper="on"] .popover :is(button, input) {
-    min-inline-size: var(--tap);
-    min-block-size: var(--tap);
+    min-inline-size: var(--least, var(--tap));
+    min-block-size: var(--least, var(--tap));
   }
 
   .shell[data-pen-tablet] .sidebar {
@@ -264,23 +224,6 @@
     flex: none;
     inline-size: 1rem;
     block-size: 1rem;
-  }
-
-  .shell[data-pen-tablet] .tools:not(.is-collapsed) {
-    inline-size: 100%;
-    max-inline-size: none;
-    justify-content: center;
-    margin: 0;
-    padding: 0.25rem;
-    border: 0;
-    border-block-end: 1.5px solid var(--ink);
-    border-radius: 0;
-    background: var(--surface);
-  }
-
-  .shell[data-pen-tablet] .tools[data-bottom]:not(.is-collapsed) {
-    border-block-start: 1.5px solid var(--ink);
-    border-block-end: 0;
   }
 
   @container (inline-size < 48rem) {

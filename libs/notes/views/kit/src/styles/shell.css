@@ -77,6 +77,8 @@
 /* The page, and what floats over it. */
 .stage {
   --foot: 0px;
+  /* How far the pens reach into the page. */
+  --pens: 4.125rem;
   position: relative;
   flex: 1;
   display: flex;
@@ -115,8 +117,11 @@
 .sheet-inner {
   /* The room beside the words and the blocks of a page, and the most that all of it takes. A part of it that is
      as wide as the page can use these. */
-  --from: calc(0.5rem + var(--margin) + var(--gap));
-  --to: clamp(1rem, 4%, 3rem);
+  --near: calc(0.5rem + var(--margin) + var(--gap));
+  --far: clamp(1rem, 4%, 3rem);
+  /* The pens have their room also while they are away, or the words would break anew under the ink. */
+  --from: calc(var(--near) + var(--pens));
+  --to: var(--far);
   --most: 46rem;
   /* How far ink ran past the words. They give way where a small screen would cut it off. */
   --bleed-left: 0;
@@ -153,6 +158,24 @@
   .sheet-inner {
     --most: 64rem;
   }
+
+  .stage {
+    --pens: 4.75rem;
+  }
+}
+
+.shell[data-side="right"] .sheet-inner {
+  --from: var(--near);
+  --to: calc(var(--far) + var(--pens));
+}
+
+.shell[data-narrow="true"] .stage {
+  --pens: 0px;
+}
+
+/* In a small window they lie over the head of the page. */
+.shell[data-narrow="true"]:has(.rail:not([hidden])) .sheet-inner {
+  padding-block-start: 4.25rem;
 }
 
 .said {

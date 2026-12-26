@@ -16,7 +16,7 @@ import {
   touches,
   unpack,
 } from "./ink";
-import { ERASERS, type ShapeKind } from "./pens";
+import type { ShapeKind } from "./pens";
 import { boxOf, meets, scribbledOut, straightened, strokeBox } from "./shapes";
 
 export const NEW_DRAWING = 240;
@@ -103,7 +103,7 @@ function eraseBatch(
 export function erased(
   ink: Ink,
   batch: readonly Point[],
-  radius: number = ERASERS[1],
+  radius: number,
   removed = new Set<number>(),
 ): Ink | undefined {
   eraseBatch(ink, batch, radius, removed);

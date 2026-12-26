@@ -4,6 +4,7 @@ import type { LeafState } from "./LeafState";
 import type { LeafSummary } from "./LeafSummary";
 import type { PageEntry } from "./PageEntry";
 import type { Reach } from "./Reach";
+import type { Tools } from "./Tools";
 
 export type Book = { to: string, epoch: string, rev: number, days: Array<DayEntry>, leaves: Array<LeafState>, 
 /**
@@ -13,4 +14,4 @@ previews: { [key in string]: LeafSummary },
 /**
  * The week of today, when all of its days are among the leaves.
  */
-week?: string, full: boolean, pages: Array<PageEntry>, categories: Array<string>, reach: Reach, unsent: boolean, oversized?: string, };
+week?: string, full: boolean, tools?: Tools, pages: Array<PageEntry>, categories: Array<string>, reach: Reach, unsent: boolean, oversized?: string, };

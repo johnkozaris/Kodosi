@@ -146,6 +146,12 @@ fn a_notebook_taken_into_another_adds_its_writing_once_and_reaches_the_other_dev
     list(&mut alone, "o");
     alone.write("page:o0", "A boat");
     alone.write(DAY, &format!("[ ] Buy milk\n{longer}"));
+    let pen = |color| json!({"tip": "pen", "color": color, "width": "thin"});
+    let mut tools = json!({
+        "type": "tools", "pens": [pen("red"), pen("blue"), pen("green")], "held": 1,
+        "eraser": "large", "once": true, "side": "right", "sketch": false
+    });
+    alone.send(&tools);
     std::fs::create_dir(&copy).unwrap();
     for file in std::fs::read_dir(alone.folder.path()).unwrap() {
         let file = file.unwrap();
@@ -156,6 +162,8 @@ fn a_notebook_taken_into_another_adds_its_writing_once_and_reaches_the_other_dev
         assert!(!from.exists());
     }
     mine.restart();
+    tools.as_object_mut().unwrap().remove("type");
+    assert_eq!(mine.open("v", TODAY)["tools"], tools);
     server.trade(&mut mine, &mut phone);
     // A day and a list that are longer than an edit may make them arrive whole all the same.
     let week = &mine.notes.units["week:2026-11-23"].local;

@@ -7,6 +7,7 @@ use crate::{
     body::Body,
     book::{File, List, MOST_UNPACKED},
     edit::{Changes, EditBase},
+    ink::Color,
 };
 
 /// A question brings its ink in one frame, and an app takes 2 MiB at once.
@@ -194,6 +195,63 @@ pub struct EditPart {
     pub part: String,
 }
 
+/// How the person left the tools of a page. It stays on the device.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct Tools {
+    pub pens: [Pen; 3],
+    /// Which of the pens writes.
+    pub held: u8,
+    pub eraser: Eraser,
+    /// Whether the tool before comes back once something is erased.
+    pub once: bool,
+    /// Where the pens stand beside the page.
+    pub side: Side,
+    /// Whether an answer should be a sketch.
+    pub sketch: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+pub struct Pen {
+    pub tip: Tip,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub color: Option<Color>,
+    pub width: Width,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+pub enum Tip {
+    Pen,
+    Fineliner,
+    Marker,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+pub enum Width {
+    Fine,
+    Thin,
+    Medium,
+    Thick,
+    Bold,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+pub enum Eraser {
+    Small,
+    Medium,
+    Large,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "lowercase")]
+pub enum Side {
+    Left,
+    Right,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 pub struct Book {
     pub to: String,
@@ -212,6 +270,9 @@ pub struct Book {
     pub full: bool,
     #[serde(flatten)]
     pub sync: SyncState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub tools: Option<Tools>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -254,6 +315,7 @@ pub enum ToNotes {
         view: String,
         query: String,
     },
+    Tools(Tools),
     Close {
         view: String,
     },

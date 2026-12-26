@@ -14,10 +14,9 @@
   --accent-soft: light-dark(#f4dec8, #3e281c);
   --on-accent: light-dark(#fffaf3, #160e0a);
 
-  /* Pictures and sketches lie on light paper in every look, and so does the ink on them. The apps set the
-     colors above for the look that they have. */
+  /* Pictures and sketches lie on light paper in every look. The apps set the colors above for the look that
+     they have. */
   --sheet: #fefbf5;
-  --sheet-ink: #25160e;
 
   --done: light-dark(#2f7d54, #7dbb99);
   --danger: light-dark(#b23a32, #e77a75);
@@ -25,19 +24,9 @@
   /* What copper fills. The accent of an app can be stronger, because it colors words. */
   --copper: light-dark(#b05320, #db8a62);
 
-  --pen-blue: light-dark(#1f5fbf, #7aa7ff);
-  --pen-red: light-dark(#c4362b, #ff8a7f);
-  --pen-green: light-dark(#2e7d4f, #74cf96);
-  --pen-orange: light-dark(#bf5a12, #f5a45c);
-  --pen-purple: light-dark(#7a3fb5, #c49cf4);
-  --pen-yellow: light-dark(#9a7a00, #f2d14b);
-  --mark-yellow: light-dark(#ffd400, #e6c200);
-  --mark-green: light-dark(#4cd07d, #3fb46b);
-  --mark-blue: light-dark(#59a8ff, #4a90e2);
-  --mark-orange: light-dark(#ff9f40, #e98a2f);
-  --mark-purple: light-dark(#c28cff, #a874e8);
-  --mark-red: light-dark(#ff6b6b, #e05a5a);
   --marks: 0.4;
+  /* How far what floats stands off the edges of the page. */
+  --off: 1rem;
 
   --edge: light-dark(
     color-mix(in srgb, var(--line) 80%, transparent),
@@ -202,14 +191,6 @@ svg {
   fill: currentColor;
 }
 
-[data-icon="redo"] {
-  scale: -1 1;
-}
-
-[data-icon="toolsBottom"] {
-  scale: 1 -1;
-}
-
 [data-glyph] {
   flex: none;
   inline-size: var(--glyph);
@@ -230,8 +211,9 @@ svg {
   fill: none;
 }
 
-/* Everything that is not the page floats over it. */
+/* Everything that is not the page floats over it. Its keys have sizes of their own, also under a finger. */
 .float {
+  --least: 0;
   border: var(--hairline);
   border-radius: 1.3125rem;
   background: var(--bar);
@@ -277,7 +259,7 @@ svg {
 
 /* A bar that comes and goes. */
 .format-bar,
-.tools,
+.rail,
 .rail-search-row {
   transition:
     opacity 140ms var(--out),

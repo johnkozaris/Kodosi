@@ -38,12 +38,6 @@
   align-self: center;
 }
 
-/* Its keys have their own size, also under a finger. */
-:root .dock button {
-  min-inline-size: 0;
-  min-block-size: 0;
-}
-
 .dock button:active:not(:disabled) {
   transform: scale(0.97);
 }

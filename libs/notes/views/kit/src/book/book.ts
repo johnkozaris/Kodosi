@@ -10,6 +10,7 @@ import type {
   SyncState,
   Target,
   ToNotes,
+  Tools,
   ToView,
 } from "@notes/contract";
 import { mondayOf } from "../dates";
@@ -44,6 +45,8 @@ interface Hooks {
   /** Others can be asked now, or do something else. */
   targets(targets: readonly Target[], last: string | undefined): void;
   asked(asks: readonly Asked[]): void;
+  /** How the person left the tools on this device. */
+  tools(tools: Tools): void;
   searched(query: string, leaves: readonly string[]): void;
 }
 
@@ -80,6 +83,8 @@ export class Book {
   private requests = 0;
   private readonly answer = new Answer();
   private thisWeek = "";
+  /** The tools as the notebook has them. */
+  private tools = "";
   private transfers = 0;
   private onSettled: (() => void) | undefined;
   private readonly post: (message: ToNotes) => void;
@@ -232,6 +237,13 @@ export class Book {
     return (await this.questions.for(id, PATIENCE)) === true;
   }
 
+  keepTools(tools: Tools): void {
+    const now = JSON.stringify(tools);
+    if (now === this.tools) return;
+    this.tools = now;
+    this.post({ type: "tools", ...tools });
+  }
+
   askAgentAgain(id: string): void {
     this.post({ type: "askAgain", id });
   }
@@ -379,6 +391,10 @@ export class Book {
         this.week(this.thisWeek);
         this.full = message.full;
         this.sync(message);
+        if (message.tools) {
+          this.tools = JSON.stringify(message.tools);
+          this.hooks.tools(message.tools);
+        }
         this.hooks.opened(replaced);
         break;
       }

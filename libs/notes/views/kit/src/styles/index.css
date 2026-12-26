@@ -12,8 +12,9 @@
 @import "./ink.css";
 @import "./gutter.css";
 @import "./week.css";
-@import "./tools.css";
 @import "./menus.css";
+@import "./choices.css";
+@import "./rail.css";
 @import "./category.css";
 @import "./sharing.css";
 @import "./dock.css";

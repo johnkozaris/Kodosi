@@ -20,6 +20,8 @@ interface Hooks {
   answered(ask: Answered): void;
   open?: ((ask: Asked) => void) | undefined;
   newSession?: (() => void) | undefined;
+  /** The person wants another kind of answer from now on. */
+  wished(): void;
   changed(): void;
 }
 
@@ -102,10 +104,11 @@ export class Dock {
     this.words.addEventListener("input", () => this.grow());
     this.words.addEventListener("keydown", (event) => this.key(event));
     this.sketchKey.append(glyph("sketch"), make("span", "", say("Sketch")));
-    this.sketchKey.setAttribute("aria-pressed", "false");
+    this.sketch = false;
     label(this.sketchKey, say("Answer with a sketch"));
     this.sketchKey.addEventListener("click", () => {
-      this.sketchKey.setAttribute("aria-pressed", String(!this.sketch));
+      this.sketch = !this.sketch;
+      this.hooks.wished();
     });
     this.askKey.append(this.askName, glyph("send"));
     this.askKey.addEventListener("click", () => void this.send());
@@ -206,8 +209,13 @@ export class Dock {
     this.drawTarget();
   }
 
-  private get sketch(): boolean {
+  /** Whether an answer should be a sketch. */
+  get sketch(): boolean {
     return this.sketchKey.getAttribute("aria-pressed") === "true";
+  }
+
+  set sketch(on: boolean) {
+    this.sketchKey.setAttribute("aria-pressed", String(on));
   }
 
   private drawTarget(): void {

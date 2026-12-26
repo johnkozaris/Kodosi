@@ -17,7 +17,6 @@ import {
   bleedOf,
   inDrawing,
   inkSheet,
-  type Nib,
   PAGE,
   type Point,
   redraw,
@@ -26,12 +25,18 @@ import {
   WIDE,
 } from "./ink";
 import { Chosen, loop } from "./lasso";
-import { DEFAULT_PRESETS, ERASERS, type Mode, nibOf, type ShapeKind } from "./pens";
+import type { InHand } from "./pens";
 import { type Box, boundsOf, lowest, recolored, shifted } from "./shapes";
 
 export interface HandHooks {
+  /** What the person took. */
+  inHand(): InHand;
   erased(): void;
   saveInk(strokes: readonly Stroke[]): void;
+  /** Asks an agent about what the lasso holds. */
+  askAboutInk(): void;
+  /** The lasso holds something else now, or nothing. */
+  selectionChanged(): void;
 }
 
 interface Gesture {
@@ -43,9 +48,7 @@ interface Hosted {
   readonly ink: Ink;
   readonly before: Moment;
   readonly view: ReturnType<typeof scaleOf>;
-  readonly nib: Nib;
-  readonly eraserRadius: number;
-  readonly mode: Mode;
+  readonly tool: InHand;
 }
 
 interface Lassoed {
@@ -56,10 +59,6 @@ interface Lassoed {
 /** The pen on the page: what it draws, erases and holds in its lasso. */
 export class Hand {
   drawWithPointer = false;
-  shapeKind: ShapeKind = "line";
-  nib: Nib = nibOf("pen", DEFAULT_PRESETS[0]);
-  eraserRadius: number = ERASERS[1];
-  private doing: Mode = "pen";
   private gesture: Gesture | undefined;
   private hosted: Hosted | undefined;
   private chosen: Lassoed | undefined;
@@ -80,15 +79,6 @@ export class Hand {
         if (!this.marks?.holds(event.target)) this.unchoose();
       });
     }
-  }
-
-  get mode(): Mode {
-    return this.doing;
-  }
-
-  set mode(mode: Mode) {
-    this.doing = mode;
-    if (mode !== "lasso") this.unchoose();
   }
 
   get busy(): boolean {
@@ -130,13 +120,13 @@ export class Hand {
       over();
       this.lifted(drawing.id, drawing.ink, drawn, before);
     };
-    const { doing, nib } = this;
+    const { mode, nib, shape, eraserRadius } = this.hooks.inHand();
     const kind = this.editor.input === "handwriting" ? "handwriting" : "drawing";
     const begin = () => {
-      if (doing === "eraser" || erases(down)) return rub(down, drawing, this.eraserRadius, lift);
-      if (doing === "shape") return drawShape(down, drawing, nib, this.shapeKind, lift);
-      if (doing !== "lasso")
-        return drawLine(down, drawing, nib, { pressed: doing === "pen", kind }, lift);
+      if (mode === "eraser" || erases(down)) return rub(down, drawing, eraserRadius, lift);
+      if (mode === "shape") return drawShape(down, drawing, nib, shape, lift);
+      if (mode !== "lasso")
+        return drawLine(down, drawing, nib, { pressed: mode === "pen", kind }, lift);
       return loop(down, drawing, (strokes) => {
         over();
         this.choose(drawing.id, strokes);
@@ -197,9 +187,7 @@ export class Hand {
       ink,
       before,
       view: scaleOf(svg),
-      nib: this.nib,
-      eraserRadius: this.eraserRadius,
-      mode: this.doing,
+      tool: this.hooks.inHand(),
     };
     this.gesture = {
       cancel: () => {
@@ -216,7 +204,8 @@ export class Hand {
     const { hosted } = this;
     if (!hosted) return;
     [this.hosted, this.gesture] = [undefined, undefined];
-    const { view, mode, eraserRadius } = hosted;
+    const { view, tool } = hosted;
+    const { mode, nib, eraserRadius } = tool;
     const line: Point[] = [];
     for (let at = 0; view.scale && at + 2 < samples.length; at += 3) {
       line.push(
@@ -238,7 +227,7 @@ export class Hand {
         ? undefined
         : erasing
           ? erased(hosted.ink, line, eraserRadius)
-          : finished(hosted.ink, line, hosted.nib, kind, view.limit);
+          : finished(hosted.ink, line, nib, kind, view.limit);
     this.lifted(hosted.id, hosted.ink, drawn, hosted.before);
     if (
       drawn &&
@@ -272,8 +261,7 @@ export class Hand {
   }
 
   private lifted(id: string, from: Ink, drawn: Ink | undefined, before: Moment): void {
-    if (this.doing === "eraser" && drawn && drawn.strokes.length < from.strokes.length)
-      this.hooks.erased();
+    if (drawn && drawn.strokes.length < from.strokes.length) this.hooks.erased();
     this.drew(id, drawn, before);
     this.editor.free();
   }
@@ -319,12 +307,14 @@ export class Hand {
     if (!this.chosen) return;
     getSelection()?.removeAllRanges();
     leave(document.body);
+    this.hooks.selectionChanged();
   }
 
   unchoose(): boolean {
     if (!this.chosen) return false;
     this.chosen = undefined;
     this.mark();
+    this.hooks.selectionChanged();
     return true;
   }
 
@@ -349,8 +339,10 @@ export class Hand {
     this.marks = new Chosen(element, ink, strokes, {
       moved: (dx, dy) => this.shift(dx, dy),
       duplicate: () => this.duplicate(),
+      paint: (color) => this.paint(color),
       save: this.hooks.saveInk,
-      removed: () => this.discard(),
+      remove: () => this.discard(),
+      ask: () => this.hooks.askAboutInk(),
     });
   }
 
@@ -373,9 +365,8 @@ export class Hand {
     return { left: x(box.left), top: y(box.top), right: x(box.right), bottom: y(box.bottom) };
   }
 
-  /** Says no when the lasso holds nothing that could take a color. */
-  paint(color: Color | undefined): boolean {
-    return this.remake((stroke) => {
+  private paint(color: Color | undefined): void {
+    this.remake((stroke) => {
       const next = stroke.tool === "marker" ? (color ?? stroke.color) : color;
       return next === stroke.color ? stroke : recolored(stroke, next, strokeId());
     });

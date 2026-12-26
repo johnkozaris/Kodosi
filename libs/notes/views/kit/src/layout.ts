@@ -1,8 +1,8 @@
 import { say } from "@notes/words";
 import type { Head } from "./bars/head";
+import type { Rail } from "./bars/rail";
 import type { EditorChrome } from "./bars/toolbar";
-import type { Toolbox } from "./bars/toolbox";
-import { button } from "./dom";
+import { button, leave } from "./dom";
 import type { InkHost } from "./ink/handover";
 import type { Editor } from "./page/editor";
 
@@ -11,14 +11,11 @@ interface Parts {
   readonly shell: HTMLElement;
   readonly sidebar: HTMLElement;
   readonly paper: HTMLElement;
-  /** The page with what floats over it. */
-  readonly stage: HTMLElement;
   /** What scrolls. The name of the page stands on it, or in the bar at the top. */
   readonly sheet: HTMLElement;
-  readonly week: HTMLElement;
   readonly head: Head;
   readonly chrome: EditorChrome;
-  readonly toolbox: Toolbox;
+  readonly rail: Rail;
   readonly editor: Editor;
   /** The window became narrow, or wide again. */
   reshaped(): void;
@@ -26,18 +23,22 @@ interface Parts {
   listed(): void;
   /** Something else lies over the paper now, or something else writes on it. */
   changed(): void;
+  /** The pens came out, went away or went to the other side. */
+  penned(): void;
 }
 
-/** How the notebook lies in its window: the list, the bars and the tools, and whether keys or a pen write. */
+/** How the notebook lies in its window: the list, the bars and the pens, and whether keys or a pen write. */
 export class Layout {
   readonly dismissSidebar = button("dismiss-sidebar");
   narrow: boolean;
   sidebarCollapsed: boolean;
   formatOpen = false;
+  /** Whether a finger or the mouse draws. */
   drawMode = false;
+  /** The person put the pens away, so not even a pen writes. */
+  private pensAway = false;
   /** The choice of the person for a wide window. */
   private collapses = false;
-  private toolsBelow = false;
   private stylusSeen: boolean;
   private readonly touch = matchMedia("(pointer: coarse)");
   private readonly parts: Parts;
@@ -47,8 +48,6 @@ export class Layout {
     this.narrow = this.measured();
     this.sidebarCollapsed = this.overlaySidebar;
     this.stylusSeen = !!parts.ink;
-    if (parts.ink) parts.toolbox.show();
-    if (parts.ink || this.touch.matches) parts.chrome.useFingerTool();
     this.dismissSidebar.setAttribute("aria-label", say("Close"));
     this.dismissSidebar.addEventListener("click", () => this.setSidebarCollapsed(true));
     for (const sign of ["pointerover", "pointerdown"] as const)
@@ -70,13 +69,21 @@ export class Layout {
     return this.narrow || this.penPaper;
   }
 
-  /** Whether the tools stand at the bottom, where a person can choose that. */
-  get toolsAtBottom(): boolean | undefined {
-    return this.penPaper && !this.narrow && !this.formatOpen ? this.toolsBelow : undefined;
+  /** Whether the pens lie ready. */
+  get pensOut(): boolean {
+    if (this.pensAway) return false;
+    if (this.penFirst) return !this.formatOpen;
+    return this.drawMode || (this.stylusSeen && !(this.touch.matches && this.formatOpen));
   }
 
-  moveTools(): void {
-    this.toolsBelow = !this.toolsBelow;
+  /** Whether a finger draws beside the pen, where there are both. */
+  get finger(): boolean | undefined {
+    const both = this.penFirst || (this.touch.matches && this.stylusSeen);
+    return both ? this.drawMode : undefined;
+  }
+
+  drawWithFinger(on: boolean): void {
+    this.drawMode = on;
     this.sync();
   }
 
@@ -102,32 +109,45 @@ export class Layout {
 
   /** Puts everything where it belongs now. */
   sync(): void {
-    this.syncInput();
-    const { shell, sidebar, paper, stage, sheet, week, head, chrome, toolbox, editor } = this.parts;
-    const { narrow } = this;
+    const { shell, sidebar, paper, sheet, head, chrome, rail, editor } = this.parts;
+    const { narrow, drawMode, formatOpen, penFirst, pensOut } = this;
+    const { dataset } = shell;
     const tablet = !narrow && this.penPaper;
-    const tucked =
-      toolbox.collapsed &&
-      !toolbox.root.hidden &&
-      (tablet || this.drawMode || editor.input === "handwriting");
     shell.toggleAttribute("data-pen-tablet", tablet);
-    shell.toggleAttribute("data-tucked", tucked);
     if (tablet && head.root.parentElement === sheet) chrome.inlineHeading(head.root);
     else if (!tablet && head.root.parentElement !== sheet) sheet.prepend(head.root);
-    if (!tucked && (tablet || narrow || this.touch.matches)) chrome.inlineToggle(toolbox.toggle);
-    else if (toolbox.toggle.parentElement !== toolbox.root) toolbox.root.append(toolbox.toggle);
-    const bottom = tablet && this.toolsBelow;
-    const anchor = bottom ? week : stage;
-    if (toolbox.root.nextElementSibling !== anchor) anchor.before(toolbox.root);
-    toolbox.root.toggleAttribute("data-bottom", bottom);
-    shell.dataset.narrow = String(narrow);
-    shell.dataset.sidebar = this.sidebarCollapsed ? "closed" : "open";
+    dataset.narrow = String(narrow);
+    dataset.sidebar = this.sidebarCollapsed ? "closed" : "open";
     if (!this.sidebarCollapsed && sidebar.inert) this.parts.listed();
     sidebar.inert = this.sidebarCollapsed;
     this.dismissSidebar.hidden = !tablet || this.sidebarCollapsed;
     paper.inert = this.overlaySidebar && !this.sidebarCollapsed;
     chrome.setSidebarCollapsed(this.sidebarCollapsed);
+    chrome.useKeyboard(penFirst);
+    chrome.setFormatOpen(formatOpen);
+    chrome.setPensOut(pensOut);
+
+    const { input } = this;
+    if (editor.input !== input) {
+      head.editable = input !== "handwriting";
+      shell.toggleAttribute("data-handwriting", input === "handwriting");
+      editor.input = input;
+    }
+    editor.pens = pensOut || penFirst;
+    editor.hand.drawWithPointer = drawMode;
+    document.documentElement.toggleAttribute("data-draw", drawMode);
+
+    const moved = rail.root.hidden === pensOut || dataset.side !== rail.side;
+    dataset.side = rail.side;
+    rail.root.hidden = !pensOut;
+    if (!pensOut) rail.close();
+    if (moved) this.parts.penned();
     this.parts.changed();
+  }
+
+  private get input(): Editor["input"] {
+    if (this.pensAway || (this.penFirst && this.formatOpen)) return "keyboard";
+    return this.penFirst ? "handwriting" : "mixed";
   }
 
   setSidebarCollapsed(collapsed: boolean): void {
@@ -136,19 +156,19 @@ export class Layout {
     this.sync();
   }
 
+  /** Under a finger the keyboard and the pens take turns. */
+  private get takeTurns(): boolean {
+    return this.penFirst || this.touch.matches;
+  }
+
   setFormatOpen(open: boolean): void {
-    const { chrome, toolbox, editor } = this.parts;
-    if (open && this.drawMode && (this.penFirst || this.touch.matches)) this.setDrawMode(false);
+    const { chrome, editor } = this.parts;
+    if (open && this.takeTurns) this.drawMode = false;
     this.formatOpen = open;
-    chrome.setFormatOpen(open);
-    this.syncInput();
-    if (!this.penFirst && this.touch.matches) {
-      if (open) toolbox.hide();
-      else if (this.stylusSeen) toolbox.show();
-    }
-    if (open && this.penFirst) editor.focusEnd();
-    if (open) chrome.setActiveKind(editor.activeKind());
     this.sync();
+    if (!open) return;
+    if (this.penFirst) editor.writeBelow();
+    chrome.setActiveKind(editor.activeKind());
   }
 
   /** Where the pen writes first, the keyboard stays for one page only. */
@@ -156,45 +176,33 @@ export class Layout {
     if (this.penFirst && this.formatOpen) this.setFormatOpen(false);
   }
 
-  setDrawMode(on: boolean): void {
-    const { chrome, toolbox, editor } = this.parts;
-    if (on && this.formatOpen && (this.penFirst || this.touch.matches)) this.setFormatOpen(false);
-    this.drawMode = on;
-    editor.hand.drawWithPointer = on;
-    chrome.setDrawMode(on);
-    document.documentElement.toggleAttribute("data-draw", on);
-    if (on) {
-      const active = document.activeElement;
-      if (this.touch.matches && active instanceof HTMLElement && active.isContentEditable)
-        active.blur();
-      toolbox.expand();
-    } else if (!this.stylusSeen) {
-      toolbox.hide();
+  /** The notes close. The next time the pens lie ready again. */
+  closed(): void {
+    this.pensAway = false;
+    this.backToPen();
+    this.sync();
+  }
+
+  /** The one key for the pens. A pen draws by itself, and where there is none, a finger or the mouse does. */
+  usePens(on: boolean): void {
+    const pen = this.penFirst || this.stylusSeen;
+    this.pensAway = pen && !on;
+    this.drawMode = on && !this.penFirst && !(pen && this.touch.matches);
+    if (on && this.takeTurns) {
+      this.formatOpen = false;
+      leave(this.parts.editor.root);
     }
     this.sync();
   }
 
-  private syncInput(): void {
-    const { shell, head, chrome, toolbox, editor } = this.parts;
-    const input = this.penFirst ? (this.formatOpen ? "keyboard" : "handwriting") : "mixed";
-    if (input === editor.input) return;
-    shell.toggleAttribute("data-handwriting", input === "handwriting");
-    chrome.useKeyboard(this.penFirst);
-    head.editable = input !== "handwriting";
-    editor.input = input;
-    if (input === "keyboard") toolbox.hide();
-    else toolbox.show();
-    this.parts.changed();
-  }
-
-  /** The first pen that comes near brings the tools, and a finger takes the look for a pen away. */
+  /** The first pen that comes near brings the pens out, and a finger takes the look for one away. */
   private pointed({ pointerType }: PointerEvent): void {
     const { dataset } = document.documentElement;
     if (pointerType === "pen") {
       dataset.pen = "";
+      if (this.stylusSeen) return;
       this.stylusSeen = true;
-      if (this.parts.editor.input !== "keyboard" && !(this.touch.matches && this.formatOpen))
-        this.parts.toolbox.show();
+      this.sync();
     } else if (pointerType === "touch" && !this.drawMode) {
       delete dataset.pen;
     }

@@ -131,6 +131,7 @@ impl Notes {
                 source.store.forget(name)?;
             }
         }
+        target.store.inherit_tools(&source.store);
         drop(std::fs::remove_dir(from));
         Ok(())
     }
@@ -190,6 +191,8 @@ impl Notes {
                 let leaves = self.search(&query);
                 out.push(ToView::SearchResult { to, query, leaves });
             }
+            // The pens still write as they are now when there is no room on the disk for them.
+            ToNotes::Tools(tools) => drop(self.store.keep_tools(&tools)),
             ToNotes::Close { view } => {
                 self.views.remove(&view);
                 self.arriving.take_if(|arriving| arriving.view == view);

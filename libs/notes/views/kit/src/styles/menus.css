@@ -177,6 +177,18 @@
   justify-content: space-between;
 }
 
+.picker-heading h3 {
+  margin: 0;
+  font: 650 1rem / 1.2 var(--sans);
+  letter-spacing: var(--tracking, -0.02em);
+}
+
+.picker-heading .tool {
+  --key: 2.25rem;
+  --glyph: 1.125rem;
+  margin: -0.25rem -0.5rem -0.25rem 0;
+}
+
 .more-popover {
   inline-size: 14.5rem;
 }
@@ -272,14 +284,6 @@
     position-try-fallbacks: flip-block, flip-inline;
     margin: 0.75rem 0;
     transform-origin: bottom left;
-  }
-
-  .shape-popover {
-    position-anchor: --shape;
-  }
-
-  .paper-popover {
-    position-anchor: --paper;
   }
 }
 
