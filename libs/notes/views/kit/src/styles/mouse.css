@@ -104,7 +104,7 @@
     overflow: hidden;
   }
 
-  .table-wrap:is(:hover, :focus-within) .table-actions {
+  .table-wrap:focus-within .table-actions {
     opacity: 1;
     max-block-size: 3rem;
     padding-block: 0.375rem;
