@@ -1,4 +1,4 @@
-import { MOST_FRAME_BYTES, type Target } from "@notes/contract";
+import { MOST_FRAME_BYTES, MOST_QUESTION_CHARS, type Target } from "@notes/contract";
 import { say } from "@notes/words";
 import { button, icon, label, make } from "../dom";
 
@@ -28,7 +28,6 @@ export interface QuestionHooks {
 }
 
 const MOST_TYPED = 4000;
-const MOST_WORDS = 100_000;
 
 function pill(sign: SVGSVGElement, name: string, on: boolean, run: () => void): HTMLButtonElement {
   const key = button("pill");
@@ -89,14 +88,17 @@ export class QuestionForm {
 
   open(): void {
     const reference = this.hooks.ink();
-    const words = this.hooks.words().slice(0, MOST_WORDS);
+    const all = this.hooks.words();
+    // There stays room for what the person types, and for a wish.
+    const words = all.slice(0, MOST_QUESTION_CHARS - 2 * MOST_TYPED);
     this.ink = reference && { selected: reference.selected, on: true };
     this.words = reference ? words : "";
     this.field.value = reference ? "" : words;
     this.field.maxLength = MOST_TYPED + this.field.value.length;
     this.sketch = false;
     this.busy = false;
-    this.status.textContent = "";
+    this.status.textContent =
+      words === all ? "" : say("This text is too long. Only its beginning fits.");
     if (!this.target) this.chosen = "";
     this.draw();
     if (reference) void this.load(reference);

@@ -99,6 +99,9 @@ impl Runtime {
                 self.publish_catalog();
             }
             EventBody::ProjectSnapshot { content } => {
+                for message in &content.messages {
+                    self.drafts.left(&message.id, true);
+                }
                 self.emit(EventBody::ProjectSnapshot {
                     content: content.clone(),
                 });
@@ -176,6 +179,7 @@ impl Runtime {
         if changes_account {
             self.sign_in.change_ended();
         }
+        self.drafts.left(command.request_id(), result.is_ok());
         let current = self.in_scope(scope);
         let own_retirement = (changes_account || matches!(command, Command::CancelLogin { .. }))
             && scope.network_generation.checked_add(1) == Some(generation)

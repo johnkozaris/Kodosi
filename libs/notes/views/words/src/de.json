@@ -237,5 +237,6 @@
   "Retry": "Erneut versuchen",
   "Needs your answer": "Braucht deine Antwort",
   "Working…": "Arbeitet…",
-  "Waiting…": "Wartet…"
+  "Waiting…": "Wartet…",
+  "This text is too long. Only its beginning fits.": "Dieser Text ist zu lang. Nur der Anfang passt hinein."
 }

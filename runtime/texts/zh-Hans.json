@@ -673,6 +673,7 @@
 "Restored": "已恢复",
 "The agent did not answer.": "Agent 没有回复。",
 "Kodosi could not reach {name}. Try again.": "Kodosi 无法连接到 {name}。请重试。",
+"This text is too long to keep for later. Send it now or make it shorter.": "这段文字太长，无法留到以后。请现在发送，或将其缩短。",
 "The canvas cannot show {name}. It shows text, pages, pictures, documents, sheets, presentations and PDFs.": "画布无法显示 {name}。它可显示文本、页面、图片、文档、工作表、演示文稿和 PDF。",
 "There is no file {name}.": "没有 {name} 这个文件。",
 "{name} is not a file.": "{name} 不是文件。",

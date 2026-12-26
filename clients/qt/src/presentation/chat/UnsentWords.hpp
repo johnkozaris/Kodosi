@@ -4,8 +4,6 @@
 #include <QObject>
 #include <QString>
 
-#include <optional>
-
 namespace kodosi {
 class CommandSink;
 
@@ -38,12 +36,10 @@ public:
     void append(const QString& text);
     /// Adds words that stand on a line of their own, such as a question about something on the canvas.
     void line(const QString& text);
-    /// This arrived. What was written since then stays.
+    /// This left the box. What was written since then stays.
     void sent(const MessageWords& message);
-    /// Empties the box for the next message. The engine keeps these words until settle() says how they went.
-    [[nodiscard]] QString lend();
-    /// They arrived, or they come back and stand above what was written since.
-    void settle(bool arrived);
+    /// This did not arrive. It stands above what was written since then.
+    void returned(const MessageWords& message);
     /// Shows what the engine keeps at a place, and keeps the words there from now on.
     void open(const QJsonObject& place);
     /// What was begun before any place was known stands behind the words that the engine kept for the first one.
@@ -63,7 +59,6 @@ private:
     CommandSink& m_runtime;
     MessageWords m_words;
     QJsonObject m_place;
-    std::optional<MessageWords> m_lent;
 };
 
 }

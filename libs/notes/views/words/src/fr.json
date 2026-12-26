@@ -237,5 +237,6 @@
   "Retry": "Réessayer",
   "Needs your answer": "Attend votre réponse",
   "Working…": "En cours…",
-  "Waiting…": "En attente…"
+  "Waiting…": "En attente…",
+  "This text is too long. Only its beginning fits.": "Ce texte est trop long. Seul son début tient ici."
 }

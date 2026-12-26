@@ -673,6 +673,7 @@
 "Restored": "Restauré",
 "The agent did not answer.": "L'agent n'a pas répondu.",
 "Kodosi could not reach {name}. Try again.": "Kodosi n'a pas pu joindre {name}. Réessayez.",
+"This text is too long to keep for later. Send it now or make it shorter.": "Ce texte est trop long pour être gardé pour plus tard. Envoyez-le maintenant ou raccourcissez-le.",
 "The canvas cannot show {name}. It shows text, pages, pictures, documents, sheets, presentations and PDFs.": "Le canvas ne peut pas afficher {name}. Il affiche du texte, des pages, des images, des documents, des feuilles de calcul, des présentations et des PDF.",
 "There is no file {name}.": "Le fichier {name} n’existe pas.",
 "{name} is not a file.": "{name} n’est pas un fichier.",

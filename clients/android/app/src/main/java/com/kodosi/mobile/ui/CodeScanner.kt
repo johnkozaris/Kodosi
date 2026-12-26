@@ -51,6 +51,7 @@ import com.google.zxing.ReaderException
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
 import com.kodosi.mobile.R
+import com.kodosi.mobile.account.ScannedCode
 import java.util.concurrent.Executors
 import kotlinx.coroutines.awaitCancellation
 
@@ -59,7 +60,7 @@ fun canScanCodes(context: Context): Boolean = context.packageManager.hasSystemFe
 data class CodeScanWords(val title: String, val hint: String, val other: String, val unavailable: String)
 
 @Composable
-fun CodeScanDialog(words: CodeScanWords, accepts: (String) -> String?, found: (String) -> Unit, dismiss: () -> Unit) {
+fun CodeScanDialog(words: CodeScanWords, accepts: ScannedCode, found: (String) -> Unit, dismiss: () -> Unit) {
     val context = LocalContext.current
     val colors = KodosiTheme.colors
     val preferences = remember(context) { appPreferences(context) }
@@ -74,12 +75,11 @@ fun CodeScanDialog(words: CodeScanWords, accepts: (String) -> String?, found: (S
 
     fun read(code: String) {
         if (done) return
-        val accepted = accepts(code)
-        if (accepted == null) {
-            otherCode = true
-        } else {
+        if (ScannedCode.of(code) == accepts) {
             done = true
-            found(accepted)
+            found(code)
+        } else {
+            otherCode = true
         }
     }
 

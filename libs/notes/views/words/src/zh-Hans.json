@@ -237,5 +237,6 @@
   "Retry": "重试",
   "Needs your answer": "需要你回答",
   "Working…": "处理中…",
-  "Waiting…": "等待中…"
+  "Waiting…": "等待中…",
+  "This text is too long. Only its beginning fits.": "这段文字太长，只能放下开头部分。"
 }

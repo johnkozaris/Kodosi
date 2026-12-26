@@ -19,6 +19,7 @@ export {
   MOST_FRAME_BYTES,
   MOST_NAME_CHARS,
   MOST_PAGES,
+  MOST_QUESTION_CHARS,
 } from "./generated/limits";
 export type { PageEntry } from "./generated/PageEntry";
 export type { Paper } from "./generated/Paper";

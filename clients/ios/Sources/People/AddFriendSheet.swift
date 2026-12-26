@@ -81,7 +81,7 @@ struct AddFriendSheet: View {
         .sheet(isPresented: $scanning) {
             CodeScanSheet(title: "Scan their invite", scan: CodeScan(
                 hint: "Point the camera at the code of their invite.", other: "This code is not a Kodosi invite.",
-                identifier: "people.scan", accepts: PeopleStore.invite(in:),
+                identifier: "people.scan", accepts: .invite,
             ) { invite in
                 scanning = false
                 text = invite

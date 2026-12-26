@@ -30,7 +30,7 @@ struct DeviceTrustCard: View {
             CodeScanSheet(title: "Scan the code", scan: CodeScan(
                 hint: "On your computer, open Kodosi Settings. Under Add a device, choose Show a code. Then point the camera at the code.",
                 other: "This is not a code from Add a device.",
-                identifier: "deviceTrust.scan", accepts: { DeviceCode.scanned(in: $0, for: .join) },
+                identifier: "deviceTrust.scan", accepts: .join,
                 found: { code in
                     scanning = false
                     account.joinDevice(scanned: code)

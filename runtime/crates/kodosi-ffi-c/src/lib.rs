@@ -89,6 +89,13 @@ pub const KODOSI_APP_FAILED: i32 = 3;
 pub const KODOSI_LOG_INFO: i32 = 0;
 pub const KODOSI_LOG_WARNING: i32 = 1;
 pub const KODOSI_LOG_ERROR: i32 = 2;
+pub const KODOSI_SCANNED_NOTHING: i32 = 0;
+/// A friend invites the person.
+pub const KODOSI_SCANNED_INVITE: i32 = 1;
+/// A trusted device lets this one join it.
+pub const KODOSI_SCANNED_JOIN: i32 = 2;
+/// A new device waits for this one to approve it.
+pub const KODOSI_SCANNED_APPROVE: i32 = 3;
 pub const KODOSI_VIDEO_TAKEN: i32 = 0;
 pub const KODOSI_VIDEO_FAILED: i32 = 1;
 pub const KODOSI_VIDEO_H264: u8 = 0;

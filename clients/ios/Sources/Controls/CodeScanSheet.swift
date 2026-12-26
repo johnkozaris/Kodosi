@@ -1,4 +1,5 @@
 import AVFoundation
+import KodosiBridge
 import KodosiDesign
 import SwiftUI
 import UIKit
@@ -9,7 +10,7 @@ struct CodeScan {
     let hint: LocalizedStringResource
     let other: LocalizedStringResource
     let identifier: String
-    let accepts: (String) -> String?
+    let accepts: ScannedCode
     let found: (String) -> Void
 }
 
@@ -124,7 +125,7 @@ struct CodeScanView: View {
 }
 
 private struct CodeScanner: UIViewControllerRepresentable {
-    let accepts: (String) -> String?
+    let accepts: ScannedCode
     let found: (String) -> Void
     let other: () -> Void
     let failed: () -> Void
@@ -164,13 +165,13 @@ private struct CodeScanner: UIViewControllerRepresentable {
         func dataScanner(_ dataScanner: DataScannerViewController, didAdd addedItems: [RecognizedItem], allItems _: [RecognizedItem]) {
             for case let .barcode(code) in addedItems {
                 guard let payload = code.payloadStringValue else { continue }
-                guard let accepted = scanner.accepts(payload) else {
+                guard ScannedCode(payload) == scanner.accepts else {
                     scanner.other()
                     continue
                 }
                 stopped = true
                 dataScanner.stopScanning()
-                scanner.found(accepted)
+                scanner.found(payload)
                 return
             }
         }
