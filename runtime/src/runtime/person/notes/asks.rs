@@ -202,7 +202,7 @@ impl Runtime {
             return;
         };
         let taken = match (to, step, message) {
-            (To::Dosi(_), Step::Turn(turn), _) => self.dosi.take_back(&turn),
+            (To::Dosi(_), Step::Turn(turn), _) => self.dosi.take_back(&turn).map(drop),
             (To::Session { id, .. }, step, Some(message)) => {
                 drop(step);
                 self.open_chat(id).map(|opening| {

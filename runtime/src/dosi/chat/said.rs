@@ -8,8 +8,9 @@ use crate::{
 };
 
 impl Chat {
-    /// The answer of a turn that is over, or why there is none. Nothing while it waits or runs.
-    pub(crate) fn said_in(&self, turn: &str) -> Option<Spoken> {
+    /// The answer of a turn that is over, or why there is none, and the keys of what Dosi showed on its
+    /// canvas for it. Nothing while it waits or runs.
+    pub(crate) fn said_in(&self, turn: &str) -> Option<(Spoken, Vec<String>)> {
         let waits = self.waiting().any(|(item, _)| item.turn == turn);
         let runs = self.remote().is_some_and(|remote| remote.turn == turn);
         if waits || runs {
@@ -40,15 +41,15 @@ impl Chat {
             } => Some(text.clone().map_or_else(no_answer, Text::plain)),
             _ => None,
         });
-        Some(match failure {
+        let answer = match failure {
             Some(failure) if text.is_empty() => Err(failure),
             None if said.is_empty() => Err(no_answer()),
             _ => Ok(text),
-        })
+        };
+        Some((answer, self.shown_in(turn)))
     }
 
-    /// The keys of what Dosi showed on its canvas in a turn.
-    pub(crate) fn shown_in(&self, turn: &str) -> Vec<String> {
+    fn shown_in(&self, turn: &str) -> Vec<String> {
         let items = self.items();
         let steps = items.iter().filter(|item| item.turn == turn);
         let shown = steps.filter_map(|item| match &item.body {
