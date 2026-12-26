@@ -103,9 +103,9 @@ void Notes::read(const bool markdown, const int most, const QList<QUrl>& files)
     }
     QThreadPool::globalInstance()->start([owner = QPointer(this), markdown, most, paths] {
         const auto read = QString::fromUtf8(QJsonDocument(markdown ? written(paths, most) : attached(paths, most)).toJson(QJsonDocument::Compact));
-        QMetaObject::invokeMethod(QCoreApplication::instance(), [owner, markdown, read] {
+        QMetaObject::invokeMethod(QCoreApplication::instance(), [owner, read] {
             if (owner)
-                emit owner->filesRead(markdown, read);
+                emit owner->filesRead(read);
         });
     });
 }
