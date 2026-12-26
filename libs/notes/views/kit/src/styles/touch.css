@@ -101,6 +101,10 @@
 }
 
 @media (pointer: coarse) and (height < 240px) {
+  .shell:has(.dock-words:focus) .paper {
+    --top: 0.75rem;
+  }
+
   .shell:has(.scroll [contenteditable]:focus) .sidebar,
   .shell:has(.scroll [contenteditable]:focus, .search-input:focus) :is(.topbar, .foot, .rail),
   .shell:has(.dock-words:focus) :is(.topbar, .rail, .dock-asks),
