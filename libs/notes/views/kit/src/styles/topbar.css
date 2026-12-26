@@ -44,8 +44,9 @@
   display: none;
 }
 
+/* On a phone the keys are as large as a finger and no larger, so that the title has room beside larger letters. */
 .shell[data-narrow="true"] .topbar {
-  --key: 2.5rem;
+  --key: min(2.5rem, 44px);
   gap: 0.3125rem;
 }
 
@@ -55,7 +56,7 @@
 }
 
 .shell[data-narrow="true"] .topbar .tool {
-  inline-size: 2.375rem;
+  inline-size: min(2.375rem, 42px);
 }
 
 .shell[data-narrow="true"] .topbar :is(.sep, .new-key, .format-key) {

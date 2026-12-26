@@ -1,7 +1,7 @@
 import { MOST_NAME_CHARS, type PageEntry } from "@notes/contract";
 import { say } from "@notes/words";
 import { formatDayHeading } from "../dates";
-import { button, composingKey, isOpen, label, make, menuKey, popover } from "../dom";
+import { button, composingKey, isOpen, label, leave, make, menuKey, popover } from "../dom";
 import { leafOf } from "../sidebar/calendar";
 import { categoryForm } from "../sidebar/category";
 import { icon } from "../signs";
@@ -37,14 +37,16 @@ export class Head {
       if (event.isComposing) return;
       if (event.inputType !== "insertParagraph" && event.inputType !== "insertLineBreak") return;
       event.preventDefault();
-      this.hooks.named();
+      this.done();
     });
     this.name.addEventListener("keydown", (event) => {
-      if (composingKey(event)) return;
-      if (event.key === "ArrowDown") {
-        event.preventDefault();
-        this.hooks.named();
-      }
+      if (event.key !== "ArrowDown" || composingKey(event)) return;
+      event.preventDefault();
+      this.done();
+    });
+    // Its first letters show again.
+    this.name.addEventListener("blur", () => {
+      this.name.scrollLeft = 0;
     });
     this.name.addEventListener("input", (event) => {
       if (!event.isComposing) this.rename();
@@ -52,6 +54,12 @@ export class Head {
     this.name.addEventListener("compositionend", () => this.rename());
 
     this.catBtn.setAttribute("popovertarget", this.categoryPopover.id);
+  }
+
+  /** The words come next. Where the pen writes them, the keyboard goes. */
+  private done(): void {
+    this.hooks.named();
+    leave(this.name);
   }
 
   private rename(): void {

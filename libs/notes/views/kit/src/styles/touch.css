@@ -100,6 +100,7 @@
     --top: 0.75rem;
   }
 
+  .paper:has(.scroll [contenteditable]:focus) .dock,
   .shell[data-narrow="true"] .paper:has(.scroll [contenteditable]:focus) :is(.topbar, .rail),
   .sidebar:has(.list-search-row:not([hidden])) .group-label {
     display: none;

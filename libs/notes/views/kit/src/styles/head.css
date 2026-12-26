@@ -92,7 +92,7 @@
 .topbar .head .name {
   align-self: center;
   max-inline-size: min(18rem, 100%);
-  min-inline-size: 2.5rem;
+  min-inline-size: 2rem;
   padding: 0.5rem 0.75rem 0.5rem 0.125rem;
   font: 630 1rem / 1.3 var(--sans);
   letter-spacing: var(--tracking, -0.02em);
@@ -129,7 +129,7 @@
 
 .shell[data-narrow="true"] .topbar .head .name {
   padding-inline-end: 0.5rem;
-  font-size: 0.9375rem;
+  font-size: min(0.9375rem, 18px);
 }
 
 /* The leaf alone tells the day where the words have no room. */
