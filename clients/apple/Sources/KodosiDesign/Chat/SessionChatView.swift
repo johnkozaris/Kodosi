@@ -29,7 +29,7 @@ public struct SessionChatView<ModelKey: View, BarKey: View>: View {
     let goOn: (() -> Void)?
     let showTerminal: () -> Void
     let modelKey: (_ facts: ChatFacts, _ open: Binding<Bool>) -> ModelKey
-    let barKey: (_ named: Bool) -> BarKey
+    let barKey: () -> BarKey
     let findingBinding: Binding<Bool>?
     #if os(macOS)
         @Environment(\.takesKeys) private var takesKeys
@@ -54,7 +54,7 @@ public struct SessionChatView<ModelKey: View, BarKey: View>: View {
         finding: Binding<Bool>? = nil,
         showTerminal: @escaping () -> Void,
         @ContentBuilder modelKey: @escaping (_ facts: ChatFacts, _ open: Binding<Bool>) -> ModelKey,
-        @ContentBuilder barKey: @escaping (_ named: Bool) -> BarKey = { _ in EmptyView() },
+        @ContentBuilder barKey: @escaping () -> BarKey = { EmptyView() },
     ) {
         self.chat = chat
         self.agent = agent

@@ -1,8 +1,8 @@
 import KodosiBridge
 import SwiftUI
 
-/// How much the keys of the message bar say. A bar without room gives words up in this order: the name of the
-/// key beside the plus, the mode's name, the words of the usage readings, a long model name, the numbers.
+/// How much the keys of the message bar say. A bar without room gives words up in this order: the mode's
+/// name, the words of the usage readings, a long model name, the numbers.
 enum ChatFactsForm: Int, Comparable {
     case whole
     case modeIcon
@@ -21,13 +21,12 @@ extension ChatFacts {
     }
 }
 
-/// The keys between the plus and the mic: an app's own key, the model with its mode, the usage readings and the
+/// The keys between the plus and the mic: the model with its mode, the usage readings and the
 /// settings. They share one row, and say less as it narrows.
-struct ChatFactKeys<ModelKey: View, BarKey: View>: View {
+struct ChatFactKeys<ModelKey: View>: View {
     @Environment(\.theme) private var theme
     let facts: ChatFacts
     let modelKey: (_ facts: ChatFacts, _ open: Binding<Bool>) -> ModelKey
-    let barKey: (_ named: Bool) -> BarKey
     @Binding var modelOpen: Bool
     @Binding var usageOpen: Bool
     let settings: SessionChat?
@@ -35,9 +34,8 @@ struct ChatFactKeys<ModelKey: View, BarKey: View>: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            keys(.whole, named: true).fixedSize()
+            keys(.whole).fixedSize()
             #if os(macOS)
-                keys(.whole).fixedSize()
                 keys(.modeIcon).fixedSize()
             #endif
             keys(.short).fixedSize()
@@ -58,9 +56,8 @@ struct ChatFactKeys<ModelKey: View, BarKey: View>: View {
         #endif
     }
 
-    private func keys(_ form: ChatFactsForm, named: Bool = false) -> some View {
+    private func keys(_ form: ChatFactsForm) -> some View {
         HStack(spacing: 0) {
-            barKey(named)
             model(form)
             if facts.hasUsage {
                 ChatUsageKey(facts: facts, open: $usageOpen, form: form).fixedSize().layoutPriority(1)

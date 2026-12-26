@@ -256,10 +256,10 @@ their icon, owner, and session name. Mentions render as tinted chips.
 
 A session's chat composer is one object. The facts of the session (model, mode, and use) are quiet
 words on its face beside its round keys, and a fact that opens something rises as a key in the
-same form under the pointer. Record meeting stands with them, after the plus: a meeting belongs to
+same form under the pointer. The waveform for Record meeting sits beside the plus. A meeting belongs to
 the conversation that hears it, so a session shown as a terminal has no such key and the menu bar
 starts one there. While it records the key is copper and stops it. A bar without room gives words
-up one at a time, the least needed first: the name of Record meeting, the mode's name, the words of
+up one at a time, starting with the mode's name, the words of
 the usage readings, a long model name, then the numbers. A picture or file of the next message that still gets ready shows a
 spinner in its place, and Send waits for it. The opening of a new turn stays within reach while its
 reply grows. The latest answer has its copy and quote keys underneath; older keys yield to the

@@ -157,9 +157,9 @@ struct SessionTileView: View, Equatable {
             deps.pick(.terminal, of: session)
         } modelKey: { facts, open in
             ChatModelKey(session: session, facts: facts, open: open)
-        } barKey: { named in
+        } barKey: {
             if let target = MeetingTarget(session) {
-                MeetingKey(target: target, face: .bar(named: named))
+                MeetingKey(target: target)
             }
         }
         .chatDrop(chat)

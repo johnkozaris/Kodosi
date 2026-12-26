@@ -26,7 +26,7 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
         private static var questionMinimum: CGFloat { 0 }
     #endif
     let modelKey: (_ facts: ChatFacts, _ open: Binding<Bool>) -> ModelKey
-    let barKey: (_ named: Bool) -> BarKey
+    let barKey: () -> BarKey
     let goOn: (() -> Void)?
     let showTerminal: () -> Void
     #if os(iOS)
@@ -238,7 +238,7 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
                 }
             #else
                 field
-                keys
+                keys.padding(.bottom, 4)
             #endif
         }
         .composerField(focused: focus.isFocused)
@@ -277,9 +277,12 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
             if chat.canTurnToQuestion || (inline && chat.question != nil) {
                 IconButton(title: "Answer", bundle: .module, symbol: .ask, identifier: "chat.ask.show", size: 30, active: true, action: turnToQuestion)
             }
-            ChatAttachKey(chat.attachments, enabled: chat.canWriteMessage, identifier: "chat.attach")
-                .id(ObjectIdentifier(chat.attachments))
-            ChatFactKeys(facts: chat.facts, modelKey: modelKey, barKey: barKey, modelOpen: $modelOpen, usageOpen: $usageOpen,
+            HStack(spacing: 0) {
+                ChatAttachKey(chat.attachments, enabled: chat.canWriteMessage, identifier: "chat.attach")
+                    .id(ObjectIdentifier(chat.attachments))
+                barKey()
+            }
+            ChatFactKeys(facts: chat.facts, modelKey: modelKey, modelOpen: $modelOpen, usageOpen: $usageOpen,
                          settings: chat.commands.contains { $0.opens == .settings } ? chat : nil,
                          settingsOpen: $settingsOpen)
                 .frame(maxWidth: inline ? nil : .infinity, alignment: .leading)
