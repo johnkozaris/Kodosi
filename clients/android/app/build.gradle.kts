@@ -139,7 +139,11 @@ android {
     }
 
     sourceSets {
-        getByName("main") { assets.directories += layout.buildDirectory.dir("talk-models").get().asFile.path }
+        getByName("main") {
+            assets.directories += layout.buildDirectory.dir("talk-models").get().asFile.path
+            // What every app runs in a page of the canvas.
+            assets.directories += rootDir.resolve("../assets/canvas").path
+        }
         getByName("debug") { jniLibs.directories += runtimeLibraries.get().dir("dev").asFile.path }
         getByName("release") { jniLibs.directories += runtimeLibraries.get().dir("release").asFile.path }
         getByName("test") {

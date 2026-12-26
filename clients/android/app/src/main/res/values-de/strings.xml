@@ -753,12 +753,5 @@
         <item quantity="other">%d Dateien</item>
     </plurals>
     <string name="markup">Markieren</string>
-    <string name="markup_note_hint">Notiz zur Markierung hinzufügen…</string>
-    <string name="send_to_chat">An Chat senden</string>
-    <string name="undo">Rückgängig</string>
-    <string name="clear">Leeren</string>
-    <string name="pen_red">Rot</string>
-    <string name="pen_blue">Blau</string>
-    <string name="pen_ink">Tinte</string>
-    <string name="pen_highlight">Markierer</string>
+    <string name="marks_wait">Hier ist etwas markiert</string>
 </resources>

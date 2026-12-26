@@ -733,12 +733,5 @@
         <item quantity="other">%d件のファイル</item>
     </plurals>
     <string name="markup">マークアップ</string>
-    <string name="markup_note_hint">マークアップについてメモを追加…</string>
-    <string name="send_to_chat">チャットに送信</string>
-    <string name="undo">元に戻す</string>
-    <string name="clear">クリア</string>
-    <string name="pen_red">赤</string>
-    <string name="pen_blue">青</string>
-    <string name="pen_ink">インク</string>
-    <string name="pen_highlight">ハイライト</string>
+    <string name="marks_wait">マークアップがあります</string>
 </resources>

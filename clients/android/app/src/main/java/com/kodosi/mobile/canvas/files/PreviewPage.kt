@@ -37,12 +37,12 @@ import androidx.core.graphics.createBitmap
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.kodosi.mobile.R
 import com.kodosi.mobile.canvas.CanvasItem
+import com.kodosi.mobile.canvas.marks.PageCamera
 import com.kodosi.mobile.ui.EmptyState
 import com.kodosi.mobile.ui.KodosiTextButton
 import com.kodosi.mobile.ui.LocalLinkOpener
 import com.kodosi.mobile.ui.denied
 import com.kodosi.mobile.ui.launchExternal
-import com.kodosi.mobile.ui.picture
 import com.kodosi.mobile.ui.rememberLoading
 import com.kodosi.mobile.ui.sealedWeb
 import com.kodosi.mobile.ui.words
@@ -93,8 +93,9 @@ private fun Page(content: ByteArray, modifier: Modifier, shown: (FileView) -> Un
             web.destroy()
         }
     }
+    val camera = remember(web) { PageCamera(web, lifetime) }
     DisposableEffect(web) {
-        shown(FileView({ web.words("getSelection().toString().slice(0,2000)", lifetime) }, web::picture))
+        shown(FileView({ web.words("getSelection().toString().slice(0,2000)", lifetime) }, camera))
         onDispose {
             shown(FileView())
             close()
@@ -120,6 +121,10 @@ private fun Page(content: ByteArray, modifier: Modifier, shown: (FileView) -> Un
                     ),
                     ByteArrayInputStream(content)
                 )
+            }
+
+            override fun onPageFinished(view: WebView, url: String) {
+                camera.loaded.complete(Unit)
             }
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {

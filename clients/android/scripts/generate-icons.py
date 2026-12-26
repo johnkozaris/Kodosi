@@ -42,7 +42,6 @@ SYMBOLS = {
     "COMPOSE": "compose",
     "REFRESH": "refresh",
     "STOP": "stop",
-    "UNDO": "undo",
     "CHECK": "check",
     "TASKS": "tasks",
     "REPOSITORY": "repository",

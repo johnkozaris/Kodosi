@@ -102,13 +102,15 @@ private fun Notebook(model: AppModel, page: NotesPage, showChat: ((String?) -> U
         onStopOrDispose { page.hide() }
     }
     BackHandler(page.hasOverlay) { page.dismiss() }
-    if (page.stopped || page.problem != null) PageStopped(page::retry) else PageView(page)
+    InkPageView(page)
     // The page finds the new session by itself.
     if (starting) NewSessionSheet(model, NewSessionRequest(chatOnly = true), dismiss = { starting = false }) {}
 }
 
+/** Shows a page with the pen that writes on it, or that it stopped. */
 @Composable
-private fun PageView(page: NotesPage) {
+internal fun InkPageView(page: InkPage) {
+    if (page.stopped || page.problem != null) return PageStopped(page::retry)
     val colors = KodosiTheme.colors
     val still = reducedMotion()
     val displayDensity = LocalResources.current.displayMetrics.density
