@@ -25,6 +25,18 @@
   background-origin: content-box;
 }
 
+/* In a wide window the paper ends beside the page, so it ends softly. */
+@container (inline-size > 57rem) {
+  .shell:not([data-overlay]) .stationery {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      black 2.5rem calc(100% - 2.5rem),
+      transparent
+    );
+  }
+}
+
 .page-ink {
   inset: 0 var(--inset-end) 0 var(--inset);
 }

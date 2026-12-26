@@ -148,13 +148,23 @@ export class Layout {
     document.documentElement.toggleAttribute("data-draw", drawMode);
 
     const railOut = pensOut && !focused;
-    shell.toggleAttribute("data-pens", railOut);
-    const moved = rail.root.hidden === railOut || dataset.side !== rail.side;
+    const turned = rail.root.hidden === railOut;
+    const moved = turned || dataset.side !== rail.side;
     dataset.side = rail.side;
-    rail.root.hidden = !railOut;
-    if (!railOut) rail.close();
+    if (turned) this.layPens(railOut);
     if (moved) this.parts.penned();
     this.parts.changed();
+  }
+
+  /** On a phone the pens take a row above the words. What the person scrolled to keeps its place. */
+  private layPens(out: boolean): void {
+    const { shell, rail, editor } = this.parts;
+    const { root, scroller } = editor;
+    const from = root.getBoundingClientRect().top;
+    shell.toggleAttribute("data-pens", out);
+    rail.root.hidden = !out;
+    if (!out) rail.close();
+    if (scroller?.scrollTop) scroller.scrollTop += root.getBoundingClientRect().top - from;
   }
 
   private get input(): Editor["input"] {

@@ -1,6 +1,6 @@
 import { make } from "../dom";
 import type { Editor } from "../page/editor";
-import { BLEED, WIDE } from "./ink";
+import { PAGE, reachOf, WIDE } from "./ink";
 import type { InHand } from "./pens";
 
 export interface InkHost {
@@ -108,12 +108,12 @@ export class Handover {
     ) {
       return { areas: [] };
     }
-    const view = scroll.getBoundingClientRect();
     const page = editor.writing.layer.getBoundingClientRect();
     const unit = page.width / WIDE;
-    const bleed = BLEED * unit;
-    const { left, top, width, height } = page;
-    const area = within(new DOMRect(left - bleed, top, width + 2 * bleed, height), view);
+    const reach = reachOf(PAGE, page.height);
+    const [left, top] = [page.left + reach.left * unit, page.top + reach.top * unit];
+    const paper = new DOMRect(left, top, (reach.right - reach.left) * unit, page.bottom - top);
+    const area = within(paper, scroll.getBoundingClientRect());
     if (!area) return { areas: [] };
     const holes: Rect[] = [];
     for (const control of [

@@ -446,8 +446,7 @@ export class Sheet {
       this.dock.root,
       this.week.root,
     );
-    this.editor.scroller = this.scroll;
-    this.editor.writing.watch(this.scroll);
+    this.editor.watch(this.scroll);
 
     this.dropOverlay.hidden = true;
     this.dropOverlay.append(make("span", "drop-label", say("Drop files or images to attach")));

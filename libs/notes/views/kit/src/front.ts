@@ -306,9 +306,9 @@ export class Front {
   /** Begins a page that was turned at its top. */
   private turn(moves: boolean): void {
     const { editor, topbar, scroll } = this.parts;
-    editor.writing.resetRunway();
     this.parts.turned();
     scroll.scrollTop = 0;
+    editor.writing.turn();
     topbar.wake();
     const now = performance.now();
     const quick = now - this.turnedAt < TURNS_FOR;
