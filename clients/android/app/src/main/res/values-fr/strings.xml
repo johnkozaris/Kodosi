@@ -308,7 +308,7 @@
     <string name="delete_account_title">Supprimer votre compte Kodosi ?</string>
     <string name="delete_account_message">Kodosi supprime vos appareils, vos amis et vos partages. Ce que vous avez écrit dans les projets des autres y reste, avec votre nom.</string>
     <string name="delete_account_projects">Ces projets se ferment pour tous leurs membres : %1$s.</string>
-    <string name="delete_account_notes">Vos notes restent sur cet appareil.</string>
+    <string name="delete_account_notes">Vos notes restent sur vos appareils. Kodosi supprime la copie de son serveur.</string>
     <string name="delete_account_sessions">Les sessions de vos ordinateurs continuent de fonctionner. Cette action est irréversible.</string>
     <string name="confirm_account_deletion">Confirmez la suppression sur la page du compte.</string>
     <string name="open_page">Ouvrir la page</string>

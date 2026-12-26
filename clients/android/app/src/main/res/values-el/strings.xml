@@ -308,7 +308,7 @@
     <string name="delete_account_title">Διαγραφή του λογαριασμού σας στο Kodosi;</string>
     <string name="delete_account_message">Το Kodosi διαγράφει τις συσκευές και τους φίλους σας και σταματά ό,τι μοιράζεστε. Ό,τι γράψατε σε έργα άλλων μένει εκεί, με το όνομά σας.</string>
     <string name="delete_account_projects">Αυτά τα έργα κλείνουν για όλους όσους είναι μέσα: %1$s.</string>
-    <string name="delete_account_notes">Οι σημειώσεις σας μένουν σε αυτή τη συσκευή.</string>
+    <string name="delete_account_notes">Οι σημειώσεις σας μένουν στις συσκευές σας. Το Kodosi διαγράφει το αντίγραφο στον διακομιστή του.</string>
     <string name="delete_account_sessions">Οι συνεδρίες στους υπολογιστές σας συνεχίζουν να τρέχουν. Δεν μπορείτε να το αναιρέσετε.</string>
     <string name="confirm_account_deletion">Επιβεβαιώστε τη διαγραφή στη σελίδα λογαριασμού.</string>
     <string name="open_page">Άνοιγμα σελίδας</string>

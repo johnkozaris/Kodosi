@@ -99,8 +99,8 @@
         <translation>다음 프로젝트는 모든 참여자에게 닫혀요: %1.</translation>
     </message>
     <message>
-        <source>Your notes stay on this device.</source>
-        <translation>노트는 이 기기에 남아요.</translation>
+        <source>Your notes stay on your devices. Kodosi deletes the copy on its server.</source>
+        <translation>노트는 내 기기에 남아요. Kodosi는 서버에 있는 사본을 삭제해요.</translation>
     </message>
     <message>
         <source>The sessions on this computer keep running. You cannot undo this.</source>

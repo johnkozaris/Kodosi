@@ -308,7 +308,7 @@
     <string name="delete_account_title">Dein Kodosi-Konto löschen?</string>
     <string name="delete_account_message">Kodosi löscht deine Geräte und Freunde und beendet das Teilen. Was du in den Projekten anderer geschrieben hast, bleibt dort, mit deinem Namen.</string>
     <string name="delete_account_projects">Diese Projekte werden für alle darin geschlossen: %1$s.</string>
-    <string name="delete_account_notes">Deine Notizen bleiben auf diesem Gerät.</string>
+    <string name="delete_account_notes">Deine Notizen bleiben auf deinen Geräten. Kodosi löscht die Kopie auf seinem Server.</string>
     <string name="delete_account_sessions">Die Sessions auf deinen Computern laufen weiter. Du kannst das nicht rückgängig machen.</string>
     <string name="confirm_account_deletion">Bestätige das Löschen auf der Kontoseite.</string>
     <string name="open_page">Seite öffnen</string>

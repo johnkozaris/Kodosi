@@ -308,7 +308,7 @@
     <string name="delete_account_title">Kodosi アカウントを削除しますか？</string>
     <string name="delete_account_message">Kodosi はデバイス、フレンド、共有を削除します。ほかの人のプロジェクトに書いた内容は、あなたの名前のまま残ります。</string>
     <string name="delete_account_projects">次のプロジェクトは全員に対して閉じられます：%1$s。</string>
-    <string name="delete_account_notes">ノートはこのデバイスに残ります。</string>
+    <string name="delete_account_notes">ノートはあなたのデバイスに残ります。Kodosi はサーバーのコピーを削除します。</string>
     <string name="delete_account_sessions">コンピュータのセッションは実行を続けます。この操作は元に戻せません。</string>
     <string name="confirm_account_deletion">アカウントページで削除を確定してください。</string>
     <string name="open_page">ページを開く</string>

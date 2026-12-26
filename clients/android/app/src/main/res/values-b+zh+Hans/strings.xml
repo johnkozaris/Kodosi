@@ -308,7 +308,7 @@
     <string name="delete_account_title">删除你的 Kodosi 账号？</string>
     <string name="delete_account_message">Kodosi 会删除你的设备和好友，并停止所有共享。你在他人项目中写的内容会保留，并显示你的名字。</string>
     <string name="delete_account_projects">这些项目将对其中所有人关闭：%1$s。</string>
-    <string name="delete_account_notes">笔记会保留在此设备上。</string>
+    <string name="delete_account_notes">笔记会保留在你的设备上。Kodosi 会删除服务器上的副本。</string>
     <string name="delete_account_sessions">你电脑上的会话将继续运行。此操作无法撤销。</string>
     <string name="confirm_account_deletion">请在账号页面上确认删除。</string>
     <string name="open_page">打开页面</string>
