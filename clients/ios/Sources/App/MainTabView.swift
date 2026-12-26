@@ -129,9 +129,11 @@ struct MainTabView: View {
             }
         }
         .onChange(of: model.dosi.status.on) { _, on in
-            if !on {
-                if key == .place(.dosi) { show(.sessions) }
-                if !layout.keyed.contains(.dosi) { paths[last] = nil }
+            guard !on else { return }
+            if key == .place(.dosi) {
+                show(.sessions)
+            } else if key == last, model.visits.onDosi {
+                paths[last] = nil
             }
         }
         .onChange(of: narrow) { _, _ in settle() }
