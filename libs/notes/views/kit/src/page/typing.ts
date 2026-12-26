@@ -1,5 +1,5 @@
 import { composingKey } from "../dom";
-import { isBlockElement, type Selected } from "./caret";
+import { hasMore, isBlockElement, type Selected } from "./caret";
 import type { Editor } from "./editor";
 import { retyped } from "./inline";
 import {
@@ -77,6 +77,7 @@ export class Typing {
       editor.remember();
     });
     root.addEventListener("compositionend", ({ target }) => this.composed(runOf(target)));
+    root.addEventListener("focusin", () => this.pause());
     document.addEventListener("keydown", (event) => this.beside(event));
   }
 
@@ -101,9 +102,14 @@ export class Typing {
     this.at = 0;
   }
 
+  /** Letters that come one after the other are one step for undo. */
+  private step({ timeStamp }: Event): void {
+    if (timeStamp - this.at > PAUSE) this.editor.remember();
+    this.at = timeStamp;
+  }
+
   private before(event: InputEvent): void {
     this.line = undefined;
-    if (!runOf(event.target)) return;
     const type = event.inputType;
     if (type === "historyUndo" || type === "historyRedo") {
       event.preventDefault();
@@ -114,6 +120,11 @@ export class Typing {
       return;
     }
     if (this.composing || event.isComposing || type === "insertCompositionText") return;
+    // A cell and code take their words themselves.
+    if (!runOf(event.target)) {
+      this.step(event);
+      return;
+    }
     this.editor.caret.clampCaretIntoLine();
     const selected = this.editor.caret.selected();
     if (!selected) return;
@@ -175,9 +186,7 @@ export class Typing {
         return;
       }
     }
-    const now = event.timeStamp;
-    if (now - this.at > PAUSE) this.editor.remember();
-    this.at = now;
+    this.step(event);
     if (
       selected.from.line === selected.to.line &&
       (type === "insertText" || type === "deleteContentBackward" || type === "deleteContentForward")
@@ -265,8 +274,7 @@ export class Typing {
     if (!clean && !this.composing) {
       this.editor.activeLine = moved?.line ?? -1;
       this.editor.render();
-      if (converted?.kind === "code") this.editor.focusCode(moved!.line);
-      else if (moved) this.editor.caret.put(moved);
+      if (moved) this.editor.caret.put(moved);
     }
     this.editor.changed();
     this.editor.checkSlash(this.editor.caret.selected());
@@ -315,7 +323,12 @@ export class Typing {
 
   key(event: KeyboardEvent): void {
     if (composingKey(event) || !(event.target instanceof HTMLElement)) return;
-    if (event.target.closest(".table-wrap, .code-block")) return;
+    const command = event.metaKey || event.ctrlKey;
+    // A cell and code take their keys themselves, but undo is for the whole page.
+    if (event.target.closest(".table-wrap, .code-block")) {
+      if (command && !event.altKey) this.command(event);
+      return;
+    }
     if (isBlockElement(event.target)) {
       this.keyOnBlock(event, event.target);
       return;
@@ -335,7 +348,6 @@ export class Typing {
         return;
       }
     }
-    const command = event.metaKey || event.ctrlKey;
     if (command && !event.altKey) this.command(event, selected);
     else if (caret && !command && !event.altKey && !event.shiftKey) this.leave(event, caret.line);
   }
@@ -386,17 +398,9 @@ export class Typing {
     const by = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
     const { lines } = this.editor;
     const next = lines[line + by];
-    if (!by || !next || isTextLine(next)) return;
-    const sel = getSelection();
-    const caret = sel?.rangeCount ? sel.getRangeAt(0).getClientRects()[0] : undefined;
-    const box = this.editor.lineAt(line)?.getBoundingClientRect();
-    if (caret && box) {
-      const room = by > 0 ? box.bottom - caret.bottom : caret.top - box.top;
-      if (room > caret.height / 2) return;
-    }
+    if (!by || !next || isTextLine(next) || hasMore(this.editor.elements[line]!, by)) return;
     event.preventDefault();
-    const to = this.editor.beside(line, by);
-    this.editor.caret.put({ line: to, at: by < 0 ? (lines[to]?.text.length ?? 0) : 0 });
+    this.editor.goBeside(line, by);
   }
 
   private keyOnBlock(event: KeyboardEvent, block: HTMLElement): void {
