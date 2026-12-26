@@ -13,6 +13,7 @@ use std::sync::Arc;
 use super::NAME;
 use super::{END, address};
 
+/// Codex gives up on its server after this long.
 const CODEX_WAIT: Duration = Duration::from_secs(10);
 const START_STEP: Duration = Duration::from_millis(10);
 
