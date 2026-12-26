@@ -292,13 +292,13 @@ final class CanvasFrame {
 }
 
 extension CanvasFrame: MarksCamera {
-    func see() async throws -> (place: MarkedPlace, still: CanvasStill) {
+    func see(from left: CGFloat) async throws -> (place: MarkedPlace, still: CanvasStill) {
         let place = try await move("place()") as? [String: Any]
         guard let revision, let top = place?["top"] as? Double, let width = place?["width"] as? Double, let height = place?["height"] as? Double,
               let scale = place?["scale"] as? Double, let whole = place?["whole"] as? Double
         else { throw CanvasError.unreadable }
-        // On a phone the view goes on below the page.
-        let view = CGRect(x: 0, y: 0, width: width * scale, height: height * scale)
+        // On a phone the view goes on below the page and beside it.
+        let view = CGRect(x: left, y: 0, width: width * scale, height: height * scale)
         marked = (revision, view)
         let still = try await CanvasStill(data: page.still(of: view), top: top, over: place?["over"] as? [[Double]] ?? [])
         return (MarkedPlace(shows: .revision(revision), size: CGSize(width: width, height: height), whole: whole), still)
