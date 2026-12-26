@@ -131,8 +131,9 @@ export class Shared {
   private adopt({ id, place, stills, marks }: Sheet, first: boolean): void {
     const other = id !== this.sheet;
     if (other) {
-      // What was drawn on another picture means nothing on this one.
-      if (!same(place, this.pictures.place)) this.waiting.clear();
+      // What was drawn on another picture means nothing on this one. A browser looks different each time.
+      const again = this.sheet && "address" in place.shows;
+      if (again || !same(place, this.pictures.place)) this.waiting.clear();
       [this.sheet, this.mine] = [id, false];
       this.pictures.begin(place);
     }

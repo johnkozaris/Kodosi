@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, spyOn, test } from "bun:test";
-import type { FromSheet, Place, Stroke, ToSheet } from "@notes/contract";
+import type { FromSheet, Mark, Place, Shows, Stroke, ToSheet } from "@notes/contract";
 import { type Picture, type Pictures, Shared } from "./shared";
 
 type Step = [who: "Ana" | "Ben", how: string, ...what: never[]];
@@ -50,10 +50,10 @@ const picture = (data: string, top: number): Picture => ({
 });
 const stroke = (id: number): Stroke => ({ id, width: 4, points: [] });
 
-function device(name: string, width: number, whole: number) {
+function device(name: string, width: number, whole: number, shows: Shows = { revision: 3 }) {
   const said: ToSheet[] = [];
   let [line, over] = [false, false];
-  const place = { shows: { revision: 3 }, width, height: 600, whole };
+  const place = { shows, width, height: 600, whole };
   const album = new Album(place, picture(`${name}0`, 0));
   const shared = new Shared(album, {
     // Without a line it goes nowhere.
@@ -105,4 +105,21 @@ test("two devices show the same marks, through lost connections and what others 
     (does[how] as (...what: never[]) => void)(...what);
   }
   expect([...devices.Ana.said, ...devices.Ben.said]).toEqual([]);
+});
+
+test("ink that waits for a line goes on no other picture of a browser", () => {
+  const shows = { address: "https://example.com" };
+  const ana = device("Ana", 900, 600, shows);
+  ana.opens();
+  ana.hears({ type: "sheet", sheet: null });
+  ana.draws(1);
+  ana.leaves();
+  ana.draws(2);
+  ana.opens();
+  // Ben took all of it off meanwhile, and began again with the page somewhere else.
+  const place = { shows, width: 900, height: 600, whole: 600 };
+  const marks: Mark[] = [{ ...stroke(9), by: "Ben" }];
+  ana.hears({ type: "sheet", sheet: { id: "sheet-of-ben", place, stills: 1, marks } });
+  ana.sees(9);
+  expect(ana.said.filter(({ type }) => type === "change")).toEqual([]);
 });

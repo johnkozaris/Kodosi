@@ -83,7 +83,7 @@ export class Sight {
     this.seen = seen.place;
     this.ground.begin(seen.place);
     const picture = await this.ground.fit(seen.picture);
-    if (this.isOwn) this.shared.lay(picture);
+    if (picture && this.isOwn) this.shared.lay(picture);
     return true;
   }
 
@@ -111,10 +111,11 @@ export class Sight {
     this.filling = true;
     for (let line = this.missing; line !== undefined; line = this.missing) {
       const part = await this.camera.part(line);
+      const picture = part && (await this.ground.fit(part));
       if (!this.isOwn) break;
-      if (part) this.shared.lay(await this.ground.fit(part));
-      // The page of this device is another one now.
-      if (!part || this.missing === line) this.seen = undefined;
+      if (picture) this.shared.lay(picture);
+      // The page of this device is another one now, or there is no room for more of it.
+      if (!picture || this.missing === line) this.seen = undefined;
     }
     this.filling = false;
   }

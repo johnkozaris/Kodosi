@@ -77,10 +77,7 @@ export class Markup {
       say: post,
       changed: () => this.draw(),
       drawn: (mark) => this.sight.follow(mark, foot.offsetHeight),
-      // A stroke that is under way begins a new sheet.
-      over: () => {
-        if (!this.hand.busy) this.dismiss();
-      },
+      over: () => this.finish(),
     });
     this.sight = new Sight(host, ground, this.shared, () => this.pen?.refresh());
     this.pad = new MarkPad(ground.root, (add, off) => {
@@ -97,7 +94,7 @@ export class Markup {
       send: (text) => this.send(text),
       sent: () => {
         host.typed(this.line.words.value);
-        this.dismiss();
+        this.finish();
       },
       changed: () => this.pen?.update(),
     });
@@ -174,6 +171,11 @@ export class Markup {
     this.host.close(sight.isOwn ? sight.line : undefined, shared.marks.length > 0, shared.waits);
   }
 
+  /** What stood on the sheet is gone. A stroke that is under way begins a new one. */
+  private finish(): void {
+    if (!this.hand.busy) this.dismiss();
+  }
+
   cancelPen(): void {
     this.hand.penCancel();
   }
@@ -183,6 +185,8 @@ export class Markup {
   }
 
   private shown(): void {
+    // What went off was on another picture.
+    this.undone = [];
     this.sight.start();
     this.draw();
     // Whoever comes to the marks of others sees at once whose they are.
@@ -267,6 +271,7 @@ export class Markup {
 
   private draw(): void {
     const { marks } = this.shared;
+    this.ground.moved(this.sight.top, marks);
     this.pad.show(marks, this.ground.view.whole);
     this.undoKey.disabled = !this.last;
     this.clearKey.disabled = !marks.length;

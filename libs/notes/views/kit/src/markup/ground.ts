@@ -14,6 +14,8 @@ const SHARE = 1 / 8;
 const SEAM = 2;
 const MOST_PIXELS = 8 * 1024 * 1024;
 const [GOOD, PLAIN] = [0.8, 0.5];
+/** Nobody can read a view that is smaller than this part of itself. */
+const SMALLEST = 0.25;
 
 interface Still extends Omit<Picture, "data"> {
   readonly image: HTMLImageElement;
@@ -73,8 +75,9 @@ export class Ground implements Pictures {
     root.hidden = true;
   }
 
-  /** Makes a picture as light as the room that is left: with less quality first, and smaller then. */
-  async fit(picture: Picture): Promise<Picture> {
+  /** Makes a picture as light as the room that is left: with less quality first, and smaller then. There is none when
+   * no room is left for one that people can read. */
+  async fit(picture: Picture): Promise<Picture | undefined> {
     const left = this.stills.reduce((room, { letters }) => room - letters, MOST);
     const most = this.scrolls ? left * SHARE : left;
     if (picture.data.length <= most) return picture;
@@ -95,6 +98,7 @@ export class Ground implements Pictures {
       const data = canvas.toDataURL("image/jpeg", quality).split(",")[1] ?? "";
       if (data.length <= most) return { ...picture, mime: "image/jpeg", data };
       if (quality > PLAIN) quality = PLAIN;
+      else if (scale < SMALLEST) return;
       else scale *= 0.7;
     }
   }
@@ -142,8 +146,8 @@ export class Ground implements Pictures {
   moved(line: number, strokes: readonly Stroke[]): void {
     const { place } = this;
     const [first] = this.stills;
-    if (!place || !first?.over.length || first.image.hidden || Math.abs(line - first.top) < 1)
-      return;
+    if (!place || !first?.over.length) return;
+    if (!first.image.hidden && Math.abs(line - first.top) < 1) return;
     if (this.gap(first.top, first.top + place.height) !== undefined) return;
     const unit = WIDE / place.width;
     const hangs = first.over.map(([left, top, width, height]) => ({
