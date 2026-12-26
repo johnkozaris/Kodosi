@@ -159,6 +159,7 @@ public struct CanvasMarksKey: View {
             .buttonStyle(PressScaleStyle())
             .tip(Text("Mark up", bundle: .module))
             .accessibilityLabel(Text("Mark up", bundle: .module))
+            .accessibilityHint(waits ? Text("There are marks on this", bundle: .module) : Text(verbatim: ""))
             .accessibilityAddTraits(open ? [.isToggle, .isSelected] : .isToggle)
             .accessibilityIdentifier("canvas.markup")
         }

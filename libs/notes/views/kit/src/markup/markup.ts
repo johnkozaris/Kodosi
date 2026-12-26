@@ -196,6 +196,7 @@ export class Markup {
     const { foot, ground, host, sight } = this;
     const root = make("main", "markup");
     root.setAttribute("aria-label", host.title);
+    document.title = host.title;
     root.append(sight.root, foot);
     document.documentElement.dataset.markup = "";
     document.body.append(root);
