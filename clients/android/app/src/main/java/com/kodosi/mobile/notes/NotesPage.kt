@@ -25,8 +25,8 @@ import kotlinx.serialization.json.JsonPrimitive
 /** What the app does for a page as long as the person has it open. */
 internal class NotesActions(
     val lower: () -> Unit,
-    /** Opens the chat of a session, or of Dosi without one. Null where the app shows no chats. */
-    val openChat: ((session: String?, NotesDraft?, ViewReply) -> Unit)?,
+    /** Shows the chat of a session, or of Dosi without one, if there is one. Null where the app shows no chats. */
+    val openChat: ((session: String?) -> Boolean)?,
     val newSession: (() -> Unit)?,
     val share: (String) -> Unit,
     val openUrl: (String) -> Unit,
@@ -77,7 +77,7 @@ internal class NotesPage(
         """close: () => tell("close")""",
         """overlay: open => tell("overlay", open)""",
         """copy: text => tell("copy", text)""",
-        """openChat: (session, draft) => ask("openChat", {session, ...draft})""".takeIf { actions?.openChat != null },
+        """openChat: session => ask("openChat", session)""".takeIf { actions?.openChat != null },
         """newSession: () => tell("newSession")""".takeIf { actions?.newSession != null },
         """share: ({text}) => tell("share", text)""",
         """openUrl: url => tell("openUrl", url)""",
@@ -126,18 +126,10 @@ internal class NotesPage(
         val actions = actions ?: return reply.send("null")
         val most = message.number("data")?.toInt() ?: 0
         when (message.string("type")) {
-            "openChat" -> {
-                val asked = message["data"] as? JsonObject ?: return reply.send("null")
-                val draft = asked.string("text")?.let { NotesDraft(it, asked.string("ink")) }
-                actions.openChat?.invoke(asked.string("session"), draft, reply) ?: reply.send("null")
-            }
-
+            "openChat" -> reply.send((actions.openChat?.invoke(message.string("data")) == true).toString())
             "pickFile" -> actions.dialogs.attachFiles(most, reply)
-
             "importMarkdown" -> actions.dialogs.importNotes(most, reply)
-
             "readClipboardImage" -> scope.launch { reply.send(NotesFiles(context).clipboardPicture()) }
-
             else -> reply.send("null")
         }
     }

@@ -6,7 +6,7 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 
-use crate::book::Unit;
+use crate::{book::Unit, contract::Tools};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Receipt {
@@ -120,9 +120,13 @@ impl Store {
             fs::rename(&file, file.with_extension(format!("{since}.{UNREAD}")))?;
             self.unread.remove(name);
         }
+        self.replace(&file, &serde_json::to_vec(replica)?)
+    }
+
+    /// Whoever reads the file finds the old bytes or the new ones.
+    fn replace(&self, file: &Path, bytes: &[u8]) -> io::Result<()> {
         let fresh = file.with_extension(FRESH);
-        let kept = write_synced(&fresh, &serde_json::to_vec(replica)?)
-            .and_then(|()| fs::rename(&fresh, &file));
+        let kept = write_synced(&fresh, bytes).and_then(|()| fs::rename(&fresh, file));
         if kept.is_err() {
             drop(fs::remove_file(&fresh));
         }
@@ -136,8 +140,26 @@ impl Store {
                 .join(format!("{}.json", name.replacen(':', "-", 1))),
         )
     }
+
+    pub(crate) fn tools(&self) -> Option<Tools> {
+        serde_json::from_slice(&fs::read(self.folder.join(TOOLS)).ok()?).ok()
+    }
+
+    pub(crate) fn keep_tools(&self, tools: &Tools) -> io::Result<()> {
+        self.replace(&self.folder.join(TOOLS), &serde_json::to_vec(tools)?)
+    }
+
+    /// Takes over the tools of a notebook that goes into this one, unless there are some here.
+    pub(crate) fn inherit_tools(&self, from: &Self) {
+        let [mine, theirs] = [self, from].map(|store| store.folder.join(TOOLS));
+        if mine.exists() || fs::rename(&theirs, &mine).is_err() {
+            drop(fs::remove_file(&theirs));
+        }
+    }
 }
 
+/// Not a note, so it does not end as they do.
+const TOOLS: &str = "tools";
 const FRESH: &str = "new";
 const UNREAD: &str = "unreadable";
 

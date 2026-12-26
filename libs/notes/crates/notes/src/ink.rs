@@ -8,6 +8,7 @@ pub(crate) const PAGE: &str = "page:";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "lowercase")]
 pub enum Paper {
+    Blank,
     Dots,
     Ruled,
     Grid,

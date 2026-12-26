@@ -20,10 +20,6 @@
   overflow: visible;
 }
 
-.page-ink .lasso-actions {
-  pointer-events: auto;
-}
-
 .ln[data-kind="ink"] {
   padding: 0;
   margin-inline: var(--inset) var(--inset-end);
@@ -46,27 +42,8 @@
 }
 
 .ln > .sketch + .ink-sheet {
-  --ink: var(--sheet-ink);
   position: relative;
-  color-scheme: light;
   contain: paint;
-}
-
-/* While a pen writes, the page begins right below the tools. Its words stay where they are, or the ink
-   over them would stand over others afterwards. */
-:is(:root[data-draw] .shell, .shell[data-handwriting], .shell[data-pen-tablet]) {
-  .sheet-inner {
-    padding-block: 0.25rem 0;
-  }
-
-  .stationery:is(
-    [data-template="dots"],
-    [data-template="grid"],
-    [data-template="graph"],
-    [data-template="music"]
-  ) {
-    background-clip: border-box;
-  }
 }
 
 /* On a tablet for a pen the words take nearly the whole paper. */
@@ -76,8 +53,6 @@
   }
 
   .sheet-inner {
-    --from: clamp(0.75rem, 2.5cqi, 1.5rem);
-    --to: var(--from);
     --most: 100%;
   }
 }
@@ -118,6 +93,41 @@
 
 .ln[data-ink].choosing:focus {
   outline: none;
+}
+
+/* What a pen draws on a sketch or a picture has the colors for light paper in every look. They are here
+   once more, because a color for two looks is settled where it is declared. */
+.ln > .sketch + .ink-sheet,
+.file-block > svg,
+.lightbox-picture > svg {
+  --ink: #25160e;
+  color-scheme: light;
+}
+
+:root,
+.ln > .sketch + .ink-sheet,
+.file-block > svg,
+.lightbox-picture > svg {
+  --pen-blue: light-dark(#2d5b9f, #8fb4ea);
+  --pen-red: light-dark(#bb3f26, #f08e7a);
+  --pen-green: light-dark(#1f6d5a, #7fc9ad);
+  --pen-orange: light-dark(#c9731a, #efac62);
+  --pen-purple: light-dark(#86487a, #d29fca);
+  --pen-yellow: light-dark(#9a7414, #ecc45c);
+  --mark-yellow: light-dark(#f2b42a, #dca52c);
+  --mark-green: light-dark(#63bd9c, #4f9f82);
+  --mark-blue: light-dark(#72aae0, #5688c0);
+  --mark-orange: light-dark(#ef9550, #cf7f3f);
+  --mark-purple: light-dark(#bd8fd2, #9a70b0);
+  --mark-red: light-dark(#e87762, #c95f4c);
+}
+
+[data-tool="pen"] {
+  --paint: var(--pen, var(--ink));
+}
+
+[data-tool="marker"] {
+  --paint: var(--mark, var(--mark-yellow));
 }
 
 [data-color="blue"] {
@@ -170,16 +180,6 @@
   stroke-linejoin: round;
 }
 
-[data-ink] .chosen {
-  stroke: color-mix(in srgb, var(--accent) 55%, transparent);
-}
-
-[data-ink] .chosen:not([stroke-width]) {
-  stroke-width: 4px;
-  vector-effect: non-scaling-stroke;
-  paint-order: stroke;
-}
-
 .frame,
 .loop {
   stroke: var(--accent);
@@ -203,21 +203,67 @@
   fill: none;
 }
 
-.lasso-actions {
+/* What the lasso holds keeps its ink. The rest of the page steps back. */
+.choosing > .ink-sheet :is(.pens, .marks) > path:not(.chosen) {
+  opacity: 0.35;
+}
+
+.lasso-keys {
+  --key: 2.5rem;
+  --glyph: 1.125rem;
   position: absolute;
+  z-index: 2;
   display: flex;
+  align-items: center;
+  gap: 1px;
   inline-size: max-content;
-  padding: 0.125rem;
-  border-radius: 99px;
-  background: var(--lifted);
-  box-shadow:
-    0 0 0 0.5px var(--edge),
-    var(--shade-low);
+  padding: 0.25rem;
+  border-radius: 1.0625rem;
+  box-shadow: var(--float-high);
+  pointer-events: auto;
   touch-action: none;
 }
 
-.lasso-actions .danger {
-  color: var(--danger);
+.lasso-keys .swatches {
+  grid-auto-columns: var(--key);
+  gap: 1px;
+}
+
+.lasso-keys .swatch {
+  block-size: var(--key);
+}
+
+:is(.lasso-keys .swatch)::before,
+.lasso-keys .drop {
+  inline-size: 1.125rem;
+  block-size: 1.125rem;
+}
+
+/* The strokes have more than one color. */
+.drop:not([data-tool]) {
+  border: 1.75px solid currentColor;
+  background: none;
+}
+
+.ask-key {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  block-size: var(--key);
+  margin-inline: 0.25rem;
+  padding: 0 0.875rem 0 0.75rem;
+  border-radius: 0.8125rem;
+  background: var(--copper);
+  color: var(--on-accent);
+  font: 600 0.875rem / 1 var(--sans);
+}
+
+/* On copper the K is one color. */
+.ask-key .mark {
+  inline-size: 1rem;
+  block-size: 1rem;
+  background: none;
+  fill: currentColor;
 }
 
 .rest {

@@ -22,7 +22,7 @@ use crate::{
 };
 
 const MOST_DRAFTS: usize = 32;
-/// The letters that one box keeps. A note hands over as many at once.
+/// The letters that one box keeps, as many as a question from a note has.
 const MOST_LETTERS: usize = notes::MOST_QUESTION_CHARS;
 /// The letters of all boxes together. A letter takes up to six bytes of the file, which can have 1 MiB.
 const MOST_LETTERS_IN_ALL: usize = 160_000;

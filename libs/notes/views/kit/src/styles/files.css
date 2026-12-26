@@ -28,11 +28,9 @@
 
 .file-block > svg,
 .lightbox-picture > svg {
-  --ink: var(--sheet-ink);
   position: absolute;
   inset: 0;
   inline-size: 100%;
-  color-scheme: light;
   pointer-events: none;
 }
 

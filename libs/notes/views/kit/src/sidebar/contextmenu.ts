@@ -1,6 +1,5 @@
-import type { Target } from "@notes/contract";
-import { composingKey, type IconName, make, menuKey, moveFocus } from "../dom";
-import { targetSection } from "../share";
+import { composingKey, make, menuKey, moveFocus } from "../dom";
+import type { IconName } from "../signs";
 
 export interface ContextAction {
   readonly icon: IconName;
@@ -13,9 +12,6 @@ interface ContextMenuRequest {
   readonly source?: HTMLElement | undefined;
   readonly x: number;
   readonly y: number;
-  readonly heading: string;
-  readonly targets: readonly Target[] | undefined;
-  readonly onSend: (target: Target, immediate: boolean) => void;
   readonly actions: readonly ContextAction[];
 }
 
@@ -78,19 +74,14 @@ export class ContextMenu {
       this.hide();
       return;
     }
-    const parts: HTMLElement[] = [];
-
-    if (req.targets)
-      parts.push(targetSection(req.heading, req.targets, req.onSend), make("hr", "rule"));
     const actions = make("div", "pop-section");
     for (const { icon, label, danger, run } of req.actions)
       actions.append(menuKey(icon, label, run, danger ? "danger" : ""));
-    parts.push(actions);
 
     this.source?.setAttribute("aria-expanded", "false");
     this.source = req.source;
     this.source?.setAttribute("aria-expanded", "true");
-    this.root.replaceChildren(...parts);
+    this.root.replaceChildren(actions);
     for (const key of this.root.querySelectorAll("button")) key.setAttribute("role", "menuitem");
     this.root.hidden = false;
 

@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use bytes::Bytes;
-use notes::{Outcome, Question};
+use notes::Question;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -34,7 +34,6 @@ enum Heard {
     /// The next one goes on with this step.
     Lost(Step),
     Failed(Text),
-    Sent,
     Answered(Spoken, Vec<String>),
 }
 
@@ -71,8 +70,7 @@ async fn converse(
             },
         };
         match give(&mut chat, &prompt).await {
-            Ok(()) if question.waits => {}
-            Ok(()) => return Heard::Sent,
+            Ok(()) => {}
             Err(Missed::Refused(why)) => return Heard::Failed(why),
             Err(Missed::Unsent | Missed::Unconfirmed) => return Heard::Lost(Step::Give),
         }
@@ -231,7 +229,7 @@ impl Runtime {
         }
     }
 
-    /// Dosi has the words. A question that waits for no answer is over with that.
+    /// Dosi has the words.
     fn dosi_asked(
         &mut self,
         id: &str,
@@ -242,9 +240,6 @@ impl Runtime {
         let turn = self.dosi.send(text, files, None, computer, None)?;
         if let Some(going) = self.asks.going(id) {
             going.step = Step::Turn(turn);
-        }
-        if self.asks.find(id).is_some_and(|ask| !ask.question.waits) {
-            self.ask_ended(id, Outcome::Sent);
         }
         Ok(())
     }
@@ -266,7 +261,6 @@ impl Runtime {
         match heard {
             Heard::Lost(step) => self.try_again(id, step),
             Heard::Failed(why) => self.ask_ended(id, failed(&why)),
-            Heard::Sent => self.ask_ended(id, Outcome::Sent),
             Heard::Answered(said, shown) => self.ask_answered(id, said, shown),
         }
     }

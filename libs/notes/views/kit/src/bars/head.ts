@@ -1,9 +1,10 @@
 import { MOST_NAME_CHARS, type PageEntry } from "@notes/contract";
 import { say } from "@notes/words";
 import { formatDayHeading } from "../dates";
-import { button, composingKey, icon, isOpen, label, make, menuKey, popover } from "../dom";
+import { button, composingKey, isOpen, label, make, menuKey, popover } from "../dom";
 import { leafOf } from "../sidebar/calendar";
 import { categoryForm } from "../sidebar/category";
+import { icon } from "../signs";
 
 interface Hooks {
   renamed(name: string): void;

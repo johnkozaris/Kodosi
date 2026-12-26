@@ -19,7 +19,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,7 +34,6 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
-import com.kodosi.mobile.chat.dock.DraftThumbnailSide
 import com.kodosi.mobile.launcher.NewSessionRequest
 import com.kodosi.mobile.launcher.NewSessionSheet
 import com.kodosi.mobile.ui.AppIcon
@@ -49,7 +47,6 @@ import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.raised
 import com.kodosi.mobile.ui.reducedMotion
 import com.kodosi.mobile.ui.shareText
-import kotlinx.coroutines.launch
 
 /** Opens the notebook from a page that has no place for it. */
 @Composable
@@ -77,19 +74,17 @@ fun NotesScreen(model: AppModel, showChat: ((session: String?) -> Unit)? = null,
 @Composable
 private fun Notebook(model: AppModel, page: NotesPage, showChat: ((String?) -> Unit)?, lower: () -> Unit) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     val links = LocalLinkOpener.current
     val dialogs = rememberNotesDialogs(model)
-    val thumbnailSide = with(LocalDensity.current) { DraftThumbnailSide.roundToPx() }
     var starting by remember { mutableStateOf(false) }
     SideEffect {
         page.actions = NotesActions(
             lower = lower,
             openChat = showChat?.let { show ->
-                { session, draft, reply ->
-                    scope.launch {
-                        reply.send(model.openChat(session, draft, context, thumbnailSide, show).toString())
-                    }
+                { session ->
+                    val there = session == null || model.sessions.session(session) != null
+                    if (there) show(session)
+                    there
                 }
             },
             newSession = showChat?.let { { starting = true } },

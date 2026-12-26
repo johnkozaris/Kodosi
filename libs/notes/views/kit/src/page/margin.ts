@@ -1,5 +1,6 @@
 import { say } from "@notes/words";
-import { arrange, button, icon, label, make } from "../dom";
+import { arrange, button, label, make } from "../dom";
+import { icon } from "../signs";
 import type { Editor } from "./editor";
 import { blocks } from "./lines";
 

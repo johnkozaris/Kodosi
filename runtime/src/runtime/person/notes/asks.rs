@@ -142,9 +142,8 @@ impl Runtime {
         }
         let open = &mut self.asks.open;
         // A page shows its last question, and the new one takes that place. An answer that nobody saw yet stays.
-        let here = |ask: &Ask| ask.question.waits && ask.question.leaf == question.leaf;
-        if question.waits
-            && let Some(last) = open.iter().rposition(here)
+        let here = |ask: &Ask| ask.question.leaf == question.leaf;
+        if let Some(last) = open.iter().rposition(here)
             && open[last].going.is_none()
         {
             open.remove(last);
@@ -155,10 +154,11 @@ impl Runtime {
             open.remove(oldest);
         }
         let room = open.len() < MOST_ASKS;
-        self.note_targets.last = Some(question.target.clone());
-        let target = self.note_targets.find(&question.target);
+        let target = question.target.clone();
+        self.note_targets.last = Some(target.clone());
+        let known = self.note_targets.find(&target);
         self.asks.open.push(Ask {
-            name: target.map_or_default(|target| target.name.clone()),
+            name: known.map_or_default(|target| target.name.clone()),
             question,
             outcome: failed(&Error::Busy.text()),
             message: None,
@@ -166,19 +166,22 @@ impl Runtime {
             picture: None,
         });
         if room {
-            self.ask_again(&id);
+            self.ask_again(&id, &target);
         } else {
             self.tell_asks();
         }
     }
 
-    pub(super) fn ask_again(&mut self, id: &str) {
-        let Some(ask) = self.asks.find(id).filter(|ask| ask.going.is_none()) else {
+    pub(super) fn ask_again(&mut self, id: &str, target: &str) {
+        if self.asks.find(id).is_none_or(|ask| ask.going.is_some()) {
             return;
-        };
-        let target = ask.question.target.clone();
-        let going = self.begin_asking(&target);
+        }
+        let going = self.begin_asking(target);
+        let known = self.note_targets.find(target);
+        let name = known.map(|target| target.name.clone());
         if let Some(ask) = self.asks.find(id) {
+            target.clone_into(&mut ask.question.target);
+            ask.name = name.unwrap_or_else(|| ask.name.clone());
             ask.picture = None;
             (ask.going, ask.outcome) = match going {
                 Ok(going) => (Some(going), Outcome::Working),
@@ -279,8 +282,6 @@ impl Runtime {
             (ask.going, ask.outcome) = (None, outcome);
         }
         self.tell_asks();
-        let sent = |ask: &Ask| ask.outcome == Outcome::Sent;
-        self.asks.open.retain(|ask| !sent(ask));
     }
 }
 

@@ -1,6 +1,7 @@
 import { make } from "../dom";
 import type { Editor } from "../page/editor";
 import { BLEED, WIDE } from "./ink";
+import type { InHand } from "./pens";
 
 export interface InkHost {
   readonly penFirst: boolean;
@@ -9,6 +10,8 @@ export interface InkHost {
 
 interface Parts {
   readonly editor: Editor;
+  /** What the person took. */
+  inHand(): InHand;
   readonly scroll: HTMLElement;
   readonly said: HTMLElement;
   /** What floats over the paper, where the pen does not draw. */
@@ -124,7 +127,7 @@ export class Handover {
       const seen = within(control.getBoundingClientRect(), area);
       if (seen) holes.push(rectOf(seen));
     }
-    const { nib, mode, shapeKind, eraserRadius } = editor.hand;
+    const { nib, mode, shape, eraserRadius } = this.parts.inHand();
     this.probe.dataset.tool = nib.tool ?? "pen";
     if (nib.color) this.probe.dataset.color = nib.color;
     else delete this.probe.dataset.color;
@@ -136,7 +139,7 @@ export class Handover {
       width: nib.width,
       eraserWidth: 2 * eraserRadius,
       paint: this.painted,
-      tool: mode === "shape" ? shapeKind : mode,
+      tool: mode === "shape" ? shape : mode,
       color: mode === "eraser" ? 0xff000000 : argb(getComputedStyle(this.probe)),
     };
   }

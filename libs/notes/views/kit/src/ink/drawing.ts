@@ -16,7 +16,7 @@ import {
   touches,
   unpack,
 } from "./ink";
-import { ERASERS, type ShapeKind } from "./pens";
+import type { ShapeKind } from "./pens";
 import { boxOf, meets, scribbledOut, straightened, strokeBox } from "./shapes";
 
 export const NEW_DRAWING = 240;
@@ -103,7 +103,7 @@ function eraseBatch(
 export function erased(
   ink: Ink,
   batch: readonly Point[],
-  radius: number = ERASERS[1],
+  radius: number,
   removed = new Set<number>(),
 ): Ink | undefined {
   eraseBatch(ink, batch, radius, removed);
@@ -151,6 +151,21 @@ export function tooShort(start: Point, end: Point): boolean {
   return Math.hypot(end.x - start.x, end.y - start.y) < 4;
 }
 
+/** The sides between these corners. A sample right beside each corner keeps the line straight up to it. */
+function sides(corners: readonly Point[]): Point[] {
+  return corners.flatMap((end, at) => {
+    const start = corners[at - 1];
+    if (!start) return end;
+    const near = 1 / Math.max(3, Math.hypot(end.x - start.x, end.y - start.y));
+    const on = (share: number): Point => ({
+      x: start.x + (end.x - start.x) * share,
+      y: start.y + (end.y - start.y) * share,
+      p: 0,
+    });
+    return [on(near), on(1 - near), end];
+  });
+}
+
 export function shapePoints(kind: ShapeKind, start: Point, end: Point): Point[] {
   const at = (x: number, y: number): Point => ({ x, y, p: 0 });
   const [dx, dy] = [end.x - start.x, end.y - start.y];
@@ -167,14 +182,14 @@ export function shapePoints(kind: ShapeKind, start: Point, end: Point): Point[] 
       const head = Math.min(28, Math.max(12, length * 0.24));
       const wing = (turn: number) =>
         at(end.x - head * Math.cos(angle + turn), end.y - head * Math.sin(angle + turn));
-      return [from, to, wing(-Math.PI / 6), to, wing(Math.PI / 6)];
+      return sides([from, to, wing(-Math.PI / 6), to, wing(Math.PI / 6)]);
     }
     case "rect":
-      return [from, at(end.x, start.y), to, at(start.x, end.y), from];
+      return sides([from, at(end.x, start.y), to, at(start.x, end.y), from]);
     case "triangle":
-      return [top, at(cx + rx, cy + ry), at(cx - rx, cy + ry), top];
+      return sides([top, at(cx + rx, cy + ry), at(cx - rx, cy + ry), top]);
     case "diamond":
-      return [top, at(cx + rx, cy), at(cx, cy + ry), at(cx - rx, cy), top];
+      return sides([top, at(cx + rx, cy), at(cx, cy + ry), at(cx - rx, cy), top]);
     case "circle":
       return Array.from({ length: ROUND_STEPS + 1 }, (_, step) => {
         const angle = (step / ROUND_STEPS) * Math.PI * 2;

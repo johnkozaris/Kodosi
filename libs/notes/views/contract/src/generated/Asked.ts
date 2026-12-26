@@ -8,7 +8,7 @@ export type Asked = { id: string, leaf: string, session?: string,
 /**
  * The name of the agent.
  */
-name: string, sketch?: string, } & ({ "state": "working" } | { "state": "sent" } | { "state": "answered", text: string, 
+name: string, sketch?: string, } & ({ "state": "working" } | { "state": "answered", text: string, 
 /**
  * What it drew for the answer.
  */

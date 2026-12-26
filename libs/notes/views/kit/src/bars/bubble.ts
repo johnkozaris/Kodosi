@@ -1,21 +1,25 @@
 import { say } from "@notes/words";
-import { atCaret, iconButton, make } from "../dom";
+import { atCaret, button, iconButton, label, make } from "../dom";
 import { type InlineFormat, inlineKeys } from "../page/formats";
+import { mark } from "../signs";
 
 /** The keys that float over selected words. */
 export class SelectionBubble {
   readonly root = make("div", "bubble");
 
-  constructor(onInline: (fmt: InlineFormat) => void, onCopy: () => void, onSend: () => void) {
+  constructor(onInline: (fmt: InlineFormat) => void, onCopy: () => void, onAsk: () => void) {
     this.root.hidden = true;
     this.root.setAttribute("role", "toolbar");
     this.root.setAttribute("aria-label", say("Formatting"));
 
+    const ask = atCaret(button("bubble-btn"), onAsk);
+    ask.append(mark());
+    label(ask, say("Ask about this part"));
     this.root.append(
       ...inlineKeys("bubble-btn", onInline),
       make("span", "bubble-sep"),
       atCaret(iconButton("bubble-btn", "copy", say("Copy")), onCopy),
-      atCaret(iconButton("bubble-btn", "send", say("Send to agent")), onSend),
+      ask,
     );
   }
 

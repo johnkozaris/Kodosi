@@ -9,11 +9,11 @@
 }
 
 .sidebar {
-  container: rail / inline-size;
+  container: list / inline-size;
   flex: none;
   display: flex;
   flex-direction: column;
-  inline-size: var(--rail-width);
+  inline-size: var(--list-width);
   min-block-size: 0;
   background: var(--surface);
   border-inline-end: 1px solid var(--edge);
@@ -74,6 +74,34 @@
   container-type: inline-size;
 }
 
+/* The page, and what floats over it. */
+.stage {
+  --foot: 0px;
+  /* How far the pens reach into the page. */
+  --pens: 4.125rem;
+  position: relative;
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-block-size: 0;
+}
+
+.foot {
+  position: absolute;
+  inset: auto 0 0;
+  z-index: 5;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.5625rem;
+  padding: 0 1rem 1rem;
+  pointer-events: none;
+}
+
+.shell[data-narrow="true"] .foot {
+  padding: 0 0.5625rem 0.625rem;
+}
+
 .scroll {
   flex: 1;
   display: flex;
@@ -83,14 +111,17 @@
   scrollbar-gutter: stable;
   scrollbar-width: thin;
   overscroll-behavior: contain;
-  scroll-padding-block: 1.75rem;
+  scroll-padding-block: 1.75rem var(--foot);
 }
 
 .sheet-inner {
   /* The room beside the words and the blocks of a page, and the most that all of it takes. A part of it that is
      as wide as the page can use these. */
-  --from: calc(0.5rem + var(--margin) + var(--gap));
-  --to: clamp(1rem, 4%, 3rem);
+  --near: calc(0.5rem + var(--margin) + var(--gap));
+  --far: clamp(1rem, 4%, 3rem);
+  /* The pens have their room also while they are away, or the words would break anew under the ink. */
+  --from: calc(var(--near) + var(--pens));
+  --to: var(--far);
   --most: 46rem;
   /* How far ink ran past the words. They give way where a small screen would cut it off. */
   --bleed-left: 0;
@@ -127,37 +158,48 @@
   .sheet-inner {
     --most: 64rem;
   }
+
+  .stage {
+    --pens: 4.75rem;
+  }
+}
+
+.shell[data-side="right"] .sheet-inner {
+  --from: var(--near);
+  --to: calc(var(--far) + var(--pens));
+}
+
+.shell[data-narrow="true"] .stage {
+  --pens: 0px;
+}
+
+/* In a small window they lie over the head of the page. */
+.shell[data-narrow="true"]:has(.rail:not([hidden])) .sheet-inner {
+  padding-block-start: 4.25rem;
 }
 
 .said {
-  position: absolute;
-  inset-block-end: 1.25rem;
-  inset-inline: 0;
-  z-index: 30;
-  inline-size: fit-content;
-  max-inline-size: min(100% - 2rem, 26rem);
-  margin: 0 auto;
-  padding: 0.4375rem 0.875rem;
-  border-radius: 99px;
-  background: var(--ink);
-  color: var(--canvas);
-  font: 500 0.78125rem / 1.3 var(--sans);
+  display: flex;
+  align-items: center;
+  gap: 0.6875rem;
+  max-inline-size: 26rem;
+  margin: 0;
+  padding: 0.5625rem 0.9375rem;
+  border: var(--hairline);
+  border-radius: 1.25rem;
+  background: var(--bar);
+  box-shadow: var(--float-high);
+  color: var(--ink);
+  font: 550 0.8125rem / 1.35 var(--sans);
   text-align: center;
-  box-shadow: var(--shade-high);
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity 160ms ease;
 }
 
-.said:not(:empty) {
-  opacity: 1;
-}
-
-.shell[data-narrow="true"] .said {
-  inset-block-end: 4rem;
+.said:empty {
+  display: none;
 }
 
 .said[data-quiet] {
+  border-color: transparent;
   background: none;
   box-shadow: none;
   color: var(--ink-soft);
@@ -165,9 +207,8 @@
 }
 
 .said .act {
-  margin-inline-start: 0.625rem;
-  font-weight: 600;
-  text-decoration: underline;
-  text-underline-offset: 2px;
+  color: var(--accent);
+  font: inherit;
+  font-weight: 650;
   pointer-events: auto;
 }
