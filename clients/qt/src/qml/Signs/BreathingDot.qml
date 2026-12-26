@@ -1,6 +1,7 @@
 import Kodosi 1.0
 import QtQuick
 
+/// Something goes on that is over in a moment, such as an update. Each step draws the window again.
 Item {
     id: root
 
@@ -29,11 +30,9 @@ Item {
         scale: 1 + 1.4 * spread
         opacity: breath.running ? 0.55 * (1 - spread) : 0
     }
-    Rectangle {
+    NewDot {
         anchors.centerIn: parent
-        width: root.size
-        height: root.size
-        radius: width / 2
+        size: root.size
         color: root.color
     }
 }
