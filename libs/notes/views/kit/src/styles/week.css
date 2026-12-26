@@ -97,7 +97,3 @@
     gap: 0.25rem;
   }
 }
-
-.shell[data-narrow="true"] .paper:has(.week:not([hidden])) .said {
-  inset-block-end: 7.25rem;
-}

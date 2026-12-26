@@ -125,8 +125,8 @@ export class Front {
     if (typing) {
       this.dress();
       this.updateMeta();
-      this.parts.changed();
     }
+    this.parts.changed();
     this.settled();
     this.around.in(AROUND_WITHIN);
   }

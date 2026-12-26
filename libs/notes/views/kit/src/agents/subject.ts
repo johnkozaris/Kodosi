@@ -1,0 +1,69 @@
+import { MOST_FRAME_BYTES, MOST_QUESTION_CHARS } from "@notes/contract";
+import { say } from "@notes/words";
+import type { Outgoing } from "../outgoing";
+import type { Editor } from "../page/editor";
+
+/** The most that a person can type for one question. */
+export const MOST_TYPED = 4000;
+/** There stays room for what the person types, and for a wish. */
+const MOST_WORDS = MOST_QUESTION_CHARS - 2 * MOST_TYPED;
+/** What a question has around its words and its picture, in bytes. */
+const ENVELOPE = 1024;
+
+/** What a question is about: the page in front, or the part of it that the person selected. */
+export class Subject {
+  /** The selected words. They stay while the person types the question, which ends the selection. */
+  private chosen = "";
+  private readonly editor: Editor;
+  private readonly outgoing: Outgoing;
+
+  constructor(editor: Editor, outgoing: Outgoing) {
+    this.editor = editor;
+    this.outgoing = outgoing;
+  }
+
+  /** Follows the selection. */
+  select(words = this.outgoing.selection): void {
+    this.chosen = words;
+  }
+
+  /** The next question is about the whole page again. */
+  release(): void {
+    const selection = getSelection();
+    if (this.chosen && selection?.rangeCount) selection.collapseToEnd();
+    this.chosen = "";
+    this.editor.hand.unchoose();
+  }
+
+  get isPart(): boolean {
+    return this.chosen !== "" || this.editor.hand.selectedStrokes().length > 0;
+  }
+
+  get isEmpty(): boolean {
+    return !this.isPart && !this.editor.pictured && !this.editor.markdown.trim();
+  }
+
+  /** Whether an agent cannot get all of the words at once. */
+  get isLong(): boolean {
+    // Hardly a page is so long that its words have to be counted without their marks.
+    return this.editor.markdown.length > MOST_WORDS && this.words.length > MOST_WORDS;
+  }
+
+  private get words(): string {
+    return this.outgoing.forAgent(this.chosen);
+  }
+
+  /** The question as it goes out. There is none when the picture of the page did not work out. */
+  async ask(typed: string, sketch: boolean): Promise<{ text: string; ink?: string } | undefined> {
+    const { hand, pictured } = this.editor;
+    const part = hand.selection;
+    const wish = sketch ? say("Make a sketch for Notes and show it on the canvas.") : "";
+    const whole = say("Read this page and answer it.");
+    const asks = typed || (this.isPart ? say("What do you make of this?") : whole);
+    const text = [wish, asks, this.words.slice(0, MOST_WORDS)].filter(Boolean).join("\n\n");
+    if (this.chosen || !(part || pictured)) return { text };
+    const taken = new TextEncoder().encode(JSON.stringify(text)).length + ENVELOPE;
+    const ink = await this.outgoing.picture(MOST_FRAME_BYTES - taken, part).catch(() => undefined);
+    return ink ? { text, ink } : undefined;
+  }
+}

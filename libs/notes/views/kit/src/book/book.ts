@@ -76,6 +76,7 @@ export class Book {
   private readonly asked = new Map<string, ToNotes>();
   private readonly reads = new Waits();
   private readonly canvases = new Waits<FromCanvas>();
+  private readonly questions = new Waits();
   private requests = 0;
   private readonly answer = new Answer();
   private thisWeek = "";
@@ -223,8 +224,12 @@ export class Book {
     return answer;
   }
 
-  askAgent(question: Omit<Question, "view" | "id">): void {
-    this.post({ type: "ask", view: this.view, id: crypto.randomUUID(), ...question });
+  /** Asks an agent about a page. Says whether the question is on its way. */
+  async askAgent(question: Omit<Question, "view" | "id">): Promise<boolean> {
+    const id = crypto.randomUUID();
+    if (!this.ready) return false;
+    this.post({ type: "ask", view: this.view, id, ...question });
+    return (await this.questions.for(id, PATIENCE)) === true;
   }
 
   askAgentAgain(id: string): void {
@@ -429,6 +434,7 @@ export class Book {
         this.hooks.targets(message.targets, message.last);
         break;
       case "asks":
+        for (const { id } of message.asks) this.questions.tell(id, true);
         this.hooks.asked(message.asks);
         break;
       case "searchResult":

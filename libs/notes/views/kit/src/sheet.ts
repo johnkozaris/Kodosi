@@ -1,7 +1,8 @@
-import type { Target, ToNotes, ToView } from "@notes/contract";
+import type { ToNotes, ToView } from "@notes/contract";
 import { say } from "@notes/words";
-import { Agents } from "./agents/agents";
-import { Answers } from "./agents/answers";
+import { Dock } from "./agents/dock";
+import { Gallery } from "./agents/gallery";
+import { Subject } from "./agents/subject";
 import { SelectionBubble } from "./bars/bubble";
 import { Head } from "./bars/head";
 import { Said } from "./bars/said";
@@ -18,7 +19,7 @@ import { Layout } from "./layout";
 import { Outgoing, type Sink } from "./outgoing";
 import { Editor } from "./page/editor";
 import type { InsertAction } from "./page/formats";
-import { blocks, plainTextOf } from "./page/lines";
+import { blocks } from "./page/lines";
 import { Margin } from "./page/margin";
 import { type SharePayload, SharePopover } from "./share";
 import { NoteMenu } from "./sidebar/notemenu";
@@ -43,8 +44,9 @@ export class Sheet {
   private readonly bubble: SelectionBubble;
   private readonly slash: SlashMenu;
   private readonly sharePopover: SharePopover;
-  private readonly agents: Agents;
-  private readonly answers: Answers;
+  private readonly subject: Subject;
+  private readonly dock: Dock;
+  private readonly gallery: Gallery;
   private readonly noteMenu: NoteMenu;
   private readonly layout: Layout;
   private readonly front: Front;
@@ -56,6 +58,8 @@ export class Sheet {
 
   private readonly shell = make("div", "shell");
   private readonly paper = make("main", "paper");
+  private readonly stage = make("div", "stage");
+  private readonly foot = make("div", "foot");
   private readonly scroll = make("div", "scroll");
   private readonly sheetInner = make("div", "sheet-inner");
   private readonly head: Head;
@@ -63,8 +67,6 @@ export class Sheet {
   private readonly incoming: Incoming;
   private readonly outgoing: Outgoing;
   private readonly dropOverlay = make("div", "drop-overlay");
-  private targets: readonly Target[] = [];
-  private lastAsked: string | undefined;
 
   private readonly host: Host;
 
@@ -85,14 +87,8 @@ export class Sheet {
       lost: () => this.said.tell(say("That attachment is no longer available to restore.")),
       standing: () => this.said.rest(),
       fileLoaded: (id) => this.editor.refreshFile(id),
-      targets: (targets, last) => {
-        this.targets = targets;
-        this.lastAsked = last;
-        this.sharePopover.refresh();
-        this.agents.refresh();
-        this.answers.refresh();
-      },
-      asked: (asks) => this.answers.take(asks),
+      targets: (targets, last) => this.dock.offer(targets, last),
+      asked: (asks) => this.dock.take(asks),
       searched: (query, leaves) => this.sidebar.searchResult(query, leaves),
     });
     this.said = new Said(this.book, {
@@ -162,6 +158,7 @@ export class Sheet {
         toggleDrawMode: () => this.layout.setDrawMode(!this.layout.drawMode),
         toolsAtBottom: () => this.layout.toolsAtBottom,
         moveTools: () => this.layout.moveTools(),
+        addPicture: () => this.gallery.root.showPopover(),
         attachFile: () => this.incoming.pickFiles(),
         togglePin: () => this.book.pin(this.front.leaf),
         togglePromptMode: () => {
@@ -186,7 +183,7 @@ export class Sheet {
       },
       () => {
         this.bubble.hide();
-        this.sharePopover.root.showPopover();
+        this.dock.focus();
       },
     );
 
@@ -195,13 +192,9 @@ export class Sheet {
     this.sharePopover = new SharePopover({
       getPayload: (scope) => (scope === "note" ? this.outgoing.note() : this.outgoing.selected()),
       hasSelection: () => this.outgoing.selection !== "",
-      targets: () => (host.openChat ? this.targets : undefined),
-      newSession: host.newSession,
       hasInk: () => this.editor.writing.ink.strokes.length > 0,
       inkOnly: () => this.editor.writing.ink.strokes.length > 0 && !this.editor.markdown.trim(),
       saveInk: () => void this.outgoing.saveInk(this.editor.writing.ink.strokes),
-      sendToTarget: (target, payload, immediate) =>
-        void this.outgoing.send(target, payload, immediate),
       copyMarkdown: (payload) => void this.outgoing.copy(payload.text),
       copyPlain: (payload) => void this.outgoing.copy(payload.plainText),
       exportMarkdown: (payload) => this.outgoing.export(payload),
@@ -212,7 +205,11 @@ export class Sheet {
       book: this.book,
       editor: this.editor,
       outgoing: this.outgoing,
-      targets: () => (host.openChat ? this.targets : undefined),
+      ask: (words) => {
+        if (words) this.subject.select(words);
+        this.dock.focus();
+      },
+      show: (leaf) => this.front.select(leaf),
       insert: (action) => this.runBlockAction(action, false),
       remove: (leaf) => void this.front.remove(leaf),
       changed: () => this.overlayChanged(),
@@ -220,7 +217,7 @@ export class Sheet {
 
     this.week = new Week({ picked: (day) => this.front.pick(`day:${day}`) });
 
-    this.agents = new Agents({
+    this.gallery = new Gallery({
       drawing: () => {
         const surface = this.editor.inserts.surface;
         return { surface, sketched: !!(surface && this.editor.inks[surface]?.sketch) };
@@ -229,55 +226,38 @@ export class Sheet {
       picture: (id) => this.book.picture(id),
       place: (surface, item, data) => this.incoming.fromCanvas(surface, item, data),
       remove: (surface) => this.editor.inserts.illustrate(surface, undefined),
-      words: () => {
-        const { outgoing } = this;
-        const { forAgent } = outgoing.selection ? outgoing.selected() : outgoing.note();
-        return plainTextOf(forAgent);
-      },
-      ink: () => {
-        const { hand, pictured } = this.editor;
-        const part = hand.selection;
-        if (!part && !pictured) return;
-        return { selected: !!part, load: (most) => this.outgoing.picture(most, part) };
-      },
-      targets: () => this.targets,
-      last: () => this.lastAsked,
-      newSession: host.newSession,
-      ask: ({ target, text, ink }, sketch) =>
-        this.book.askAgent({
-          leaf: this.front.leaf,
-          target: target.id,
-          text,
-          ...(ink && { ink }),
-          ...(sketch && { sketch }),
-          waits: true,
-        }),
-      draft:
-        host.openChat && (({ target, ...draft }) => this.outgoing.openChat(target.session, draft)),
     });
-    this.answers = new Answers({
-      doing: (session) => this.targets.find((one) => one.session === session)?.doing,
-      picture: (id) => this.book.picture(id),
-      append: async (answer) => {
-        const added = await this.incoming.answer(answer);
-        this.pen?.refresh();
-        return added;
+    this.subject = new Subject(this.editor, this.outgoing);
+    this.dock = new Dock(this.subject, {
+      ask: async ({ id: target, name }, words, sketch) => {
+        const { leaf } = this.front;
+        const question = await this.subject.ask(words, sketch);
+        // The picture of a long page takes a moment, and the person can be elsewhere by then.
+        if (leaf !== this.front.leaf) return false;
+        const sent =
+          question && (await this.book.askAgent({ leaf, target, ...question, waits: true }));
+        if (!sent) this.said.tell(say("Could not send to {name}", { name }));
+        return !!sent;
       },
-      replaces: (sketch) =>
-        this.editor.writable && this.editor.inks[sketch]
-          ? (drawn) => {
-              this.editor.inserts.illustrate(sketch, drawn);
-              this.pen?.refresh();
-            }
-          : undefined,
       again: (id) => this.book.askAgentAgain(id),
       done: (id) => this.book.forgetAnswer(id),
-      open: host.openChat && ((session, name) => void this.outgoing.showChat(session, name)),
-      tell: (words) => this.said.tell(words),
+      append: async (ask) => {
+        if (await this.incoming.answer(ask)) this.book.forgetAnswer(ask.id);
+        this.pen?.refresh();
+      },
+      answered: ({ name, leaf }) => {
+        const page = this.book.page(leaf);
+        const note = page ? page.name || say("New note") : say("Daily note");
+        this.said.tell(say("{name} answered in “{note}”", { name, note }), {
+          label: say("Show"),
+          run: () => this.front.select(leaf),
+        });
+      },
+      open: host.openChat && (({ session, name }) => void this.outgoing.openChat(session, name)),
+      newSession: host.newSession,
       changed: () => this.pen?.update(),
     });
     this.toolbox = new Toolbox({
-      agents: this.agents.trigger,
       changed: () => {
         this.editor.hand.mode = this.toolbox.doing;
         this.editor.hand.shapeKind = this.toolbox.shape;
@@ -312,7 +292,8 @@ export class Sheet {
       this.sidebar.filterPopover,
       this.sidebar.categoryPopover,
       this.sharePopover.root,
-      this.agents.root,
+      this.gallery.root,
+      this.dock.agents,
       this.chrome.morePopover,
       this.chrome.infoPopover,
       this.head.categoryPopover,
@@ -325,7 +306,7 @@ export class Sheet {
       shell: this.shell,
       sidebar: this.sidebar.root,
       paper: this.paper,
-      scroll: this.scroll,
+      stage: this.stage,
       sheet: this.sheetInner,
       week: this.week.root,
       head: this.head,
@@ -353,13 +334,16 @@ export class Sheet {
       scroll: this.scroll,
       shown: () => !this.shell.inert,
       turned: () => {
-        this.agents.root.hidePopover();
-        this.answers.show(this.front.leaf);
+        this.gallery.root.hidePopover();
+        this.dock.show(this.front.leaf);
         this.pen?.refresh();
         this.bubble.hide();
         this.slash.hide();
       },
-      changed: () => this.pen?.update(),
+      changed: () => {
+        this.dock.refresh();
+        this.pen?.update();
+      },
     });
     this.build();
     this.pen = host.ink
@@ -367,7 +351,7 @@ export class Sheet {
           editor: this.editor,
           scroll: this.scroll,
           said: this.said.root,
-          floating: [this.toolbox.root, this.answers.root],
+          floating: [this.toolbox.root, this.dock.root],
           covered: () => this.covered,
         })
       : undefined;
@@ -389,6 +373,7 @@ export class Sheet {
     this.shell.inert = false;
     document.documentElement.dataset.shown = "";
     this.overlayChanged();
+    this.dock.renew();
     this.front.show();
   }
 
@@ -453,6 +438,8 @@ export class Sheet {
     );
     this.sheetInner.append(this.head.root, column);
     this.scroll.append(this.sheetInner);
+    this.foot.append(this.said.root, this.dock.root);
+    this.stage.append(this.scroll, this.foot);
     this.editor.scroller = this.scroll;
     this.editor.writing.watch(this.scroll);
 
@@ -463,14 +450,12 @@ export class Sheet {
       this.chrome.topBar,
       this.chrome.formatBar,
       this.toolbox.root,
-      this.scroll,
-      this.answers.root,
+      this.stage,
       this.week.root,
       this.chrome.mobileDock,
       this.bubble.root,
       this.slash.root,
       this.dropOverlay,
-      this.said.root,
     );
 
     this.shell.append(this.sidebar.root, this.layout.dismissSidebar, this.paper);
@@ -531,6 +516,9 @@ export class Sheet {
 
     new ResizeObserver(() => this.front.dress()).observe(this.editor.root);
     new ResizeObserver(() => {
+      this.stage.style.setProperty("--foot", `${this.foot.offsetHeight}px`);
+    }).observe(this.foot);
+    new ResizeObserver(() => {
       this.front.placeWeekArrows();
       const active = document.activeElement;
       if (active && this.head.root.contains(active)) active.scrollIntoView({ block: "nearest" });
@@ -554,6 +542,7 @@ export class Sheet {
       this.sidebar.focusSearch();
     },
     F: () => this.toggleFormatBar(),
+    k: () => this.dock.focus(),
     "\\": () => this.toggleSidebar(),
     D: () => this.front.goToToday(),
   };
@@ -610,6 +599,8 @@ export class Sheet {
     this.chrome.setActiveKind(this.editor.activeKind());
     const chosen = caret.selectedText().trim() !== "";
     this.bubble.position(chosen ? caret.selectionRect() : undefined, this.paper);
+    if (!this.dock.hasKeyboard) this.subject.select();
+    this.dock.refresh();
   }
 
   /** What the key at a line copies: its words, or on a page of prompts the whole prompt. */

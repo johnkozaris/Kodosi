@@ -11,7 +11,8 @@ interface Parts {
   readonly shell: HTMLElement;
   readonly sidebar: HTMLElement;
   readonly paper: HTMLElement;
-  readonly scroll: HTMLElement;
+  /** The page with what floats over it. */
+  readonly stage: HTMLElement;
   /** What scrolls. The name of the page stands on it, or in the bar at the top. */
   readonly sheet: HTMLElement;
   readonly week: HTMLElement;
@@ -102,8 +103,7 @@ export class Layout {
   /** Puts everything where it belongs now. */
   sync(): void {
     this.syncInput();
-    const { shell, sidebar, paper, scroll, sheet, week, head, chrome, toolbox, editor } =
-      this.parts;
+    const { shell, sidebar, paper, stage, sheet, week, head, chrome, toolbox, editor } = this.parts;
     const { narrow } = this;
     const tablet = !narrow && this.penPaper;
     const tucked =
@@ -117,7 +117,7 @@ export class Layout {
     if (!tucked && (tablet || narrow || this.touch.matches)) chrome.inlineToggle(toolbox.toggle);
     else if (toolbox.toggle.parentElement !== toolbox.root) toolbox.root.append(toolbox.toggle);
     const bottom = tablet && this.toolsBelow;
-    const anchor = bottom ? week : scroll;
+    const anchor = bottom ? week : stage;
     if (toolbox.root.nextElementSibling !== anchor) anchor.before(toolbox.root);
     toolbox.root.toggleAttribute("data-bottom", bottom);
     shell.dataset.narrow = String(narrow);

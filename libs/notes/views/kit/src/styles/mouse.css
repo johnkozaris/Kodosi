@@ -12,8 +12,7 @@
     color: var(--ink);
   }
 
-  .bar-btn.share-btn:hover,
-  .target-now:hover {
+  .bar-btn.share-btn:hover {
     background: var(--lifted);
     color: var(--accent);
   }
@@ -43,9 +42,15 @@
   }
 
   :is(.cat-menu-main, .share-action):not(.is-chosen):hover,
-  .target-main:not(:disabled):hover,
-  .sketch-replace:hover {
-    background: color-mix(in srgb, var(--lifted) 65%, transparent);
+  :is(.pick-row, .pick-other, .dock-agent, .dock-sketch):not(
+    :disabled,
+    [aria-pressed="true"]
+  ):hover {
+    background: color-mix(in srgb, var(--ink) 6%, transparent);
+  }
+
+  .dock-ask:not(:disabled):hover {
+    filter: brightness(0.94);
   }
 
   .note-row:not(.selected):hover {

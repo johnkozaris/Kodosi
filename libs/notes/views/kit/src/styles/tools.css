@@ -182,8 +182,7 @@
   transition: var(--lit);
 }
 
-.tool[aria-pressed="true"],
-.agents-btn[aria-expanded="true"] {
+.tool[aria-pressed="true"] {
   border: 1px solid transparent;
   background: var(--lifted-plate);
   box-shadow: var(--shade-low);
@@ -200,13 +199,6 @@
   block-size: var(--diameter);
   border: 2px solid currentColor;
   border-radius: 50%;
-}
-
-.tools .sep {
-  inline-size: 1px;
-  block-size: calc(var(--key) * 0.55);
-  margin-inline: 0.25rem;
-  background: var(--line);
 }
 
 [data-tool="pen"] {

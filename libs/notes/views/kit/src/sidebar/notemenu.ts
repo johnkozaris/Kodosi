@@ -1,18 +1,18 @@
-import type { Target } from "@notes/contract";
 import { say } from "@notes/words";
 import type { Book } from "../book/book";
 import type { Outgoing } from "../outgoing";
 import type { Editor } from "../page/editor";
 import { BLOCKS, type InlineFormat, type InsertAction } from "../page/formats";
-import type { SharePayload } from "../share";
 import { type ContextAction, ContextMenu } from "./contextmenu";
 
 interface Parts {
   readonly book: Book;
   readonly editor: Editor;
   readonly outgoing: Outgoing;
-  /** Who can get the words, unless this app opens no chats. */
-  targets(): readonly Target[] | undefined;
+  /** Asks an agent about these words, or about the page in front. */
+  ask(words?: string): void;
+  /** Turns to a page. */
+  show(leaf: string): void;
   insert(action: InsertAction): void;
   remove(leaf: string): void;
   changed(): void;
@@ -40,7 +40,7 @@ export class NoteMenu extends ContextMenu {
   }
 
   onPage(x: number, y: number): void {
-    const { editor, outgoing, insert } = this.parts;
+    const { ask, editor, outgoing, insert } = this.parts;
     const chosen = outgoing.selection || this.selected;
     this.selected = "";
     const payload = chosen ? outgoing.selected(chosen) : outgoing.note();
@@ -59,36 +59,41 @@ export class NoteMenu extends ContextMenu {
       label: BLOCKS[action].title(),
       run: () => insert(action),
     });
-    this.offer(
-      { x, y },
-      chosen ? say("Send selection to agent") : say("Send note to agent"),
-      () => payload,
-      chosen
-        ? [
-            copy(say("Copy")),
-            inline(say("Bold"), "bold"),
-            inline(say("Italic"), "italic"),
-            inline(say("Inline code"), "code"),
-          ]
-        : [
-            copy(say("Copy as Markdown")),
-            ...(["open", "table", "code", "ink", "file"] as const).map(block),
-          ],
-    );
+    const actions = chosen
+      ? [
+          { icon: "brand", label: say("Ask about this part"), run: () => ask(chosen) } as const,
+          copy(say("Copy")),
+          inline(say("Bold"), "bold"),
+          inline(say("Italic"), "italic"),
+          inline(say("Inline code"), "code"),
+        ]
+      : [
+          { icon: "brand", label: say("Ask about this page"), run: () => ask() } as const,
+          copy(say("Copy as Markdown")),
+          ...(["open", "table", "code", "ink", "file"] as const).map(block),
+        ];
+    this.show({ x, y, actions });
   }
 
   onNote(leaf: string, place: Place): void {
-    const { book, outgoing, remove } = this.parts;
-    const read = () => outgoing.read(leaf);
+    const { ask, book, outgoing, remove, show } = this.parts;
     const page = book.page(leaf);
     // Asks for the note already, so that it is here once the person chose.
     book.has(leaf);
     const actions: ContextAction[] = [
       {
+        icon: "brand",
+        label: say("Ask about this note"),
+        run: () => {
+          show(leaf);
+          ask();
+        },
+      },
+      {
         icon: "copy",
         label: say("Copy as Markdown"),
         run: async () => {
-          const note = await read();
+          const note = await outgoing.read(leaf);
           if (note) await outgoing.copy(note.text);
         },
       },
@@ -107,25 +112,6 @@ export class NoteMenu extends ContextMenu {
           run: () => remove(leaf),
         },
       );
-    this.offer(place, say("Send note to agent"), read, actions);
-  }
-
-  private offer(
-    place: Place,
-    heading: string,
-    read: () => SharePayload | Promise<SharePayload | undefined>,
-    actions: readonly ContextAction[],
-  ): void {
-    const { outgoing, targets } = this.parts;
-    this.show({
-      ...place,
-      heading,
-      targets: targets(),
-      onSend: async (target, immediate) => {
-        const payload = await read();
-        if (payload) await outgoing.send(target, payload, immediate);
-      },
-      actions,
-    });
+    this.show({ ...place, actions });
   }
 }

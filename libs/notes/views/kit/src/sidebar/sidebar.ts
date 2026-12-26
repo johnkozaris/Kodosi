@@ -1,16 +1,7 @@
 import { say } from "@notes/words";
 import type { Book } from "../book/book";
-import {
-  button,
-  composingKey,
-  dropZone,
-  icon,
-  iconButton,
-  isOpen,
-  label,
-  make,
-  popover,
-} from "../dom";
+import { button, composingKey, dropZone, iconButton, isOpen, label, make, popover } from "../dom";
+import { icon } from "../signs";
 import { Calendar, leafOf } from "./calendar";
 import { categoryForm } from "./category";
 import { CHOICES, type Choices, chosen, NoteList, USUAL } from "./notelist";

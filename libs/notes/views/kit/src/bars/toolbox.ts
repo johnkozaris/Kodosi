@@ -1,6 +1,6 @@
 import type { Color, Paper, Stroke } from "@notes/contract";
 import { say } from "@notes/words";
-import { button, icon, iconButton, isOpen, label, make, pickerHeading, popover } from "../dom";
+import { button, iconButton, isOpen, label, make, pickerHeading, popover } from "../dom";
 import type { Nib } from "../ink/ink";
 import {
   type Choice,
@@ -16,10 +16,9 @@ import {
   type ShapeKind,
   WIDTHS,
 } from "../ink/pens";
+import { icon } from "../signs";
 
 interface Hooks {
-  /** The key that asks agents. */
-  readonly agents: HTMLButtonElement;
   changed(): void;
   /** The tools went into the corner, or came back from it. */
   toggled(): void;
@@ -235,17 +234,13 @@ export class Toolbox {
       this.returnKey.setAttribute("aria-pressed", String(this.once));
     });
     this.body.append(make("span", "sep"), this.paperBtn);
-    this.body.append(hooks.agents);
     this.body.append(make("span", "sep"), this.undoKey, this.redoKey);
 
     this.undoKey.addEventListener("click", () => hooks.undo());
     this.redoKey.addEventListener("click", () => hooks.redo());
     this.tuckedUndo.addEventListener("click", () => hooks.undo());
-    // The popover opens at the key that a person presses.
-    const ask = iconButton("tool", "ask", say("AI agents"));
-    ask.setAttribute("popovertarget", hooks.agents.getAttribute("popovertarget")!);
     const tucked = make("div", "tools-tuck");
-    tucked.append(ask, this.tuckedUndo);
+    tucked.append(this.tuckedUndo);
     this.body.id = "drawing-tools";
     this.toggle.setAttribute("aria-controls", this.body.id);
     this.toggle.append(icon("pen"), icon("chevronDown"));

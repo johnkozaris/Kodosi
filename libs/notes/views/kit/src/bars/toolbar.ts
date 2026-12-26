@@ -1,8 +1,9 @@
 import { say } from "@notes/words";
-import { atCaret, button, icon, iconButton, isOpen, label, make, menuKey, popover } from "../dom";
+import { atCaret, button, iconButton, isOpen, label, make, menuKey, popover } from "../dom";
 import { blockKey, type InlineFormat, type InsertAction, inlineKeys } from "../page/formats";
 import type { LineKind } from "../page/lines";
 import type { RailMode } from "../sidebar/sidebar";
+import { icon } from "../signs";
 
 interface TopBarHooks {
   toggleSidebar(): void;
@@ -11,6 +12,7 @@ interface TopBarHooks {
   toggleDrawMode(): void;
   toolsAtBottom(): boolean | undefined;
   moveTools(): void;
+  addPicture(): void;
   attachFile(): void;
   togglePin(): void;
   togglePromptMode(): void;
@@ -85,7 +87,7 @@ export class EditorChrome {
     this.moreBtn.setAttribute("popovertarget", this.morePopover.id);
     this.shareBtn.setAttribute("popovertarget", "notes-share");
     this.shareBtn.append(icon("share"), make("span", "share-label", say("Share")));
-    label(this.shareBtn, say("Share or send to agent"));
+    label(this.shareBtn, say("Share"));
 
     this.backBtn.append(icon("before"), this.backLabel);
     this.backBtn.addEventListener("click", () => this.hooks.toggleSidebar());
@@ -180,7 +182,6 @@ export class EditorChrome {
     this.formatBar.hidden = !open;
     this.formatBtn.setAttribute("aria-pressed", String(open));
     this.mobileFmtBtn.setAttribute("aria-pressed", String(open));
-    this.showMoreKey();
     if (open) this.wake();
   }
 
@@ -206,7 +207,6 @@ export class EditorChrome {
     this.meta = meta;
     this.stampBtn.textContent = meta.stamp;
     this.stampBtn.hidden = !meta.stamp;
-    this.showMoreKey();
     if (isOpen(this.infoPopover)) this.drawInfo();
     if (isOpen(this.morePopover)) this.drawMore();
   }
@@ -241,7 +241,7 @@ export class EditorChrome {
 
   private drawMore(): void {
     const { hooks, meta } = this;
-    const items: HTMLElement[] = [];
+    const items = [menuKey("canvas", say("Add from the canvas"), hooks.addPicture)];
     const bottom = hooks.toolsAtBottom();
     if (bottom !== undefined) {
       items.push(
@@ -250,8 +250,10 @@ export class EditorChrome {
           : menuKey("toolsBottom", say("Move tools to bottom"), hooks.moveTools),
       );
     }
-    if (!meta.isDay) {
-      items.push(
+    this.morePopover.replaceChildren(...items);
+    if (!meta.isDay)
+      this.morePopover.append(
+        make("hr", "rule"),
         menuKey("pin", meta.pinned ? say("Unpin note") : say("Pin note"), hooks.togglePin),
         menuKey(
           "prompts",
@@ -261,14 +263,7 @@ export class EditorChrome {
         make("hr", "rule"),
         menuKey("trash", say("Remove note"), hooks.deleteNote, "danger"),
       );
-    }
-    this.morePopover.replaceChildren(...items);
     for (const key of this.morePopover.querySelectorAll("button"))
       key.setAttribute("role", "menuitem");
-  }
-
-  /** A calendar day has nothing of its own in the menu, so its key leaves unless the tools can move. */
-  private showMoreKey(): void {
-    this.moreBtn.hidden = this.meta.isDay && this.hooks.toolsAtBottom() === undefined;
   }
 }

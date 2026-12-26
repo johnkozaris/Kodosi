@@ -2,10 +2,6 @@
   display: none;
 }
 
-:root[data-paper="on"] .agent-mark {
-  color: inherit;
-}
-
 .erase-once span {
   display: none;
 }
@@ -17,6 +13,11 @@
   --shade-low: none;
   --shade-high: none;
   --well-inset: inset 0 0 0 1px var(--ink);
+  --bar: var(--surface);
+  --hairline: 1.5px solid var(--ink);
+  --float-low: none;
+  --float-high: none;
+  --copper: var(--ink);
   --marks: 0.45;
   caret-animation: manual;
 }
@@ -38,14 +39,21 @@
   opacity: 1;
 }
 
-:root[data-paper="on"] :is(.bar-btn, .dock-btn, .question .pill)[aria-pressed="true"],
-:root[data-paper="on"] .word-key.primary {
+:root[data-paper="on"] :is(.bar-btn, .dock-btn, .dock-sketch)[aria-pressed="true"] {
   background: var(--ink);
   color: var(--on-accent);
 }
 
+:root[data-paper="on"] .mark {
+  background: none;
+  fill: currentColor;
+}
+
+:root[data-paper="on"] :is(.dock-state, .dock-k[data-phase]::after) {
+  background: var(--ink);
+}
+
 :root[data-paper="on"] .tools,
-:root[data-paper="on"] .answer,
 :root[data-paper="on"] .popover,
 :root[data-paper="on"] .lasso-actions,
 :root[data-paper="on"] .ctx-menu {
@@ -92,8 +100,7 @@
     font-size: 0.875rem;
   }
 
-  :root[data-paper="on"] .tool[aria-pressed="true"],
-  :root[data-paper="on"] .agents-btn[aria-expanded="true"] {
+  :root[data-paper="on"] .tool[aria-pressed="true"] {
     background: var(--ink);
     color: var(--on-accent);
   }
