@@ -169,16 +169,30 @@ public sealed partial class ProjectService(KodosiDbContext db, ConnectionDirecto
         RefuseHidden(project);
         var people = await MemberIdsAsync(id, ct, invited: true);
         var viewers = await SessionPeopleAsync(id, ct);
-        var sessions = await SessionsOf(id).ToListAsync(ct);
-        foreach (var session in sessions)
-        {
-            SessionService.LeaveProject(session);
-            session.AuthorizationRevision = checked(session.AuthorizationRevision + 1);
-        }
-        db.Projects.Remove(project); await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
+        var sessions = await RemoveProjectsAsync(db, [project], ct);
+        await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
         await SessionAccess.RevokeAsync(db, connections, sessions, ct);
         connections.Notify(people, "projects", id);
         connections.Notify(viewers, "sessions");
+    }
+
+    // Lock the projects before collecting sessions so nobody can attach one during deletion.
+    internal static async Task<List<Session>> RemoveProjectsAsync(KodosiDbContext db, IReadOnlyCollection<Project> projects,
+        CancellationToken ct, Guid? deletingAccount = null)
+    {
+        var ids = projects.Select(x => x.Id).ToHashSet();
+        // A project owner need not be friends with the host. Count a session once even if both apply.
+        var shared = SessionAccess.People(db).Where(x => x.UserId == deletingAccount).Select(x => x.SessionId);
+        var sessions = await db.Sessions.Where(x => !x.Ended && x.OwnerUserId != deletingAccount
+            && ((x.ProjectId != null && ids.Contains(x.ProjectId.Value))
+                || (deletingAccount != null && shared.Contains(x.Id)))).ToListAsync(ct);
+        foreach (var session in sessions)
+        {
+            if (session.ProjectId is { } project && ids.Contains(project)) SessionService.LeaveProject(session);
+            session.AuthorizationRevision = checked(session.AuthorizationRevision + 1);
+        }
+        db.Projects.RemoveRange(projects);
+        return sessions;
     }
 
     public async Task InviteAsync(Guid id, ApprovedDevice device, Invite body, CancellationToken ct)

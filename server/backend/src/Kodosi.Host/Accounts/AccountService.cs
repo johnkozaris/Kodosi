@@ -56,23 +56,22 @@ public sealed class AccountService(KodosiDbContext db, ConnectionDirectory conne
         var userId = user.Id;
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         if (!await RememberAsync(user.Issuer, user.Subject, deletedAt, ct)) return;
+        var ownedProjects = await db.Projects.FromSql(
+            $"""SELECT * FROM projects WHERE "OwnerUserId" = {userId} ORDER BY "Id" FOR UPDATE""").ToListAsync(ct);
         var friendships = await db.Friendships.Where(x => x.FirstUserId == userId || x.SecondUserId == userId).ToListAsync(ct);
         var owned = await db.Sessions.Where(x => x.OwnerUserId == userId).ToListAsync(ct);
-        var others = await db.Sessions.UsableBy(db, userId).Where(x => x.OwnerUserId != userId && !x.Ended).ToListAsync(ct);
         var viewers = (await SessionAccess.PeopleAsync(db, owned.Select(x => x.Id).ToArray(), ct)).SelectMany(x => x).ToHashSet();
         var joinedProjects = ProjectMembership.ProjectsOf(db, userId, invited: true);
         var projectPeople = await ProjectMembership.People(db, invited: true).Where(x => joinedProjects.Contains(x.ProjectId)).Select(x => x.UserId).Distinct().ToListAsync(ct);
         var memberships = await db.SessionMembers.Where(x => x.UserId == userId).ToListAsync(ct);
-        var ownedProjects = await db.Projects.Where(x => x.OwnerUserId == userId).ToListAsync(ct);
         var projectMemberships = await db.ProjectMembers.Where(x => x.UserId == userId).ToListAsync(ct);
         var invitations = await db.ProjectInvitations.Where(x => x.UserId == userId || x.InviterUserId == userId).ToListAsync(ct);
         var devices = await db.Devices.Where(x => x.UserId == userId).ToListAsync(ct);
-        foreach (var session in others) session.AuthorizationRevision = checked(session.AuthorizationRevision + 1);
+        var others = await ProjectService.RemoveProjectsAsync(db, ownedProjects, ct, deletingAccount: userId);
         db.SessionMembers.RemoveRange(memberships);
         db.Sessions.RemoveRange(owned);
         db.ProjectInvitations.RemoveRange(invitations);
         db.ProjectMembers.RemoveRange(projectMemberships);
-        db.Projects.RemoveRange(ownedProjects);
         db.Friendships.RemoveRange(friendships);
         await db.SaveChangesAsync(ct);
         db.DeviceLists.RemoveRange(await db.DeviceLists.Where(x => x.UserId == userId).ToListAsync(ct));
