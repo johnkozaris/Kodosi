@@ -101,7 +101,9 @@
             mouse(.mouseMoved, event, button: .middle)
         }
 
+        /// AppKit also reports a pointer that is over something on top of this view, such as the marks or a list.
         override func mouseMoved(with event: NSEvent) {
+            guard window?.contentView?.hitTest(event.locationInWindow) === self else { return }
             mouse(.mouseMoved, event, button: .none)
         }
 
