@@ -319,10 +319,11 @@ async fn one_who_waits_for_an_answer_hears_the_last_words_of_the_turn_that_read_
     );
 
     asks(&mut room, "back", "And this?").await;
-    let id = room.seen().await.queued.remove(0).id;
-    send(&room.sam, &ChatRequest::Unqueue { id }).await;
+    assert_eq!(room.seen().await.queued.len(), 1);
+    send(&room.sam, &ChatRequest::Unqueue { id: "back".into() }).await;
     let (id, text, failure) = heard(&mut room).await;
     assert_eq!((id.as_str(), text.as_str()), ("back", ""));
+    assert!(room.seen().await.queued.is_empty());
     assert!(
         failure.is_some(),
         "a message that was taken back has no answer"

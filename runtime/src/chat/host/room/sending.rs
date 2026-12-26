@@ -105,6 +105,12 @@ impl Room {
         })));
     }
 
+    /// What the chat calls a message that its sender calls so.
+    pub(super) fn name_of(&self, id: &str) -> Option<&str> {
+        let taken = self.taken.iter().find(|taken| taken.id == id)?;
+        taken.name.as_deref()
+    }
+
     /// How the agent takes this text, unless it takes none now.
     fn route(
         &self,
