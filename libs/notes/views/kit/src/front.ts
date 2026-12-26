@@ -5,7 +5,7 @@ import type { Said } from "./bars/said";
 import type { Facts, TopBar } from "./bars/topbar";
 import type { Week } from "./bars/week";
 import type { Book } from "./book/book";
-import { blankPage } from "./book/list";
+import { blankPage, changedAt } from "./book/list";
 import { dayOf, formatFullDateTime } from "./dates";
 import { noRoom } from "./incoming";
 import type { Layout } from "./layout";
@@ -98,13 +98,13 @@ export class Front {
 
   opened(): void {
     if (this.openedOnce) this.listed();
-    else this.goToFirst();
+    else this.goToNewest();
     this.openedOnce = true;
   }
 
   listed(): void {
     if (this.isDay || this.page) this.draw();
-    else this.goToFirst();
+    else this.goToNewest();
   }
 
   changed(leaf: string): void {
@@ -133,12 +133,12 @@ export class Front {
     if (next === this.mode) return;
     this.mode = next;
     const { book, layout } = this.parts;
+    const { newest } = this;
     const calendar = next === "calendar";
-    const [first] = book.pages;
     if (layout.overlay || calendar === this.isDay) this.drawSidebar();
     else if (calendar) this.select(this.lastDay);
     else if (book.page(this.lastNote)) this.select(this.lastNote);
-    else if (first) this.select(`page:${first.id}`);
+    else if (newest) this.select(`page:${newest.id}`);
     else this.create();
   }
 
@@ -239,9 +239,14 @@ export class Front {
     this.draw(leaf);
   }
 
-  private goToFirst(): void {
-    const [page] = this.parts.book.pages;
-    this.goTo(page ? `page:${page.id}` : `day:${this.today}`);
+  /** The note that was changed last. */
+  private get newest(): PageEntry | undefined {
+    return this.parts.book.pages.toSorted((a, b) => changedAt(b) - changedAt(a))[0];
+  }
+
+  private goToNewest(): void {
+    const { newest } = this;
+    this.goTo(newest ? `page:${newest.id}` : `day:${this.today}`);
   }
 
   /** Shows a page, and the list that it stands in. */
@@ -353,7 +358,7 @@ export class Front {
       isPrompt: page?.kind === "copy",
       pinned: page?.pinned === true,
       created: formatFullDateTime(page?.createdAt ?? 0),
-      updated: formatFullDateTime(page?.updatedAt || page?.createdAt || 0),
+      updated: formatFullDateTime(page ? changedAt(page) : 0),
       ...countWords(this.parts.editor.lines),
     };
   }

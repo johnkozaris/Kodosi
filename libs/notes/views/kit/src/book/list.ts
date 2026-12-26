@@ -21,6 +21,11 @@ export function blankPage(what: Partial<PageEntry>): PageEntry {
   };
 }
 
+/** When a note was written on last. */
+export function changedAt({ createdAt, updatedAt }: PageEntry): number {
+  return updatedAt || createdAt;
+}
+
 /** A list with every category that a note in it has. */
 export function whole({ pages, categories }: List): List {
   const named = pages.flatMap(({ category }) => category || []);
