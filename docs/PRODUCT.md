@@ -81,6 +81,9 @@ Choosing Files with no files shows an empty page until someone adds a file or th
 If the browser stops unexpectedly, the viewer waits for a retry before opening it again.
 Each person chooses whether to hear the active browser tab on their device. Everyone shares
 playback controls. Switching tabs mutes the browser on each device.
+The browser saves downloads on the computer running the session. On a desktop, **Downloads**
+lists the most recent files in that browser window. On the computer that saved them, choose
+**Open** or **Show in Finder** (**Show in folder** on Linux and Windows).
 A page's question shows while its tab is in front. Closing a tab asks the page first, so unsaved
 words can stay.
 Documents on the canvas are live, so people and agents can edit the same file simultaneously.
@@ -180,7 +183,7 @@ person's ink.
 
 ### Dosi
 **Use Dosi** in Settings turns it on or off for this device. Until you choose, Dosi appears only
-when you already have a conversation with it. To use it from a phone, turn it on on a computer
+when you already have a conversation with it. To use it from a phone, enable it on a computer
 as well. Turning it off keeps the conversation.
 
 Dosi is your independent personal assistant in Kodosi. It runs on one of your computers with full

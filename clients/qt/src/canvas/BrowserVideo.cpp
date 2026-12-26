@@ -178,6 +178,17 @@ void BrowserVideo::take(const QJsonObject& message)
     if (window.value(u"selection"_s) != m_window.value(u"selection"_s))
         mute();
     if (window != m_window) {
+        const auto files = window.value(u"downloads"_s);
+        const auto previous = m_window.value(u"downloads"_s);
+        if (files != previous) {
+            const auto known = previous.toList();
+            const auto downloads = files.toList();
+            for (const auto& entry : downloads) {
+                const auto file = entry.toMap();
+                if (!known.contains(entry) && (!m_window.isEmpty() || !file.value(u"done"_s).toBool()))
+                    emit downloadNotice(file.value(u"id"_s).toString());
+            }
+        }
         m_window = std::move(window);
         emit windowChanged();
     }

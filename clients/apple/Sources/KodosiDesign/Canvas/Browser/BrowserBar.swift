@@ -8,6 +8,7 @@ struct BrowserBar: View {
     @Environment(\.theme) private var theme
     @Environment(\.horizontalSizeClass) private var width
     let browser: CanvasBrowser
+    let session: RuntimeSession
     let feed: BrowserFeed
     let tab: BrowserWindow.Tab?
     let history: BrowserHistory
@@ -48,6 +49,11 @@ struct BrowserBar: View {
                     .disabled(!awake)
                 }
                 addressField.disabled(browser.problem != nil)
+                #if os(macOS)
+                    if !feed.window.downloads.isEmpty {
+                        BrowserDownloads(feed: feed, session: session)
+                    }
+                #endif
                 Group {
                     BrowserAdblockKey(
                         adblock: feed.window.adblock,

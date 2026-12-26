@@ -46,7 +46,7 @@ struct CanvasBrowserView: View {
                     #endif
                 }
                 .disabled(browser.state != .awake)
-                BrowserBar(browser: browser, feed: feed, tab: tab, history: history, profile: profile, newTabs: newTabs) { keyRequest += 1 }
+                BrowserBar(browser: browser, session: thing.session, feed: feed, tab: tab, history: history, profile: profile, newTabs: newTabs) { keyRequest += 1 }
                     .zIndex(1)
             }
             BrowserPage(browser: browser, feed: feed, session: thing.session, blank: tab?.isBlank == true, loading: tab?.loading,

@@ -29,6 +29,7 @@ public:
 
 signals:
     void windowChanged();
+    void downloadNotice(const QString& id);
     void pointersChanged();
     void iconsChanged();
     void listeningChanged();

@@ -707,6 +707,34 @@
         <source>For private sessions, you can copy sign-ins in Settings › Browser on the computer running this session.</source>
         <translation>비공개 세션에서는 이 세션을 실행 중인 컴퓨터의 설정 › 브라우저에서 로그인 정보를 복사할 수 있어요.</translation>
     </message>
+    <message>
+        <source>Downloads</source>
+        <translation>다운로드</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>열기</translation>
+    </message>
+    <message>
+        <source>Show in folder</source>
+        <translation>폴더에서 보기</translation>
+    </message>
+    <message>
+        <source>Downloaded %1</source>
+        <translation>%1 다운로드 완료</translation>
+    </message>
+    <message>
+        <source>Downloaded %1 on %2</source>
+        <translation>%2에서 %1 다운로드 완료</translation>
+    </message>
+    <message>
+        <source>Downloading %1</source>
+        <translation>%1 다운로드 중</translation>
+    </message>
+    <message>
+        <source>Dismiss</source>
+        <translation>닫기</translation>
+    </message>
 </context>
 <context>
     <name>CanvasFile</name>

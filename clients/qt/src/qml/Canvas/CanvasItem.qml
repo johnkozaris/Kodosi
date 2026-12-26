@@ -111,6 +111,7 @@ Item {
         id: browserView
 
         CanvasBrowser {
+            local: root.local
             sessionId: root.sessionId
             browser: root.canvas.browser
             computer: root.session.hostLabel || ""

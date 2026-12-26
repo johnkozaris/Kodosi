@@ -709,6 +709,34 @@
         <source>For private sessions, you can copy sign-ins in Settings › Browser on the computer running this session.</source>
         <translation>Pour vos sessions privées, copiez les connexions dans Réglages › Navigateur sur l’ordinateur qui exécute cette session.</translation>
     </message>
+    <message>
+        <source>Downloads</source>
+        <translation>Téléchargements</translation>
+    </message>
+    <message>
+        <source>Open</source>
+        <translation>Ouvrir</translation>
+    </message>
+    <message>
+        <source>Show in folder</source>
+        <translation>Afficher dans le dossier</translation>
+    </message>
+    <message>
+        <source>Downloaded %1</source>
+        <translation>%1 téléchargé</translation>
+    </message>
+    <message>
+        <source>Downloaded %1 on %2</source>
+        <translation>%1 téléchargé sur %2</translation>
+    </message>
+    <message>
+        <source>Downloading %1</source>
+        <translation>Téléchargement de %1</translation>
+    </message>
+    <message>
+        <source>Dismiss</source>
+        <translation>Fermer</translation>
+    </message>
 </context>
 <context>
     <name>CanvasFile</name>
