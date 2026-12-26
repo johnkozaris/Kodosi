@@ -52,7 +52,6 @@ internal class UnsentWords(private val commands: CommandSink, private val scope:
     var place: JsonObject? = null
         private set
     private var opening: Job? = null
-    private var lent: MessageWords? = null
     private val typing = scope.launch(start = CoroutineStart.UNDISPATCHED) {
         snapshotFlow { box.text.toString() }.collect { now() }
     }
@@ -75,24 +74,11 @@ internal class UnsentWords(private val commands: CommandSink, private val scope:
     /** Adds words that stand on a line of their own, such as a question about something on the canvas. */
     fun line(text: String) = put(step(fields("type" to "line", "text" to text)))
 
-    /** This arrived. What was written since then stays. */
+    /** This left the box. What was written since then stays. */
     fun sent(message: MessageWords) = put(step(fields("type" to "sent", "draft" to message.json)))
 
-    /** Empties the box for the next message. The engine keeps these words until [settle] says how they went. */
-    fun lend(): String {
-        val out = now()
-        lent = out
-        put(MessageWords())
-        return out.text
-    }
-
-    /** They arrived, or they come back and stand above what was written since. */
-    fun settle(arrived: Boolean) {
-        val out = lent ?: return
-        now()
-        lent = null
-        if (arrived) save() else put(step(fields("type" to "returned", "draft" to out.json)))
-    }
+    /** This did not arrive. It stands above what was written since then. */
+    fun returned(message: MessageWords) = put(step(fields("type" to "returned", "draft" to message.json)))
 
     /** Shows what the engine keeps at a place, and keeps the words there from now on. */
     fun open(next: JsonObject) {
@@ -122,7 +108,6 @@ internal class UnsentWords(private val commands: CommandSink, private val scope:
     fun forget() {
         opening?.cancel()
         place = null
-        lent = null
         clear()
     }
 
@@ -158,8 +143,7 @@ internal class UnsentWords(private val commands: CommandSink, private val scope:
     }
 
     private fun save() {
-        val kept = place ?: return
-        if (lent == null) commands.send("draft.save", fields("place" to kept, "draft" to words.json))
+        place?.let { commands.send("draft.save", fields("place" to it, "draft" to words.json)) }
     }
 
     companion object {

@@ -101,7 +101,7 @@ internal object ChatAttachments {
         attached.size < KODOSI_MESSAGE_MAX_FILES &&
             attached.sumOf { it.bytes } + added.bytes <= KODOSI_MESSAGE_MAX_BYTES
 
-    fun picture(context: Context, file: File, side: Int): DraftPicture? {
+    private fun picture(context: Context, file: File, side: Int): DraftPicture? {
         if (!AgentPictures.prepare(context, file)) return null
         return try {
             DraftPicture(file, BitmapPainter(thumbnail(file, side).asImageBitmap()))

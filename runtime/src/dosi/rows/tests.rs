@@ -33,7 +33,7 @@ fn question(answer: Option<&str>) -> DosiBody {
     }
 }
 
-fn shows(key: &str, device: Option<&str>, status: Status) -> DosiBody {
+fn shows(key: &str, device: Option<&str>) -> DosiBody {
     DosiBody::Tool {
         action: Deed::Show,
         target: Some(DosiTarget {
@@ -45,7 +45,7 @@ fn shows(key: &str, device: Option<&str>, status: Status) -> DosiBody {
             }),
         }),
         text: None,
-        status,
+        status: Status::Done,
         output: None,
         words: None,
     }
@@ -58,6 +58,7 @@ fn canvas_of(device: &str, files: &[(&str, bool)]) -> SessionEntry {
         is_owner: true,
         kind: SessionKind::Remote,
         host_device_id: Some(device.to_owned()),
+        host_name: Some("Desk".to_owned()),
         canvas: Some(Canvas {
             items: files
                 .iter()
@@ -86,23 +87,24 @@ fn a_file_opens_only_on_the_persons_own_canvas_of_the_computer_that_showed_it() 
     let shown = |step: &DosiItem, canvases: &[SessionEntry]| {
         place(step, canvases).map(|place| (place.session, place.name))
     };
-    let there = item(
-        "a",
-        Some("Desk"),
-        shows("/one/report.md", Some("desk"), Status::Done),
-    );
+    let there = item("a", Some("Desk"), shows("/one/report.md", Some("desk")));
     let found = Some(("canvas of desk".to_owned(), Some("Report".to_owned())));
     assert_eq!(shown(&there, std::slice::from_ref(&desk)), found);
-    for (key, device, status) in [
-        ("/one/report.md", Some("desk"), Status::Failed),
-        ("/one/report.md", Some(""), Status::Done),
-        ("/one/report.md", Some("elsewhere"), Status::Done),
-        ("/one/report.md", None, Status::Done),
-        ("/three/report.md", Some("desk"), Status::Done),
-        ("/gone.md", Some("desk"), Status::Done),
-        ("browser", Some("desk"), Status::Done),
+    let line =
+        |step: &DosiItem, canvases: &[SessionEntry]| rows(&[step], None, canvases).remove(0).canvas;
+    let own = Some("canvas of desk".to_owned());
+    assert_eq!(line(&there, std::slice::from_ref(&desk)), own);
+    let elsewhere = item("b", Some("Attic"), text("See /two/report.md"));
+    assert_eq!(line(&elsewhere, std::slice::from_ref(&desk)), None);
+    for (key, device) in [
+        ("/one/report.md", Some("")),
+        ("/one/report.md", Some("elsewhere")),
+        ("/one/report.md", None),
+        ("/three/report.md", Some("desk")),
+        ("/gone.md", Some("desk")),
+        ("browser", Some("desk")),
     ] {
-        let step = item("a", Some("Desk"), shows(key, device, status));
+        let step = item("a", Some("Desk"), shows(key, device));
         assert_eq!(shown(&step, std::slice::from_ref(&desk)), None, "{key}");
     }
     let shared = SessionEntry {
@@ -115,13 +117,14 @@ fn a_file_opens_only_on_the_persons_own_canvas_of_the_computer_that_showed_it() 
     };
     for canvases in [vec![shared], vec![session], vec![desk.clone(), desk]] {
         assert_eq!(shown(&there, &canvases), None);
+        assert_eq!(line(&there, &canvases), None);
     }
 }
 
 #[test]
 fn replies_and_questions_keep_their_items_when_work_folds() {
     let desk = canvas_of("desk", &[("file", false)]);
-    let file = || shows("file", Some("desk"), Status::Done);
+    let file = || shows("file", Some("desk"));
     let person = DosiBody::Person {
         text: "Go".to_owned(),
         attachments: Vec::new(),

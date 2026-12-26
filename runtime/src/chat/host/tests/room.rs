@@ -41,10 +41,42 @@ fn message(destination: &str, id: &str, text: &str) -> ChatRequest {
         id: id.to_owned(),
         text: text.to_owned(),
         prompt_for: None,
+        waits: false,
         literal: false,
         pictures: Vec::new(),
         files: Vec::new(),
     }
+}
+
+/// A message for Copilot whose sender waits for the answer.
+fn question(destination: &str, id: &str, text: &str) -> ChatRequest {
+    let mut question = message(destination, id, text);
+    if let ChatRequest::Send {
+        prompt_for, waits, ..
+    } = &mut question
+    {
+        (*prompt_for, *waits) = (Some(agents::Agent::Copilot), true);
+    }
+    question
+}
+
+/// What somebody hears who waits for the answer to a message.
+async fn answered(ends: &mut PipeEnds) -> (String, String, Vec<String>, Option<String>) {
+    loop {
+        if let ChatFrame::Answered {
+            id,
+            text,
+            shown,
+            failure,
+        } = frame(ends).await
+        {
+            return (id, text, shown, failure.map(|why| why.to_string()));
+        }
+    }
+}
+
+fn copilot(kind: &str, data: Value) -> Value {
+    json!({"k":"event","type":kind,"data":data})
 }
 
 fn with_file(mut message: ChatRequest) -> ChatRequest {
@@ -342,6 +374,105 @@ async fn one_who_waits_for_an_answer_hears_the_last_words_of_the_turn_that_read_
         room.seen().await.queued.is_empty(),
         "who asked has the words, so they do not go out with the next ones too"
     );
+}
+
+#[tokio::test]
+async fn two_questions_at_once_get_their_own_answers_and_their_own_drawings() {
+    let mut room = Room::of("copilot").await;
+    let destination = room.seen().await.destination;
+    let mut pat = room.chat.attach("pat".into(), "Pat".into()).await.unwrap();
+    for (id, ends) in [("whale", &room.sam), ("shark", &pat)] {
+        send(ends, &question(&destination, id, id)).await;
+        send(ends, &ChatRequest::AwaitAnswer { id: id.into() }).await;
+        while room
+            .seen()
+            .await
+            .queued
+            .iter()
+            .all(|queued| queued.text != id)
+        {}
+    }
+    let mut commands = room.commands().await;
+    for (n, id) in [(1, "whale"), (2, "shark")] {
+        let prompt = json!({"do":"prompt","n":n,"text":id});
+        assert_eq!(commands, [prompt], "in a turn of its own");
+        let next = room.chat.next(room.link.into()).await;
+        room.hears(vec![copilot("user.message", json!({"content":id}))])
+            .await;
+        let (key, name) = (format!("/{id}.ink.svg"), format!("{id}.ink.svg"));
+        room.chat
+            .canvas_files(destination.clone(), vec![(key, name)])
+            .await;
+        let says = json!({"messageId":id,"content":format!("A {id}.")});
+        room.hears(vec![
+            copilot("assistant.message", says),
+            copilot("session.idle", json!({})),
+        ])
+        .await;
+        if id == "whale" {
+            commands = next.await.expect("the chat follows");
+        }
+    }
+    for (id, ends) in [("whale", &mut room.sam), ("shark", &mut pat)] {
+        let shown = vec![format!("/{id}.ink.svg")];
+        let answer = (id.to_owned(), format!("A {id}."), shown, None);
+        assert_eq!(answered(ends).await, answer);
+    }
+}
+
+#[tokio::test]
+async fn a_question_that_was_taken_back_goes_nowhere_also_when_it_comes_later() {
+    let mut room = Room::of("copilot").await;
+    let destination = room.seen().await.destination;
+    let mut pat = room.chat.attach("pat".into(), "Pat".into()).await.unwrap();
+    let gone = async |pat: &mut PipeEnds, id: &str| {
+        send(pat, &ChatRequest::Unqueue { id: id.into() }).await;
+        send(pat, &ChatRequest::AwaitAnswer { id: id.into() }).await;
+        let (answered, text, _, failure) = answered(pat).await;
+        assert_eq!((answered.as_str(), text.as_str()), (id, ""));
+        assert!(failure.is_some(), "no answer comes");
+    };
+
+    // Its picture took longer than the way of the next connection.
+    gone(&mut pat, "late").await;
+    let late = question(&destination, "late", "What is this?");
+    assert_eq!(room.sends(&late).await, None);
+    assert!(room.seen().await.queued.is_empty());
+
+    assert_eq!(
+        room.sends(&question(&destination, "read", "And this?"))
+            .await,
+        None
+    );
+    assert_eq!(room.commands().await[0]["text"], "And this?");
+    room.hears(vec![copilot(
+        "user.message",
+        json!({"content":"And this?"}),
+    )])
+    .await;
+    gone(&mut pat, "read").await;
+    assert_eq!(
+        room.seen().await.items.len(),
+        1,
+        "the agent goes on with it"
+    );
+}
+
+#[tokio::test]
+async fn a_message_that_is_sent_once_more_after_many_others_arrives_once() {
+    let mut room = Room::of("copilot").await;
+    let destination = room.seen().await.destination;
+    let first = message(&destination, "first", "Say it once");
+    assert_eq!(room.sends(&first).await, None);
+    for n in 0..100 {
+        let id = room.seen().await.queued.remove(0).id;
+        send(&room.sam, &ChatRequest::Unqueue { id }).await;
+        room.says(&format!("Another {n}")).await;
+    }
+    assert_eq!(room.sends(&first).await, None);
+    let queued = room.seen().await.queued;
+    assert_eq!(queued.len(), 1);
+    assert_eq!(queued[0].text, "Another 99");
 }
 
 #[tokio::test]

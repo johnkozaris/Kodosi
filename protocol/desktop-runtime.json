@@ -25,7 +25,8 @@
           "literal?": "boolean",
           "pictures?": "[string]",
           "promptFor?": "Agent | null",
-          "text": "string"
+          "text": "string",
+          "waits?": "boolean"
         },
         "set": {"destination":"string","key":"string","value":"string"},
         "settings": {"destination":"string"},
@@ -138,6 +139,7 @@
       "dosi.send": {
         "context?": "DosiContext | null",
         "device?": "string | null",
+        "drafted?": "boolean",
         "files?": "[string]",
         "pictures?": "[string]",
         "requestId": "string",
@@ -523,7 +525,7 @@
         "deleteMessage": {"messageId":"string"},
         "importIssue": {"number":"u64","repositoryId":"string"},
         "issues": {"repositoryId":"string"},
-        "post": {"agent?":"string | null","terminalId?":"string | null","text":"string"},
+        "post": {"agent?":"string | null","drafted?":"boolean","terminalId?":"string | null","text":"string"},
         "read": {"before?":"u64 | null"},
         "taskFromMessage": {"position":"u64"},
         "updateTask": {"change":"TaskChange","note?":"string | null","taskId":"string","terminalId?":"string | null"}
@@ -1097,6 +1099,7 @@
     "DosiPlace": {"item":"string","key":"string","name?":"string | null","session":"string"},
     "DosiQueued": {"attachments?":"[DosiAttachment]","id":"string","text":"string","voice?":"DosiVoice | null"},
     "DosiRow": {
+      "canvas?": "string | null",
       "items": "[string]",
       "kind": "DosiRowKind",
       "places?": "[DosiPlace]",

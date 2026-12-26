@@ -47,7 +47,7 @@ import Testing
     try commands.receive(event("command.result", ["operation": "draft.read", "requestId": .string(read), "draft": ["text": "Kept"]]))
     #expect(state.message == "Kept")
     let first = try post("First\nmessage", next: "Second message")
-    #expect(kept() == "First\nmessage", "the engine keeps a message until it is posted")
+    #expect(kept() == "Second message", "the engine keeps the next words while the first are on their way")
     try projects.receive(event("project.snapshot", ["content": [
         "projectId": .string(project), "sequence": .uint(1), "replacements": [], "clearedPosition": .uint(0), "hasOlder": false,
         "historyTrimmed": false, "tasks": [], "repositories": [],
@@ -57,7 +57,7 @@ import Testing
         ]],
     ]]))
     let confirmed = try #require(projects.snapshots[project]).messages
-    #expect(state.displayedMessages(confirmed).map(\.id) == [first] && state.message == "Second message" && kept() == "Second message")
+    #expect(state.displayedMessages(confirmed).map(\.id) == [first] && state.message == "Second message")
     let second = try post(state.message, next: "")
     try answer("command.done", first)
     #expect(state.pendingPost?.id == second)

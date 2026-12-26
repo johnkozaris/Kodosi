@@ -26,8 +26,12 @@ impl Chat {
     }
 
     /// Its answer to this message, once it is there, or why there is none. With it come the keys of the
-    /// files that it showed for that.
-    pub(in crate::chat::host) fn said_to(&self, message: &str) -> Option<(Spoken, Vec<String>)> {
+    /// files that it showed for that. `says_when_it_reads` says whether another message can end the answer.
+    pub(in crate::chat::host) fn said_to(
+        &self,
+        message: &str,
+        says_when_it_reads: bool,
+    ) -> Option<(Spoken, Vec<String>)> {
         let Some(read) = self.items.iter().rposition(|item| item.id == message) else {
             let refusal = self.queue.refusal_of(message)?;
             return Some((Err(refusal), Vec::new()));
@@ -39,7 +43,7 @@ impl Chat {
             .find_map(|(at, item)| match &item.body {
                 ChatBody::Turn { end, .. } => Some((at, *end)),
                 // It reads the next message in the same turn. What it said until then was for this one.
-                ChatBody::Person { .. } if ends_with_words(&after[..at]) => {
+                ChatBody::Person { .. } if says_when_it_reads && ends_with_words(&after[..at]) => {
                     Some((at, TurnEnd::Done))
                 }
                 _ => None,
@@ -54,12 +58,9 @@ impl Chat {
             ChatBody::Tool { .. } => Said::Step,
             _ => Said::Nothing,
         });
-        // Its last words can be about something else when it was at work before, or read more meanwhile.
-        let mixed = self.worked_at(read)
-            || part
-                .clone()
-                .any(|body| matches!(body, ChatBody::Person { .. }));
-        let text = if mixed {
+        // Its last words can be about something else when it read more meanwhile.
+        let read_more = |body| matches!(body, &ChatBody::Person { .. });
+        let text = if part.clone().any(read_more) {
             all_words(said)
         } else {
             last_words(said)
@@ -80,18 +81,6 @@ impl Chat {
         let shows = self.shows.iter();
         let shows = shows.filter(|(last, _)| part.iter().any(|item| item.id == *last));
         shows.map(|(_, key)| key.clone()).collect()
-    }
-
-    /// Whether the agent was at work when it read this item.
-    fn worked_at(&self, read: usize) -> bool {
-        let before = self.items[..read].iter().rev().map(|item| &item.body);
-        let mut turn = before.take_while(|body| !matches!(body, ChatBody::Turn { .. }));
-        turn.any(|body| {
-            matches!(
-                body,
-                ChatBody::Text { .. } | ChatBody::Reasoning { .. } | ChatBody::Tool { .. }
-            )
-        })
     }
 }
 

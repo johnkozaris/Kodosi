@@ -1,5 +1,4 @@
 import Foundation
-import KodosiKit
 import Observation
 
 @MainActor
@@ -101,12 +100,6 @@ public final class PeopleStore {
         ownInvite = text
         ownInviteCode = try? answer.value("qr")
         return text
-    }
-
-    /// The invite of a friend in a text that a camera read or a link carried. The engine knows what one looks like.
-    public nonisolated static func invite(in text: String) -> String? {
-        var text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        return text.withUTF8 { kodosi_is_invite($0.baseAddress, UInt($0.count)) } ? text : nil
     }
 
     public func befriend(_ text: String) async throws {

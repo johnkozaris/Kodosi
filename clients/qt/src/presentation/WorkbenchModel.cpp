@@ -147,6 +147,13 @@ void WorkbenchModel::setDosiCanvasComputer(const QString& value)
         emit dosiCanvasChanged();
 }
 
+void WorkbenchModel::showDosiCanvas(const QString& computer)
+{
+    setDosiCanvasComputer(computer);
+    openDosi();
+    setDosiCanvasShown(true);
+}
+
 void WorkbenchModel::noteOutside(const QString& id)
 {
     if (m_notedOutside.contains(id))

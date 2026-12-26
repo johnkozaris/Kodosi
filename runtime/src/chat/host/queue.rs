@@ -15,6 +15,8 @@ pub(super) struct Waiting {
     pub(super) pictured: Vec<String>,
     /// The agent has it, and nobody knows yet whether it read it.
     pub(super) out: bool,
+    /// Somebody waits for the answer, so it goes into no turn that runs.
+    alone: bool,
 }
 
 impl Waiting {
@@ -37,6 +39,7 @@ impl Waiting {
             literal,
             pictured: Vec::new(),
             out: false,
+            alone: false,
         }
     }
 
@@ -81,11 +84,18 @@ impl Queue {
         &self.messages[self.returned..]
     }
 
-    /// The message that goes out next.
-    pub(super) fn next(&self) -> Option<&Waiting> {
+    /// The message that goes out next, into the turn that runs or into a new one. Into one that runs, what a
+    /// person writes overtakes a message that goes alone.
+    pub(super) fn next(&self, into_turn: bool) -> Option<&Waiting> {
         let mut active = self.active().iter();
-        let next = active.find(|message| !message.shown.terminal && !message.out);
+        let next = active.find(|message| {
+            !message.shown.terminal && !message.out && !(into_turn && message.alone)
+        });
         next.filter(|_| !self.rests)
+    }
+
+    pub(super) fn knows(&self, id: &str) -> bool {
+        self.messages.iter().any(|message| message.shown.id == id)
     }
 
     pub(super) fn is_out(&self, id: &str) -> bool {
@@ -147,6 +157,11 @@ impl Queue {
         if let Some(message) = messages.find(|message| message.shown.id == id) {
             change(message);
         }
+    }
+
+    /// Somebody waits for the answer to this message.
+    pub(super) fn goes_alone(&mut self, id: &str) {
+        self.change(id, |message| message.alone = true);
     }
 
     pub(super) fn goes_out(&mut self, id: &str) {

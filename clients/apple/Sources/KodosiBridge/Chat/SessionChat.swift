@@ -273,7 +273,7 @@ public final class SessionChat {
         if focus, answering == nil { drafted += 1 }
     }
 
-    /// Adds words from elsewhere, such as a note, on a line of their own.
+    /// Adds words from elsewhere, such as the canvas, on a line of their own.
     public func begin(_ words: String) {
         guard !words.isEmpty else { return }
         unsent.line(words)

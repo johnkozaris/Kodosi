@@ -1,6 +1,6 @@
 :root:not([data-draw], [data-drawing])
   .shell:not([data-handwriting])
-  .column:not([data-template])
+  .column[data-template="blank"]
   .lines:not([data-written])
   > .text:only-child
   > .ln:only-child:has(> br:only-child)::before {
@@ -17,11 +17,11 @@
   pointer-events: none;
 }
 
+/* The paper goes on to the edges. Its pattern begins where the words do. */
 .stationery {
   inset: 0;
   padding-inline: var(--inset) var(--inset-end);
   background-origin: content-box;
-  background-clip: content-box;
   overflow: clip;
 }
 
@@ -189,31 +189,4 @@
 
 .month-paper i:nth-last-child(-n + 7) {
   border-block-end: 1px solid var(--guide);
-}
-
-.paper-sample {
-  --leading: 0.625rem;
-  inline-size: 100%;
-  block-size: 3.125rem;
-  border-radius: 0.375rem;
-  background-color: var(--canvas);
-  border: 1px solid var(--edge);
-}
-
-.paper-sample[data-template="narrow"] {
-  --step: 0.4rem;
-}
-
-.paper-sample[data-template="wide"] {
-  --step: 0.9rem;
-}
-
-.paper-sample[data-template="calendar"] {
-  background-image:
-    linear-gradient(to bottom, var(--guide) 15%, transparent 15%), var(--rule),
-    linear-gradient(to right, var(--guide) 1px, transparent 1px);
-  background-size:
-    100% 100%,
-    100% 20%,
-    calc(100% / 7) 100%;
 }

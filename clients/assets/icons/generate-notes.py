@@ -7,14 +7,12 @@ import icons
 
 OUTPUT = icons.ROOT / "libs/notes/views/kit/src/generated/icons.ts"
 SYMBOLS = {
-    "adjust": "menu",
     "after": "chevron-right",
-    "agent": "agent.fill",
-    "ask": "message-agent",
     "attach": "doc-add",
     "before": "chevron-left",
     "brand": "about.fill",
     "bullet": "outline",
+    "canvas": "canvas",
     "check": "check",
     "checkbox": "checkbox",
     "checked": "checked.fill",
@@ -27,15 +25,12 @@ SYMBOLS = {
     "copy": "copy",
     "divider": "remove",
     "dosi": "dosi",
-    "eraser": "erase",
     "file": "doc",
     "filter": "filter",
-    "finger": "hand",
     "folder": "folder",
     "format": "text-format",
     "keyboard": "keyboard",
     "more": "more",
-    "paperGrid": "grid",
     "pen": "edit",
     "pin": "pin",
     "pinned": "pin.fill",
@@ -44,14 +39,11 @@ SYMBOLS = {
     "quote": "quote",
     "save": "save",
     "search": "search",
-    "send": "send",
     "share": "share",
     "sidebar": "sidebar",
     "table": "sheet",
     "terminal": "terminal",
-    "toolsTop": "to-top",
     "trash": "trash",
-    "undo": "undo",
 }
 
 if __name__ == "__main__":

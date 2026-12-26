@@ -99,15 +99,12 @@ class SessionChat internal constructor(
         focusDraft = view.value.answering == null
     }
 
-    /** Adds words from elsewhere, such as a note, on a line of their own. */
+    /** Adds words from elsewhere, such as the canvas, on a line of their own. */
     fun begin(words: String) {
         if (words.isEmpty() || !scope.isActive) return
         draft.line(words)
         focusDraft = view.value.answering == null
     }
-
-    // The notes put their pictures here.
-    internal val attachments get() = draft.attachments
 
     private var link: PipeLink? = null
     private var opening: Job? = null

@@ -156,8 +156,11 @@ export class Caret {
       return;
     }
     const view = this.editor.scroller.getBoundingClientRect();
-    const below = caret.bottom + caret.height - view.bottom;
-    const above = caret.top - caret.height - view.top;
+    // Bars float over the edges of the page.
+    const { scrollPaddingTop, scrollPaddingBottom } = getComputedStyle(this.editor.scroller);
+    const below =
+      caret.bottom + caret.height - view.bottom + Number.parseFloat(scrollPaddingBottom);
+    const above = caret.top - caret.height - view.top - Number.parseFloat(scrollPaddingTop);
     if (below > 0) this.editor.scroller.scrollTop += below;
     else if (above < 0) this.editor.scroller.scrollTop += above;
   }

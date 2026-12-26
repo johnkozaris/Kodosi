@@ -217,7 +217,7 @@ private fun TerminalBox(
     val colors = KodosiTheme.colors
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val links = rememberSessionLinks(model, session, canvas)
+    val links = rememberSessionLinks(model, session, open = canvas)
     val wakeGate = rememberWakeGate(model.preferences)
     val preferences by model.preferences.state.collectAsStateWithLifecycle()
     val account by model.account.state.collectAsStateWithLifecycle()

@@ -262,9 +262,11 @@ people who look at it, and the runtime hand it steps, which run in the order the
 Claude and Copilot load are in [links](../runtime/links). The host hears them, and the server of Codex, in
 [link](../runtime/src/chat/host/link.rs), and an adapter for each agent only translates
 ([agents](../runtime/src/chat/host/agents)). A question holds what the agent hears for each answer, so it is
-answered once and closes with its conversation. A message waits in one queue until the agent has read it. If
-the agent leaves in between, the message returns to its sender as unconfirmed and does not go out again. The
-host knows what the viewers have, and derives each update from that and from the chat as it is.
+answered once and closes with its conversation. A message waits in one queue until the agent has read it. A
+link lets go of what still waits there when its conversation ends, so it goes into no later one. If the agent
+leaves in between, the message returns to its sender as unconfirmed and does not go out again. One that its
+sender took back goes nowhere, also when it comes later than the news of that. The host knows what the viewers
+have, and derives each update from that and from the chat as it is.
 
 The host turns an agent's history and its live events into one ordered view, and decides which items
 belong together, where each answer ends and which steps need attention. Dialogue and the previews of
@@ -282,8 +284,11 @@ What a person wrote for somebody else and has not sent has one owner, the runtim
 the words for each conversation, each project, Dosi, the first prompt of a new session and the message box
 that a phone has under a terminal. A client shows them in a text field and hands over every change. The
 runtime also has the rules: how dictated words join the ones that are there, what stays after a send, and
-when a slash is no command. The device keeps up to 32 drafts and 128 KiB of text and quotes in total. An
-edit above 64 KiB leaves the previous saved copy in place.
+when a slash is no command. A client says that a message has the words of a box, and the runtime lets them
+go when the agent, the project or Dosi has it. A message for a project leaves the box at once, so until it
+is there the runtime keeps the next words below it. The device keeps up to 32 drafts with 160,000 letters
+in total. One draft has up to 100,000 with its quote. A longer one leaves the last copy that fits, and the
+person hears that once.
 
 A message on its way waits in the runtime until the chat says that it has it. If the connection falls, the
 message goes out again over the next one. Its number comes from its words, its files and the turn in which
@@ -324,7 +329,8 @@ answer in progress finishes first. Sleeping through several nights causes a sing
 
 The runtime lays the conversation out in lines for every app
 ([rows.rs](../runtime/src/dosi/rows.rs)): replies, work, files and unanswered questions. A line
-names its items by their ID, and says what of them is on Dosi's canvas now. Only the lines that
+names its items by their ID, and says what of them is on Dosi's canvas now. The canvas itself tells
+the engine which files a step shows, because no command says so for sure. Only the lines that
 change go out again, so an answer that grows sends none. Date labels, menus and other presentation
 stay native.
 
@@ -335,14 +341,16 @@ shows on the device where the person spoke last, until they look at the conversa
 
 Dosi attachments travel on the selected computer's owner-only encrypted canvas channel. The
 computer keeps the file under the owner's attachment directory and acknowledges its content hash.
+The words follow only while the conversation and the canvas are still the ones that they were for.
 Pictures lose their photo metadata, as in chat; other files keep their bytes. Only the name and
 hash enter the conversation log, never a path of the sender or the bytes. The receiving computer
 finds its own path when it starts the turn.
 
-The sending device keeps typed requests for another computer in a private outbox for the
-current account. On restart it checks the shared conversation and the current devices before
-sending queued messages. If a request might already have reached the computer, Dosi keeps the
-text visible for review until it can confirm delivery. Failed messages stay out of the agent's
+The sending device keeps typed requests for another computer in a private outbox for the current
+account. On restart it checks the shared conversation and the current devices before sending queued
+messages. If a request might already have reached the computer, Dosi keeps the text visible for
+review until it can confirm delivery. A turn elsewhere counts as over when nobody heard of it for
+ten minutes and the log knows no more of it either. Failed messages stay out of the agent's
 context. Spoken requests belong to the live talk and are never replayed on restart.
 
 ### A talk
@@ -608,17 +616,19 @@ The notebook saves those first, then the page and the receipt of the edit in one
 then answers. If it no longer has the revision, it returns the current page and says which edit it
 has seen, so the editor can put its draft on top rather than applying a range to different text.
 
-A person can ask Dosi or an agent from a note, and the notebook knows neither of them. The library
-passes a question on, and [the runtime](../runtime/src/runtime/person/notes/asks.rs) owns it from
-there. It tells the pages who can be asked, gives the words once to that agent in that run of its
-session, and waits for the answer to them, also over lost connections. One turn can read several
-messages, so the chat says where the answer to each one ends and which files the agent showed for it.
-A drawing or a picture among them stays with the question, because the canvas can be out of reach when
-the page wants it. Words that cannot go out within half a minute wait for the person to try again, and
-go out under the same name then, so they arrive once. When the person cancels, words that the agent did
-not read yet come back. Every open page hears how far each question is, so an answer finds its note
-after the page was closed. A new start of the runtime forgets the questions, and the chat still has the
-answers.
+A person can ask Dosi or an agent from a note, and the notebook knows neither of them. The library passes a
+question on, and [the runtime](../runtime/src/runtime/person/notes/asks.rs) owns it from there. It tells the
+pages who can be asked, gives the words once to that agent in that run of its session, in the conversation
+that its chat shows then, and waits for the answer to them, also over lost connections. A question gets a
+turn of its own: the chat holds it until the agent rests, so no two questions share an answer or a drawing.
+What people write in the chat still goes into the turn that runs, so the chat says where the answer ends and
+which files the agent showed for it. A drawing or a picture among them stays with the question, because the
+canvas can be out of reach when the page wants it. Words that cannot go out within half a minute stay here
+until the person sends them on or puts them away. The same agent gets them under the same name then, so they
+arrive once. Words that go to another agent, and those of a question that the person takes back, come back
+from the first one if it does not have them yet. Its chat hears that also when its computer is away for a
+moment. Every open page hears how far each question is, so an answer finds its note after the page was
+closed. A new start of the runtime forgets the questions, and the chat still has the answers.
 
 On a phone the runtime also decides which computer Dosi answers on: the one that the person picked,
 else where Dosi answered last, else the first that can start something. The apps show it and pass a

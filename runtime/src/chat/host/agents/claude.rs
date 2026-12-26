@@ -133,17 +133,19 @@ impl Claude {
     }
 
     fn end(&mut self, chat: &mut Chat, reason: &str) {
-        if matches!(reason, "clear" | "resume") {
-            self.switches = true;
-            return;
-        }
-        // A clean exit gives back prompts still waiting in Claude, not ones it accepted.
-        for handed in &self.handed {
-            if handed.receipt == Receipt::Prompt {
+        // The link lets go of the prompts that Claude did not accept yet, so they wait again.
+        self.handed.retain(|handed| {
+            let waits = handed.receipt == Receipt::Prompt;
+            if waits {
                 chat.queue.take_back(&handed.queued);
             }
+            !waits
+        });
+        if matches!(reason, "clear" | "resume") {
+            self.switches = true;
+        } else {
+            self.lost(chat);
         }
-        self.lost(chat);
     }
 }
 

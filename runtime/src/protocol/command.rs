@@ -811,6 +811,9 @@ pub enum Command {
         #[serde(default)]
         #[check(id)]
         device: Option<String>,
+        /// These are the unsent words of Dosi's box. They leave the draft when Dosi has them.
+        #[serde(default)]
+        drafted: bool,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         #[check(files)]
         pictures: Vec<String>,

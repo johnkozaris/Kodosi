@@ -288,6 +288,7 @@ impl Chat {
             computer,
             device,
             last: at,
+            asked: None,
             stopping: None,
             unfinished: Vec::new(),
         });

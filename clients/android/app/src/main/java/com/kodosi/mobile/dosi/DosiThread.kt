@@ -26,6 +26,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
+import com.kodosi.mobile.canvas.rememberSessionLinks
 import com.kodosi.mobile.chat.ChatWords
 import com.kodosi.mobile.chat.WorkingLabel
 import com.kodosi.mobile.chat.dock.FileTiles
@@ -48,7 +49,6 @@ import com.kodosi.mobile.ui.EndFollowing
 import com.kodosi.mobile.ui.KodosiTextButton
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
-import com.kodosi.mobile.ui.LinkOpener
 import com.kodosi.mobile.ui.LocalLinkOpener
 import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.SpacedRow
@@ -93,7 +93,11 @@ internal fun DosiThread(
         }
         itemsIndexed(rows, key = { _, row -> row.key }) { index, row ->
             val hit = find.hit(index)
-            LinksOf(row.items.firstOrNull()?.computer) {
+            val there = state.canvases.find { it.id == row.canvas }
+            val links = rememberSessionLinks(model, there, row.items.firstOrNull()?.computer) { key ->
+                there?.let { canvas(it, key) }
+            }
+            CompositionLocalProvider(LocalLinkOpener provides links) {
                 Column(Modifier.moving(this).matchMark(hit != null)) {
                     CompositionLocalProvider(LocalFindPassage provides find.passage(hit != null)) {
                         DosiRowView(
@@ -197,13 +201,6 @@ private fun WaitingMessage(cancellation: String?, takeBack: () -> Unit) = Row(
         modifier = Modifier.weight(1f, fill = false)
     )
     if (cancellation == null) KodosiTextButton(stringResource(R.string.take_back)) { takeBack() }
-}
-
-@Composable
-private fun LinksOf(computer: String?, content: @Composable () -> Unit) {
-    val links = LocalLinkOpener.current
-    val opener = remember(links, computer) { LinkOpener { address, _ -> links.open(address, computer) } }
-    CompositionLocalProvider(LocalLinkOpener provides opener, content = content)
 }
 
 @Composable

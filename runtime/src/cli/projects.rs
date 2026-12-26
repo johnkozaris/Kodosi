@@ -266,6 +266,7 @@ pub(super) async fn run(args: Arguments, cli: &mut Cli) -> Result<()> {
                 text,
                 agent: agent.or_else(|| this_agent(&cli.context)),
                 terminal_id: this_session(),
+                drafted: false,
             };
             return act(cli, project, action).await;
         }

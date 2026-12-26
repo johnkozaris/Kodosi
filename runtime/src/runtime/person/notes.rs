@@ -75,7 +75,7 @@ impl Runtime {
             }
             Some(Outside::Artwork(request)) => self.artwork(request),
             Some(Outside::Ask(question)) => self.ask_from_note(question),
-            Some(Outside::AskAgain(id)) => self.ask_again(&id),
+            Some(Outside::AskAgain { id, target }) => self.ask_again(&id, &target),
             Some(Outside::AskDone(id)) => self.ask_done(&id),
             None => {}
         }

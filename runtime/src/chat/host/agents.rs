@@ -93,6 +93,12 @@ pub(super) trait Agent: Send {
     /// What goes to the agent now.
     fn commands(&mut self, chat: &mut Chat) -> Vec<Value>;
 
+    /// Whether it says when it reads a message. If not, it can still be in the middle of a sentence about the one
+    /// before.
+    fn says_when_it_reads(&self) -> bool {
+        true
+    }
+
     /// Stops the turn. Gives the command for it, unless the answer to a question does it.
     fn stop(&mut self, chat: &mut Chat) -> Option<Value>;
 

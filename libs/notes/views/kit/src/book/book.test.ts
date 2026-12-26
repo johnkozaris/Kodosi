@@ -42,6 +42,7 @@ class Desk {
     fileLoaded: () => {},
     targets: () => {},
     asked: () => {},
+    tools: () => {},
     searched: () => {},
   });
 

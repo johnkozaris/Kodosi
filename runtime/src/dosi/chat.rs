@@ -62,6 +62,8 @@ pub(super) struct Remote {
     computer: String,
     device: Option<String>,
     last: i64,
+    /// The last record when the log was asked for a newer one, because the turn was silent for long.
+    asked: Option<i64>,
     stopping: Option<Instant>,
     unfinished: Vec<DosiItem>,
 }
@@ -211,13 +213,21 @@ impl Chat {
         };
     }
 
-    /// A turn elsewhere that nobody heard of for long is over.
+    /// A turn elsewhere that nobody heard of for long is over, unless the log knows more of it. A device that slept
+    /// did not hear what the server told.
     fn forget_silent_turn(&mut self) {
-        if self
+        let silent = self
             .remote
-            .as_ref()
-            .is_some_and(|remote| remote.left().is_none())
-        {
+            .as_mut()
+            .filter(|remote| remote.left().is_none());
+        let (Some(remote), Some(shared)) = (silent, &mut self.shared) else {
+            return;
+        };
+        let asks = !remote.stopping() && remote.asked != Some(remote.last);
+        if asks {
+            remote.asked = Some(remote.last);
+            shared.hear(None);
+        } else if remote.stopping() || shared.is_read() {
             self.remote = None;
             self.out.snapshot = true;
         }
@@ -345,10 +355,15 @@ impl Chat {
         self.last.as_ref()
     }
 
-    pub(super) fn remote(&self) -> Option<&Remote> {
-        self.remote
-            .as_ref()
-            .filter(|remote| remote.left().is_some())
+    pub(super) const fn remote(&self) -> Option<&Remote> {
+        self.remote.as_ref()
+    }
+
+    /// Plays that nobody heard of the turn elsewhere for so long.
+    #[cfg(all(test, feature = "host"))]
+    pub(super) fn silent_for(&mut self, time: Duration) {
+        let remote = self.remote.as_mut().expect("a turn elsewhere");
+        remote.last -= i64::try_from(time.as_millis()).expect("a short time");
     }
 
     /// What Dosi works on at another computer.

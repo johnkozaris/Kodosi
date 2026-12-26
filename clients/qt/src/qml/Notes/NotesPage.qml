@@ -16,24 +16,25 @@ EditorWebView {
 
     hostScript: `
         new QWebChannel(qt.webChannelTransport, ({ objects: { page } }) => {
-          let picked;
-          let imported;
+          // The app has one dialog, and reads the files after it closed. So the next one waits until they are here.
+          let answer;
+          let last = Promise.resolve();
+          const pick = (markdown, most) => (last = last.then(() => new Promise((resolve) => { answer = resolve; page.pick(markdown, most); })));
           const host = window.notesView.hosted(
             {
               theme: page.look, language: page.language, scale: page.scale,
               ready: () => page.ready(), copy: (text) => page.copy(text),
-              openChat: (session, draft) => new Promise((resolve) => page.openChat(session ?? "", draft?.text ?? "", draft?.ink ?? "", resolve)),
+              openChat: (session) => new Promise((resolve) => page.openChat(session ?? "", resolve)),
               newSession: () => page.newSession(),
-              pickFile: (most) => new Promise((resolve) => { picked = resolve; page.pick(false, most); }),
-              importMarkdown: (most) => new Promise((resolve) => { imported = resolve; page.pick(true, most); }),
+              pickFile: (most) => pick(false, most),
+              importMarkdown: (most) => pick(true, most),
               saveFile: (file) => page.save(file.name, file.data),
               showFile: (path) => new Promise((resolve) => page.show(path, resolve)),
               openUrl: (url) => page.open(url),
             },
             (frame) => page.sent(frame),
           );
-          page.picked.connect((files) => { picked?.(JSON.parse(files)); picked = undefined; });
-          page.imported.connect((notes) => { imported?.(JSON.parse(notes)); imported = undefined; });
+          page.picked.connect((files) => answer?.(JSON.parse(files)));
           page.received.connect(host.deliver);
           page.raised.connect(host.show);
           page.lowered.connect(host.hide);
@@ -45,31 +46,16 @@ EditorWebView {
 
     entryPoint: "kodosi-notes://view/index.html"
 
-    /// Shows Dosi's conversation. Words that come along begin a message there, and nothing is sent.
-    function openDosi(words: string, ink: string): bool {
-        if (words.length === 0) {
+    /// Shows the chat of a session, or of Dosi without one. It says whether there is such a chat.
+    function openChat(id: string): bool {
+        if (id.length === 0) {
             Models.Dosi.openConversation();
             return true;
         }
-        if (!Models.Dosi.status.takesMessages || (ink.length > 0 && !Models.Dosi.attachments.addInk(ink)))
-            return false;
-        Models.Dosi.ask(words);
-        return true;
-    }
-    /// The same for the chat of a session. Nothing moves unless it shows a chat that has room for the picture.
-    function openSession(id: string, words: string, ink: string): bool {
         const session = Identity.session(id);
-        if (!session || (words.length > 0 && !(session.face && session.shownFace === "chat")))
+        if (!session)
             return false;
-        const chat = Models.Chats.chat(id);
-        if (ink.length > 0 && !chat.attachments.canAddInk(ink))
-            return false;
-        const shown = session.projectId ? Models.SessionOpener.activateInProject(id, session.projectId) : Models.SessionOpener.activate(id);
-        if (!shown || (ink.length > 0 && !chat.attachments.addInk(ink)))
-            return false;
-        if (words.length > 0)
-            chat.begin(words);
-        return true;
+        return session.projectId ? Models.SessionOpener.activateInProject(id, session.projectId) : Models.SessionOpener.activate(id);
     }
 
     Component.onCompleted: root.notebook = Models.Notes.notebook
@@ -98,7 +84,6 @@ EditorWebView {
         signal lowered()
         signal reopened()
         signal picked(string files)
-        signal imported(string notes)
 
         function sent(frame: string): void {
             Models.Notes.send(root.notebook, frame);
@@ -109,9 +94,8 @@ EditorWebView {
         function copy(text: string): void {
             Models.DesktopFiles.copyText(text);
         }
-        /// Without a session it is Dosi's chat.
-        function openChat(session: string, words: string, ink: string): bool {
-            const opened = root.current && (session.length > 0 ? root.openSession(session, words, ink) : root.openDosi(words, ink));
+        function openChat(session: string): bool {
+            const opened = root.current && root.openChat(session);
             if (opened)
                 Models.Windows.bringToFront();
             return opened;
@@ -124,11 +108,7 @@ EditorWebView {
                 Ask.launcher("");
         }
         function pick(markdown: bool, most: int): void {
-            if (Models.DesktopFiles.requestNoteFiles(markdown, most))
-                return;
-            if (markdown)
-                bridge.imported("[]");
-            else
+            if (!Models.DesktopFiles.requestNoteFiles(markdown, most))
                 bridge.picked("[]");
         }
         function save(name: string, data: string): void {
@@ -160,11 +140,8 @@ EditorWebView {
             if (root.attached && root.up)
                 bridge.reopened();
         }
-        function onFilesRead(markdown: bool, files: string) {
-            if (markdown)
-                bridge.imported(files);
-            else
-                bridge.picked(files);
+        function onFilesRead(files: string) {
+            bridge.picked(files);
         }
 
         target: Models.Notes

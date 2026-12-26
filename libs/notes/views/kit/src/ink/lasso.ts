@@ -1,18 +1,24 @@
-import type { Ink, Stroke } from "@notes/contract";
+import type { Color, Ink, Stroke } from "@notes/contract";
 import { say } from "@notes/words";
-import { iconButton, make, painter, trackPointer } from "../dom";
+import { colorName, paint, swatches } from "../choices";
+import { button, label, make, painter, toolButton, trackPointer } from "../dom";
+import { type GlyphName, mark } from "../signs";
 import type { Surface } from "./drawing";
 import { inDrawing, inkSheet, type Point, scaleOf } from "./ink";
-import { boundsOf, lassoed } from "./shapes";
+import { type Box, boundsOf, lassoed } from "./shapes";
 
 const SVG = "http://www.w3.org/2000/svg";
 const FRAME_ROOM = 10;
+/** Between the frame and the keys, in pixels. */
+const KEYS_OFF = 6;
 
 interface Hooks {
   moved(dx: number, dy: number): void;
   duplicate(): void;
+  paint(color: Color | undefined): void;
   save(strokes: readonly Stroke[]): void;
-  removed(): void;
+  remove(): void;
+  ask(): void;
 }
 
 export function loop(
@@ -54,16 +60,19 @@ export function loop(
   });
 }
 
+/** What the lasso holds: its frame, which moves it, and the keys for it. */
 export class Chosen {
   private endDrag: (() => void) | undefined;
   private readonly frame = document.createElementNS(SVG, "rect");
-  private readonly actions = make("div", "lasso-actions");
+  private readonly keys = make("div", "lasso-keys float");
   private readonly paths: SVGPathElement[];
   private readonly svg: SVGSVGElement | null;
   private readonly element: HTMLElement;
+  private readonly hooks: Hooks;
 
   constructor(element: HTMLElement, ink: Ink, ids: ReadonlySet<number>, hooks: Hooks) {
     this.element = element;
+    this.hooks = hooks;
     this.svg = inkSheet(element);
     this.paths = [
       ...(this.svg?.querySelectorAll<SVGPathElement>("path[data-stroke]") ?? []),
@@ -85,28 +94,60 @@ export class Chosen {
       String(Math.round(bounds.bottom - bounds.top + 2 * FRAME_ROOM)),
     );
     this.svg.append(this.frame);
-    this.actions.setAttribute("role", "toolbar");
-    this.actions.setAttribute("aria-label", say("Selection"));
-    this.actions.addEventListener("click", (event) => event.stopPropagation());
-    const duplicate = iconButton("tool", "copy", say("Duplicate"));
-    duplicate.addEventListener("click", hooks.duplicate);
-    const save = iconButton("tool", "save", say("Save ink as PNG"));
-    save.addEventListener("click", () => hooks.save(selected));
-    this.actions.append(duplicate, save);
-    const remove = iconButton("tool danger", "trash", say("Remove"));
-    remove.addEventListener("click", hooks.removed);
-    this.actions.append(remove);
-    element.append(this.actions);
-    const { scale, box } = scaleOf(this.svg);
-    const view = element.closest(".scroll")?.getBoundingClientRect();
-    const top = Math.max(0, (view?.top ?? box.top) - box.top);
-    const bottom = Math.min(element.clientHeight, (view?.bottom ?? box.bottom) - box.top);
-    const middle = (bounds.left + bounds.right) / (2 * scale);
-    const above = (bounds.top - FRAME_ROOM) / scale - this.actions.offsetHeight;
-    const below = (bounds.bottom + FRAME_ROOM) / scale;
-    this.actions.style.left = `${Math.max(0, Math.min(middle - this.actions.offsetWidth / 2, box.width - this.actions.offsetWidth))}px`;
-    this.actions.style.top = `${Math.max(top, Math.min(above >= top ? above : below, bottom - this.actions.offsetHeight))}px`;
-    this.frame.addEventListener("pointerdown", (event) => this.drag(event, hooks));
+    this.keys.setAttribute("role", "toolbar");
+    this.keys.setAttribute("aria-label", say("Selection"));
+    this.keys.addEventListener("click", (event) => event.stopPropagation());
+    element.append(this.keys);
+    this.offer(selected, bounds);
+    this.frame.addEventListener("pointerdown", (event) => this.drag(event));
+  }
+
+  private offer(selected: readonly Stroke[], bounds: Box): void {
+    const { hooks } = this;
+    const act = (sign: GlyphName, words: string, run: () => void) => {
+      const key = toolButton("tool", sign, words);
+      key.addEventListener("click", run);
+      return key;
+    };
+    const tip = selected.every(({ tool }) => tool === "marker") ? "marker" : "pen";
+    const colors = new Set(selected.map(({ color }) => color));
+    const [color] = colors;
+    const alike = colors.size === 1;
+    const drop = make("span", "drop");
+    if (alike) paint(drop, tip, color);
+    const recolor = button("tool");
+    recolor.append(drop);
+    label(recolor, alike ? `${say("Color")} · ${colorName(color)}` : say("Color"));
+    recolor.addEventListener("click", () => {
+      this.keys.replaceChildren(swatches(tip, (one) => alike && one === color, hooks.paint));
+      this.place(bounds);
+    });
+    const ask = button("ask-key");
+    ask.append(mark(), make("span", "", say("Ask")));
+    label(ask, say("Ask about this part"));
+    ask.addEventListener("click", hooks.ask);
+    this.keys.replaceChildren(
+      act("copy", say("Duplicate"), hooks.duplicate),
+      recolor,
+      act("save", say("Save ink as PNG"), () => hooks.save(selected)),
+      act("trash", say("Remove"), hooks.remove),
+      ask,
+    );
+    this.place(bounds);
+  }
+
+  /** The keys float over the selection, or below it where the page has no room above. */
+  private place({ left, top, right, bottom }: Box): void {
+    const { element, keys } = this;
+    const { scale, box } = scaleOf(this.svg!);
+    const view = element.closest(".scroll")?.getBoundingClientRect() ?? box;
+    const first = Math.max(0, view.top - box.top);
+    const last = Math.min(element.clientHeight, view.bottom - box.top) - keys.offsetHeight;
+    const above = (top - FRAME_ROOM) / scale - keys.offsetHeight - KEYS_OFF;
+    const at = above >= first ? above : (bottom + FRAME_ROOM) / scale + KEYS_OFF;
+    const start = ((left + right) / scale - keys.offsetWidth) / 2;
+    keys.style.left = `${Math.max(0, Math.min(start, box.width - keys.offsetWidth))}px`;
+    keys.style.top = `${Math.max(first, Math.min(at, last))}px`;
   }
 
   holds(target: EventTarget | null): boolean {
@@ -114,7 +155,7 @@ export class Chosen {
   }
 
   controls(target: EventTarget | null): boolean {
-    return target instanceof Node && this.actions.contains(target);
+    return target instanceof Node && this.keys.contains(target);
   }
 
   cancelDrag(): void {
@@ -129,10 +170,10 @@ export class Chosen {
       path.removeAttribute("transform");
     }
     this.frame.remove();
-    this.actions.remove();
+    this.keys.remove();
   }
 
-  private drag(down: PointerEvent, hooks: Hooks): void {
+  private drag(down: PointerEvent): void {
     if (!this.svg) return;
     down.preventDefault();
     down.stopPropagation();
@@ -147,7 +188,7 @@ export class Chosen {
     });
     const move = (event: PointerEvent) => {
       [dx, dy] = [(event.clientX - x) * scale, (event.clientY - y) * scale];
-      this.actions.hidden = true;
+      this.keys.hidden = true;
       frame.ask();
     };
     const clear = () => {
@@ -155,13 +196,13 @@ export class Chosen {
       this.endDrag = undefined;
       for (const path of this.paths) path.removeAttribute("transform");
       this.frame.removeAttribute("transform");
-      this.actions.hidden = false;
+      this.keys.hidden = false;
     };
     this.endDrag = trackPointer(this.frame, down, move, clear, (up) => {
       if (!up) return;
       dx = (up.clientX - x) * scale;
       dy = (up.clientY - y) * scale;
-      if (Math.abs(dx) >= 1 || Math.abs(dy) >= 1) hooks.moved(dx, dy);
+      if (Math.abs(dx) >= 1 || Math.abs(dy) >= 1) this.hooks.moved(dx, dy);
     });
   }
 }

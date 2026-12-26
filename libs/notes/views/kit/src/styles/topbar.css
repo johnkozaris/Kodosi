@@ -84,6 +84,14 @@
     transform 110ms var(--out);
 }
 
+.bar-btn [data-glyph] {
+  --glyph: 1.0625rem;
+}
+
+.bar-btn:disabled {
+  opacity: 0.32;
+}
+
 .bar-btn[aria-pressed="true"] {
   border: 1px solid transparent;
   background: var(--raised-plate);

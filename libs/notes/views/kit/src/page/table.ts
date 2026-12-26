@@ -1,5 +1,6 @@
 import { say } from "@notes/words";
-import { composingKey, type IconName, iconButton, make } from "../dom";
+import { composingKey, iconButton, make } from "../dom";
+import type { IconName } from "../signs";
 import { TABLE_RULE } from "./lines";
 
 function splitCells(line: string): string[] {

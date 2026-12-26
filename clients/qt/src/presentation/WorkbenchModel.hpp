@@ -59,6 +59,7 @@ public:
     void setDosiCanvasShown(bool value);
     [[nodiscard]] QString dosiCanvasComputer() const { return m_dosiCanvasComputer; }
     void setDosiCanvasComputer(const QString& value);
+    void showDosiCanvas(const QString& computer);
     [[nodiscard]] bool dosiTakesKeys() const { return m_dosiTakesKeys; }
 
     /// The person knows that the agent of this session was started by hand.

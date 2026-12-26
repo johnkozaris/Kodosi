@@ -52,7 +52,7 @@ const STEPS: usize = 256;
 const SILENCE: Duration = Duration::from_secs(45);
 const TEXT_PACE: Duration = Duration::from_millis(66);
 const GRACE: Duration = Duration::from_secs(3);
-const MOST_TAKEN: usize = 64;
+const MOST_TAKEN: usize = 1024;
 const MOST_RETIRED_LINKS: usize = 16;
 /// The terminal shows a question at about the time when the link tells the chat of it, and closes it at
 /// about the time when the agent hears the answer. What stays longer, only the terminal can answer.
@@ -338,7 +338,7 @@ impl Room {
                 terminal,
             } if current(&destination) => self.hand_off(by, &terminal),
             ChatRequest::AwaitAnswer { id } => self.await_answer(viewer, id),
-            ChatRequest::Unqueue { id } => self.take_back(&id),
+            ChatRequest::Unqueue { id } => self.take_back(id),
             ChatRequest::Answer { ask, answer } => self.answer(viewer, &by, ask, &answer),
             ChatRequest::Stop {
                 destination,
@@ -369,8 +369,10 @@ impl Room {
 
     /// Takes back a message that the agent does not have, or closes what a command opened in the
     /// terminal. There an Escape would answer an open question.
-    fn take_back(&mut self, id: &str) {
-        let name = self.name_of(id).unwrap_or(id).to_owned();
+    fn take_back(&mut self, id: String) {
+        let Some(name) = self.forget(id) else {
+            return;
+        };
         if !self.chat.queue.is_out(&name) {
             self.chat.queue.remove(&name);
         } else if self.chat.asks.is_empty()

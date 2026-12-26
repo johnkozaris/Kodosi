@@ -1,245 +1,159 @@
 #if os(macOS)
     import AppKit
-#else
-    import UIKit
 #endif
 import KodosiBridge
 import SwiftUI
 import WebKit
 
+/// The page of the notebook.
 @MainActor
 @Observable
-final class NotesPage {
-    nonisolated static let scheme = "kodosi-notes"
-
-    private enum Call {
-        case deliver(String)
-        case show
-        case cancelPen
-        case hide
-        case finish
-        case reopen
-        case restyle([String: String])
-        case rescale(Double)
-    }
-
+final class NotesPage: HostedPage {
     #if os(macOS)
-        private static let desktop = true
+        private static let isDesktop = true
     #else
-        private static let desktop = false
+        private static let isDesktop = false
     #endif
 
-    private static let boot = """
-    window.notesHost = window.notesView.hosted(
-      {
-        theme, language, scale,
-        ready: () => webkit.messageHandlers.ready.postMessage(true),
-        close: desktop ? undefined : () => webkit.messageHandlers.close.postMessage(true),
-        copy: (text) => webkit.messageHandlers.copy.postMessage(text),
-        openChat: (session, draft) => webkit.messageHandlers.openChat.postMessage(JSON.stringify({ session, ...draft })),
-        newSession: canStart ? () => webkit.messageHandlers.newSession.postMessage(true) : undefined,
-        share: (payload) => webkit.messageHandlers.share.postMessage(JSON.stringify(payload)),
-        pickFile: desktop ? (most) => webkit.messageHandlers.pickFile.postMessage(most).then(JSON.parse) : undefined,
-        readClipboardImage: desktop ? () => webkit.messageHandlers.readClipboardImage.postMessage(true).then(JSON.parse) : undefined,
-        importMarkdown: desktop ? (most) => webkit.messageHandlers.importMarkdown.postMessage(most).then(JSON.parse) : undefined,
-        saveFile: (file) => webkit.messageHandlers.saveFile.postMessage(JSON.stringify(file)),
-        showFile: desktop ? (path) => webkit.messageHandlers.showFile.postMessage(path) : undefined,
-        openUrl: (url) => webkit.messageHandlers.openUrl.postMessage(url),
-      },
-      (frame) => webkit.messageHandlers.notes.postMessage(frame),
-    );
-    """
-
-    @ObservationIgnored let page: WebPage
-    @ObservationIgnored private let messages: NotesMessages
-    @ObservationIgnored private let scripts: WKUserContentController
-    @ObservationIgnored private let pause = ReloadPause()
-    @ObservationIgnored private var look: [String: String]
+    @ObservationIgnored var actions: NotesActions
+    @ObservationIgnored private let post: (String) -> Void
+    @ObservationIgnored private let lower: () -> Void
     @ObservationIgnored private var scale: Double
-    @ObservationIgnored private var calls: AsyncStream<Call>.Continuation?
-    @ObservationIgnored private var tasks: [Task<Void, Never>] = []
-    @ObservationIgnored private var booted = false
-    private(set) var ready = false
+    /// Waits until all that was written is kept. Nothing else that the page wants counts by then.
+    @ObservationIgnored private var kept: (() -> Void)?
 
-    init(
-        look: [String: String],
-        scale: Double,
-        post: @escaping (String) -> Void,
-        close: @escaping () -> Void,
-        actions: NotesActions,
-    ) {
-        self.look = look
+    init(look: [String: String], scale: Double, post: @escaping (String) -> Void, lower: @escaping () -> Void, actions: NotesActions) {
         self.scale = scale
-        messages = NotesMessages(actions: actions)
-        var configuration = WebPage.Configuration()
-        configuration.websiteDataStore = .nonPersistent()
-        configuration.urlSchemeHandlers[URLScheme(Self.scheme)!] = ViewBundleHandler(folder: "NotesViews")
-        configuration.upgradeKnownHostsToHTTPS = false
-        scripts = configuration.userContentController
-        for name in NotesMessages.names {
-            scripts.add(messages, contentWorld: .page, name: name)
-        }
-        for name in NotesMessages.requests {
-            scripts.addScriptMessageHandler(messages, contentWorld: .page, name: name)
-        }
-        page = WebPage(configuration: configuration, navigationDecider: NotesNavigation())
-        let (stream, calls) = AsyncStream.makeStream(of: Call.self)
-        self.calls = calls
-        messages.frame = post
-        messages.close = close
-        messages.ready = { [weak self] in self?.ready = true }
-        messages.onSaveFile = { [weak self] file in
-            self?.presentFileSaver(file)
-        }
-        tasks = [
-            Task { [weak self] in
-                for await call in stream {
-                    await self?.make(call)
-                }
-            },
-            Task { [weak self] in await self?.stayOpen() },
-        ]
+        self.post = post
+        self.lower = lower
+        self.actions = actions
+        super.init(.notes, look: look)
     }
 
-    isolated deinit {
-        scripts.removeAllScriptMessageHandlers()
+    override var options: (script: String, values: [String: any Sendable]) {
+        let script = """
+        scale,
+        close: desktop ? undefined : () => tell("close"),
+        copy: (text) => tell("copy", text),
+        openChat: (session) => ask("openChat", session),
+        newSession: canStart ? () => tell("newSession") : undefined,
+        share: ({ text }) => tell("share", text),
+        openUrl: (url) => tell("openUrl", url),
+        saveFile: (file) => tell("saveFile", file),
+        pickFile: desktop ? (most) => ask("pickFile", most).then(JSON.parse) : undefined,
+        importMarkdown: desktop ? (most) => ask("importMarkdown", most).then(JSON.parse) : undefined,
+        readClipboardImage: desktop ? () => ask("readClipboardImage").then(JSON.parse) : undefined,
+        showFile: desktop ? (path) => ask("showFile", path) : undefined
+        """
+        return (script, ["scale": scale, "desktop": Self.isDesktop, "canStart": actions.newSession != nil])
     }
 
-    func updateHandlers(_ actions: NotesActions) {
-        messages.actions = actions
+    override func hear(_ type: String, _ data: Any?) {
+        switch (type, data as? String) {
+        case let ("frame", frame?):
+            post(frame)
+        case ("kept", _):
+            kept?()
+        case _ where kept != nil:
+            break
+        case ("close", _):
+            lower()
+        case ("newSession", _):
+            actions.newSession?()
+        case let ("copy", text?):
+            Pasteboard.copy(text)
+        case let ("share", text?):
+            actions.share(text)
+        case let ("openUrl", address?):
+            if let url = URL(string: address), ["http", "https"].contains(url.scheme?.lowercased()) { actions.openUrl(url) }
+        case ("saveFile", _):
+            if let file = data as? [String: String], let name = file["name"], let bytes = Data(base64Encoded: file["data"] ?? "") {
+                save(bytes, as: name)
+            }
+        default:
+            break
+        }
+    }
+
+    override func answer(_ question: String, _ data: Any?) async throws -> Any? {
+        guard kept == nil else { return nil }
+        switch question {
+        case "openChat":
+            return actions.openChat(data as? String)
+        #if os(macOS)
+            case "pickFile", "importMarkdown":
+                return try await NotesFiles.pick(markdown: question == "importMarkdown", most: data as? Int ?? 0)
+            case "readClipboardImage":
+                return try await NotesFiles.pasted()
+            case "showFile":
+                guard let path = data as? String, FileManager.default.fileExists(atPath: path) else { return false }
+                NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: path)])
+                return true
+        #endif
+        default:
+            return nil
+        }
+    }
+
+    override func opened() {
+        if isWatched { call("show()") }
+    }
+
+    override func watch(_ watched: Bool) {
+        guard kept == nil, isWatched != watched else { return }
+        super.watch(watched)
+        call(watched ? "show()" : "hide()")
+    }
+
+    override func close() {
+        super.close()
+        kept = nil
     }
 
     func deliver(_ frame: String) {
-        ask(.deliver(frame))
-    }
-
-    func watch(_ watched: Bool) {
-        guard messages.finished == nil, calls != nil, pause.watched != watched else { return }
-        pause.watch(watched)
-        ask(watched ? .show : .hide)
+        call("deliver(frame)", ["frame": frame])
     }
 
     func reopen() {
-        if pause.watched {
-            ask(.reopen)
-        }
+        if isWatched { call("reopen()") }
     }
 
     func cancelPen() {
-        if pause.watched { ask(.cancelPen) }
-    }
-
-    func restyle(_ look: [String: String]) {
-        guard look != self.look else { return }
-        self.look = look
-        ask(.restyle(look))
+        if isWatched { call("pen.cancel()") }
     }
 
     func rescale(_ scale: Double) {
         guard scale != self.scale else { return }
         self.scale = scale
-        ask(.rescale(scale))
+        call("rescale(scale)", ["scale": scale])
     }
 
+    /// Calls back once all that was written is kept, or after two seconds.
     func finish(_ done: @escaping () -> Void) {
-        guard booted, calls != nil else {
-            done()
-            return
-        }
+        guard isHosted else { return done() }
         watch(false)
-        messages.finished = done
-        ask(.finish)
-        tasks.append(Task { [weak self] in
-            guard await (try? Task.sleep(for: .seconds(2))) != nil else { return }
-            self?.messages.finished?()
-        })
-    }
-
-    func close() {
-        messages.stopped = true
-        messages.finished = nil
-        scripts.removeAllScriptMessageHandlers()
-        tasks.forEach { $0.cancel() }
-        tasks = []
-        calls?.finish()
-        calls = nil
-    }
-
-    private func ask(_ call: Call) {
-        if booted {
-            calls?.yield(call)
+        kept = done
+        call("afterSaves(() => webkit.messageHandlers.tell.postMessage({ type: 'kept' }))")
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            self?.kept?()
         }
     }
 
-    private func make(_ call: Call) async {
-        switch call {
-        case let .deliver(frame):
-            _ = try? await page.callJavaScript("notesHost.deliver(frame)", arguments: ["frame": frame], contentWorld: .page)
-        case .show:
-            _ = try? await page.callJavaScript("notesHost.show()", contentWorld: .page)
-        case .cancelPen:
-            _ = try? await page.callJavaScript("notesHost.pen.cancel()", contentWorld: .page)
-        case .hide:
-            _ = try? await page.callJavaScript("notesHost.hide()", contentWorld: .page)
-        case .finish:
-            _ = try? await page.callJavaScript(
-                "notesHost.afterSaves(() => webkit.messageHandlers.finished.postMessage(true))",
-                contentWorld: .page,
-            )
-        case .reopen:
-            _ = try? await page.callJavaScript("notesHost.reopen()", contentWorld: .page)
-        case let .restyle(look):
-            _ = try? await page.callJavaScript("notesHost.restyle(look)", arguments: ["look": look], contentWorld: .page)
-        case let .rescale(scale):
-            _ = try? await page.callJavaScript("notesHost.rescale(scale)", arguments: ["scale": scale], contentWorld: .page)
-        }
-    }
-
-    private func presentFileSaver(_ file: NotesFilePayload) {
-        guard let bytes = Data(base64Encoded: file.data) else { return }
+    private func save(_ bytes: Data, as name: String) {
         #if os(macOS)
             let panel = NSSavePanel()
-            panel.nameFieldStringValue = file.name
+            panel.nameFieldStringValue = name
             panel.begin { response in
                 guard response == .OK, let url = panel.url else { return }
                 do { try bytes.write(to: url, options: .atomic) }
                 catch { NSAlert(error: error).runModal() }
             }
         #else
-            let safeName = URL(fileURLWithPath: file.name).lastPathComponent
+            let safeName = URL(fileURLWithPath: name).lastPathComponent
             if let target = try? FileCopy.stage(named: safeName.isEmpty ? "note.md" : safeName, write: { try $0.write(contentsOf: bytes) }) {
                 NotesView.share(target)
             }
         #endif
-    }
-
-    private func stayOpen() async {
-        await pause.keepOpen(page, scheme: Self.scheme) {
-            _ = try await page.callJavaScript(
-                Self.boot,
-                arguments: [
-                    "theme": look,
-                    "language": AppLanguage.current,
-                    "scale": scale,
-                    "desktop": Self.desktop,
-                    "canStart": messages.actions.newSession != nil,
-                ],
-                contentWorld: .page,
-            )
-        } opened: {
-            booted = true
-            if pause.watched {
-                calls?.yield(.show)
-            }
-        } closed: {
-            booted = false
-            ready = false
-        }
-    }
-}
-
-private struct NotesNavigation: WebPage.NavigationDeciding {
-    func decidePolicy(for action: WebPage.NavigationAction, preferences _: inout WebPage.NavigationPreferences) async -> WKNavigationActionPolicy {
-        action.request.url?.scheme == NotesPage.scheme ? .allow : .cancel
     }
 }

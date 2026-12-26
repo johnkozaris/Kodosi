@@ -113,16 +113,20 @@ void ProjectsModel::post()
     if (m_selectedId.isEmpty() || page()->message()->blank() || page()->posting())
         return;
     page()->setFailure({});
-    const auto text = page()->message()->lend().trimmed();
-    const auto id = askAct({ { u"type"_s, u"post"_s }, { u"text"_s, text } },
-        [this, projectId = m_selectedId](const CommandSink::Answer& answer) {
+    const auto message = page()->message()->words();
+    const auto text = message.text.trimmed();
+    const auto id = askAct({ { u"type"_s, u"post"_s }, { u"text"_s, text }, { u"drafted"_s, true } },
+        [this, message, projectId = m_selectedId](const CommandSink::Answer& answer) {
             auto& page = pageOf(projectId);
-            page.endPost(answer.has_value());
-            if (!answer)
+            page.endPost();
+            if (!answer) {
+                page.message()->returned(message);
                 page.setFailure(answer.error().message);
+            }
             if (projectId == m_selectedId)
                 refreshMessages();
         });
+    page()->message()->sent(message);
     if (id.isEmpty())
         return;
     page()->beginPost({ { u"id"_s, id }, { u"authorId"_s, m_account.userId() }, { u"authorName"_s, m_account.displayName() },
@@ -181,7 +185,7 @@ void ProjectsModel::take(const QVariantMap& news)
         });
         // The message is there, so its answer says nothing more.
         if (posted) {
-            page.endPost(true);
+            page.endPost();
             m_commands.forget(this, [&pending](const QString&, const QJsonObject& fields) { return fields["requestId"_L1] == pending; });
         }
     }

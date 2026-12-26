@@ -6,7 +6,6 @@
 #include "presentation/Pipes.hpp"
 #include "presentation/WorkbenchModel.hpp"
 #include "presentation/Workspace.hpp"
-#include "presentation/agents/AgentPictures.hpp"
 #include "presentation/canvas/CanvasModel.hpp"
 #include "presentation/notes/Notes.hpp"
 #include "presentation/sessions/StageModel.hpp"
@@ -166,7 +165,9 @@ private slots:
         auto& dosi = f.workspace.dosi();
         QImage line(64, 16, QImage::Format_RGB32);
         line.fill(Qt::blue);
-        QVERIFY(dosi.attachments()->addInk(QString::fromLatin1(kodosi::pngBytes(line).toBase64())));
+        const auto file = f.dir.filePath(u"line.png"_s);
+        QVERIFY(line.save(file));
+        dosi.attachments()->addFiles({ QUrl::fromLocalFile(file) });
         QTRY_COMPARE(dosi.attachments()->pictures().size(), 1);
         dosi.ask(u"Sketch"_s);
         dosi.send(u"Only these words"_s);
@@ -243,20 +244,19 @@ private slots:
         QCOMPARE(message.text(), u"Kept"_s);
         const auto first = post(u"First"_s);
         QVERIFY(message.text().isEmpty());
-        QCOMPARE(kept(), u"First"_s);
         QCOMPARE(projects.messages().size(), 1);
         message.setText(u"Second"_s);
+        QCOMPARE(kept(), u"Second"_s);
         const QJsonObject posted { { u"id"_s, first["requestId"_L1] }, { u"position"_s, 1 }, { u"authorId"_s, ana }, { u"text"_s, u"First"_s } };
         f.commands.say(
             u"project.snapshot"_s, { { u"content"_s, QJsonObject { { u"projectId"_s, project }, { u"messages"_s, QJsonArray { posted } } } } });
         f.commands.refuse(first, u"Late"_s);
         QCOMPARE(projects.messages(), QVariantList { posted.toVariantMap() });
         QCOMPARE(message.text(), u"Second"_s);
-        QCOMPARE(kept(), u"Second"_s);
 
         const auto third = post(u"  Third\nline"_s);
         message.setText(u"Next"_s);
-        QCOMPARE(kept(), u"  Third\nline"_s);
+        QCOMPARE(kept(), u"Next"_s);
         f.commands.refuse(third, u"Unknown"_s);
         QCOMPARE(projects.messages().size(), 1);
         QCOMPARE(message.text(), u"  Third\nline\nNext"_s);
