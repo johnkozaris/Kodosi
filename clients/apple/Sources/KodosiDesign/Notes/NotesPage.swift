@@ -32,7 +32,7 @@ final class NotesPage: HostedPage {
 
     override var options: (script: String, values: [String: any Sendable]) {
         let script = """
-        scale,
+        scale, dates,
         close: desktop ? undefined : () => tell("close"),
         copy: (text) => tell("copy", text),
         openChat: (session) => ask("openChat", session),
@@ -45,7 +45,10 @@ final class NotesPage: HostedPage {
         readClipboardImage: desktop ? () => ask("readClipboardImage").then(JSON.parse) : undefined,
         showFile: desktop ? (path) => ask("showFile", path) : undefined
         """
-        return (script, ["scale": scale, "desktop": Self.isDesktop, "canStart": actions.newSession != nil])
+        let values: [String: any Sendable] = [
+            "scale": scale, "dates": AppLanguage.dates, "desktop": Self.isDesktop, "canStart": actions.newSession != nil,
+        ]
+        return (script, values)
     }
 
     override func hear(_ type: String, _ data: Any?) {

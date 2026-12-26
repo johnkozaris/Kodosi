@@ -7,6 +7,7 @@ import android.view.InputDevice
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.kodosi.mobile.AppLanguage
 import com.kodosi.mobile.reachOnyx
 import com.kodosi.mobile.runtime.RuntimeJson
 import com.kodosi.mobile.runtime.flag
@@ -74,6 +75,7 @@ internal class NotesPage(
 
     override fun options() = listOfNotNull(
         "scale: $textScale",
+        "dates: ${JsonPrimitive(AppLanguage.dates(context))}",
         """close: () => tell("close")""",
         """overlay: open => tell("overlay", open)""",
         """copy: text => tell("copy", text)""",

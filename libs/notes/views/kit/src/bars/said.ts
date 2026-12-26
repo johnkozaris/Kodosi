@@ -1,7 +1,7 @@
 import type { Reach } from "@notes/contract";
-import { language, say } from "@notes/words";
+import { say } from "@notes/words";
 import type { Book } from "../book/book";
-import { dateOf, later } from "../dates";
+import { formatDays, later } from "../dates";
 import { button, make } from "../dom";
 
 const SAID_FOR = 2200;
@@ -127,10 +127,7 @@ export class Said {
     let name = say("All notes");
     if (unit.startsWith("week:")) {
       const monday = unit.slice(5);
-      name = new Intl.DateTimeFormat(language(), { dateStyle: "medium" }).formatRange(
-        dateOf(monday),
-        dateOf(later(monday, 6)),
-      );
+      name = formatDays(monday, later(monday, 6));
     } else if (unit.startsWith("page:")) name = this.book.page(unit)?.name || say("Note");
     else if (unit.startsWith("file:")) name = say("Attachment");
     return say("Saved only on this device: {name}. Make it smaller to sync.", { name });

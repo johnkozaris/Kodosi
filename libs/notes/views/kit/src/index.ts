@@ -1,6 +1,7 @@
 import "./styles/index.css";
 import type { ToView } from "@notes/contract";
 import { language, useLanguage } from "@notes/words";
+import { writeDates } from "./dates";
 import { type Host, Sheet } from "./sheet";
 
 type Theme = Readonly<Record<string, string>>;
@@ -8,6 +9,8 @@ type Theme = Readonly<Record<string, string>>;
 export interface Options extends Omit<Host, "copy"> {
   theme?: Theme;
   language?: string;
+  /** How the person writes dates, as a language tag with a region and a clock. */
+  dates?: string;
   scale?: number;
   ready?(): void;
   copy?(text: string): void;
@@ -66,6 +69,7 @@ export function hosted(options: Options, post: (frame: string) => void): Hosted 
   restyle(options.theme ?? {});
   rescale(options.scale ?? 1);
   useLanguage(options.language);
+  writeDates(options.dates);
   document.documentElement.lang = language();
   const { copy, ready, ...hooks } = options;
   const host: Host = {
