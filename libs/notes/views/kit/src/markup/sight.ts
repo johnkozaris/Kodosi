@@ -38,6 +38,8 @@ export class Sight {
   /** What this device showed. As long as the pictures are of it, more of them can come. */
   private seen: Place | undefined;
   private filling = false;
+  /** Where others look at the page and miss a picture. */
+  private readonly wishes = new Set<number>();
   /** The person moved the page or drew on it, so it does not follow the pens of others any more. */
   private steers = false;
 
@@ -89,6 +91,7 @@ export class Sight {
 
   /** Another picture is there, at the line that somebody saw first. */
   start(): void {
+    this.wishes.clear();
     this.settle(this.ground.first);
     void this.fill();
   }
@@ -105,11 +108,24 @@ export class Sight {
     void this.fill();
   }
 
-  /** Brings the views that come into sight, and those beside them. For others a short page comes whole. */
+  /** Somebody else looks at this line of the page. */
+  bring(line: number): void {
+    this.wishes.add(line);
+    void this.fill();
+  }
+
+  /** Brings the views that come into sight, and those beside them. The page of somebody else brings its own. */
   async fill(): Promise<void> {
     if (this.filling) return;
+    if (!this.isOwn) {
+      const { missing, ground } = this;
+      const { height = 1 } = ground.place ?? {};
+      // Whoever scrolls passes many lines, and asks once for each view.
+      this.shared.want(missing && Math.floor(missing / height) * height);
+      return;
+    }
     this.filling = true;
-    for (let line = this.missing; line !== undefined; line = this.missing) {
+    for (let line = this.missing; this.isOwn && line !== undefined; line = this.missing) {
       const part = await this.camera.part(line);
       const picture = part && (await this.ground.fit(part));
       if (!this.isOwn) break;
@@ -120,15 +136,20 @@ export class Sight {
     this.filling = false;
   }
 
+  /** What no picture shows: first in sight or beside it, then where others look. For them a short page comes whole. */
   private get missing(): number | undefined {
-    const { ground, root, top, zoom } = this;
+    const { ground, root, top, wishes, zoom } = this;
     const { place } = ground;
-    if (!this.isOwn || !place || !ground.count) return;
-    const beside = place.height / 2;
-    const end = top + root.clientHeight / zoom + beside;
-    const near = ground.gap(Math.max(0, top - beside), Math.min(place.whole, end));
-    const whole = !!this.shared.sheet && place.whole <= SHORT * place.height;
-    return near ?? (whole ? ground.gap(0, place.whole) : undefined);
+    if (!place || !ground.count) return;
+    const { height, whole } = place;
+    const gap = (from: number, to: number) => ground.gap(Math.max(0, from), Math.min(whole, to));
+    const near = gap(top - height / 2, top + root.clientHeight / zoom + height / 2);
+    if (near !== undefined || !this.isOwn) return near;
+    for (const line of wishes) {
+      const wished = gap(line, line + height);
+      if (wished !== undefined) return wished;
+    }
+    return this.shared.sheet && whole <= SHORT * height ? gap(0, whole) : undefined;
   }
 
   /** Shows whose pen it is. Whoever only looks on sees where it draws, above the last `below` pixels. */

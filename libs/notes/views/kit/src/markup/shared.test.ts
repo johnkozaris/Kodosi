@@ -52,6 +52,7 @@ const stroke = (id: number): Stroke => ({ id, width: 4, points: [] });
 
 function device(name: string, width: number, whole: number, shows: Shows = { revision: 3 }) {
   const said: ToSheet[] = [];
+  const wanted: number[] = [];
   let [line, over] = [false, false];
   const place = { shows, width, height: 600, whole };
   const album = new Album(place, picture(`${name}0`, 0));
@@ -60,6 +61,7 @@ function device(name: string, width: number, whole: number, shows: Shows = { rev
     say: (message) => line && said.push(message),
     changed: () => {},
     drawn: () => {},
+    wanted: (line) => wanted.push(line),
     over: () => {
       over = true;
     },
@@ -76,6 +78,8 @@ function device(name: string, width: number, whole: number, shows: Shows = { rev
     draws: (...ids: number[]) => shared.change(ids.map(stroke), []),
     drops: (...ids: number[]) => shared.change([], ids),
     scrolls: () => shared.lay(picture(`${name}1`, 600)),
+    wants: (line: number) => shared.want(line),
+    "is asked for": (line: number) => expect(wanted.shift()).toBe(line),
     says: (message: ToSheet) => expect(said.shift()).toEqual(message),
     hears: (message: FromSheet) => shared.take(message),
     sees: (...ids: number[]) => expect(shared.marks.map(({ id }) => id)).toEqual(ids),

@@ -23,6 +23,12 @@
 ["Ben", "hears", {"type": "changed", "sheet": "sheet-1", "add": [{"id": 2, "width": 4, "points": []}], "drop": []}]
 ["Ana", "sees", 1, 2]
 ["Ben", "sees", 1, 2]
+"Ben looks farther down than Ana did, and asks for it once. Only Ana's device has the page of these pictures."
+["Ben", "wants", 600]
+["Ben", "says", {"type": "want", "sheet": "sheet-1", "line": 600}]
+["Ben", "wants", 600]
+["Ana", "hears", {"type": "want", "sheet": "sheet-1", "line": 600}]
+["Ana", "is asked for", 600]
 ["Ana", "scrolls"]
 ["Ana", "says", {"type": "still", "sheet": "sheet-1", "index": 1, "mime": "image/png", "data": "Ana1", "top": 600, "over": []}]
 ["Ben", "hears", {"type": "still", "sheet": "sheet-1", "index": 1, "mime": "image/png", "data": "Ana1", "top": 600, "over": []}]

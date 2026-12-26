@@ -201,6 +201,12 @@ impl Table {
                     });
                 }
             }
+            ToSheet::Want { sheet, line } => {
+                let wish = frame(&FromSheet::Want { sheet, line });
+                tell(&mut self.seats, |seat| {
+                    (seat.view != view).then(|| wish.clone())
+                });
+            }
             ToSheet::Change { sheet, add, drop } => {
                 self.change(&sheet, add.into_iter().map(drawn).collect(), drop);
             }

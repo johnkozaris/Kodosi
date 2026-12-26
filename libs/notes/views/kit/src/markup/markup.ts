@@ -77,6 +77,7 @@ export class Markup {
       say: post,
       changed: () => this.draw(),
       drawn: (mark) => this.sight.follow(mark, foot.offsetHeight),
+      wanted: (line) => this.sight.bring(line),
       over: () => this.finish(),
     });
     this.sight = new Sight(host, ground, this.shared, () => this.pen?.refresh());

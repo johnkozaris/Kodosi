@@ -7,4 +7,4 @@ import type { StrokeId } from "./StrokeId";
 /**
  * What a device says. Nothing comes of it when it names another sheet than the one that is there.
  */
-export type ToSheet = { "type": "look", sheet?: string, stills: number, } | { "type": "begin", place: Place, still: Still, add: Array<Stroke>, } | { "type": "still" } & Still | { "type": "change", sheet: string, add: Array<Stroke>, drop: Array<StrokeId>, };
+export type ToSheet = { "type": "look", sheet?: string, stills: number, } | { "type": "begin", place: Place, still: Still, add: Array<Stroke>, } | { "type": "still" } & Still | { "type": "want", sheet: string, line: number, } | { "type": "change", sheet: string, add: Array<Stroke>, drop: Array<StrokeId>, };

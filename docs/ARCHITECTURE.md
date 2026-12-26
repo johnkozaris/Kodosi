@@ -514,11 +514,13 @@ they stay closed at each new stroke, until drawing begins anew.
 
 The page to draw on is one page for every app ([markup](../libs/notes/views/kit/src/markup)). It has
 the pens of the notes, so it stands in their library. It shows pictures of the thing, because the
-thing itself can change under a stroke and looks different in every window. The thing stays alive
-below, so a browser goes on with its sound. An app takes the pictures and covers the thing with the
-page. The scripts that move a page for its pictures, and put it back after them, are the same for
-every app ([canvas](../clients/assets/canvas)). The browser takes its picture itself, because an app
-on the same computer shows the browser's layer and has no pixels of it.
+thing itself can change under a stroke and looks different in every window. The device that began a
+sheet makes them all, because only its page has their width. It sends what its person sees, a short
+page whole, and of a long one also the parts that others look at. The thing stays alive below, so a
+browser goes on with its sound. An app takes the pictures and covers the thing with the page. The
+scripts that move a page for its pictures, and put it back after them, are the same for every app
+([canvas](../clients/assets/canvas)). The browser takes its picture itself, because an app on the
+same computer shows the browser's layer and has no pixels of it.
 
 A question brings the marked places along in at most four pictures
 ([picture.ts](../libs/notes/views/kit/src/ink/picture.ts)), because one picture of a long page would

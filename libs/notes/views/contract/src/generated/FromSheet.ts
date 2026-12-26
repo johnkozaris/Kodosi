@@ -7,4 +7,4 @@ import type { StrokeId } from "./StrokeId";
 /**
  * What a device hears.
  */
-export type FromSheet = { "type": "sheet", sheet: Sheet | null, } | { "type": "still" } & Still | { "type": "changed", sheet: string, add: Array<Mark>, drop: Array<StrokeId>, };
+export type FromSheet = { "type": "sheet", sheet: Sheet | null, } | { "type": "still" } & Still | { "type": "want", sheet: string, line: number, } | { "type": "changed", sheet: string, add: Array<Mark>, drop: Array<StrokeId>, };

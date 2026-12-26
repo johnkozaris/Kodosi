@@ -82,6 +82,8 @@ pub enum ToSheet {
     },
     /// The next picture.
     Still(Still),
+    /// Somebody looks at this line here, and no picture shows it.
+    Want { sheet: String, line: f64 },
     Change {
         sheet: String,
         add: Vec<Stroke>,
@@ -99,6 +101,11 @@ pub enum FromSheet {
         sheet: Option<Sheet>,
     },
     Still(Still),
+    /// Another device wants a picture that begins at this line. The one that began the sheet makes it.
+    Want {
+        sheet: String,
+        line: f64,
+    },
     /// What came of the strokes that somebody named: each one is on the sheet now, or it is not. Also the
     /// device that named them hears it.
     Changed {

@@ -25,6 +25,8 @@ interface Hooks {
   changed(): void;
   /** Somebody drew this, or this person on another device. */
   drawn(mark: Mark): void;
+  /** Somebody else looks at this line, and no picture shows it. */
+  wanted(line: number): void;
   /** Nobody draws here any more. */
   over(): void;
 }
@@ -54,6 +56,8 @@ export class Shared {
   private readonly waiting = new Map<number, Stroke | undefined>();
   /** The sheet answered over this line. Before that nobody knows what to say. */
   private answered = false;
+  /** The line that the others were asked for last. */
+  private asked: number | undefined;
 
   constructor(pictures: Pictures, hooks: Hooks) {
     this.pictures = pictures;
@@ -67,7 +71,7 @@ export class Shared {
 
   /** The line to the sheet is there, for the first time or again. */
   attach(): void {
-    this.answered = false;
+    [this.answered, this.asked] = [false, undefined];
     const { sheet } = this;
     this.hooks.say({ type: "look", ...(sheet && { sheet }), stills: this.pictures.count });
   }
@@ -75,6 +79,8 @@ export class Shared {
   take(said: FromSheet): void {
     if (said.type === "still") {
       if (said.sheet === this.sheet && said.index === this.pictures.count) this.pictures.lay(said);
+    } else if (said.type === "want") {
+      if (said.sheet === this.sheet && this.mine) this.hooks.wanted(said.line);
     } else if (said.type === "changed") {
       if (said.sheet === this.sheet) this.hear(said.add, said.drop);
     } else {
@@ -102,6 +108,14 @@ export class Shared {
   lay(picture: Picture): void {
     this.pictures.lay(picture);
     if (this.mine && this.answered) this.tell(this.pictures.count - 1);
+  }
+
+  /** The person looks at a line that no picture shows, or at none any more. */
+  want(line: number | undefined): void {
+    const { sheet } = this;
+    if (!sheet || !this.answered || line === this.asked) return;
+    this.asked = line;
+    if (line !== undefined) this.hooks.say({ type: "want", sheet, line });
   }
 
   private say(add: readonly Stroke[], drop: readonly number[]): void {
@@ -134,7 +148,7 @@ export class Shared {
       // What was drawn on another picture means nothing on this one. A browser looks different each time.
       const again = this.sheet && "address" in place.shows;
       if (again || !same(place, this.pictures.place)) this.waiting.clear();
-      [this.sheet, this.mine] = [id, false];
+      [this.sheet, this.mine, this.asked] = [id, false, undefined];
       this.pictures.begin(place);
     }
     // A mark that is drawn already stays the same one, so nothing is drawn again after a lost connection.
