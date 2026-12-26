@@ -12,6 +12,7 @@ use bytes::Bytes;
 use documents_cli::Command;
 use futures_util::future::BoxFuture;
 use serde::{Deserialize, Serialize};
+use shared_browser::link::Pages;
 use tokio::sync::{mpsc, oneshot, watch};
 use uuid::Uuid;
 
@@ -84,15 +85,18 @@ impl CanvasServices {
     }
 }
 
+/// What a canvas shows again after a restart.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SavedCanvas {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub paths: Vec<String>,
+    pub files: Vec<String>,
+    /// The file in front.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preferred: Option<usize>,
+    /// The pages of its browser, if it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub browser: Option<String>,
+    pub pages: Option<Pages>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub screen: bool,
 }
@@ -205,7 +209,7 @@ impl CanvasHandle {
 
     pub(crate) fn shows(&self, file: &Path) -> bool {
         let saved = self.saved.borrow();
-        saved.paths.iter().any(|path| Path::new(path) == file)
+        saved.files.iter().any(|path| Path::new(path) == file)
     }
 
     pub(crate) async fn show(&self, show: Show) -> Result<ShowResult, Text> {

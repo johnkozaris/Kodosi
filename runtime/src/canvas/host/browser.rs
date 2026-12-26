@@ -2,7 +2,7 @@
 
 use std::{collections::HashSet, path::PathBuf, sync::Arc, time::Duration};
 
-use shared_browser::{Place, State, Window, WindowEnd};
+use shared_browser::{Place, State, Window, WindowEnd, link::Pages};
 use tokio::{
     sync::{Mutex, watch},
     time::Instant,
@@ -37,8 +37,8 @@ const FIRST_PAGE: &str = "about:blank";
 #[derive(Default)]
 pub(super) struct Browser {
     id: Uuid,
-    /// The address that the browser opens again.
-    pub(super) address: Option<String>,
+    /// The pages that the browser opens again.
+    pub(super) pages: Pages,
     pub(super) listed: CanvasBrowser,
     /// Agents use the browser one after the other.
     turns: Arc<Mutex<History>>,
@@ -136,8 +136,8 @@ impl Browser {
                 active: tab.active,
             })
             .collect();
-        if let Some(address) = kept_address(&state.tabs) {
-            self.address = Some(address.to_owned());
+        if let Some(pages) = kept_pages(&state.tabs) {
+            self.pages = pages;
         }
         let size = (state.width, state.height);
         drop(state);
@@ -275,7 +275,10 @@ impl Task {
         browser.listed.state = BrowserState::Starting;
         browser.listed.problem = None;
         let (id, closed) = (browser.id, browser.closed.clone());
-        let address = browser.address.clone();
+        let mut pages = browser.pages.clone();
+        if pages.addresses.is_empty() {
+            pages.addresses.push(FIRST_PAGE.to_owned());
+        }
         let (host, leaving) = (Arc::clone(&self.services.browsers), self.leaving.clone());
         let (shared, folder) = (self.shared.clone(), self.folder.clone());
         let window = self.id.to_string();
@@ -289,7 +292,7 @@ impl Task {
             let place = Place {
                 profile: if shared { &window } else { profiles::KEPT }.to_owned(),
                 window,
-                address: address.unwrap_or_else(|| FIRST_PAGE.to_owned()),
+                pages,
                 folder: folder.borrow().clone(),
                 shared,
             };
@@ -573,11 +576,19 @@ async fn seen(mut watched: watch::Receiver<bool>) {
     drop(tokio::time::timeout_at(limit, seen).await);
 }
 
-fn kept_address(tabs: &[shared_browser::Tab]) -> Option<&str> {
-    tabs.iter()
-        .find(|tab| tab.active)
-        .map(|tab| tab.address.as_str())
-        .filter(|address| address.starts_with("http") && address.len() <= MOST_KEPT_ADDRESS)
+/// The pages of these tabs that can open again, if there are any.
+fn kept_pages(tabs: &[shared_browser::Tab]) -> Option<Pages> {
+    let mut pages = Pages::default();
+    for tab in tabs.iter().take(MOST_TABS) {
+        if tab.active {
+            pages.front = pages.addresses.len();
+        }
+        if tab.address.starts_with("http") && tab.address.len() <= MOST_KEPT_ADDRESS {
+            pages.addresses.push(tab.address.clone());
+        }
+    }
+    pages.front = pages.front.min(pages.addresses.len().checked_sub(1)?);
+    Some(pages)
 }
 
 fn active_page(tabs: &[BrowserTab]) -> Option<&str> {

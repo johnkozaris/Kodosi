@@ -34,6 +34,19 @@ impl Address {
     }
 }
 
+/// The pages of a window in the order of its tabs, and the one that is in front.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pages {
+    pub addresses: Vec<String>,
+    pub front: usize,
+}
+
+impl Pages {
+    pub fn in_front(&self) -> Option<&str> {
+        self.addresses.get(self.front).map(String::as_str)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(
     tag = "type",
@@ -43,7 +56,7 @@ impl Address {
 pub enum ToEngine {
     OpenWindow {
         window: i64,
-        address: String,
+        pages: Pages,
         size: Size,
     },
     Resize {
