@@ -86,10 +86,9 @@ impl Codex {
                         && cursor.len() <= MOST_TEXT
                         && list(turns, "data").next().is_some()
                     {
-                        return codex.load_history(chat, &thread, page + 1, Some(cursor));
+                        codex.load_history(chat, &thread, page + 1, Some(cursor));
                     }
                 }
-                codex.reverted_by.clear();
             });
     }
 
@@ -144,10 +143,7 @@ impl Codex {
             self.recover_active_turn(&turns);
         }
         let mut past = Past {
-            read: Self {
-                reverted_by: std::mem::take(&mut self.reverted_by),
-                ..Self::default()
-            },
+            read: Self::default(),
             live: self,
             whole: Vec::new(),
         };
@@ -168,7 +164,6 @@ impl Codex {
         if self.plan.is_none() {
             self.plan = read.plan.take();
         }
-        self.reverted_by = std::mem::take(&mut read.reverted_by);
         self.adopt_history(chat, read);
     }
 

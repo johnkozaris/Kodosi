@@ -43,7 +43,8 @@ impl Antigravity {
         let prompt = turn.prompt.clone();
         self.told = None;
         self.finish_writing(chat);
-        chat.read(&prompt, at, |by| pictured(&text, by, pictures));
+        // Antigravity has no name for it, so after a new start it counts as the owner's.
+        chat.said("", Some(prompt), at, |by| pictured(&text, by, pictures));
     }
 
     pub(super) fn cancel(&mut self, chat: &mut Chat) {

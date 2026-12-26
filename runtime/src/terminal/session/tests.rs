@@ -429,6 +429,43 @@ async fn only_a_device_of_the_owner_puts_this_computers_screen_on_the_canvas_or_
 }
 
 #[tokio::test]
+async fn a_visitor_has_a_name_in_the_chat_and_a_device_of_the_owner_has_none() {
+    let (session, _changes, _root) = shell("exec /bin/cat").await;
+    let (friend_view, owner_view) = connect_friend_and_owner(&session).await;
+    for (connection_id, words, named) in [
+        (owner_view, "Of the owner", false),
+        (friend_view, "Of the friend", true),
+    ] {
+        let (reply, opened) = oneshot::channel();
+        let pipe = HostRequest::Pipe {
+            connection_id,
+            key: crate::pipe::CHAT_PIPE.to_owned(),
+            name: "Pat".to_owned(),
+            reply,
+        };
+        session.host_requests.send(pipe).await.expect("pipe");
+        let mut chat = opened.await.expect("reply").expect("chat");
+        // It is for another conversation, so it stays beside this one.
+        let message =
+            serde_json::json!({"do": "send", "destination": "", "id": "one", "text": words});
+        let sent = chat.sender.send(message.to_string().into_bytes()).await;
+        sent.expect("open chat");
+        let shown = async {
+            loop {
+                let frame = chat.receiver.recv().await.expect("open chat");
+                let frame = String::from_utf8(frame).expect("JSON");
+                if frame.contains(words) {
+                    break frame;
+                }
+            }
+        };
+        let shown = tokio::time::timeout(Duration::from_secs(5), shown).await;
+        assert_eq!(shown.expect("the message").contains("Pat"), named);
+    }
+    session.close().await.expect("close");
+}
+
+#[tokio::test]
 async fn a_program_on_this_computer_never_watches_its_screen() {
     let (session, _changes, _root) = shell("exec /bin/cat").await;
     let opened = session

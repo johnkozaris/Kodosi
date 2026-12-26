@@ -258,41 +258,6 @@ struct MessageKeys: View {
     }
 }
 
-struct PersonBubble: View {
-    @Environment(\.theme) private var theme
-    let text: String
-    var targets: [MentionTarget] = []
-    var pictures: [ChatPicture] = []
-    var fromNote: FromNoteLine?
-    var files: [String] = []
-    var copies = false
-
-    var body: some View {
-        HStack(spacing: 0) {
-            Spacer(minLength: 56)
-            let bubble = VStack(alignment: .leading, spacing: 6) {
-                if !pictures.isEmpty {
-                    MessagePictures(pictures: pictures).padding(.horizontal, -4)
-                }
-                if !text.isEmpty {
-                    MessageText(text: text, targets: targets)
-                        .appTextStyle(.body).lineSpacing(2).foregroundStyle(theme.colors.ink).messageTextSelection()
-                }
-                fromNote
-                if !files.isEmpty {
-                    MessageFiles(files: files)
-                }
-            }
-            .bubble()
-            if copies, !text.isEmpty {
-                bubble.copiesMessage(text, beside: true, preview: BubbleShape())
-            } else {
-                bubble
-            }
-        }
-    }
-}
-
 /// Keeps the end of a conversation in view while the person reads there. When they scroll up, it leaves their place alone
 /// until they come back to the end.
 private struct FollowsEnd: ViewModifier {

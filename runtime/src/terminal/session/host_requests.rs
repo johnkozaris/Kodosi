@@ -156,10 +156,9 @@ impl Task {
             self.viewers.open(connection_id, key, name, reply);
             return;
         }
-        let (chat, person) = (self.linked.chat.clone(), self.viewers.person(connection_id));
-        tokio::spawn(async move {
-            drop(reply.send(chat.attach(person, name).await));
-        });
+        let visitor = self.viewers.visitor(connection_id, name);
+        let chat = self.linked.chat.clone();
+        tokio::spawn(async move { drop(reply.send(chat.attach(visitor).await)) });
     }
 
     async fn host_control(

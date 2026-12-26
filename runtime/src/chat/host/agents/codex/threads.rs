@@ -1,7 +1,5 @@
 //! The conversation of Codex that the chat shows, among the threads that are open in the same program.
 
-use std::collections::HashMap;
-
 use serde_json::{Value, json};
 
 use super::{
@@ -18,7 +16,7 @@ use crate::chat::{
         json::{text, words},
         state::Chat,
     },
-    items::{ChatBody, ChatNote},
+    items::ChatNote,
 };
 
 pub(super) const MOST_THREADS: usize = 64;
@@ -138,7 +136,6 @@ impl Codex {
             if let Some(before) = self.thread.replace(id.to_owned()) {
                 self.reset_transcript(chat, &before);
                 self.reverted_turns.clear();
-                self.reverted_by.clear();
                 self.default_mode = None;
                 chat.change_facts(|facts| {
                     *facts = ChatFacts {
@@ -185,22 +182,6 @@ impl Codex {
             });
     }
 
-    pub(super) fn keep_senders(&mut self, chat: &Chat) {
-        let senders = chat
-            .items()
-            .iter()
-            .filter_map(|item| match &item.body {
-                ChatBody::Person { by: Some(by), .. } => Some((&item.id, by)),
-                _ => None,
-            })
-            .collect::<HashMap<_, _>>();
-        for (provider, shown) in self.items.iter() {
-            if let Some(&by) = senders.get(shown) {
-                self.reverted_by.insert(provider.clone(), by.clone());
-            }
-        }
-    }
-
     pub(super) fn reset_transcript(&mut self, chat: &mut Chat, before: &str) {
         self.calls.drop(|params| text(params, "threadId") == before);
         chat.return_messages();
@@ -224,7 +205,6 @@ impl Codex {
         }
         self.reverted_turns.extend(self.last_ended.take());
         self.reverted_turns.retain_back(HISTORY);
-        self.keep_senders(chat);
         self.reset_transcript(chat, thread);
         chat.change_facts(|facts| facts.context = None);
         chat.push(at, ChatNote::Reverted);

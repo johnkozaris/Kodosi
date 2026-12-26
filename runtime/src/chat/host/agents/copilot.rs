@@ -24,7 +24,6 @@ use crate::{
             mention::person,
             state::{Chat, Doing},
         },
-        items::{ChatBody, ChatPerson},
     },
 };
 
@@ -44,8 +43,6 @@ pub(super) struct Copilot {
     session: Option<String>,
     restoring: bool,
     history_at: u64,
-    /// Who wrote the messages of a conversation that is shown again.
-    senders: HashMap<String, ChatPerson>,
     stopping: bool,
     turn: Option<Turn>,
     compacting: Option<String>,
@@ -96,14 +93,7 @@ impl Copilot {
 
     /// The conversation is shown again from its start.
     fn rewind(&mut self, chat: &mut Chat) {
-        let senders = self.people.iter().filter_map(|(id, item)| {
-            let Some(ChatBody::Person { by: Some(by), .. }) = chat.body(item) else {
-                return None;
-            };
-            Some((id.clone(), by.clone()))
-        });
         *self = Self {
-            senders: senders.collect(),
             restoring: true,
             session: self.session.take(),
             planning: self.planning,
@@ -139,7 +129,8 @@ impl Copilot {
             self.history_at = at;
             self.event(chat, earlier, at);
             if let Some(words) = refusal(earlier) {
-                chat.push(at, person(words, None));
+                let call = text(&earlier["data"], "toolCallId");
+                chat.said(call, None, at, |by| person(words, by));
             }
         }
         if event.get("more").and_then(Value::as_bool) != Some(true) {

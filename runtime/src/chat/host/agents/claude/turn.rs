@@ -112,7 +112,7 @@ impl Claude {
         if self.compacting
             && let Some(handed) = compact.and_then(|index| self.handed.remove(index))
         {
-            self.ran_command(chat, handed, at);
+            self.ran_command(chat, &handed.queued, at);
         }
         if phase == "end" {
             chat.push(at, ChatNote::Compacted);

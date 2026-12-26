@@ -7,7 +7,10 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::CanvasHandle;
-use crate::{canvas::CanvasRequest, desktop::Viewer, files::SentFile, pipe::PipeEnds, text::Text};
+use crate::{
+    canvas::CanvasRequest, chat::ChatPerson, desktop::Viewer, files::SentFile, pipe::PipeEnds,
+    text::Text,
+};
 
 type Reply<T> = oneshot::Sender<Result<T, Text>>;
 
@@ -107,6 +110,12 @@ impl Viewers {
         self.connected
             .get(&connection)
             .map_or_else(|| connection.to_string(), |viewer| viewer.user.clone())
+    }
+
+    /// The person behind this connection, unless that is the owner.
+    pub(crate) fn visitor(&self, connection: Uuid, name: String) -> Option<ChatPerson> {
+        let id = self.person(connection);
+        (self.owner.as_ref() != Some(&id)).then_some(ChatPerson { id, name })
     }
 
     pub(crate) fn open(&self, connection: Uuid, key: String, name: String, reply: Reply<PipeEnds>) {

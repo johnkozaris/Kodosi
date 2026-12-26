@@ -65,6 +65,7 @@ Item {
                     anchors.centerIn: parent
                     width: Math.min(340, parent.width - 40)
                     visible: !root.loaded && root.page.failure.length > 0 && root.page.section !== Models.ProjectPage.Sessions
+                        && !root.page.showsChat
                     title: qsTr("The project did not load")
                     message: root.page.failure
 

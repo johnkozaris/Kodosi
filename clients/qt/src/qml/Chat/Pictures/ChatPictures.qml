@@ -37,7 +37,8 @@ Flow {
         if (width <= 0 || height <= 0)
             return Qt.size(Math.min(box.width, box.height), Math.min(box.width, box.height))
         const fit = Math.min(1, box.width / width, box.height / height)
-        return Qt.size(Math.max(24, Math.round(width * fit)), Math.max(24, Math.round(height * fit)))
+        // A long note would be a strip here. Its upper part says more.
+        return Qt.size(Math.round(Math.max(24, width * fit, height * fit / 2)), Math.round(Math.max(24, height * fit, width * fit / 4)))
     }
 
     width: {

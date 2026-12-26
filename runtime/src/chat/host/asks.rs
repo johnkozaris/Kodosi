@@ -276,7 +276,7 @@ impl Chat {
         &mut self,
         shown: &str,
         answer: &ChatAnswer,
-        by: &ChatPerson,
+        by: Option<&ChatPerson>,
     ) -> Option<bool> {
         let at = self.asks.open.iter().position(|open| open.shown == shown)?;
         let Some(meaning) = self.asks.open[at].ask.meaning(answer) else {
@@ -294,10 +294,11 @@ impl Chat {
         } else {
             self.settle(&open.ask, no, None);
         }
-        self.asks.reply(open, meaning.hears);
         if let Some(words) = meaning.said {
-            self.push(crate::clock::now_ms(), person(words, Some(by.clone())));
+            self.senders.note(&open.ask.call, by);
+            self.push(crate::clock::now_ms(), person(words, by.cloned()));
         }
+        self.asks.reply(open, meaning.hears);
         Some(true)
     }
 

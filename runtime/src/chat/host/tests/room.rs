@@ -9,6 +9,7 @@ use crate::{
         MOST_MESSAGE,
         facts::ChatPeer,
         frames::{ChatFrame, ChatRequest, ChatSentFile, ChatSnapshot},
+        items::ChatPerson,
         questions::{ChatAnswer, ChatAsk},
     },
     pipe::PipeEnds,
@@ -22,6 +23,13 @@ struct Room {
     link: &'static str,
     batch: u64,
     sam: PipeEnds,
+}
+
+fn pat() -> ChatPerson {
+    ChatPerson {
+        id: "pat".to_owned(),
+        name: "Pat".to_owned(),
+    }
 }
 
 async fn frame(ends: &mut PipeEnds) -> ChatFrame {
@@ -103,8 +111,8 @@ impl Room {
         files: Option<PathBuf>,
         peers: Option<watch::Receiver<mention::Peers>>,
     ) -> Self {
-        let chat = ChatHandle::spawn("room".into(), peers, files, None);
-        let sam = chat.attach("sam".into(), "Sam".into()).await.unwrap();
+        let chat = ChatHandle::spawn("room".into(), peers, files, None, Arc::default());
+        let sam = chat.attach(Some(sam())).await.unwrap();
         let mut room = Self {
             chat,
             link: "",
@@ -140,7 +148,7 @@ impl Room {
 
     /// The chat as someone who opens it now sees it.
     async fn seen(&self) -> Box<ChatSnapshot> {
-        let mut other = self.chat.attach("pat".into(), "Pat".into()).await.unwrap();
+        let mut other = self.chat.attach(Some(pat())).await.unwrap();
         match frame(&mut other).await {
             ChatFrame::Snapshot(snapshot) => snapshot,
             other => panic!("{other:?}"),
@@ -380,7 +388,7 @@ async fn one_who_waits_for_an_answer_hears_the_last_words_of_the_turn_that_read_
 async fn two_questions_at_once_get_their_own_answers_and_their_own_drawings() {
     let mut room = Room::of("copilot").await;
     let destination = room.seen().await.destination;
-    let mut pat = room.chat.attach("pat".into(), "Pat".into()).await.unwrap();
+    let mut pat = room.chat.attach(Some(pat())).await.unwrap();
     for (id, ends) in [("whale", &room.sam), ("shark", &pat)] {
         send(ends, &question(&destination, id, id)).await;
         send(ends, &ChatRequest::AwaitAnswer { id: id.into() }).await;
@@ -432,7 +440,7 @@ async fn let_go(ends: &mut PipeEnds, id: &str) {
 async fn a_question_that_was_taken_back_goes_nowhere_also_when_it_comes_later() {
     let mut room = Room::of("copilot").await;
     let destination = room.seen().await.destination;
-    let mut pat = room.chat.attach("pat".into(), "Pat".into()).await.unwrap();
+    let mut pat = room.chat.attach(Some(pat())).await.unwrap();
     // Its picture took longer than the way of the next connection.
     let_go(&mut pat, "late").await;
     let late = question(&destination, "late", "What is this?");
@@ -778,7 +786,7 @@ async fn resending_any_subset_after_reconnecting_never_duplicates_or_reorders_me
                 None
             );
         }
-        room.sam = room.chat.attach("sam".into(), "Sam".into()).await.unwrap();
+        room.sam = room.chat.attach(Some(sam())).await.unwrap();
         for n in (0..words.len()).rev().filter(|n| retries & (1 << n) != 0) {
             assert_eq!(
                 room.sends(&message(&destination, &n.to_string(), words[n]))

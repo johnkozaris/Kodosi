@@ -331,13 +331,10 @@ impl Room {
     }
 
     fn request(&mut self, viewer: u64, request: ChatRequest) {
-        let Some(by) = self
-            .viewers
-            .get(&viewer)
-            .map(|viewer| viewer.person.clone())
-        else {
+        let Some(viewing) = self.viewers.get(&viewer) else {
             return;
         };
+        let by = viewing.visitor.clone();
         let current = |destination: &str| destination == self.chat.destination();
         match request {
             ChatRequest::HandOff {
@@ -347,7 +344,9 @@ impl Room {
             ChatRequest::AwaitAnswer { id } => self.await_answer(viewer, id),
             ChatRequest::Unqueue { id } => self.take_back(&id),
             ChatRequest::LetGo { id } => self.let_go(viewer, id),
-            ChatRequest::Answer { ask, answer } => self.answer(viewer, &by, ask, &answer),
+            ChatRequest::Answer { ask, answer } => {
+                self.answer(viewer, by.as_ref(), ask, &answer);
+            }
             ChatRequest::Stop {
                 destination,
                 revision,
@@ -401,7 +400,7 @@ impl Room {
         Some(hears)
     }
 
-    fn answer(&mut self, viewer: u64, by: &ChatPerson, ask: String, answer: &ChatAnswer) {
+    fn answer(&mut self, viewer: u64, by: Option<&ChatPerson>, ask: String, answer: &ChatAnswer) {
         self.resume = None;
         if self.chat.answer(&ask, answer, by) == Some(false)
             && let Some(source) = self.viewers.get(&viewer)
@@ -435,7 +434,7 @@ impl Room {
         self.command(command);
     }
 
-    fn attach(&mut self, person: ChatPerson) -> PipeEnds {
+    fn attach(&mut self, visitor: Option<ChatPerson>) -> PipeEnds {
         self.publish();
         self.made += 1;
         let pictures = Pictures {
@@ -444,7 +443,7 @@ impl Room {
         };
         let first = ChatFrame::Snapshot(Box::new(self.chat.snapshot()));
         let room = self.handle.clone();
-        let (viewer, ends) = Viewer::open(self.made, person, &first, room, pictures);
+        let (viewer, ends) = Viewer::open(self.made, visitor, &first, room, pictures);
         self.viewers.insert(self.made, viewer);
         ends
     }

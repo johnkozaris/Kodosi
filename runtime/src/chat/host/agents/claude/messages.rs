@@ -11,11 +11,11 @@ use crate::{
             agents::bodies::{answer, failed_note, own_words},
             cut::joined,
             json::{parts, text},
-            mention::{person, pictured, with_attached_pictures},
+            mention::{pictured, with_attached_pictures},
             pictures,
             state::Chat,
         },
-        items::{ChatBody, ChatGiven, ChatPicture},
+        items::{ChatBody, ChatGiven},
     },
     text::without_escapes,
 };
@@ -182,7 +182,11 @@ impl Claude {
             // Kodosi names a conversation so. In the record nothing tells it from a person.
             self.renaming = handed.is_none() && words.starts_with(RENAME);
             if !self.renaming {
-                self.person_said(chat, &words, handed, pictures, at);
+                self.end_writing(chat);
+                // From the record it is `id`, because the chat knows the `uuid` of the row by then.
+                let id = [text(event, "uuid"), text(event, "id")].concat();
+                let queued = handed.map(|handed| handed.queued);
+                chat.said(&id, queued, at, |by| pictured(&words, by, pictures));
             }
         }
     }
@@ -220,23 +224,6 @@ impl Claude {
         match self.context.take().filter(|signs| last == Some(signs)) {
             Some(signs) => chat.put(&signs, table),
             None => drop(chat.push(at, table)),
-        }
-    }
-
-    fn person_said(
-        &mut self,
-        chat: &mut Chat,
-        words: &str,
-        handed: Option<Handed>,
-        pictures: Vec<ChatPicture>,
-        at: u64,
-    ) {
-        self.end_writing(chat);
-        if let Some(handed) = handed {
-            chat.read(&handed.queued, at, |by| pictured(words, by, pictures));
-        } else {
-            chat.queue.rests = false;
-            chat.push(at, pictured(words, None, pictures));
         }
     }
 
@@ -285,7 +272,7 @@ impl Claude {
             chat.queue.take_back(&handed.queued);
             chat.queue.rests = true;
         } else if receipt.is_command() && drop.is_empty() {
-            self.ran_command(chat, handed, at);
+            self.ran_command(chat, &handed.queued, at);
             if !error.is_empty() {
                 chat.push(at, failed_note(own_words(error), ""));
             }
@@ -295,10 +282,11 @@ impl Claude {
         }
     }
 
-    pub(super) fn ran_command(&mut self, chat: &mut Chat, handed: Handed, at: u64) {
+    pub(super) fn ran_command(&mut self, chat: &mut Chat, queued: &str, at: u64) {
         self.end_writing(chat);
         self.renaming = false;
-        chat.read(&handed.queued, at, |by| person(&handed.text, by));
+        // Nothing says how Claude calls the command, so after a new start it counts as the owner's.
+        chat.ran(queued, at);
     }
 }
 

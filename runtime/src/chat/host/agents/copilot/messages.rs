@@ -132,13 +132,9 @@ impl Copilot {
         if said.is_empty() && pictures.is_empty() {
             return;
         }
-        let row = if let Some(handed) = self.handed.take_if(|handed| handed.text == said) {
-            chat.read(&handed.queued, at, |by| pictured(said, by, pictures));
-            handed.queued
-        } else {
-            chat.queue.rests = false;
-            chat.push(at, pictured(said, self.senders.remove(id), pictures))
-        };
+        let handed = self.handed.take_if(|handed| handed.text == said);
+        let queued = handed.map(|handed| handed.queued);
+        let row = chat.said(id, queued, at, |by| pictured(said, by, pictures));
         self.people.remember(chat, id, row);
     }
 

@@ -1,6 +1,6 @@
 //! Plays what an agent reports into a chat, and follows it as an app does.
 
-use super::*;
+use super::{super::senders::Senders, *};
 use crate::chat::{
     frames::{ChatChange, ChatSnapshot, ChatUpdate},
     host::state::Doing,
@@ -22,7 +22,11 @@ pub(super) struct Play {
 
 impl Play {
     pub(super) fn alone(name: &str) -> Self {
-        let chat = Chat::at_home(Some("/home/sam".to_owned()));
+        Self::beside(name, Arc::default())
+    }
+
+    fn beside(name: &str, senders: Arc<Senders>) -> Self {
+        let chat = Chat::at_home(Some("/home/sam".to_owned()), senders);
         Self {
             view: chat.snapshot(),
             chat,
@@ -34,7 +38,12 @@ impl Play {
 
     /// The agent in its conversation "first".
     pub(super) fn new(name: &str) -> Self {
-        let mut play = Self::alone(name);
+        Self::among(name, Arc::default())
+    }
+
+    /// The same on a computer that knows who wrote in its chats.
+    pub(super) fn among(name: &str, senders: Arc<Senders>) -> Self {
+        let mut play = Self::beside(name, senders);
         play.greets("first");
         play
     }
@@ -147,9 +156,18 @@ impl Play {
     }
 
     pub(super) fn writes(&mut self, words: &str, literal: bool) -> Vec<Value> {
+        self.writes_as(Some(sam()), words, literal)
+    }
+
+    pub(super) fn writes_as(
+        &mut self,
+        by: Option<ChatPerson>,
+        words: &str,
+        literal: bool,
+    ) -> Vec<Value> {
         let id = self
             .chat
-            .enqueue(words.to_owned().into(), Some(sam()), Vec::new(), literal);
+            .enqueue(words.to_owned().into(), by, Vec::new(), literal);
         id.expect("room for a message");
         self.sends()
     }
@@ -181,14 +199,14 @@ impl Play {
     /// The agent reads words that it got, in the turn that runs or as the first of a new one.
     pub(super) fn reads(&mut self, words: &str) {
         let works = matches!(self.agent.does(), Doing::Works(_));
-        let got = self.sent.iter().rfind(|sent| carries(sent, words));
-        let n = got.expect("the agent has them")["n"].clone();
+        let got = self.got_last(words);
+        let (n, named) = (got["n"].clone(), named(got));
         match self.agent.name() {
             "claude" => {
                 if !works {
                     self.take(json!({"k":"turn"}));
                 }
-                self.take(json!({"k":"row","door":"prompt","n":n,"said":words}));
+                self.take(json!({"k":"row","door":"prompt","n":n,"said":words,"uuid":words}));
             }
             "copilot" => self.take(json!({"k":"event","id":words,"type":"user.message",
                 "data":{"content":words}})),
@@ -201,12 +219,48 @@ impl Play {
                 }
                 self.note(
                     "item/completed",
-                    json!({"item":{"id":words,"type":"userMessage",
+                    json!({"item":{"id":words,"clientId":named,"type":"userMessage",
                         "content":[{"type":"text","text":words}]}}),
                 );
             }
             // It has no word for it. What it says next tells that it read them.
             _ => {}
+        }
+    }
+
+    fn got_last(&self, words: &str) -> &Value {
+        let got = self.sent.iter().rfind(|sent| carries(sent, words));
+        got.expect("the agent has them")
+    }
+
+    /// The agent reads its record again, in which it has the messages that it got `before`. An old thread of Codex
+    /// counts them.
+    pub(super) fn recalls(&mut self, before: &Self, messages: &[&str]) {
+        let messages = messages.iter();
+        match self.agent.name() {
+            "claude" => {
+                let rows = messages.map(|words| {
+                    let row = json!({"k":"row","door":"prompt","id":words,"said":words});
+                    json!({"uuid":words,"events":[row]})
+                });
+                self.take(json!({"k":"history","rows":rows.collect::<Value>()}));
+            }
+            "copilot" => {
+                let events = messages.map(
+                    |words| json!({"id":words,"type":"user.message","data":{"content":words}}),
+                );
+                self.take(json!({"k":"history","events":events.collect::<Value>()}));
+            }
+            _ => {
+                let items = messages.enumerate().map(|(at, words)| {
+                    json!({"id":format!("item-{at}"),"clientId":named(before.got_last(words)),
+                        "type":"userMessage","content":[{"type":"text","text":words}]})
+                });
+                let turn =
+                    json!({"id":"turn","status":"completed","items":items.collect::<Value>()});
+                self.note("thread/reverted", json!({}));
+                self.reply("thread/turns/list", json!({"data":[turn]}));
+            }
         }
     }
 
@@ -252,7 +306,7 @@ impl Play {
         let ask = ask.id.clone();
         self.chat.asks.wait(&ask, waits);
         let shown = self.chat.asks.shown().remove(0).id;
-        let taken = self.chat.answer(&shown, answer, &sam());
+        let taken = self.chat.answer(&shown, answer, Some(&sam()));
         self.sends();
         taken
             .expect("an open question")
@@ -430,6 +484,11 @@ pub(super) fn until(record: &str, kind: &str) -> (String, Value) {
 
 pub(super) fn json_of(value: &impl serde::Serialize) -> String {
     serde_json::to_string(value).expect("JSON")
+}
+
+/// The name that the chat gave a message for Codex.
+fn named(sent: &Value) -> Value {
+    sent["p"]["clientUserMessageId"].clone()
 }
 
 fn carries(sent: &Value, words: &str) -> bool {
