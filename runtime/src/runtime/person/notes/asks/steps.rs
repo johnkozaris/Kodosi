@@ -284,7 +284,8 @@ impl Runtime {
 
     /// Something in the conversation with Dosi changed, so an answer can be there.
     pub(in crate::runtime) fn hear_dosi(&mut self) {
-        let turns = self.asks.open.iter().filter_map(|ask| {
+        let going = self.asks.open.iter().filter(|ask| ask.going.is_some());
+        let turns = going.filter_map(|ask| {
             let Step::Turn(turn) = &ask.step else {
                 return None;
             };
