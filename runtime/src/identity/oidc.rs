@@ -154,7 +154,7 @@ impl Oidc {
         let Some(failure) = failure else {
             return tokens(&answer, Some(refresh));
         };
-        if grant_ended(&answer) {
+        if error_in(&answer) == "invalid_grant" {
             return Err(Error::SignedOut);
         }
         self.clear_discovery();
@@ -177,9 +177,19 @@ fn random_text() -> Result<Zeroizing<String>> {
     Ok(Zeroizing::new(URL_SAFE_NO_PAD.encode(bytes.as_ref())))
 }
 
-fn grant_ended(reply: &[u8]) -> bool {
-    serde_json::from_slice::<serde_json::Value>(reply)
-        .is_ok_and(|reply| reply["error"] == "invalid_grant")
+/// The word of the server for why it refused.
+fn error_in(reply: &[u8]) -> String {
+    let reply = serde_json::from_slice::<serde_json::Value>(reply).unwrap_or_default();
+    reply["error"].as_str().unwrap_or_default().to_owned()
+}
+
+fn refusal(error: &str) -> Error {
+    Error::Text(match error {
+        "access_denied" => text!("The sign-in was declined."),
+        "expired_token" => text!("The sign-in code expired."),
+        "invalid_grant" => text!("The sign-in has expired. Sign in again."),
+        _ => text!("The sign-in server could not complete this request."),
+    })
 }
 
 fn tokens(bytes: &[u8], previous_refresh: Option<&Zeroizing<String>>) -> Result<Tokens> {

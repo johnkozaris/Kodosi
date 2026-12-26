@@ -6,9 +6,9 @@ use reqwest::Url;
 use serde::Deserialize;
 use zeroize::Zeroizing;
 
-use super::{Oidc, Tokens, challenge, random_text, tokens};
+use super::{Oidc, Tokens, challenge, error_in, random_text, refusal, tokens};
 use crate::{
-    error::network::{Error, Result, invalid},
+    error::network::{Result, invalid},
     web::validate_url,
 };
 
@@ -78,7 +78,7 @@ impl Oidc {
             self.poll_device(login),
         )
         .await
-        .map_err(|_| Error::Text(text!("The sign-in code expired.")))?
+        .map_err(|_| refusal("expired_token"))?
     }
 
     async fn poll_device(&self, login: DeviceLogin) -> Result<Tokens> {
@@ -95,21 +95,10 @@ impl Oidc {
             if failure.is_none() {
                 return tokens(&answer, None);
             }
-            let error = serde_json::from_slice::<serde_json::Value>(&answer)?;
-            match error.get("error").and_then(serde_json::Value::as_str) {
-                Some("authorization_pending") => {}
-                Some("slow_down") => interval = (interval + 5).min(60),
-                Some("access_denied") => {
-                    return Err(Error::Text(text!("The sign-in was declined.")));
-                }
-                Some("expired_token") => {
-                    return Err(Error::Text(text!("The sign-in code expired.")));
-                }
-                _ => {
-                    return Err(Error::Text(text!(
-                        "The sign-in server could not complete this request."
-                    )));
-                }
+            match error_in(&answer).as_str() {
+                "authorization_pending" => {}
+                "slow_down" => interval = (interval + 5).min(60),
+                error => return Err(refusal(error)),
             }
         }
     }
