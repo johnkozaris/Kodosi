@@ -199,7 +199,7 @@ impl LocalActor {
                 if let Some(write) = input {
                     self.type_keys(write);
                 } else {
-                    // Stop this carrier before another queued key can follow a gap.
+                    // The keys behind these must not go in alone. The connection ends, and its line goes on from here.
                     authorization.cancel();
                 }
                 return;

@@ -97,8 +97,8 @@ impl Carried {
     }
 }
 
-/// Only a contiguous prefix may be confirmed, including during handover.
-/// An interrupted wait must leave the receiver at the front for the next poll.
+/// How far the session has the line, once it took the next words. What follows words that it refused
+/// does not count, whether it went in or not. Whoever stops waiting here can wait again.
 async fn receipt(answers: &mut VecDeque<(u64, Reply)>) -> Option<u64> {
     let (_, answer) = answers.front_mut()?;
     if matches!(answer.await, Ok(Ok(_))) {
