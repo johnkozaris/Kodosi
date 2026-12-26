@@ -117,7 +117,7 @@ struct Asking {
     remote: crate::network::RemoteSession,
     requests: mpsc::Receiver<crate::network::TestRemoteRequest>,
     _open: (Subscription, mpsc::Sender<crate::network::RemoteUpdate>),
-    _root: tempfile::TempDir,
+    root: tempfile::TempDir,
 }
 
 /// The chat of the agent, over one connection.
@@ -147,7 +147,7 @@ impl Asking {
             remote,
             requests,
             _open: (view, updates),
-            _root: root,
+            root,
         };
         asking.chats();
         asking.page(json!({"type":"open"})).await;
@@ -167,6 +167,28 @@ impl Asking {
         (self.requests, self._open) = (requests, (view, updates));
         self.chats();
         self.runtime.tend_asks();
+    }
+
+    /// The app ends and starts again, and has no connection yet.
+    async fn starts_again(&mut self) {
+        self.runtime.stop(false).await;
+        self.runtime = runtime_in(self.root.path());
+        sign_in(&mut self.runtime, true);
+        self.runtime.notes_account();
+        self.runtime.tend_asks();
+    }
+
+    async fn signs_in(&mut self, user: Uuid) {
+        self.runtime
+            .network
+            .assume_identity(crate::network::Identity {
+                user_id: user.to_string(),
+                device_id: "this-device".to_owned(),
+                display_name: "You".to_owned(),
+                enrolled: true,
+            });
+        self.runtime.synchronize_account().unwrap();
+        self.page(json!({"type":"open"})).await;
     }
 
     /// The page says something, and the runtime hears it.
@@ -324,6 +346,70 @@ async fn a_question_reaches_its_conversation_once_and_the_answer_comes_over_a_la
     asking.runtime.notes.shutdown().await;
 }
 
+/// A phone ends an app that nobody looks at, and the agent works on meanwhile.
+#[tokio::test]
+async fn an_answer_comes_in_a_later_run_of_the_app_and_the_words_do_not_go_out_again() {
+    let mut asking = Asking::new().await;
+    asking.ask("whale").await;
+    let chat = asking.chat().await;
+    chat.shows("first").await;
+    let sent = asking.heard().await;
+    chat.says(json!({"sent":{"id":sent["id"]}})).await;
+    let waits = asking.heard().await;
+
+    asking.starts_again().await;
+    asking.after(60).await;
+    assert_eq!(asking.state().await, "working", "it has no connection yet");
+    asking.connects_again().await;
+    let chat = asking.chat().await;
+    assert_eq!(asking.heard().await, waits, "the agent has the words");
+    chat.says(json!({"answered":{"id":sent["id"],"text":"A whale."}}))
+        .await;
+    asking.settle().await;
+    assert_eq!(asking.text().await, "> A whale.\n");
+    asking.starts_again().await;
+    assert_eq!(asking.told().await, json!([]), "it is over");
+    asking.runtime.notes.shutdown().await;
+}
+
+/// The app ended before the chat said whether it has the words, and the person began another conversation there.
+#[tokio::test]
+async fn words_that_may_have_arrived_go_out_again_only_when_the_person_says_so_and_nowhere_else() {
+    let mut asking = Asking::new().await;
+    asking.ask("whale").await;
+    let chat = asking.chat().await;
+    chat.shows("first").await;
+    let sent = asking.heard().await;
+
+    asking.starts_again().await;
+    asking.connects_again().await;
+    asking.settle().await;
+    assert_eq!(asking.runtime.jobs.len(), 0, "nothing goes out by itself");
+    assert_eq!(asking.state().await, "failed");
+    asking.ask_again("whale").await;
+    let chat = asking.chat().await;
+    chat.shows("second").await;
+    assert_eq!(asking.heard().await, sent);
+    asking.runtime.notes.shutdown().await;
+}
+
+#[tokio::test]
+async fn an_account_sees_no_question_of_another_one() {
+    let mut asking = Asking::new().await;
+    let (ana, ben) = (Uuid::now_v7(), Uuid::now_v7());
+    asking.signs_in(ana).await;
+    asking.ask("whale").await;
+    let asked = asking.told().await;
+    assert_eq!(asked[0]["id"], "whale");
+    asking.signs_in(ben).await;
+    assert_eq!(asking.told().await, json!([]));
+    asking.signs_in(ana).await;
+    assert_eq!(asking.told().await, asked);
+    asking.starts_again().await;
+    assert_eq!(asking.told().await, asked);
+    asking.runtime.notes.shutdown().await;
+}
+
 /// The note was removed while the agent worked.
 #[tokio::test]
 async fn an_answer_without_a_note_stays_in_the_chat() {
@@ -437,7 +523,7 @@ async fn a_sign_in_that_ends_does_not_end_a_question_and_its_words_go_out_once()
     chat.says(json!({"sent":{"id":sent["id"]}})).await;
     let waits = asking.heard().await;
 
-    asking.runtime.network.assume_nobody();
+    asking.runtime.network.assume_ended().await;
     asking.runtime.synchronize_account().unwrap();
     asking.after(29).await;
     assert_eq!(asking.state().await, "working");

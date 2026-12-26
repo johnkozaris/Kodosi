@@ -65,10 +65,10 @@ impl Runtime {
             return;
         };
         let (step, chat) = (ask.step.clone(), chat_of(&ask.question.target));
-        // The words are for this run of the session.
+        // The words are for this run of the session. After a start the list of sessions still has to come.
         let found = |(session, run, _)| self.check_incarnation(session, run).is_ok();
         let there = chat.is_none_or(found);
-        let answers = there && matches!(step, Step::Answer);
+        let answers = matches!(step, Step::Answer) && (there || !self.lists_all());
         match (step, chat) {
             (step, _) if until <= now && !answers => self.ask_late(id, step),
             (Step::Drawing { text, keys }, _) => self.bring_drawing(id, text, &keys),
@@ -84,13 +84,14 @@ impl Runtime {
     /// The time of a question is over.
     fn ask_late(&mut self, id: &str, step: Step) {
         match step {
-            Step::LetGo => drop(self.asks.take(id)),
+            Step::LetGo => self.ask_done(id),
             Step::Drawing { text, .. } => self.write_answer(id, text, None),
             // Nobody knows whether the agent has the words, so another try goes on with them.
             Step::Words | Step::Answer | Step::Turn(_) => {
-                let name = self.asks.find(id).map_or_default(|ask| ask.name.clone());
-                let why = text!("Kodosi could not reach {name}. Try again.", name = name);
-                self.stop_asking(id, failed(&why));
+                if let Some(ask) = self.asks.find(id) {
+                    ask.going = None;
+                }
+                self.asks_changed();
             }
         }
     }
@@ -107,7 +108,7 @@ impl Runtime {
         match step {
             Step::LetGo => {
                 let telling = async move { let_go(&mut opening.await.ok()?, &words).await };
-                self.work_for(id, telling, |runtime, id, ()| drop(runtime.asks.take(id)));
+                self.work_for(id, telling, |runtime, id, ()| runtime.ask_done(id));
             }
             Step::Answer => {
                 let opening = async move { opening.await.ok() };
@@ -129,6 +130,7 @@ impl Runtime {
         };
         let destination = ask.conversation.get_or_insert(shown).clone();
         let (id_of_words, question) = (ask.words.clone(), ask.question.clone());
+        self.asks.save();
         let giving = async move {
             let text = asked(&question);
             let attached = match attached(question.ink).await {
@@ -150,17 +152,26 @@ impl Runtime {
             }
         };
         self.work_for(id, giving, |runtime, id, given| match given {
-            Ok(chat) => runtime.hear_answer(id, chat),
+            Ok(chat) => {
+                runtime.words_arrived(id, Step::Answer);
+                runtime.hear_answer(id, chat);
+            }
             Err(why) => runtime.ask_over(id, failed(&why)),
         });
     }
 
-    /// The agent has the words, and answers over this connection or over a later one.
+    fn words_arrived(&mut self, id: &str, step: Step) {
+        if let Some(ask) = self.asks.find(id) {
+            ask.step = step;
+        }
+        self.asks.save();
+    }
+
+    /// The agent answers over this connection or over a later one.
     fn hear_answer(&mut self, id: &str, mut chat: PipeEnds) {
         let Some(ask) = self.asks.find(id) else {
             return;
         };
-        ask.step = Step::Answer;
         let words = ask.words.clone();
         let hearing = async move { answer(&mut chat, &words).await };
         self.work_for(id, hearing, |runtime, id, (said, shown)| {
@@ -240,19 +251,14 @@ impl Runtime {
     }
 
     fn dosi_asked(&mut self, id: &str, turn: Result<String>) {
-        match (turn, self.asks.find(id)) {
-            (Ok(turn), Some(ask)) => ask.step = Step::Turn(turn),
-            (Err(error), _) => self.ask_over(id, failed(&error.text())),
-            _ => {}
+        match turn {
+            Ok(turn) => self.words_arrived(id, Step::Turn(turn)),
+            Err(error) => self.ask_over(id, failed(&error.text())),
         }
     }
 
     /// Something in the conversation with Dosi changed, so an answer can be there.
     pub(in crate::runtime) fn hear_dosi(&mut self) {
-        // The computer that answers a phone writes into the log of the account.
-        if cfg!(feature = "phone") && self.dosi_chat().book_user().is_none() {
-            return;
-        }
         let turns = self.asks.open.iter().filter_map(|ask| {
             let Step::Turn(turn) = &ask.step else {
                 return None;
@@ -321,9 +327,9 @@ impl Runtime {
             let why = why.in_language(language());
             (ask.going, ask.outcome) = (None, Outcome::InChat { why });
             runtime.asks.open.push(ask);
-            runtime.tell_asks();
+            runtime.asks_changed();
         });
-        self.tell_asks();
+        self.asks_changed();
     }
 }
 

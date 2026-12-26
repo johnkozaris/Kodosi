@@ -639,8 +639,11 @@ about nothing else stops. A turn in which somebody wrote words of their own goes
 also when its computer is away for a moment. Every open page hears how far each question is, and whose
 answer came. The page in front draws only what is below the last line then, so the caret stays where it is,
 and it waits until a pen rests. Undo takes that answer off the note again, and nothing that was written
-since. When the note is gone or has no room, the answer stays in the chat, and the pages say so. A new start
-of the runtime forgets the questions, and the chat still has the answers.
+since. When the note is gone or has no room, the answer stays in the chat, and the pages say so. The
+questions lie beside the notebook of their account, with whom the person asked last, and do not sync,
+because only this device waits for their answers. After a new start each one goes on where it was: one whose
+words arrived waits for the answer, one for Dosi waits for its turn, and every other one waits until the
+person sends it on. What became of a turn of Dosi counts once this device has read the log.
 
 On a phone the runtime also decides which computer Dosi answers on: the one that the person picked,
 else where Dosi answered last, else the first that can start something. The apps show it and pass a

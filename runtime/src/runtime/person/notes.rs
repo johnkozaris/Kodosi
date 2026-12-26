@@ -19,9 +19,13 @@ impl Runtime {
         let (account, reach) = self.notes_signed();
         self.notes.follow(account, reach, &self.network);
         if self.notes.state() != before {
-            self.asks = asks::Asks::default();
-            self.emit(self.notes_state());
+            self.notebook_changed();
         }
+    }
+
+    fn notebook_changed(&mut self) {
+        self.asks = asks::Asks::load(self.notes.asks_file());
+        self.emit(self.notes_state());
     }
 
     /// The notes of an account that is deleted stay on this device.
@@ -31,8 +35,7 @@ impl Runtime {
         };
         let user = ended.user.and_then(|user| Uuid::parse_str(&user).ok());
         if ended.over == Over::Deleted && self.notes.orphan(user) {
-            self.asks = asks::Asks::default();
-            self.emit(self.notes_state());
+            self.notebook_changed();
         }
     }
 
