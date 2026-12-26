@@ -7,6 +7,7 @@ import type { Week } from "./bars/week";
 import type { Book } from "./book/book";
 import { blankPage } from "./book/list";
 import { dayOf, formatFullDateTime } from "./dates";
+import { mayMove } from "./dom";
 import { noRoom } from "./incoming";
 import type { Layout } from "./layout";
 import type { Editor } from "./page/editor";
@@ -55,7 +56,6 @@ export class Front {
   private midnight: ReturnType<typeof setTimeout> | undefined;
   private readonly around = new Soon(() => this.drawAround());
   private readonly fine = matchMedia("(pointer: fine)");
-  private readonly still = matchMedia("(prefers-reduced-motion: reduce)");
   private readonly parts: Parts;
 
   constructor(parts: Parts) {
@@ -307,8 +307,7 @@ export class Front {
     this.turnedAt = now;
     this.turning?.cancel();
     this.turning = undefined;
-    const { motion, paper } = document.documentElement.dataset;
-    if (!moves || quick || this.still.matches || motion === "reduce" || paper === "on") return;
+    if (!moves || quick || !mayMove()) return;
     this.turning = scroll.animate(
       [
         { opacity: 0, translate: "0 4px" },

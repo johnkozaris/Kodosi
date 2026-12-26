@@ -1,6 +1,6 @@
 import { make } from "../dom";
 import type { Hand } from "./hand";
-import { PAGE, reachOf, WIDE } from "./ink";
+import { reachOf, WIDE } from "./ink";
 import type { Pad } from "./pad";
 import type { InHand } from "./pens";
 
@@ -110,7 +110,7 @@ export class Handover {
     }
     const page = pad.layer.getBoundingClientRect();
     const unit = page.width / WIDE;
-    const reach = reachOf(PAGE, page.height);
+    const reach = reachOf(pad.layer.dataset.ink, page.height);
     const [left, top] = [page.left + reach.left * unit, page.top + reach.top * unit];
     const paper = new DOMRect(left, top, (reach.right - reach.left) * unit, page.bottom - top);
     const area = within(paper, scroll.getBoundingClientRect());
