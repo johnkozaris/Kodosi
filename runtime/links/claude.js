@@ -56,6 +56,7 @@ export function register(on) {
 
   on('session.end', ($, e, next) => {
     checks.clear()
+    forget()
     claude.early = undefined
     tell('end', { reason: e.reason })
     return next(e)
