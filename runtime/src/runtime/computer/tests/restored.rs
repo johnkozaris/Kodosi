@@ -138,14 +138,14 @@ async fn the_files_sent_to_a_session_stay_where_its_agent_read_them_while_it_com
         line: None,
         worktree: None,
         files: (n == 0).then_some(first),
-        canvas: (0..crate::canvas::MOST_ITEMS)
-            .map(|index| format!("{path}/document-{index}.md"))
-            .collect(),
-        canvas_pick: Some(0),
-        browser: None,
-        screen: false,
+        on_canvas: SavedCanvas {
+            files: (0..crate::canvas::MOST_ITEMS)
+                .map(|index| format!("{path}/document-{index}.md"))
+                .collect(),
+            preferred: Some(0),
+            ..SavedCanvas::default()
+        },
         chat: None,
-        quiet_settings: None,
         busy: false,
     });
     host.save(sessions.collect());
@@ -155,7 +155,7 @@ async fn the_files_sent_to_a_session_stay_where_its_agent_read_them_while_it_com
     loaded.keep_returning(root.path()).await;
     let returning = loaded.take();
     assert_eq!(returning.len(), MAX_SESSIONS);
-    assert_eq!(returning[0].canvas_pick, Some(0));
+    assert_eq!(returning[0].on_canvas.preferred, Some(0));
     assert!(super::local::canvas_folder(&files.join(first.to_string())).is_dir());
     assert!(!super::local::canvas_folder(&files.join(closed.to_string())).exists());
     let kept = files.join(first.to_string()).is_dir();

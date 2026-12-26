@@ -369,7 +369,7 @@ private slots:
             { { u"from"_s, 0 }, { u"rows"_s, QJsonArray { QJsonObject { { u"kind"_s, u"item"_s }, { u"items"_s, QJsonArray { u"elsewhere"_s } } } } } });
         const auto computer = value(f.workspace.dosi().thread()->values().last(), u"computer"_s);
         const auto decision = kodosi::decideLink(u"/home/ana/plan.md"_s, computer);
-        QCOMPARE(decision.action, kodosi::LinkDecision::Action::Refuse);
+        QCOMPARE(decision.action, kodosi::LinkDecision::Action::Show);
         QVERIFY(decision.reason.contains(u"studio"_s));
     }
 

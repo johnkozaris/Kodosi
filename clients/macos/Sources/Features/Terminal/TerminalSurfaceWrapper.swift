@@ -1,5 +1,6 @@
 import AppKit
 import KodosiDesign
+import KodosiLinks
 import KodosiTerminal
 import KodosiTerminalSessions
 import SwiftUI
@@ -23,7 +24,7 @@ struct TerminalSurfaceWrapper: View {
     let picks: Int
     let allowsInput: Bool
     let asksBeforeClipboardRead: Bool
-    let otherComputer: String?
+    let links: SessionLinks
     let isSurfaceVisible: Bool
     let onFocus: () -> Void
     /// `returning` says that the terminal takes keys again without the person choosing it.
@@ -55,7 +56,7 @@ struct TerminalSurfaceWrapper: View {
             allowsFocus: interactionAllowed && isSurfaceVisible,
             allowsInput: inputAllowed,
             asksBeforeClipboardRead: asksBeforeClipboardRead,
-            otherComputer: otherComputer,
+            links: links,
             isSurfaceVisible: isSurfaceVisible && stageVisible && tileVisible,
             onFocus: onFocus,
             onFocusChange: onFocusChange,

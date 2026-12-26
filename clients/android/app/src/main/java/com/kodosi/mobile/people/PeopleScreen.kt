@@ -51,6 +51,7 @@ import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.ListLine
 import com.kodosi.mobile.ui.PageHeader
 import com.kodosi.mobile.ui.PersonAvatar
+import com.kodosi.mobile.ui.PullToLoad
 import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.ScanCode
 import com.kodosi.mobile.ui.ScanCodeCard
@@ -105,59 +106,65 @@ fun PeopleScreen(
     }
     Column(Modifier.fillMaxSize()) {
         PageHeader(stringResource(R.string.friends), back, actions = {
-            ActionIcon(AppSymbol.REFRESH, R.string.refresh, model.people::refresh)
             ActionIcon(AppSymbol.QR_CODE, R.string.show_invite, { showingInvite = true })
             ActionIcon(AppSymbol.PERSON_ADD, R.string.add_friend, { adding = true })
         })
-        LazyColumn(Modifier.weight(1f).padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            loadingRow(!state.loaded)
-            people("incoming", R.string.incoming_requests, state.incoming) { person ->
-                KodosiCard(radius = Radius.xl) {
-                    ListLine(person.name, subtitle = "@${person.handle}", leading = {
-                        PersonAvatar(person.name, person.userId, 40.dp)
-                    }) {
-                        KodosiTextButton(stringResource(R.string.report), danger = true) { safety.report(person) }
-                        KodosiTextButton(stringResource(R.string.block), danger = true) { safety.block(person) }
-                        val answering = person.handle in sending
-                        KodosiTextButton(stringResource(R.string.decline), enabled = !answering) {
-                            model.act { model.people.act("friends.request.reject", person.handle) }
+        PullToLoad(model.people::refresh, Modifier.weight(1f)) {
+            LazyColumn(
+                Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                loadingRow(!state.loaded)
+                people("incoming", R.string.incoming_requests, state.incoming) { person ->
+                    KodosiCard(radius = Radius.xl) {
+                        ListLine(person.name, subtitle = "@${person.handle}", leading = {
+                            PersonAvatar(person.name, person.userId, 40.dp)
+                        }) {
+                            KodosiTextButton(stringResource(R.string.report), danger = true) { safety.report(person) }
+                            KodosiTextButton(stringResource(R.string.block), danger = true) { safety.block(person) }
+                            val answering = person.handle in sending
+                            KodosiTextButton(stringResource(R.string.decline), enabled = !answering) {
+                                model.act { model.people.act("friends.request.reject", person.handle) }
+                            }
+                            KodosiButton(
+                                onClick = { befriend("friends.request.accept", person.handle) },
+                                enabled = !answering
+                            ) { Text(stringResource(R.string.accept)) }
                         }
-                        KodosiButton(
-                            onClick = { befriend("friends.request.accept", person.handle) },
-                            enabled = !answering
-                        ) { Text(stringResource(R.string.accept)) }
                     }
                 }
-            }
-            people("friends", R.string.friends, state.friends) { person ->
-                FriendCard(person, catalog.sharedBy(person.userId)) { open(person.userId) }
-            }
-            people("outgoing", R.string.outgoing_requests, state.outgoing) { person ->
-                ListLine(person.name, subtitle = "@${person.handle}") {
-                    KodosiTextButton(stringResource(R.string.cancel_request)) {
-                        model.act { model.people.act("friends.request.cancel", person.handle) }
+                people("friends", R.string.friends, state.friends) { person ->
+                    FriendCard(person, catalog.sharedBy(person.userId)) { open(person.userId) }
+                }
+                people("outgoing", R.string.outgoing_requests, state.outgoing) { person ->
+                    ListLine(person.name, subtitle = "@${person.handle}") {
+                        KodosiTextButton(stringResource(R.string.cancel_request)) {
+                            model.act { model.people.act("friends.request.cancel", person.handle) }
+                        }
                     }
                 }
-            }
-            people("blocked", R.string.blocked_people, state.blocked) { person ->
-                ListLine(person.name, subtitle = "@${person.handle}") {
-                    KodosiTextButton(stringResource(R.string.unblock)) {
-                        model.act { model.people.act("friends.unblock", person.handle) }
+                people("blocked", R.string.blocked_people, state.blocked) { person ->
+                    ListLine(person.name, subtitle = "@${person.handle}") {
+                        KodosiTextButton(stringResource(R.string.unblock)) {
+                            model.act { model.people.act("friends.unblock", person.handle) }
+                        }
                     }
                 }
-            }
-            emptyRow(state.loaded && state.friends.isEmpty() && state.incoming.isEmpty() && state.outgoing.isEmpty()) {
-                EmptyState(
-                    stringResource(R.string.friends_empty_title),
-                    stringResource(R.string.friends_empty_message),
-                    AppSymbol.FRIENDS
+                emptyRow(
+                    state.loaded && state.friends.isEmpty() && state.incoming.isEmpty() && state.outgoing.isEmpty()
                 ) {
-                    KodosiButton(stringResource(R.string.add_friend), { adding = true })
-                    KodosiButton(
-                        stringResource(R.string.show_invite),
-                        { showingInvite = true },
-                        kind = ButtonKind.SECONDARY
-                    )
+                    EmptyState(
+                        stringResource(R.string.friends_empty_title),
+                        stringResource(R.string.friends_empty_message),
+                        AppSymbol.FRIENDS
+                    ) {
+                        KodosiButton(stringResource(R.string.add_friend), { adding = true })
+                        KodosiButton(
+                            stringResource(R.string.show_invite),
+                            { showingInvite = true },
+                            kind = ButtonKind.SECONDARY
+                        )
+                    }
                 }
             }
         }

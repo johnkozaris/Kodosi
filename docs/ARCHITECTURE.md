@@ -245,9 +245,6 @@ at hand, and each later one when something is new. Meanwhile the computer reads 
 when somebody starts to look also what is old. The app keeps one such question open while a page shows
 agents, and draws the last answer. A choice shows at once and stands until that computer has it.
 
-Copilot's quiet settings belong to the line that starts it. The task of the terminal keeps them until
-that agent ends, and the last one that lets go restores them.
-
 The chat is a second view of a session. Each supported agent reports structured events through its native
 interface (a plugin, an extension, an app server, or the Agent Client Protocol), and messages, answers, and
 stops go back the same way. Kodosi never reads the terminal screen for the chat and keeps no copy of a

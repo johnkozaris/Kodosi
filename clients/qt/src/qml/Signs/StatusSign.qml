@@ -62,7 +62,7 @@ Item {
             Loader {
                 anchors.centerIn: parent
                 active: sign.form === "changed"
-                sourceComponent: BreathingDot { size: Math.round(root.size * 0.6) }
+                sourceComponent: NewDot { size: Math.round(root.size * 0.6) }
             }
             Item {
                 id: glyph

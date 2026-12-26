@@ -47,6 +47,7 @@ import com.kodosi.mobile.BuildConfig.KODOSI_PASTE_MAX_FILES
 import com.kodosi.mobile.R
 import com.kodosi.mobile.SentFiles
 import com.kodosi.mobile.canvas.CanvasArrival
+import com.kodosi.mobile.canvas.rememberSessionLinks
 import com.kodosi.mobile.canvas.screen.WindowControls
 import com.kodosi.mobile.chat.draft.DraftPlace
 import com.kodosi.mobile.chat.draft.UnsentWords
@@ -216,7 +217,7 @@ private fun TerminalBox(
     val colors = KodosiTheme.colors
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    val links = com.kodosi.mobile.ui.LocalLinkOpener.current
+    val links = rememberSessionLinks(model, session, canvas)
     val wakeGate = rememberWakeGate(model.preferences)
     val preferences by model.preferences.state.collectAsStateWithLifecycle()
     val account by model.account.state.collectAsStateWithLifecycle()
@@ -248,7 +249,7 @@ private fun TerminalBox(
                     it.fontSize(textSize)
                     it.look(look)
                     it.keyboardMoves = keyboardMoves
-                    it.onLink = { address -> links.open(address, session.hostName) }
+                    it.onLink = links::open
                     it.onPasteFiles = { items ->
                         if (session.canControl) {
                             model.act { pasteFiles(model, context, session, items) }

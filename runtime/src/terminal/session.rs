@@ -24,7 +24,7 @@ use super::{Said, Subscription, Terminal, TerminalLook, TerminalMetadata, ViewSi
 use crate::chat::{AgentRuns, ChatAgent};
 use crate::{
     Error, Result,
-    agents::{Agent, QuietHold},
+    agents::Agent,
     canvas::{Canvas, CanvasHandle},
     chat::{ChatHandle, Press},
     files::{self, SentFile},
@@ -202,15 +202,15 @@ impl TerminalSession {
         self.ask(|actor| Box::pin(actor.screen.ask(SessionTerminal::primary_history)))
     }
 
-    /// Types this line at the prompt. The settings of its agent stay quiet until that ends.
-    pub(crate) fn run(&self, line: String, quiet: Option<QuietHold>) -> Answer<()> {
-        self.ask(move |actor| Box::pin(ready(actor.run_line(&line, quiet))))
+    /// Types this line at the prompt.
+    pub(crate) fn run(&self, line: String) -> Answer<()> {
+        self.ask(move |actor| Box::pin(ready(actor.run_line(&line))))
     }
 
     /// Types this line as soon as the new shell waits at its prompt.
-    pub(crate) fn start(&self, line: String, quiet: Option<QuietHold>) -> Result<()> {
+    pub(crate) fn start(&self, line: String) -> Result<()> {
         self.step(|actor| {
-            actor.typing.starts_with(line, quiet);
+            actor.typing.starts_with(line);
             done()
         })
     }
@@ -224,11 +224,6 @@ impl TerminalSession {
 
     pub(crate) fn foreground(&self, variable: &'static str) -> Answer<Foreground> {
         self.ask(|actor| Box::pin(ready(Ok(actor.pty.foreground(variable)))))
-    }
-
-    /// The settings that stay quiet for the agent in front.
-    pub(crate) fn quiet_settings(&self) -> Answer<Option<PathBuf>> {
-        self.ask(|actor| Box::pin(ready(Ok(actor.program.quiet_settings()))))
     }
 
     pub(crate) fn close(&self) -> impl Future<Output = Result<()>> + Send + use<> {

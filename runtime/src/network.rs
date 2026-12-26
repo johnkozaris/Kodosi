@@ -93,6 +93,10 @@ pub(crate) enum NetworkEvent {
         list: EventBody,
         marked: BTreeSet<String>,
     },
+    ProjectMark {
+        project: Uuid,
+        unread: bool,
+    },
     Sessions(Vec<RemoteSession>),
     #[cfg(feature = "host")]
     Sharing(SessionSharing),

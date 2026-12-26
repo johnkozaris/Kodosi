@@ -18,7 +18,8 @@ struct DosiRowView: View, Equatable {
 
     var body: some View {
         content.environment(\.openURL, OpenURLAction { url in
-            ClickedLink(url.written, otherComputer: row.computer).openFromMessage()
+            SessionLinks(otherComputer: row.computer).follow(url.written, from: .terminal)
+            return .handled
         })
     }
 

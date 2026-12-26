@@ -195,9 +195,12 @@ impl LocalActor {
             TerminalControl::Input { bytes } => {
                 let input = self
                     .typing
-                    .awaited(bytes.into(), authorization, tells(reply));
+                    .awaited(bytes.into(), authorization.clone(), tells(reply));
                 if let Some(write) = input {
                     self.type_keys(write);
+                } else {
+                    // The keys behind these must not go in alone. The connection ends, and its line goes on from here.
+                    authorization.cancel();
                 }
                 return;
             }

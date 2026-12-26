@@ -2,6 +2,14 @@ import KodosiBridge
 import KodosiDesign
 import SwiftUI
 
+/// A part of a project's page.
+public enum ProjectPart: Sendable {
+    case sessions
+    case conversation
+    case tasks
+    case repositories
+}
+
 /// The row that changes between the parts of a project.
 public struct ProjectDock: View {
     #if os(iOS)
@@ -43,15 +51,15 @@ public struct ProjectDock: View {
     }
 
     public var body: some View {
-        let keys = parts.map(key), fresh = projects.view(projectId).fresh
+        let keys = parts.map(key)
         HStack(spacing: 2) {
             ForEach(keys) { key in
-                let selected = key.id == selection, fresh = fresh.contains(key.id)
+                let selected = key.id == selection
                 Button {
                     select(key.id)
                 } label: {
                     HStack(spacing: 6) {
-                        glyph(key, selected: selected).hop(when: fresh)
+                        glyph(key, selected: selected)
                         if selected || named {
                             Text(key.title).fixedSize()
                                 .transition(.opacity.combined(with: .offset(x: -6)))
@@ -73,12 +81,6 @@ public struct ProjectDock: View {
                         }
                     }
                     .clipShape(Capsule())
-                    .overlay(alignment: .topTrailing) {
-                        if fresh, !selected {
-                            BreathingDot(color: theme.colors.glowOrange, size: 6).offset(x: -3, y: 3)
-                                .transition(AnyTransition.pop)
-                        }
-                    }
                     .touchTarget(Capsule())
                 }
                 .buttonStyle(.plain)

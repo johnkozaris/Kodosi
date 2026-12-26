@@ -52,20 +52,28 @@ internal static class SessionAccess
         return people.ToLookup(x => x.SessionId, x => x.UserId);
     }
 
-    public static async Task RevokeAsync(KodosiDbContext db, ConnectionDirectory connections, IReadOnlyCollection<Session> sessions,
+    // Decide who keeps access while the transaction still holds the sessions. Once committed,
+    // a dropped request or a database failure must not leave the old views open.
+    public static async Task<ILookup<Guid, Guid>> CommitAsync(KodosiDbContext db, ConnectionDirectory connections, IReadOnlyCollection<Session> sessions,
         CancellationToken ct, Func<Guid, string, bool>? keepDevice = null)
     {
-        foreach (var session in sessions.Where(x => x.Ended)) connections.RemoveSession(session.Id, session.OwnerUserId);
+        foreach (var session in sessions) session.AuthorizationRevision = checked(session.AuthorizationRevision + 1);
+        await db.SaveChangesAsync(ct);
+        var people = await PeopleAsync(db, sessions.Select(x => x.Id).ToArray(), ct);
         var live = sessions.Where(x => !x.Ended).Select(x => x.Id).ToArray();
-        if (live.Length == 0) return;
-        var people = await PeopleAsync(db, live, ct);
-        foreach (var id in live)
+        if (live.Length != 0)
         {
-            var allowed = people[id].ToHashSet();
-            connections.Revoke(id, (user, device) => allowed.Contains(user) && (keepDevice?.Invoke(user, device) ?? true));
+            var usable = People(db);
+            await db.UnreadSessions.Where(x => live.Contains(x.SessionId) && !usable.Any(p => p.SessionId == x.SessionId && p.UserId == x.UserId))
+                .ExecuteDeleteAsync(ct);
         }
-        var usable = People(db);
-        await db.UnreadSessions.Where(x => live.Contains(x.SessionId) && !usable.Any(p => p.SessionId == x.SessionId && p.UserId == x.UserId))
-            .ExecuteDeleteAsync(ct);
+        await db.Database.CommitTransactionAsync(CancellationToken.None);
+        foreach (var session in sessions)
+        {
+            if (session.Ended) { connections.RemoveSession(session.Id, session.OwnerUserId); continue; }
+            var allowed = people[session.Id].ToHashSet();
+            connections.Revoke(session.Id, (user, device) => allowed.Contains(user) && (keepDevice?.Invoke(user, device) ?? true));
+        }
+        return people;
     }
 }

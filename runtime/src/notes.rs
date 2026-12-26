@@ -15,7 +15,7 @@ use tokio::{
     sync::{mpsc, oneshot},
     time::Instant,
 };
-use tokio_util::sync::DropGuard;
+use tokio_util::task::AbortOnDropHandle;
 use uuid::Uuid;
 
 use self::{
@@ -34,7 +34,7 @@ struct Open {
     desk: Arc<Desk>,
     ended: oneshot::Receiver<()>,
     reach: Reach,
-    trade: Option<DropGuard>,
+    trade: Option<AbortOnDropHandle<()>>,
 }
 
 pub(crate) struct Notebook {
@@ -138,8 +138,7 @@ impl Notebook {
         };
         let syncs = syncing.filter(|user| open.name == user.to_string());
         if syncs.is_some() != open.trade.is_some() {
-            open.trade =
-                syncs.map(|user| Trade::new(network, &open.desk, &self.folder, user).start());
+            open.trade = syncs.map(|user| Trade::start(network, &open.desk, &self.folder, user));
         }
         let reach = if open.name == LOCAL {
             Reach::Here

@@ -128,14 +128,6 @@ Item {
                     }
                 }
 
-                BreathingDot {
-                    x: option.width - width - 3
-                    y: 3
-                    size: 6
-                    color: root.look.glowOrange
-                    visible: option.modelData.fresh === true && !option.selected
-                }
-
                 onClicked: root.activated(modelData.value)
             }
         }

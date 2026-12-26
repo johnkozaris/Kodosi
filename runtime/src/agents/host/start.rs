@@ -8,13 +8,12 @@ use std::{
 use serde_json::{Map, Value};
 
 use super::{
-    Launcher, Notes, QuietHold,
+    Launcher, Notes,
     accounts::{self, AgentHere},
     as_shell_word, quote,
 };
 use crate::agents::{
-    Agent, AgentAccount, AgentModels, AgentPick, AgentStart, Output, Permissions,
-    live::AgentSettings,
+    Agent, AgentAccount, AgentModels, AgentPick, AgentStart, Permissions, live::AgentSettings,
 };
 
 /// A line for the shell of a session, and what goes with it.
@@ -23,8 +22,6 @@ pub(crate) struct Launch {
     pub(crate) line: String,
     /// The agent whose chat the session shows first.
     pub(crate) opens_in: Option<Agent>,
-    /// These settings stay quiet while the agent of the line runs.
-    pub(crate) quiet: Option<QuietHold>,
     /// The agent of the line, and the folder of its account.
     pub(super) agent: Option<(Agent, Option<PathBuf>)>,
 }
@@ -85,13 +82,8 @@ impl Launcher {
         }
     }
 
-    /// A line that is whole already, with a prompt behind it and with settings that stay quiet.
-    pub(crate) async fn own_line(
-        &self,
-        line: &str,
-        prompt: Option<&str>,
-        quiet_settings: Option<PathBuf>,
-    ) -> Launch {
+    /// A line that is whole already, with a prompt behind it.
+    pub(crate) fn own_line(&self, line: &str, prompt: Option<&str>) -> Launch {
         let prompt = prompt.map(|prompt| quote(&self.shell, prompt.trim()));
         Launch {
             line: [Some(line), prompt.as_deref()]
@@ -99,7 +91,6 @@ impl Launcher {
                 .flatten()
                 .collect::<Vec<_>>()
                 .join(" "),
-            quiet: self.quiet.hold(quiet_settings).await,
             ..Launch::default()
         }
     }
@@ -143,10 +134,6 @@ impl Launcher {
         let notes = self.notes();
         let line = start_line(&pick, &account.command, name, served, prompt, &notes);
         let folder = account.folder_in(&self.home);
-        let quiet_settings = folder
-            .as_deref()
-            .filter(|_| self.manages_home && pick.output == Some(Output::Quiet))
-            .and_then(agent.known().quiet_settings);
         self.keep(
             &before,
             AgentPick {
@@ -158,7 +145,6 @@ impl Launcher {
         Ok(Launch {
             line,
             opens_in: (agent.has_chat() && in_chat).then_some(agent),
-            quiet: self.quiet.hold(quiet_settings).await,
             agent: Some((agent, folder)),
         })
     }

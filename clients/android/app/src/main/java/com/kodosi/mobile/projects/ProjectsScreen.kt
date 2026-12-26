@@ -55,6 +55,7 @@ import com.kodosi.mobile.ui.PageHeader
 import com.kodosi.mobile.ui.PersonAvatar
 import com.kodosi.mobile.ui.ProgressCaption
 import com.kodosi.mobile.ui.ProjectMark
+import com.kodosi.mobile.ui.PullToLoad
 import com.kodosi.mobile.ui.Radius
 import com.kodosi.mobile.ui.SectionTitle
 import com.kodosi.mobile.ui.SpacedRow
@@ -73,57 +74,58 @@ fun ProjectsScreen(model: AppModel, back: (() -> Unit)?, open: (String) -> Unit)
     var creating by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         PageHeader(stringResource(R.string.projects), back, actions = {
-            ActionIcon(AppSymbol.REFRESH, R.string.refresh, model.projects::refresh)
             ActionIcon(AppSymbol.ADD, R.string.new_project, { creating = true })
         })
-        LazyVerticalGrid(
-            GridCells.Adaptive(260.dp),
-            Modifier.weight(1f).padding(horizontal = 16.dp),
-            contentPadding = PaddingValues(bottom = 20.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            if (!state.loaded) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    ProgressCaption(stringResource(R.string.loading), Modifier.padding(32.dp))
+        PullToLoad(model.projects::refresh, Modifier.weight(1f)) {
+            LazyVerticalGrid(
+                GridCells.Adaptive(260.dp),
+                Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                contentPadding = PaddingValues(bottom = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (!state.loaded) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        ProgressCaption(stringResource(R.string.loading), Modifier.padding(32.dp))
+                    }
                 }
-            }
-            if (state.invitations.isNotEmpty()) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    ListGroup(title = stringResource(R.string.invitations)) {
-                        state.invitations.forEach { invitation ->
-                            ListLine(invitation.projectName, subtitle = invitation.inviterName, leading = {
-                                ProjectMark(invitation.projectId)
-                            }) {
-                                KodosiTextButton(stringResource(R.string.decline)) {
-                                    model.act { model.projects.respond(invitation, false) }
-                                }
-                                KodosiTextButton(stringResource(R.string.accept)) {
-                                    model.act { model.projects.respond(invitation, true) }
+                if (state.invitations.isNotEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        ListGroup(title = stringResource(R.string.invitations)) {
+                            state.invitations.forEach { invitation ->
+                                ListLine(invitation.projectName, subtitle = invitation.inviterName, leading = {
+                                    ProjectMark(invitation.projectId)
+                                }) {
+                                    KodosiTextButton(stringResource(R.string.decline)) {
+                                        model.act { model.projects.respond(invitation, false) }
+                                    }
+                                    KodosiTextButton(stringResource(R.string.accept)) {
+                                        model.act { model.projects.respond(invitation, true) }
+                                    }
                                 }
                             }
                         }
                     }
                 }
-            }
-            if (state.loaded && state.projects.isEmpty()) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    EmptyState(
-                        stringResource(R.string.projects_empty_title),
-                        stringResource(R.string.projects_empty_message)
-                    ) {
-                        KodosiButton(stringResource(R.string.new_project), { creating = true })
+                if (state.loaded && state.projects.isEmpty()) {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        EmptyState(
+                            stringResource(R.string.projects_empty_title),
+                            stringResource(R.string.projects_empty_message)
+                        ) {
+                            KodosiButton(stringResource(R.string.new_project), { creating = true })
+                        }
                     }
                 }
-            }
-            items(state.projects, key = { it.id }) { project ->
-                ProjectCard(
-                    project,
-                    sessions[project.id].orEmpty(),
-                    state.snapshots[project.id],
-                    project.ownerUserId == account.userId,
-                    markUnread = { model.projects.markUnread(project.id, it) }
-                ) { open(project.id) }
+                items(state.projects, key = { it.id }) { project ->
+                    ProjectCard(
+                        project,
+                        sessions[project.id].orEmpty(),
+                        state.snapshots[project.id],
+                        project.ownerUserId == account.userId,
+                        markUnread = { model.projects.markUnread(project.id, it) }
+                    ) { open(project.id) }
+                }
             }
         }
     }

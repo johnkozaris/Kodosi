@@ -35,6 +35,7 @@ impl Runtime {
                 self.tell_account();
             }
             NetworkEvent::Projects { list, marked } => self.hear_projects(list, marked),
+            NetworkEvent::ProjectMark { project, unread } => self.project_mark(project, unread),
             NetworkEvent::Sessions(remotes) => self.replace_remotes(remotes),
             #[cfg(feature = "host")]
             NetworkEvent::Sharing(sharing) => self.sharing_changed(sharing),

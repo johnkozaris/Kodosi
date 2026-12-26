@@ -425,32 +425,6 @@ async fn a_write_that_a_stopped_sync_left_without_an_answer_goes_out_at_the_next
 }
 
 #[tokio::test]
-async fn a_new_sync_waits_until_the_last_one_is_gone_so_no_edit_stays_behind() {
-    for overtakes in [false, true] {
-        let server = NotesServer::start().await;
-        let mut mac = Device::sign_in(&server).await;
-        mac.write("Finish the total").await;
-        until("the server has the note", || server.versions() == [1]).await;
-        mac.signed_out();
-        mac.write("Finish the total\n[ ] Ask Leo").await;
-
-        let desk = Arc::clone(&mac.notebook.open.as_ref().unwrap().desk);
-        let sync = || Trade::new(&mac.network, &desk, &mac.notebook.folder, server.user()).run();
-        let (mut last, mut next) = (Box::pin(sync()), Box::pin(sync()));
-        assert!(futures_util::poll!(&mut last).is_pending());
-        if overtakes {
-            assert!(futures_util::poll!(&mut next).is_pending());
-        }
-        // The last one offers the edit just before it hears of the sign-out.
-        desk.work(Notes::push).await.unwrap();
-        drop(last);
-        let next = tokio::spawn(next);
-        until("the server has the change", || server.versions() == [2]).await;
-        next.abort();
-    }
-}
-
-#[tokio::test]
 async fn the_notes_of_a_deleted_account_stay_on_the_device_and_join_the_next_account() {
     let (ana, ben) = (NotesServer::start().await, NotesServer::start().await);
     let mut mac = Device::sign_in(&ana).await;

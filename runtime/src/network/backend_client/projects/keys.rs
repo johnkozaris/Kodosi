@@ -284,19 +284,19 @@ impl BackendClient {
         }) {
             return Err(invalid("The project history changed unexpectedly."));
         }
-        known.insert(
-            project,
-            Head {
-                version: current.state.version,
-                hash: current.hash.clone(),
-                owner_root: cached
-                    .states
-                    .first_key_value()
-                    .and_then(|(_, first)| first.state.members.get(&first.state.owner_user_id))
-                    .and_then(|owner| owner.root().ok()),
-            },
-        );
-        kodosi_os::fs::write_private(&path, &serde_json::to_vec(&heads)?)?;
+        let head = Head {
+            version: current.state.version,
+            hash: current.hash.clone(),
+            owner_root: cached
+                .states
+                .first_key_value()
+                .and_then(|(_, first)| first.state.members.get(&first.state.owner_user_id))
+                .and_then(|owner| owner.root().ok()),
+        };
+        if known.get(&project) != Some(&head) {
+            known.insert(project, head);
+            kodosi_os::fs::write_private(&path, &serde_json::to_vec(&heads)?)?;
+        }
         for state in cached.states.values().rev() {
             if state.state.previous_key.is_some()
                 && let Some(current) = cached.keys.get(&state.state.epoch)

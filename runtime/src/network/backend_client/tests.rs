@@ -870,3 +870,36 @@ async fn a_device_uploads_its_kept_friend_list_only_to_a_server_without_one() {
         }
     }
 }
+
+#[tokio::test]
+async fn a_replaced_account_gets_its_own_keys_and_never_inherits_approval() {
+    for missing in [true, false] {
+        let server = Script::start().await;
+        let (_root, network, old, _) = approved_at(&server.address).await;
+        old.account.state().settled = true;
+        let (_, new) = crate::projects::crypto::tests::person();
+        let saved =
+            r#"{"access_token":"saved","refresh_token":null,"expires_at":18446744073709551615}"#;
+        network.inner.secrets.store("tokens", saved).unwrap();
+        let devices = (200, serde_json::to_value(&new).unwrap());
+        let absent = (404, json!({}));
+        let profile = (200, json!({"id": new.user_id}));
+        if missing {
+            old.account.pass.still_untold();
+            server.answers([(403, json!({})), absent.clone()]);
+        } else {
+            server.answers([devices.clone()]);
+        }
+        server.answers([profile.clone(), profile, devices, absent]);
+        network.look_after_sign_in().await.unwrap();
+        assert!(old.account.lifetime.is_cancelled());
+        network.look_after_sign_in().await.unwrap();
+
+        let current = network.identity().unwrap();
+        assert_eq!(current.user_id, new.user_id);
+        assert_ne!(current.device_id, old.keys.device_id);
+        assert!(!current.enrolled);
+        assert!(network.pins().unwrap().contains(&old.user_id));
+        assert!(network.ended().is_none());
+    }
+}

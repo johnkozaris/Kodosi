@@ -14,8 +14,7 @@ use super::{
     restore::{Saved, Unfinished},
 };
 use crate::{
-    Command, Error, EventBody, Result, agents::RunningAgent, canvas::SavedCanvas, ids::parse_id,
-    protocol::Reply,
+    Command, Error, EventBody, Result, agents::RunningAgent, ids::parse_id, protocol::Reply,
 };
 
 mod start;
@@ -210,13 +209,7 @@ impl Runtime {
 /// What the session had before this computer stopped.
 fn bring_back(saved: Saved, local: &mut Local, folder: &Path) {
     local.restored_from = Some(saved.earlier());
-    let canvas = SavedCanvas {
-        paths: saved.canvas,
-        preferred: saved.canvas_pick,
-        browser: saved.browser,
-        screen: saved.screen,
-    };
-    local.terminal.canvas.restore(canvas, saved.id);
+    local.terminal.canvas.restore(saved.on_canvas, saved.id);
     local.wanted = saved.sharing;
     let tree = saved.worktree.filter(|tree| folder.starts_with(&tree.path));
     local.branch = tree.map(|tree| Branch::new(tree, &local.files.1));

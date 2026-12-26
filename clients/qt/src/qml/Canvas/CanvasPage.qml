@@ -90,7 +90,7 @@ LocalWebView {
         if (request.navigationType === WebEngineNavigationRequest.LinkClickedNavigation && request.userInitiated)
             root.linkRequested(request.url);
     }
-    onLinkRequested: target => Models.Canvas.follow(root.sessionId, target)
+    onLinkRequested: target => Models.Canvas.followPage(root.sessionId, target)
     onLoadingChanged: info => {
         if (info.status !== WebEngineLoadingInfo.LoadSucceededStatus || info.url.toString() !== root.shown)
             return;

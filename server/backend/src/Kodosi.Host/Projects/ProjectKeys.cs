@@ -40,7 +40,7 @@ public sealed partial class ProjectService
         }
         db.ProjectRecipientKeys.Add(new ProjectRecipientKey { DeviceId = device.Id, UserId = userId, PublicKey = key, Signature = signature });
         await db.SaveChangesAsync(ct);
-        await ProjectMembership.NotifyProjectsOfAsync(db, connections, userId, ct);
+        await ProjectMembership.NotifyProjectsOfAsync(db, connections, userId);
     }
 
     public async Task<object> RecipientKeysAsync(Guid caller, Guid userId, CancellationToken ct)

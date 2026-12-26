@@ -187,7 +187,7 @@ impl Runtime {
                 self.canvas_job(command, async move {
                     let file = SentFile::read(path, false).await?;
                     let key = canvas.attach(file, page).await?;
-                    Ok(crate::canvas::CanvasAnswer::Attached { key })
+                    Ok(crate::canvas::CanvasAnswer::Shown { key })
                 });
             }
             Command::CanvasMark { .. } => self.mark_canvas(command)?,

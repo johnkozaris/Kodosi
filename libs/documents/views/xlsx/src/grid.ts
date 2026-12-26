@@ -5,6 +5,7 @@ import {
   IDefinedNamesService,
   InsertColCommand,
   InsertColMutation,
+  InsertDefinedNameCommand,
   InsertRowCommand,
   InsertRowMutation,
   InsertSheetMutation,
@@ -37,6 +38,7 @@ import {
 } from "@univerjs/preset-sheets-core";
 import {
   BooleanNumber,
+  CustomCommandExecutionError,
   createUniver,
   Direction,
   ICommandService,
@@ -127,6 +129,7 @@ export class Grid {
   readonly control: SheetControl;
   /** Knows where the cells are drawn, once they are. */
   render: IRender | undefined;
+  private readonly canvas: HTMLElement;
   private readonly made: ReturnType<typeof createUniver>;
   private readonly worker = new Worker(new URL("./formula-worker.ts", import.meta.url), {
     type: "module",
@@ -148,6 +151,7 @@ export class Grid {
     { canEdit, dark }: { canEdit: boolean; dark: boolean },
     hand: Hand,
   ) {
+    this.canvas = canvas;
     this.looks = [...snapshot.looks];
     this.numbers = snapshot.sheets.map(({ id, number }) => ({ id, number }));
     this.made = createUniver({
@@ -175,6 +179,11 @@ export class Grid {
     this.history = injector.get(IUndoRedoService);
     this.names = injector.get(IDefinedNamesService);
     this.control = new SheetControl(api, this.commands, this.history, snapshot.defaultFont);
+    this.listNames(namesOf(snapshot.names, snapshot.sheets));
+    // The names of a workbook come from its file. A new one would not be saved.
+    this.commands.beforeCommandExecuted(({ id }) => {
+      if (id === InsertDefinedNameCommand.id) throw new CustomCommandExecutionError(id);
+    });
     this.commands.onMutationExecutedForCollab(({ id, params }, options) => {
       if (this.showing || options?.onlyLocal || options?.fromCollab) return;
       hand.changed(id, (params ?? {}) as Record<string, unknown>);
@@ -225,7 +234,14 @@ export class Grid {
   /** Lets the library know what the names mean now. With lines and sheets it lets them go along itself. */
   learnNames(names: readonly DefinedName[]): void {
     const known = this.names.getDefinedNameMap(WORKBOOK) ?? {};
-    this.run(nameMutations(known, namesOf(names, this.numbers)));
+    const now = namesOf(names, this.numbers);
+    this.listNames(now);
+    this.run(nameMutations(known, now));
+  }
+
+  /** The key that lists the names is there while there are some. */
+  private listNames(names: object): void {
+    this.canvas.toggleAttribute("data-names", Object.keys(names).length > 0);
   }
 
   /** The tables go along with lines that come or go. */

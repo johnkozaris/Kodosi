@@ -73,6 +73,7 @@ Workspace::Workspace(CommandSink& commands, SessionCatalogModel& sessions, Canva
     moves(workbench, &WorkbenchModel::pageChanged);
     moves(m_projects, &ProjectsModel::selectionChanged, &ProjectsModel::placeChanged);
 
+    connect(&canvas, &CanvasModel::fileShown, this, [this](const QString& sessionId) { openCanvas(sessionId); });
     connect(&m_dosi, &DosiModel::canvasChanged, this, &Workspace::viewDosiCanvas);
     connect(&windows, &AppWindows::onScreenChanged, this, &Workspace::viewDosiCanvas);
     connect(&workbench, &WorkbenchModel::dosiOpenChanged, this, &Workspace::viewDosiCanvas);

@@ -19,7 +19,11 @@ use super::{
 };
 use crate::{
     identity::{keys::DeviceKeys, storage::Secrets},
-    network::{AccountNews, Error, Identity, Result, http::Credentials, wire::SessionDto},
+    network::{
+        AccountNews, Error, Identity, Result,
+        http::Credentials,
+        wire::{self, SessionDto},
+    },
     text::Text,
 };
 
@@ -247,7 +251,11 @@ impl BackendClient {
                 credentials
                     .device()
                     .tell(Method::POST, "api/me/connections/renew", Value::Null);
-            telling.await.inspect_err(|_| pass.still_untold())?;
+            // The server does not know this device any more. What `refresh` finds says why.
+            match telling.await {
+                Err(Error::Backend { status: 403, .. }) => {}
+                result => result.inspect_err(|_| pass.still_untold())?,
+            }
         }
         Ok(())
     }
@@ -273,8 +281,21 @@ impl BackendClient {
                 }
                 return Err(error);
             }
+            let current = self.credentials()?;
+            // A server with a new database takes the pass and has another account for it. The saved
+            // sign-in then enters that one as at a start.
+            if current.notice.is_some() {
+                let profile: Value = current.person().get("api/me").await?;
+                account.check()?;
+                if wire::text(&profile, "id")? != current.user_id {
+                    self.leave(SavedSignIn::Waits(None), None);
+                    self.emit_now(AccountNews::Changed);
+                    self.inner.look.notify_one();
+                    return Ok(());
+                }
+            }
             account.state().enrollment_checked = now;
-            if self.credentials()?.enrolled != credentials.enrolled {
+            if current.enrolled != credentials.enrolled {
                 for event in self.enrollment_events().await? {
                     self.emit_as(&credentials, event);
                 }
@@ -287,9 +308,8 @@ impl BackendClient {
         Ok(())
     }
 
-    /// Ends the sign-in. `over` says why, unless the person or Kodosi ends it. The saved tokens
-    /// stay when Kodosi only stops.
-    async fn retire(&self, erase_tokens: bool, over: Option<Over>) -> Result<()> {
+    /// Puts a new sign-in in the place of this one, whose work ends with that.
+    fn leave(&self, saved: SavedSignIn, over: Option<Over>) -> SignedIn {
         #[cfg(feature = "host")]
         self.inner.owner.send_replace(None);
         let ended = {
@@ -303,7 +323,7 @@ impl BackendClient {
                 now.account.number + 1,
                 now.account.pass.office().clone(),
                 &self.inner.shutdown,
-                SavedSignIn::Settled,
+                saved,
                 over.map(|over| Ended { over, user }),
             );
             let next = SignedIn {
@@ -313,6 +333,13 @@ impl BackendClient {
             std::mem::replace(&mut *now, next)
         };
         self.signing_in().page = None;
+        ended
+    }
+
+    /// Ends the sign-in. `over` says why, unless the person or Kodosi ends it. The saved tokens
+    /// stay when Kodosi only stops.
+    async fn retire(&self, erase_tokens: bool, over: Option<Over>) -> Result<()> {
+        let ended = self.leave(SavedSignIn::Settled, over);
         let result = if erase_tokens {
             let secrets = &self.inner.secrets;
             let deletion = secrets.run(CancellationToken::new(), |store| store.delete("tokens"));

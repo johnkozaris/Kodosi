@@ -1,11 +1,7 @@
 //! What a computer knows about each agent. A new agent is one more file here, beside its names in
 //! `Agent` and what it lets change while it runs in `AgentLive`.
 
-use std::{
-    future::ready,
-    io,
-    path::{Path, PathBuf},
-};
+use std::{future::ready, io, path::Path};
 
 use futures_util::future::BoxFuture;
 use reqwest::Client;
@@ -111,8 +107,6 @@ pub(crate) struct Known {
     pub(super) lacks_note: fn(&[String], Option<&str>, &Notes) -> bool,
     /// Puts into its own folders what it needs, before it starts with this account in this folder.
     pub(super) prepare: fn(&Launcher, Option<&Path>, Option<&Path>) -> io::Result<()>,
-    /// The settings that make it quiet when its words cannot, by the folder of its account.
-    pub(super) quiet_settings: fn(&Path) -> Option<PathBuf>,
 
     pub(super) models: for<'a> fn(&'a Cli<'a>) -> BoxFuture<'a, AgentModels>,
     pub(super) plan: Option<Plan>,
@@ -164,7 +158,6 @@ const PLAIN: Known = Known {
     noted: |_, _| None,
     lacks_note: |_, _, _| false,
     prepare: |_, _, _| Ok(()),
-    quiet_settings: |_| None,
     models: |_| Box::pin(ready(AgentModels::default())),
     plan: None,
 };

@@ -44,6 +44,8 @@ def feed(folder: Path) -> dict:
         }
         for entry in entries
     }
+    if len(engines) != len(entries):
+        fail(f"{folder} has two packages for one platform")
     return {"version": version, "link": link, "engines": engines}
 
 

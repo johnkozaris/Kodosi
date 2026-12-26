@@ -9,14 +9,6 @@ public struct ProjectIssueList {
     public var loading: Bool { request != nil }
 }
 
-/// A part of a project's page.
-public enum ProjectPart: Sendable {
-    case sessions
-    case conversation
-    case tasks
-    case repositories
-}
-
 @MainActor
 @Observable
 public final class ProjectViewState {
@@ -27,10 +19,10 @@ public final class ProjectViewState {
     public var failure: String?
     public internal(set) var loading = false
     public var readFailure: String?
-    public private(set) var shown: Set<ProjectPart> = [] {
+    /// The views that show the conversation. The next one can appear before the last one is gone.
+    @ObservationIgnored private var conversations = 0 {
         didSet {
-            fresh.subtract(shown)
-            if shown.contains(.conversation) != oldValue.contains(.conversation), followsLatest {
+            if (conversations > 0) != (oldValue > 0), followsLatest {
                 readingChanged(reading)
             }
         }
@@ -38,21 +30,19 @@ public final class ProjectViewState {
 
     public var followsLatest = true {
         didSet {
-            if followsLatest != oldValue, shown.contains(.conversation) {
+            if followsLatest != oldValue, conversations > 0 {
                 readingChanged(reading)
             }
         }
     }
 
     public var readingMessage: String?
-    public internal(set) var fresh: Set<ProjectPart> = []
     public var notes: [String: String] = [:]
     public var showsDone = false
     public var repositoryFilter: String?
     public internal(set) var issues: [String: ProjectIssueList] = [:]
 
     @ObservationIgnored var readingChanged: (Bool) -> Void = { _ in }
-    @ObservationIgnored private var showing: [ProjectPart: Int] = [:]
 
     init(commands: CommandSink) {
         unsent = UnsentWords(commands: commands)
@@ -64,21 +54,16 @@ public final class ProjectViewState {
         set { unsent.text = newValue }
     }
 
-    public func show(_ part: ProjectPart) {
-        showing[part, default: 0] += 1
-        shown.insert(part)
+    public func showConversation() {
+        conversations += 1
     }
 
-    public func hide(_ part: ProjectPart) {
-        let left = (showing[part] ?? 1) - 1
-        showing[part] = left > 0 ? left : nil
-        if left <= 0 {
-            shown.remove(part)
-        }
+    public func hideConversation() {
+        conversations -= 1
     }
 
     private var reading: Bool {
-        shown.contains(.conversation) && followsLatest
+        conversations > 0 && followsLatest
     }
 
     public var sending: Bool {

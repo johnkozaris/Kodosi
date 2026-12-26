@@ -32,6 +32,7 @@ import com.kodosi.mobile.ui.KodosiTextButton
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.LocalLinkOpener
+import com.kodosi.mobile.ui.PullToLoad
 import com.kodosi.mobile.ui.SectionTitle
 import com.kodosi.mobile.ui.SelectableWords
 import com.kodosi.mobile.ui.TextEntryDialog
@@ -47,30 +48,35 @@ fun ProjectTasks(model: AppModel, projectId: String, snapshot: ProjectSnapshot?,
     var selected by remember { mutableStateOf<String?>(null) }
     var closing by remember { mutableStateOf<ProjectTask?>(null) }
     val tasks = snapshot?.tasks.orEmpty()
-    LazyColumn(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        item { KodosiTextButton(stringResource(R.string.new_task)) { creating = true } }
-        loadingRow(loading && snapshot == null)
-        emptyRow(snapshot != null && tasks.isEmpty()) {
-            EmptyState(stringResource(R.string.no_tasks), symbol = AppSymbol.TASKS)
-        }
-        for (closed in listOf(false, true)) {
-            if (closed && tasks.any { it.closed }) {
-                item(key = "closed") {
-                    SectionTitle(stringResource(R.string.closed_tasks), Modifier.moving(this))
-                }
+    PullToLoad({ model.projects.read(projectId) }, Modifier.fillMaxSize()) {
+        LazyColumn(
+            Modifier.fillMaxSize().padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            item { KodosiTextButton(stringResource(R.string.new_task)) { creating = true } }
+            loadingRow(loading && snapshot == null)
+            emptyRow(snapshot != null && tasks.isEmpty()) {
+                EmptyState(stringResource(R.string.no_tasks), symbol = AppSymbol.TASKS)
             }
-            items(tasks.filter { it.closed == closed }, key = { it.id }) { task ->
-                KodosiCard(
-                    Modifier.moving(this).fillMaxWidth(),
-                    onClick = { selected = task.id }
-                ) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(task.title, style = KodosiType.headline)
-                        task.assignedName?.let {
-                            Text(it, style = KodosiType.footnote, color = KodosiTheme.colors.inkMuted)
-                        }
-                        TaskActions(task, close = { closing = task }) { change ->
-                            model.act { model.projects.updateTask(projectId, task, change) }
+            for (closed in listOf(false, true)) {
+                if (closed && tasks.any { it.closed }) {
+                    item(key = "closed") {
+                        SectionTitle(stringResource(R.string.closed_tasks), Modifier.moving(this))
+                    }
+                }
+                items(tasks.filter { it.closed == closed }, key = { it.id }) { task ->
+                    KodosiCard(
+                        Modifier.moving(this).fillMaxWidth(),
+                        onClick = { selected = task.id }
+                    ) {
+                        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(task.title, style = KodosiType.headline)
+                            task.assignedName?.let {
+                                Text(it, style = KodosiType.footnote, color = KodosiTheme.colors.inkMuted)
+                            }
+                            TaskActions(task, close = { closing = task }) { change ->
+                                model.act { model.projects.updateTask(projectId, task, change) }
+                            }
                         }
                     }
                 }

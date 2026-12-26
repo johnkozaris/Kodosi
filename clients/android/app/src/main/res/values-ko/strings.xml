@@ -119,7 +119,6 @@
     <string name="copy_link">링크 복사</string>
     <string name="rename">이름 변경</string>
     <string name="working">작업 중</string>
-    <string name="refresh">새로고침</string>
     <string name="more">더 보기</string>
     <string name="create">만들기</string>
     <string name="tasks">작업</string>
@@ -308,7 +307,7 @@
     <string name="delete_account_title">Kodosi 계정을 삭제할까요?</string>
     <string name="delete_account_message">Kodosi가 내 기기, 친구, 공유를 삭제해요. 다른 사람의 프로젝트에 쓴 글은 내 이름과 함께 남아요.</string>
     <string name="delete_account_projects">다음 프로젝트는 모든 참여자에게 닫혀요: %1$s.</string>
-    <string name="delete_account_notes">노트는 이 기기에 남아요.</string>
+    <string name="delete_account_notes">노트는 내 기기에 남아요. Kodosi는 서버에 있는 사본을 삭제해요.</string>
     <string name="delete_account_sessions">컴퓨터의 세션은 계속 실행돼요. 되돌릴 수 없어요.</string>
     <string name="confirm_account_deletion">계정 페이지에서 삭제를 확인하세요.</string>
     <string name="open_page">페이지 열기</string>

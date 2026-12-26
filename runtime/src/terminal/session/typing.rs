@@ -19,7 +19,7 @@ use uuid::Uuid;
 use super::screen::Screen;
 use crate::{
     Error, Result,
-    agents::{Agent, QuietHold},
+    agents::Agent,
     terminal::{TYPING, mailbox::reserve, someone_typing},
 };
 
@@ -138,7 +138,6 @@ impl PendingWrite {
 /// The first line of a new shell, and what was typed before the shell was ready for it.
 struct StartLine {
     line: String,
-    quiet: Option<QuietHold>,
     since: Instant,
     early: VecDeque<PendingWrite>,
 }
@@ -182,10 +181,9 @@ impl Typing {
         self.queue.clear();
     }
 
-    pub(super) fn starts_with(&mut self, line: String, quiet: Option<QuietHold>) {
+    pub(super) fn starts_with(&mut self, line: String) {
         self.start = Some(StartLine {
             line,
-            quiet,
             since: Instant::now(),
             early: VecDeque::new(),
         });
@@ -197,22 +195,18 @@ impl Typing {
     }
 
     /// The wait for the shell is over. At its prompt the first line is typed, else it is let go,
-    /// and what was typed early follows. Gives the quiet settings of the agent that the line
-    /// starts, if it was typed.
-    pub(super) fn type_start_line(&mut self, at_prompt: bool) -> Option<Option<QuietHold>> {
-        let start = self.start.take()?;
+    /// and what was typed early follows.
+    pub(super) fn type_start_line(&mut self, at_prompt: bool) {
+        let Some(start) = self.start.take() else {
+            return;
+        };
         let line = format!("{}\r", start.line);
-        let typed = if !at_prompt {
+        if !at_prompt {
             tracing::info!(id = %self.id, "the start line was dropped because the shell runs another program");
-            None
         } else if let Err(error) = self.add(Bytes::from(line), None) {
             tracing::warn!(id = %self.id, %error, "the start line was not typed");
-            None
-        } else {
-            Some(start.quiet)
-        };
+        }
         self.queue.extend(start.early);
-        typed
     }
 
     /// Types a line at the prompt of the shell, over what stands there.

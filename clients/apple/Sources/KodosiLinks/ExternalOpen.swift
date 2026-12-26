@@ -109,4 +109,13 @@
             return process.terminationStatus == 0
         }
     }
+#else
+    import UIKit
+
+    @MainActor
+    public enum ExternalOpen {
+        public static func open(_ url: URL) {
+            UIApplication.shared.open(url)
+        }
+    }
 #endif

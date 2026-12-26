@@ -9,7 +9,7 @@ use std::{
 use notes::{Notes, Push};
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
-use tokio_util::sync::{CancellationToken, DropGuard};
+use tokio_util::task::AbortOnDropHandle;
 use uuid::Uuid;
 
 use super::desk::Desk;
@@ -61,36 +61,23 @@ pub(super) struct Trade {
 }
 
 impl Trade {
-    pub(super) fn new(
+    pub(super) fn start(
         network: &BackendClient,
         desk: &Arc<Desk>,
         root: &Path,
         account: Uuid,
-    ) -> Self {
-        Self {
+    ) -> AbortOnDropHandle<()> {
+        let trade = Self {
             network: network.clone(),
             account,
             heard_file: heard_file(root, &account.to_string()),
             heard: None,
             desk: Arc::clone(desk),
-        }
+        };
+        AbortOnDropHandle::new(tokio::spawn(trade.run()))
     }
 
-    pub(super) fn start(self) -> DropGuard {
-        let closed = CancellationToken::new();
-        let ended = closed.clone();
-        tokio::spawn(async move {
-            tokio::select! {
-                () = ended.cancelled() => {}
-                () = self.run() => {}
-            }
-        });
-        closed.drop_guard()
-    }
-
-    pub(super) async fn run(mut self) {
-        let desk = Arc::clone(&self.desk);
-        let _alone = desk.syncing.lock().await;
+    async fn run(mut self) {
         let file = self.heard_file.clone();
         let Ok(heard) = self
             .desk

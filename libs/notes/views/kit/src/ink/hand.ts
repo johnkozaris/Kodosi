@@ -1,4 +1,5 @@
 import type { Color, Ink, Stroke } from "@notes/contract";
+import { leave } from "../dom";
 import type { Editor, Moment } from "../page/editor";
 import { drawingId, unchanged } from "../page/page";
 import {
@@ -117,9 +118,8 @@ export class Hand {
     const drawing = this.startDrawing(surface);
     if (!drawing) return;
     this.editor.hold();
-    // The keys for undo reach the ink then. A pen beside the keyboard leaves the text its own.
-    if (!this.editor.root.contains(document.activeElement))
-      this.editor.writing.layer.focus({ preventScroll: true });
+    // The keys for undo are for the ink then. A pen beside the keyboard leaves the text its own.
+    if (!this.editor.root.contains(document.activeElement)) leave(document.body);
     const root = document.documentElement;
     root.dataset.drawing = "";
     const over = () => {
@@ -318,7 +318,7 @@ export class Hand {
     this.mark();
     if (!this.chosen) return;
     getSelection()?.removeAllRanges();
-    this.surfaceFor(id)?.focus({ preventScroll: true });
+    leave(document.body);
   }
 
   unchoose(): boolean {
@@ -368,8 +368,9 @@ export class Hand {
     });
   }
 
-  discard(): void {
-    this.remake(() => undefined);
+  /** Says no when the lasso holds nothing. */
+  discard(): boolean {
+    return this.remake(() => undefined);
   }
 
   private duplicate(): void {
@@ -429,8 +430,6 @@ export class Hand {
       : undefined;
     const height = Math.max(ink.height, tall(lowest(strokes), this.bottom(id, ink)));
     this.drew(id, { ...ink, height, strokes: [...strokes] }, before);
-    // The key that did this had the keyboard, and it is a new one now.
-    if (held.length) this.surfaceFor(id)?.focus({ preventScroll: true });
   }
 
   private visibleInk(id: string): Ink | undefined {

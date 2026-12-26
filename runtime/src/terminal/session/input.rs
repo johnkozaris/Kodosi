@@ -15,7 +15,7 @@ use super::{
 };
 use crate::{
     Error, Result,
-    agents::{Agent, QuietHold},
+    agents::Agent,
     chat::{Key, Press},
     terminal::agent_asks,
 };
@@ -37,10 +37,8 @@ impl LocalActor {
         if !prompt && waited < START_LIMIT {
             return;
         }
-        if let Some(quiet) = self.typing.type_start_line(prompt) {
-            self.expect_agent(quiet);
-            self.program.check_soon();
-        }
+        self.typing.type_start_line(prompt);
+        self.program.check_soon();
     }
 
     pub(super) fn type_keys(&mut self, write: PendingWrite) {
@@ -152,13 +150,11 @@ impl LocalActor {
         crate::agents::asks(questions, &screen.ok()?)
     }
 
-    pub(super) fn run_line(&mut self, line: &str, quiet: Option<QuietHold>) -> Result<()> {
+    pub(super) fn run_line(&mut self, line: &str) -> Result<()> {
         if !self.at_prompt(self.live_program().as_deref()) {
             return Err(Error::Refused(text!("This session runs a program.")));
         }
-        self.typing.run_line(line)?;
-        self.expect_agent(quiet);
-        Ok(())
+        self.typing.run_line(line)
     }
 
     pub(super) fn interrupt(&mut self) -> Result<()> {

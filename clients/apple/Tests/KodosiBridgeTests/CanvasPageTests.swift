@@ -2,7 +2,6 @@
     import AppKit
     import Foundation
     @testable import KodosiDesign
-    import KodosiLinks
     import SwiftUI
     import Testing
     import WebKit
@@ -17,13 +16,7 @@
         @Test(.timeLimit(.minutes(1))) func `a canvas page opens the links that a person clicks in it, not those that its scripts click`() async throws {
             let frame = CanvasFrame()
             let opened = AsyncStream<String>.makeStream()
-            frame.links.decide = { url, _ in
-                ClickedLink(shown: url, decision: URL(string: url).map(ClickedLink.Decision.open) ?? .refuse(.malformed))
-            }
-            frame.links.open = OpenURLAction { url in
-                opened.continuation.yield(url.absoluteString)
-                return .handled
-            }
+            frame.links.open = { opened.continuation.yield($0) }
             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 320, height: 240), styleMask: [.titled], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false
             window.contentView = NSHostingView(rootView: WebView(frame.page))

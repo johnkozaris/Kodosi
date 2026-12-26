@@ -120,7 +120,7 @@ ColumnLayout {
                 .concat(root.ownedProjects.length > 0
                     ? [qsTr("These projects close for everyone in them: %1.").arg(root.ownedProjects.join(", "))]
                     : [])
-                .concat([qsTr("Your notes stay on this device."),
+                .concat([qsTr("Your notes stay on your devices. Kodosi deletes the copy on its server."),
                     qsTr("The sessions on this computer keep running. You cannot undo this.")])
                 .join("\n\n")
             action: qsTr("Delete Account")

@@ -21,7 +21,7 @@ use process::{Life, arguments, ended, launch};
 use crate::{
     Error, Privacy,
     devtools::{self, Devtools},
-    link::{EngineTab, FromEngine, ToEngine},
+    link::{EngineTab, FromEngine, Pages, ToEngine},
     socket::{Report, Socket},
     window::Live,
 };
@@ -227,12 +227,12 @@ impl Engine {
         front.target.clone()
     }
 
-    pub(crate) fn open_window(&self, address: &str, size: Size, live: Steps<Live>) -> i64 {
+    pub(crate) fn open_window(&self, pages: Pages, size: Size, live: Steps<Live>) -> i64 {
         let window = self.number();
         self.routes().windows.insert(window, live);
         self.command(ToEngine::OpenWindow {
             window,
-            address: address.to_owned(),
+            pages,
             size,
         });
         window

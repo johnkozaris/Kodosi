@@ -31,6 +31,9 @@ pub const MOST_MESSAGE_BYTES: usize = 32 * 1024 * 1024;
 const MOST_NAME_BYTES: usize = 255;
 #[cfg(feature = "host")]
 const MOST_NUMBER: u32 = 999;
+/// How much of a file says whether it is text.
+#[cfg(feature = "host")]
+pub(crate) const TEXT_START: usize = 8 * 1024;
 const NOT_IN_NAMES: [char; 9] = ['/', '\\', ':', '*', '?', '"', '<', '>', '|'];
 
 /// How far a file is on its way to another computer.
@@ -97,6 +100,14 @@ impl SentFile {
     pub(crate) fn sha256(&self) -> String {
         hex(&self.digest)
     }
+}
+
+/// Whether a file is text, as its first bytes say. They can end within a letter.
+#[cfg(feature = "host")]
+pub(crate) fn is_text(bytes: &[u8]) -> bool {
+    let start = &bytes[..bytes.len().min(TEXT_START)];
+    let broken = |error: std::str::Utf8Error| error.error_len().is_some();
+    !start.contains(&0) && !std::str::from_utf8(start).is_err_and(broken)
 }
 
 fn read_most(path: &Path, most: usize) -> std::io::Result<Vec<u8>> {

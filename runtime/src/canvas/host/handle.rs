@@ -12,6 +12,7 @@ use bytes::Bytes;
 use documents_cli::Command;
 use futures_util::future::BoxFuture;
 use serde::{Deserialize, Serialize};
+use shared_browser::link::Pages;
 use tokio::sync::{mpsc, oneshot, watch};
 use uuid::Uuid;
 
@@ -21,7 +22,7 @@ use super::{
     browser_agent::{self, AgentBrowser},
     documents::{DocumentAction, DocumentHost, RenderArguments},
     engine::BrowserHost,
-    files::key_of,
+    files::{cannot_show, key_of, no_file},
     render,
     show::{Show, ShowResult},
     task::Task,
@@ -84,15 +85,18 @@ impl CanvasServices {
     }
 }
 
+/// What a canvas shows again after a restart.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SavedCanvas {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub paths: Vec<String>,
+    pub files: Vec<String>,
+    /// The file in front.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub preferred: Option<usize>,
+    /// The pages of its browser, if it has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub browser: Option<String>,
+    pub pages: Option<Pages>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub screen: bool,
 }
@@ -205,7 +209,7 @@ impl CanvasHandle {
 
     pub(crate) fn shows(&self, file: &Path) -> bool {
         let saved = self.saved.borrow();
-        saved.paths.iter().any(|path| Path::new(path) == file)
+        saved.files.iter().any(|path| Path::new(path) == file)
     }
 
     pub(crate) async fn show(&self, show: Show) -> Result<ShowResult, Text> {
@@ -457,6 +461,11 @@ impl CanvasHandle {
                 self.ask(move |canvas| Box::pin(canvas.read(key, revision, offset, preview)))
                     .await
             }
+            (CanvasRequest::Show { link }, _) => {
+                let file = crate::links::file_here(&link).ok_or_else(|| no_file(&link))?;
+                let key = self.ask(|canvas| Box::pin(canvas.put(file))).await?;
+                Ok(CanvasAnswer::Shown { key })
+            }
             (CanvasRequest::Remove { keys }, _) => {
                 self.ask(|canvas| Box::pin(canvas.remove(keys))).await
             }
@@ -476,10 +485,12 @@ impl CanvasHandle {
     }
 
     pub(crate) async fn attach(&self, file: SentFile, page: bool) -> Result<String, Text> {
-        if !page && crate::canvas::kind_of(Path::new(&file.name)).is_none() {
-            return Err(text!(
-                "The canvas shows pages (HTML, Markdown, text), pictures, documents, sheets, presentations and PDFs."
-            ));
+        let shows = || {
+            crate::canvas::kind_of(Path::new(&file.name)).is_some()
+                || crate::files::is_text(&file.bytes)
+        };
+        if !page && !shows() {
+            return Err(cannot_show(&file.name));
         }
         let window = if page {
             Some(
@@ -499,8 +510,7 @@ impl CanvasHandle {
                 .await
                 .ok_or_else(|| text!("The canvas did not take the file."));
         }
-        self.ask(|canvas| Box::pin(canvas.show_attached(path)))
-            .await
+        self.ask(|canvas| Box::pin(canvas.put(path))).await
     }
 
     pub(crate) fn restore(&self, saved: SavedCanvas, from: Uuid) {

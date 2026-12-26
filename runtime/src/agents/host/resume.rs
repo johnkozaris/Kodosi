@@ -24,7 +24,6 @@ pub(crate) struct Front {
     pub(crate) app_conversation: Option<String>,
     /// What changed since its start.
     pub(crate) changed: AgentSettings,
-    pub(crate) quiet_settings: Option<PathBuf>,
 }
 
 /// A line that starts an agent again.
@@ -33,8 +32,6 @@ pub(crate) struct AgentLine {
     pub(crate) line: String,
     /// It brings back the conversation of the agent. Another one lets the person choose.
     pub(crate) named: bool,
-    /// What stays quiet while it runs.
-    pub(crate) quiet_settings: Option<PathBuf>,
 }
 
 impl Launcher {
@@ -47,11 +44,7 @@ impl Launcher {
         let launcher = Arc::clone(self);
         let finding = tokio::task::spawn_blocking(move || {
             let (line, named) = launcher.find_line_back(agent, &front)?;
-            Some(AgentLine {
-                line,
-                named,
-                quiet_settings: front.quiet_settings,
-            })
+            Some(AgentLine { line, named })
         });
         finding.await.ok()?
     }

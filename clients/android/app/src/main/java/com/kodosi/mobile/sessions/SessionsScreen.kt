@@ -46,6 +46,7 @@ import com.kodosi.mobile.ui.KodosiTextButton
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.OneLine
+import com.kodosi.mobile.ui.PullToLoad
 import com.kodosi.mobile.ui.RowArrow
 import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.agentLabel
@@ -78,71 +79,73 @@ fun SessionsScreen(
     } else {
         state.computers
     }
-    LazyColumn(
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
-        modifier = Modifier.fillMaxSize().safeDrawingPadding()
-    ) {
-        item {
-            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    stringResource(R.string.sessions),
-                    style = KodosiType.large,
-                    color = colors.ink,
-                    modifier = Modifier.weight(1f).padding(top = 24.dp, bottom = 14.dp).semantics { heading() }
-                )
-                ActionIcon(AppSymbol.ADD, R.string.new_session, { start(NewSessionRequest()) })
-            }
-        }
-        item { SearchField(query) }
-        for (group in computers) {
-            val id = group.deviceId ?: continue
-            val own = group.owner == null
-            fun starting(folder: String?) = { start(NewSessionRequest(id, folder)) }.takeIf { group.canStart }
-            item(key = "computer-$id") {
-                ComputerHeader(
-                    group,
-                    starting(null),
-                    power[id].takeIf { own },
-                    open = {
-                        hideKeyboard()
-                        computer(id)
-                    }.takeIf { own && id in power },
-                    wake = { wake(id) },
-                    Modifier.moving(this)
-                )
-            }
-            for (folder in group.folders) {
-                if (folder.directory != null) {
-                    item(key = "folder-${folder.id}") {
-                        FolderRow(
-                            folder.name ?: folder.directory,
-                            hidden = folder.sessionIds.size.takeIf { folder.id in folded },
-                            fold = { folded = if (folder.id in folded) folded - folder.id else folded + folder.id },
-                            starting(folder.directory),
-                            Modifier.moving(this)
-                        )
-                    }
-                }
-                if (folder.id !in folded || search.asks) {
-                    items(folder.sessionIds.mapNotNull(byId::get), key = { it.id }) { session ->
-                        SessionCard(
-                            session,
-                            summaryFirst,
-                            viewers(session),
-                            showsFolder = false,
-                            onClick = {
-                                hideKeyboard()
-                                open(session.id)
-                            },
-                            modifier = Modifier.moving(this).padding(vertical = 5.dp),
-                            markUnread = { store.markUnread(session.id, it) }
-                        )
-                    }
+    PullToLoad(store::refresh, Modifier.fillMaxSize().safeDrawingPadding()) {
+        LazyColumn(
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        stringResource(R.string.sessions),
+                        style = KodosiType.large,
+                        color = colors.ink,
+                        modifier = Modifier.weight(1f).padding(top = 24.dp, bottom = 14.dp).semantics { heading() }
+                    )
+                    ActionIcon(AppSymbol.ADD, R.string.new_session, { start(NewSessionRequest()) })
                 }
             }
+            item { SearchField(query) }
+            for (group in computers) {
+                val id = group.deviceId ?: continue
+                val own = group.owner == null
+                fun starting(folder: String?) = { start(NewSessionRequest(id, folder)) }.takeIf { group.canStart }
+                item(key = "computer-$id") {
+                    ComputerHeader(
+                        group,
+                        starting(null),
+                        power[id].takeIf { own },
+                        open = {
+                            hideKeyboard()
+                            computer(id)
+                        }.takeIf { own && id in power },
+                        wake = { wake(id) },
+                        Modifier.moving(this)
+                    )
+                }
+                for (folder in group.folders) {
+                    if (folder.directory != null) {
+                        item(key = "folder-${folder.id}") {
+                            FolderRow(
+                                folder.name ?: folder.directory,
+                                hidden = folder.sessionIds.size.takeIf { folder.id in folded },
+                                fold = { folded = if (folder.id in folded) folded - folder.id else folded + folder.id },
+                                starting(folder.directory),
+                                Modifier.moving(this)
+                            )
+                        }
+                    }
+                    if (folder.id !in folded || search.asks) {
+                        items(folder.sessionIds.mapNotNull(byId::get), key = { it.id }) { session ->
+                            SessionCard(
+                                session,
+                                summaryFirst,
+                                viewers(session),
+                                showsFolder = false,
+                                onClick = {
+                                    hideKeyboard()
+                                    open(session.id)
+                                },
+                                modifier = Modifier.moving(this).padding(vertical = 5.dp),
+                                markUnread = { store.markUnread(session.id, it) }
+                            )
+                        }
+                    }
+                }
+            }
+            // Without a connection nothing comes that would be worth the wait.
+            if (computers.isEmpty()) item { NothingListed(awaited = !state.listed && online, search.asks) }
         }
-        // Without a connection nothing comes that would be worth the wait.
-        if (computers.isEmpty()) item { NothingListed(awaited = !state.listed && online, search.asks) }
     }
 }
 

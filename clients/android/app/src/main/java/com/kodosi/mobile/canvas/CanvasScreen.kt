@@ -44,7 +44,6 @@ import com.kodosi.mobile.ui.EmptyState
 import com.kodosi.mobile.ui.KodosiButton
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
-import com.kodosi.mobile.ui.LinkOpener
 import com.kodosi.mobile.ui.LocalLinkOpener
 import com.kodosi.mobile.ui.PageHeader
 import com.kodosi.mobile.ui.ProgressCaption
@@ -147,7 +146,7 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
             }
             Unfolding(files.working) { ProgressCaption(stringResource(R.string.uploading)) }
             Unfolding(drawn.opening) { ProgressCaption(stringResource(R.string.loading)) }
-            CanvasLinks(session?.hostName) {
+            CompositionLocalProvider(LocalLinkOpener provides rememberSessionLinks(model, session)) {
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     when {
                         shelf -> CanvasShelf(canvas.items, model.canvas, sessionId, choose, actions)
@@ -190,16 +189,6 @@ private fun CanvasWatched(model: AppModel, session: String, part: CanvasPart?, c
         }
     }
     LaunchedEffect(current) { current?.let { model.canvas.saw(session, it) } }
-}
-
-/** A link on the canvas belongs to the computer of its session. */
-@Composable
-private fun CanvasLinks(computer: String?, content: @Composable () -> Unit) {
-    val links = LocalLinkOpener.current
-    val opener = remember(links, computer) {
-        LinkOpener { address, named -> links.open(address, named ?: computer) }
-    }
-    CompositionLocalProvider(LocalLinkOpener provides opener, content = content)
 }
 
 @Composable

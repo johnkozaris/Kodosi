@@ -228,7 +228,6 @@
 "The canvas did not take the file.": "Il canvas non ha accettato il file.",
 "This terminal cannot safely paste these line breaks or control characters.": "Questo terminale non può incollare in sicurezza queste interruzioni di riga o questi caratteri di controllo.",
 "The canvas is busy. Try again in a moment.": "Il canvas è occupato. Riprova tra un momento.",
-"The canvas shows pages (HTML, Markdown, text), pictures, documents, sheets, presentations and PDFs.": "Il canvas mostra pagine (HTML, Markdown, testo), immagini, documenti, fogli, presentazioni e PDF.",
 "The connection is busy. Try again.": "La connessione è occupata. Riprova.",
 "The connection is too slow.": "La connessione è troppo lenta.",
 "The connection service did not admit this device.": "Il servizio di connessione non ha ammesso questo dispositivo.",
@@ -427,7 +426,6 @@
 "Wait for the session to open before you change it.": "Attendi che la sessione si apra prima di modificarla.",
 "Wait for the terminal snapshot before sending a file.": "Attendi lo snapshot del terminale prima di inviare un file.",
 "Waiting for an earlier request to end.": "In attesa che finisca una richiesta precedente.",
-"Waiting for your answer to sync…": "Sincronizzazione della tua risposta in corso…",
 "Waiting for your OK in the Kodosi app.": "In attesa del tuo OK nell'app Kodosi.",
 "Whoever holds it can act as {person}, with full control of each session and project that you share with them.": "Chiunque la possieda può agire come {person}, con il pieno controllo di ogni sessione e progetto che condividi con questa persona.",
 "Whoever holds it gets full control of your sessions shared with {person}.": "Chiunque la possieda avrà il pieno controllo delle tue sessioni condivise con {person}.",
@@ -675,5 +673,9 @@
 "Restored": "Ripristinato",
 "The agent did not answer.": "L'agente non ha risposto.",
 "Kodosi could not reach {name}. Try again.": "Kodosi non è riuscito a raggiungere {name}. Riprova.",
-"This text is too long to keep for later. Send it now or make it shorter.": "Questo testo è troppo lungo per essere conservato per dopo. Invialo ora o accorcialo."
+"This text is too long to keep for later. Send it now or make it shorter.": "Questo testo è troppo lungo per essere conservato per dopo. Invialo ora o accorcialo.",
+"The canvas cannot show {name}. It shows text, pages, pictures, documents, sheets, presentations and PDFs.": "Il canvas non può mostrare {name}. Mostra testo, pagine, immagini, documenti, fogli, presentazioni e PDF.",
+"There is no file {name}.": "Il file {name} non esiste.",
+"{name} is not a file.": "{name} non è un file.",
+"{name} has {size} MB. The canvas takes files up to {most} MB.": "{name} ha {size} MB. Il canvas accetta file fino a {most} MB."
 }

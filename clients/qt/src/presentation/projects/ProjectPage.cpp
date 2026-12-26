@@ -42,20 +42,6 @@ void ProjectPage::setFailure(const QString& failure)
         emit failureChanged();
 }
 
-void ProjectPage::tell(Section section)
-{
-    if (m_news.contains(section))
-        return;
-    m_news.append(section);
-    emit newsChanged();
-}
-
-void ProjectPage::see()
-{
-    if (m_news.removeAll(m_section) > 0)
-        emit newsChanged();
-}
-
 void ProjectPage::beginPost(const QVariantMap& message)
 {
     m_post = message;

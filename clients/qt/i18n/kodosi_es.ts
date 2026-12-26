@@ -99,8 +99,8 @@
         <translation>Estos proyectos se cierran para todos sus miembros: %1.</translation>
     </message>
     <message>
-        <source>Your notes stay on this device.</source>
-        <translation>Tus notas se quedan en este dispositivo.</translation>
+        <source>Your notes stay on your devices. Kodosi deletes the copy on its server.</source>
+        <translation>Tus notas se quedan en tus dispositivos. Kodosi elimina la copia de su servidor.</translation>
     </message>
     <message>
         <source>The sessions on this computer keep running. You cannot undo this.</source>

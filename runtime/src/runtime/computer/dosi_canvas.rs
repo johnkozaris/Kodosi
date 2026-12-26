@@ -180,8 +180,8 @@ impl DosiCanvas {
     /// The file is gone, so the canvas does not show it the next time.
     pub(super) fn forget(&mut self, file: &Path) {
         let mut shown = self.shown.clone();
-        if let Some(at) = shown.paths.iter().position(|path| Path::new(path) == file) {
-            shown.paths.remove(at);
+        if let Some(at) = shown.files.iter().position(|path| Path::new(path) == file) {
+            shown.files.remove(at);
             shown.preferred = shown
                 .preferred
                 .filter(|&i| i != at)

@@ -176,8 +176,9 @@ export class Inserts {
   answer({ by, text, sketch, file }: Section): void {
     const { editor } = this;
     if (!editor.writable || editor.hand.busy) return;
-    const covered = Math.max(0, editor.writing.bottomPx - editor.root.offsetHeight);
-    const written = covered || editor.lines.some((line) => !isTextLine(line) || line.text.trim());
+    const { bottomPx } = editor.writing;
+    const covered = Math.max(0, bottomPx - editor.root.offsetHeight);
+    const written = bottomPx || editor.lines.some((line) => !isTextLine(line) || line.text.trim());
     const lineHeight = Number.parseFloat(getComputedStyle(editor.root).lineHeight);
     const space = Array<Line>(1 + Math.ceil(covered / lineHeight)).fill(BLANK);
     const lines: Line[] = written ? [...editor.lines, ...space, { kind: "hr", text: "" }] : [];

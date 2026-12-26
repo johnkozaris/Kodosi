@@ -702,11 +702,11 @@
     },
     "CanvasAnswer": {
       "by answer": {
-        "attached": {"key":"string"},
         "desktop": {"state":"DesktopState"},
         "desktopTool": {"result":"DesktopReply"},
         "done": {},
         "part": {"data":"string","total":"u64"},
+        "shown": {"key":"string"},
         "stale": {"revision":"u64"},
         "text": {"code":"i32","text":"string"}
       }
@@ -742,6 +742,7 @@
         "desktop": {"intent":"DesktopIntent"},
         "read": {"key":"string","offset":"u64","preview":"boolean","revision":"u64"},
         "remove": {"keys":"[string]"},
+        "show": {"link":"string"},
         "showScreen": {},
         "trash": {"key":"string"}
       }

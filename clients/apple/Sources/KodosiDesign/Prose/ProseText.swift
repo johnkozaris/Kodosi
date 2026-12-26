@@ -57,22 +57,6 @@ extension [ProseBlock] {
     }
 }
 
-@MainActor
-extension ClickedLink {
-    func openFromMessage() -> OpenURLAction.Result {
-        guard case let .open(target) = decision else {
-            reviewInKeyWindow(from: .terminal)
-            return .handled
-        }
-        #if os(macOS)
-            if ExternalOpen.openIfIsolated(target) {
-                return .handled
-            }
-        #endif
-        return .systemAction(target)
-    }
-}
-
 extension ProseRun {
     var target: URL? {
         if let link {
