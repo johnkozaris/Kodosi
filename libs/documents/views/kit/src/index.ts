@@ -124,7 +124,7 @@ function hosted(options: Options, post: (frame: string) => void) {
       else waitingPipe = null;
     },
     selection: () => editor?.selection() ?? "",
-    leave: () => void leave().catch(console.error),
+    leave: () => leave().catch(console.error),
     restyle: (theme: Theme) => setTheme(element, theme),
     prefer: (preferences: Preferences) => setPreferences(element, options, preferences),
     pictures: () => editor?.pictures() ?? Promise.resolve(0),

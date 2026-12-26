@@ -178,6 +178,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         desktopPointer.stop()
         Task { [weak self] in
             guard let self else { return }
+            await dependencies.finishWriting()
             if let session = dependencies.sessions.usingApp {
                 await dependencies.canvas.desktop(session).endBeforeQuit()
             }

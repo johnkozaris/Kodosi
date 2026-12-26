@@ -132,6 +132,14 @@ public final class CanvasDocumentPages {
         close { _ in true }
     }
 
+    /// The app quits. The files have what was typed last once this is over.
+    public func finish() async {
+        let leaving = pages.map { entry in Task { await entry.page.finish("leave()") } }
+        for page in leaving {
+            await page.value
+        }
+    }
+
     public func trimUnused() {
         close { $0.closing != nil }
     }
@@ -189,7 +197,16 @@ final class CanvasDocumentPage: HostedPage {
         links = CanvasLinks()
         super.init(.document, look: look, links: links)
         link.onFrame = { [weak self] in self?.call("deliver(data)", ["data": $0.base64EncodedString()]) }
-        link.onNews = { [weak self] in self?.call($0 == .open ? "attach()" : "detach()") }
+        link.onNews = { [weak self] news in
+            MainActor.assumeIsolated { self?.hear(news) }
+        }
+    }
+
+    private func hear(_ news: PipeLink.News) {
+        call(news == .open ? "attach()" : "detach()")
+        if news == .closed(failed: true) {
+            failure = RuntimeError.unavailable.localizedDescription
+        }
     }
 
     override var options: (script: String, values: [String: any Sendable]) {
