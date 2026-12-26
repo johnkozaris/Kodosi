@@ -18,6 +18,8 @@ export interface Asking {
 
 export interface QuestionHooks {
   targets(): readonly Target[];
+  /** Whom the person asked last. */
+  last(): string | undefined;
   /** The words that are selected, or else those of the whole note. */
   words(): string;
   ink(): InkReference | undefined;
@@ -149,7 +151,7 @@ export class QuestionForm {
   draw(): void {
     const { ink } = this;
     const known = this.hooks.targets();
-    this.chosen ||= known[0]?.id ?? "";
+    this.chosen ||= this.hooks.last() ?? known[0]?.id ?? "";
     const targets = known.map((each) =>
       pill(icon(each.session ? "terminal" : "dosi"), each.name, each === this.target, () => {
         this.chosen = each.id;

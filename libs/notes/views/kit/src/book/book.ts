@@ -42,7 +42,7 @@ interface Hooks {
   standing(): void;
   fileLoaded(id: string): void;
   /** Others can be asked now, or do something else. */
-  targets(targets: readonly Target[]): void;
+  targets(targets: readonly Target[], last: string | undefined): void;
   asked(asks: readonly Asked[]): void;
   searched(query: string, leaves: readonly string[]): void;
 }
@@ -426,7 +426,7 @@ export class Book {
         this.canvases.tell(String(message.request), message);
         break;
       case "targets":
-        this.hooks.targets(message.targets);
+        this.hooks.targets(message.targets, message.last);
         break;
       case "asks":
         this.hooks.asked(message.asks);

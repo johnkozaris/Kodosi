@@ -64,6 +64,7 @@ export class Sheet {
   private readonly outgoing: Outgoing;
   private readonly dropOverlay = make("div", "drop-overlay");
   private targets: readonly Target[] = [];
+  private lastAsked: string | undefined;
 
   private readonly host: Host;
 
@@ -84,8 +85,9 @@ export class Sheet {
       lost: () => this.said.tell(say("That attachment is no longer available to restore.")),
       standing: () => this.said.rest(),
       fileLoaded: (id) => this.editor.refreshFile(id),
-      targets: (targets) => {
+      targets: (targets, last) => {
         this.targets = targets;
+        this.lastAsked = last;
         this.sharePopover.refresh();
         this.agents.refresh();
         this.answers.refresh();
@@ -238,6 +240,7 @@ export class Sheet {
         };
       },
       targets: () => this.targets,
+      last: () => this.lastAsked,
       newSession: host.newSession,
       ask: ({ target, text, ink }, sketch) =>
         this.book.askAgent({

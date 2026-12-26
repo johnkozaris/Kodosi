@@ -335,6 +335,10 @@ pub enum ToView {
     },
     Targets {
         targets: Vec<Target>,
+        /// Whom the person asked last, if that one can be asked now.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        last: Option<String>,
     },
     /// Every question that some page waits for, the oldest first.
     Asks {
