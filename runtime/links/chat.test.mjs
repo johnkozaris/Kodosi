@@ -152,3 +152,57 @@ test('an earlier conversation of Claude keeps every word of a person, and what c
     ['too', 'prompt', 'This too'], ['too', 'turnEnd', 'aborted'],
   ])
 })
+
+test('a message that waits for the Enter goes into no later conversation of Claude, which keeps its own draft', async () => {
+  const hooks = new Map()
+  const { register } = await import('./claude.js')
+  register((name, ...rest) => hooks.set(name, rest.at(-1)))
+  const hook = (name, event) => hooks.get(name)($, event, e => e)
+  const sent = []
+  let box = 'A draft of the first'
+  let conversation = 'first'
+  let change, over
+  const changed = new Promise(resolve => { change = resolve })
+  const all = new Promise(resolve => { over = resolve })
+  const says = (n, text) => ({ ok: true, text: JSON.stringify({ commands: [{ do: 'prompt', n, text }] }) })
+  const commands = [says(1, 'For the first'), changed.then(() => says(2, 'For the second'))]
+  // Somebody types, so nothing gets the first Enter. When they rest, another conversation is there.
+  const enters = [async () => {
+    await hook('session.end', { reason: 'resume' })
+    await hook('session.load', { id: 'second' })
+    conversation = 'second'
+    box = 'A draft of the second'
+    change()
+    return { ok: false }
+  }]
+  const press = async () => {
+    const text = box
+    box = ''
+    await hook('prompt.change', { origin: { kind: 'clear' } })
+    await hook('prompt.submit', { origin: { kind: 'composer' }, text })
+    sent.push([conversation, text])
+    if (text === 'For the second') over()
+    return { ok: true }
+  }
+  const $ = {
+    env: { get: () => 'kodosi' },
+    prompt: {
+      read: () => ({ text: box }),
+      fill: ({ text }) => { box = text; return { isFilled: true } },
+      submit: ({ text }) => { sent.push([conversation, text]) },
+    },
+    clock: { sleep: ms => ms === 3100 || new Promise(() => {}) },
+    http: {
+      fetch: url => {
+        if (url.endsWith('/v1/enter')) return (enters.shift() ?? press)()
+        if (url.endsWith('/v1/next')) return commands.shift() ?? new Promise(() => {})
+        return { ok: true }
+      },
+    },
+  }
+  await hook('session.start', { isInteractive: true })
+  await all
+  await new Promise(setImmediate)
+  assert.deepEqual(sent, [['second', 'For the second']])
+  assert.equal(box, 'A draft of the second')
+})

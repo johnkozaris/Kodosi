@@ -210,6 +210,9 @@ pub enum ChatRequest {
         text: String,
         #[serde(rename = "promptFor", default, skip_serializing_if = "Option::is_none")]
         prompt_for: Option<crate::agents::Agent>,
+        /// Its sender waits for the answer, so it gets a turn of its own.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        waits: bool,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         literal: bool,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -226,7 +229,7 @@ pub enum ChatRequest {
         terminal: String,
     },
     /// Takes back a message that the agent does not have. It goes by its name in the chat, or by the one
-    /// that its sender gave it.
+    /// that its sender gave it, and then it goes nowhere if it comes later.
     Unqueue {
         id: String,
     },
@@ -261,6 +264,7 @@ impl ChatRequest {
         id: String,
         text: String,
         prompt_for: Option<crate::agents::Agent>,
+        waits: bool,
         literal: bool,
         attached: &crate::files::Attached,
     ) -> Vec<u8> {
@@ -271,6 +275,7 @@ impl ChatRequest {
             id,
             text,
             prompt_for,
+            waits,
             literal,
             pictures: attached
                 .pictures

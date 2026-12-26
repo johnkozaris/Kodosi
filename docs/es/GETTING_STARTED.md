@@ -137,29 +137,35 @@ ese dispositivo y vuelven a sincronizarse cuando inicies sesión.
   lupa busca en todas tus notas. En el menú **Más** de una nota, **Fijar nota** la mantiene al
   principio de la lista y **Eliminar nota** la quita.
 - **Calendario** tiene una página para cada día. Escribe para qué es el día y debajo tus tareas, y
-  cambia de día en el mes o con la fila de la semana de la parte inferior. Las tareas que dejes
-  abiertas pasan al día de hoy la próxima vez que abras tus notas.
-- Empieza una línea con `[]` y un espacio para convertirla en tarea, o haz clic en la casilla tenue
-  que aparece junto a una línea. Haz clic en la casilla de una tarea, o pulsa ⌘Return (Ctrl+Intro en
-  Linux y Windows), para marcarla como hecha.
+  cambia de día en el mes, con la fila de la semana de la parte inferior o, en un teléfono o una
+  tableta, con las flechas junto a la fecha. Las tareas que dejes abiertas pasan al día de hoy la
+  próxima vez que abras tus notas.
+- Empieza una línea con `[]` y un espacio para convertirla en tarea. Haz clic en la casilla de una
+  tarea, o pulsa ⌘Return (Ctrl+Intro en Linux y Windows), para marcarla como hecha.
 - Escribe `/` al principio de una línea para añadir un título, una lista, una tabla, una cita, un
-  bloque de código, un separador, un boceto, un archivo o la fecha y la hora. En un ordenador,
-  **Dibujar** te deja hacer bocetos con el ratón o el trackpad, y en un iPad o una tableta Android
-  el lápiz dibuja en cualquier página. **Adjuntar archivo** añade imágenes y archivos pequeños que
-  se sincronizan con la nota; en un ordenador, un archivo más grande se añade con su nombre y su
-  ubicación en ese ordenador, y **Mostrar en la carpeta** en su tarjeta lo muestra allí.
-- En **Agentes de IA**, en la barra del lápiz, puedes enviar una nota o una selección, o **Pedir un
-  boceto**. Puedes incluir todos los trazos de la página o solo los que hayas seleccionado con el
-  lazo. Elige Dosi o un chat con uno de tus agentes y revisa el borrador antes de enviarlo. Con
-  **Nueva sesión…** puedes iniciar un agente en la vista Chat y luego elegir esa sesión aquí. Al
-  iniciarla no se envía la nota. Elige un boceto o una imagen en **Agentes de IA** para insertarlo
-  por separado. **Reemplazar boceto** conserva tus anotaciones. En las imágenes, la goma solo borra
-  tus trazos.
-- **Compartir** envía la nota, o el texto que hayas seleccionado, a Dosi o a una de tus sesiones con
-  un agente que muestre su chat: haz clic en un nombre para poner el texto en su campo de mensaje, o
-  en la flecha situada a su lado para enviarlo al momento. **Compartir** también copia la nota como
-  Markdown o como texto sin formato y la exporta como archivo `.md`, e **Importar .md**, debajo de
-  la lista, convierte archivos Markdown en notas.
+  bloque de código, un separador, un boceto, un archivo o la fecha y la hora. **Adjuntar archivo**
+  añade imágenes y archivos pequeños que se sincronizan con la nota; en un ordenador, un archivo más
+  grande se añade con su nombre y su ubicación en ese ordenador, y **Mostrar en la carpeta** en su
+  tarjeta lo muestra allí.
+- **Dibujar** saca tres bolígrafos junto a la página y, en un teléfono, en una fila bajo el título.
+  Cada uno conserva su punta, su color y su grosor: haz clic en uno para usarlo, y otra vez para
+  cambiarlo. A su lado están el borrador, el lazo, las formas y el papel. En un ordenador dibujas
+  con el ratón o el trackpad, y en un iPad o una tableta Android el lápiz dibuja en cualquier
+  página, también junto al texto. El botón de arriba a la derecha retira todo menos la página, y lo
+  vuelve a mostrar.
+- Para preguntar a un agente, usa la barra con la **K** en la parte inferior de una nota. La página
+  acompaña a tu pregunta, también lo escrito a mano, así que puedes escribir la pregunta en la
+  propia página y hacer clic solo en **Preguntar**. Selecciona texto o rodea trazos con el lazo para
+  preguntar solo por esa parte. Haz clic en el nombre de la barra para elegir Dosi, una de tus
+  sesiones o **Nueva sesión…**. Activa **Boceto** si quieres un dibujo como respuesta. Sigue
+  escribiendo mientras el agente trabaja: la respuesta aparece debajo de lo que has escrito, y
+  **Deshacer** la quita.
+- En el menú **Más** de una nota, **Añadir desde el lienzo** pone en la página un boceto o una
+  imagen que te haya mostrado un agente. **Reemplazar boceto** conserva tus anotaciones. En las
+  imágenes, el borrador solo borra tus trazos.
+- **Compartir**, en el mismo menú, copia la nota, o el texto que hayas seleccionado, como Markdown o
+  como texto sin formato y la exporta como archivo `.md`, e **Importar .md**, debajo de la lista,
+  convierte archivos Markdown en notas.
 - **Usar como página de prompts**, en el menú **Más** de una nota, convierte la nota en una lista de
   prompts. Escribe un nombre y debajo el prompt, y deja una línea vacía entre un prompt y otro. Haz
   clic en el botón de copiar situado junto a un nombre, o pulsa ⌘C (Ctrl+C) sin nada seleccionado,

@@ -66,7 +66,7 @@ shows each place as a tab with its name and has no More.
 ### Notes
 On a narrow screen, Notes is a place of the bar when it has a key there, and else a sheet that
 opens from the page of the bar's last key. On a wide iPad screen it is one of the tabs, and an
-Apple Pencil draws wherever the page is empty. A copy from the page, or Escape, lowers it, and the
+Apple Pencil draws anywhere on the page. A copy from the page, or Escape, lowers it, and the
 place then gives way to Sessions, where a copied prompt is going. While nobody is signed in, a
 device that kept a notebook has a **Notes** key on the sign-in pages, which opens the notebook as
 a sheet that stays up when the sign-in comes back.

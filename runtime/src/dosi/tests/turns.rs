@@ -205,6 +205,96 @@ async fn a_turn_on_another_computer_holds_new_messages_and_stops_from_here() {
     assert_eq!(laptop.heard("What needs me?"), 1);
 }
 
+/// The canvas knows what a command shows, whatever that looks like.
+#[tokio::test]
+async fn every_file_that_dosi_shows_comes_with_the_answer_on_every_device() {
+    let (_, mut studio, mut phone) = person();
+    let whale = "whale.ink.svg";
+    for (command, files) in [
+        (
+            "cd scratch && bun whale.ts && kodosi show whale.ink.svg",
+            &[whale][..],
+        ),
+        (
+            "kodosi show notes.md whale.ink.svg",
+            &["notes.md", whale][..],
+        ),
+    ] {
+        std::fs::write(studio.base.join("command"), command).unwrap();
+        phone.ask("run it", &studio);
+        studio.nudge();
+        let runs = |rig: &Rig| {
+            let last = rig.items().pop();
+            last.is_some_and(|item| matches!(item.body, DosiBody::Tool { .. }))
+        };
+        studio.until(runs).await;
+        let turn = studio.engine.turn().unwrap().to_owned();
+        let shown = files
+            .iter()
+            .map(|name| (format!("/work/{name}"), (*name).to_owned()));
+        let shown = shown.collect::<Vec<_>>();
+        studio.engine.showed("another turn", shown.clone());
+        studio.engine.showed(&turn, shown.clone());
+        studio.stop();
+        studio.idle().await;
+        phone.nudge();
+        let (_, mut keys) = phone.chat.said_in(&turn).unwrap();
+        keys.sort();
+        assert!(keys.iter().eq(shown.iter().map(|(key, _)| key)), "{keys:?}");
+        let steps = phone.items().into_iter().filter(|item| item.turn == turn);
+        let steps = steps.filter(|item| matches!(item.body, DosiBody::Tool { .. }));
+        assert_eq!(steps.count(), 2, "{command}");
+    }
+}
+
+#[tokio::test]
+async fn a_phone_that_slept_reads_the_log_before_it_gives_a_turn_up() {
+    for goes_on in [true, false] {
+        let (net, studio, mut phone) = person();
+        phone.ask("What is this?", &studio);
+        let conversation = phone.chat.conversation_id().unwrap().to_owned();
+        let turn = phone.items()[0].turn.clone();
+        let computer = studio.shared.as_ref().unwrap().2;
+        let begins = |open: bool| DosiRecord::Turn {
+            conversation: conversation.clone(),
+            turn: turn.clone(),
+            open,
+            computer: "Studio".into(),
+            at: crate::clock::now_signed_ms(),
+        };
+        let says = |text: &str| DosiRecord::Item {
+            conversation: conversation.clone(),
+            item: DosiItem {
+                id: Uuid::now_v7().to_string(),
+                turn: turn.clone(),
+                at: crate::clock::now_signed_ms(),
+                body: DosiBody::Text {
+                    text: text.into(),
+                    live: false,
+                    emotion: None,
+                },
+                computer: None,
+            },
+        };
+        for record in [begins(true), says("I look at it.")] {
+            net.lock().write(computer, record);
+        }
+        phone.nudge();
+        phone.chat.silent_for(Duration::from_mins(11));
+        if goes_on {
+            for record in [says("A whale."), begins(false)] {
+                net.lock().write(computer, record);
+            }
+        }
+        let out = phone.chat.take();
+        assert_eq!(phone.chat.said_in(&turn), None, "the log can know more");
+        phone.apply(out);
+        let (said, _) = phone.chat.said_in(&turn).unwrap();
+        let whole = "I look at it.\n\nA whale.";
+        assert_eq!(said.unwrap(), if goes_on { whole } else { "I look at it." });
+    }
+}
+
 #[tokio::test]
 async fn a_request_runs_once_on_the_computer_that_it_was_for() {
     let (net, mut studio, mut phone) = person();

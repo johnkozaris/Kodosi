@@ -43,7 +43,9 @@ navigation:
   Share at the top and, among several pictures, a quiet count of where it is between them. It
   follows the finger to the next picture, and down, where the ground fades to show the chat and a
   long enough swipe closes it.
-- Notes uses a full-screen Browse and Editor stack with thumb-zone bottom bars on iPhone (in its
-  tab bar place or a sheet), and a collapsible `Notes | Calendar` sidebar beside the writing canvas
-  and collapsible stylus pill on iPad.
+- Notes gives the page all the room it has, in its tab bar place or a sheet. The title, the pens and
+  the K bar float over the paper as light cards with a hairline and a soft shadow, and the
+  `Notes | Calendar` list slides in over the page. The pens are a slim rail beside the page, on
+  iPhone a row under the title. The K bar at the bottom folds into its K, and while you type on
+  iPhone, a few keys that format stand in its place above the keyboard.
 - Desktop-only controls are omitted rather than shown disabled.

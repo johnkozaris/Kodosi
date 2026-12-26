@@ -23,13 +23,15 @@ impl Room {
     /// again, so it does not wait here for the next turn.
     pub(super) fn tell_answers(&mut self) {
         let (chat, viewers) = (&self.chat, &mut self.viewers);
+        let agent = self.agent.as_ref();
+        let says = agent.is_none_or(|agent| agent.says_when_it_reads());
         let mut returned = Vec::new();
         self.awaited.retain(|awaited| {
             let Some(viewer) = viewers.get(&awaited.viewer) else {
                 return false;
             };
             let said = match &awaited.name {
-                Some(name) => chat.said_to(name),
+                Some(name) => chat.said_to(name, says),
                 None => Some((Err(no_answer()), Vec::new())),
             };
             let Some((said, shown)) = said else {

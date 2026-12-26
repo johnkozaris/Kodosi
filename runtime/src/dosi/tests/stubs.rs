@@ -40,6 +40,9 @@ while IFS= read -r line; do
     *'"content":"slow'*)
       echo '{"type":"assistant","message":{"id":"m2","content":[{"type":"tool_use","id":"t1","name":"Bash","input":{"command":"kodosi session read api"}}]}}'
       ;;
+    *'"content":"run'*)
+      echo '{"type":"assistant","message":{"id":"m3","content":[{"type":"tool_use","id":"t2","name":"Bash","input":{"command":"'"$(cat "$here/command")"'"}}]}}'
+      ;;
     *'"type":"user"'*)
       echo '{"type":"stream_event","event":{"type":"message_start","message":{"id":"m1"}}}'
       echo '{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}'

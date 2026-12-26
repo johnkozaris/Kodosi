@@ -69,17 +69,16 @@ and ergonomics:
   second row in a narrow window. The note stays above the keyboard, and its send key shows its words
   only in a wide window. It opens and closes without an animation on every display. Its key joins the
   header from 390 dp on, because Files, Browser and Screen come first there.
-- Notes uses a full-screen Browse and Editor stack with bottom thumb bars on phones (filling the
-  screen behind the system bars) and a collapsible `Notes | Calendar` sidebar beside the writing
-  canvas on tablets and wide windows. A pen's toolbox is a collapsible raised pill with Pen,
-  Fineliner, Marker, Shapes, Eraser, Lasso, quick presets, and paper templates; on e-paper it sits
-  flat with high-contrast outlines and zero shadows or transitions. E-paper tablets have larger
-  controls and text throughout the app, including dialogs. On a pen tablet the title and category
-  sit in the top bar, the presets show ink samples, and the sidebar opens over the paper without
-  resizing the handwriting. The keyboard key fills while the formatting bar takes the place of
-  the pen tools. Pen and Fineliner leave the live line on the BOOX panel. Marker refreshes the
-  highlighted area as soon as the page has blended it. Erasing refreshes the sweep and any marks
-  it removed.
+- Notes gives the page all the room it has, on phones behind the system bars too. The title, the
+  pens and the K bar float over the paper as light cards with a hairline and a soft shadow, and the
+  `Notes | Calendar` list slides in over the page without resizing the handwriting. The pens are a
+  slim rail beside the page, on a phone a row under the title, where each pen shows its own ink. The
+  K bar at the bottom folds into its K, and while you type on a phone, a few keys that format stand
+  in its place above the keyboard. On e-paper everything sits flat with black outlines, the tool in
+  hand is black, and nothing moves. E-paper tablets have larger controls and text throughout the
+  app, including dialogs. The keyboard key fills while the formatting bar takes the place of the K
+  bar. Pen and Fineliner leave the live line on the BOOX panel. Marker refreshes the highlighted
+  area as soon as the page has blended it. Erasing refreshes the sweep and any marks it removed.
 - Sign-in, file picking/saving, notification preferences, and biometric prompts delegate to native
   Android system UI. Error states show their explanation and recovery action inline.
 - The chat mic shows a live level, Cancel and Done. While listening, show the draft above

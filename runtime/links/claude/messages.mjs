@@ -19,68 +19,84 @@ const written = []
 let saying = Promise.resolve()
 let choosing = 0
 let chosen = ''
+// Each conversation has another one.
+let conversation = {}
 
 // Another conversation is there, and it has nothing of that.
 export function forget() {
+  conversation = {}
+  boxed.length = 0
   written.length = 0
   choosing = 0
 }
 
 // Messages and commands of the chat go in one after the other.
-export function send($, command) {
+export function send($, { do: what, n, text }) {
   if (choosing) tell('did', { n: choosing })
   choosing = 0
-  saying = saying.then(() => command.do === 'prompt' ? say($, command) : runCommand($, command))
+  const sent = { n, text, kind: what === 'prompt' ? kindOf(text) : 'command', conversation }
+  saying = saying.then(() => what === 'prompt' ? say($, sent) : runCommand($, sent))
 }
 
-async function say($, { n, text }) {
-  if (await goesIn($, { n, text, kind: kindOf(text) })) return
-  await optional(() => submit({ n, text }, () => $.prompt.submit({ text, asUser: true, wait: false })))
+// Whether the conversation that a message is for is still there.
+function isFor(sent) {
+  return sent.conversation === conversation
+}
+
+// Does the next thing for a message, unless another conversation is there by now.
+function act(sent, does) {
+  return isFor(sent) ? optional(does) : undefined
+}
+
+async function say($, sent) {
+  if (await goesIn($, sent)) return
+  const { n, text } = sent
+  await act(sent, () => submit({ n, text }, () => $.prompt.submit({ text, asUser: true, wait: false })))
 }
 
 // What comes next waits until the command is done, or until it shows something in the terminal.
-async function runCommand($, { n, text }) {
-  const sent = { n, text, kind: 'command' }
+async function runCommand($, sent) {
+  const { n, text } = sent
   const over = sent.ended = new Promise(resolve => { sent.over = resolve })
   if (!await goesIn($, sent)) {
     const [, command, args] = COMMAND.exec(text)
-    optional(() => runs(sent, () => $.command.run({ command, args })))
+    act(sent, () => runs(sent, () => $.command.run({ command, args })))
   }
-  while (isOpen() && !await within($, SHOWN_MS, over)) {
+  while (isOpen() && isFor(sent) && !await within($, SHOWN_MS, over)) {
     if (claude.turn) return tell('did', { n })
-    if (await covered($)) return tell('waits', { n })
+    if (await covered($, sent)) return tell('waits', { n })
     if (!sent.works) tell('works', { n })
     sent.works = true
   }
 }
 
 // Whether something stands over Claude's prompt box. The box takes nothing then, not even no words.
-async function covered($) {
-  const filled = await optional(() => $.prompt.fill({ text: '', mode: 'append' }))
+async function covered($, sent) {
+  const filled = await act(sent, () => $.prompt.fill({ text: '', mode: 'append' }))
   return filled?.refusal === 'dialog'
 }
 
 // Kodosi presses nothing between the keys of somebody who types in the terminal, or right after them. So the
 // Enter gets a second try when they rest.
 async function goesIn($, sent) {
-  return await enter($, sent) || Boolean(sent.held && await pause($, TYPED_MS) && await enter($, sent))
+  return await enter($, sent) || Boolean(sent.held && await act(sent, () => pause($, TYPED_MS)) && await enter($, sent))
 }
 
 // Claude names whoever submits a prompt as its author, and takes no command of a plugin after a stop. So what a person
 // sends goes into Claude's own prompt box, commands too, and Kodosi's terminal gives the Enter. Then the box has their
 // draft again.
 async function enter($, sent) {
-  const draft = await optional(() => $.prompt.read())
+  const draft = await act(sent, () => $.prompt.read())
   if (!draft) return false
-  const filled = await optional(() => $.prompt.fill({ text: sent.text, cursor: 0 }))
+  const filled = await act(sent, () => $.prompt.fill({ text: sent.text, cursor: 0 }))
   if (!filled?.isFilled) return false
   const taken = new Promise(resolve => { sent.taken = resolve })
   boxed.push(sent)
-  const pressed = await optional(() => post($, '/v1/enter', {}))
+  const pressed = await act(sent, () => post($, '/v1/enter', {}))
   sent.held = !pressed?.ok
   const went = !sent.held && await within($, ENTER_MS, taken)
   // A late Enter finds nothing, so the words cannot go in twice.
-  if (!sent.left || draft.text) await optional(() => $.prompt.fill(draft))
+  if (!sent.left || draft.text) await act(sent, () => $.prompt.fill(draft))
   if (draft.text) sent.ended?.then(() => afterView($, sent, draft))
   if (!went) leave(boxed, sent)
   return went
@@ -88,8 +104,8 @@ async function enter($, sent) {
 
 // A view that a command opens takes the box away, and the draft with it.
 async function afterView($, sent, draft) {
-  const box = await optional(() => $.prompt.read())
-  if (!sent.works && box?.text === '') await optional(() => $.prompt.fill(draft))
+  const box = await act(sent, () => $.prompt.read())
+  if (!sent.works && box?.text === '') await act(sent, () => $.prompt.fill(draft))
 }
 
 // What Claude takes up now, when it comes from the chat. While Claude works, it keeps commands and words that begin

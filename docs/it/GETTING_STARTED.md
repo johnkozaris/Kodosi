@@ -135,29 +135,34 @@ tornano a sincronizzarsi quando hai effettuato l'accesso.
   in tutte le tue note. Nel menu **Altro** di una nota, **Fissa nota** la tiene in cima all'elenco e
   **Rimuovi nota** la rimuove.
 - **Calendario** ha una pagina per ogni giorno. Scrivi a cosa serve la giornata e sotto le tue
-  attività, e passa da un giorno all'altro nel mese o con la riga della settimana in basso. Le
-  attività che lasci aperte passano a oggi la prossima volta che apri le note.
-- Inizia una riga con `[]` e uno spazio per trasformarla in un'attività, oppure fai clic sulla
-  casella tenue accanto a una riga. Fai clic sulla casella di un'attività, o premi ⌘Return
-  (Ctrl+Invio su Linux e Windows), per spuntarla.
+  attività, e passa da un giorno all'altro nel mese, con la riga della settimana in basso o, su un
+  telefono o un tablet, con le frecce accanto alla data. Le attività che lasci aperte passano a oggi
+  la prossima volta che apri le note.
+- Inizia una riga con `[]` e uno spazio per trasformarla in un'attività. Fai clic sulla casella di
+  un'attività, o premi ⌘Return (Ctrl+Invio su Linux e Windows), per spuntarla.
 - Digita `/` all'inizio di una riga per aggiungere un titolo, un elenco, una tabella, una citazione,
-  un blocco di codice, un divisore, uno schizzo, un file oppure la data e l'ora. Su un computer,
-  **Disegna** ti permette di fare schizzi con il mouse o il trackpad, e su iPad o su un tablet
-  Android la penna disegna su qualsiasi pagina. **Allega file** aggiunge immagini e file piccoli che
-  si sincronizzano con la nota; su un computer, un file più grande viene aggiunto con il suo nome e
-  la sua posizione su quel computer, e **Mostra nella cartella** sulla sua scheda lo mostra lì.
-- In **Agenti IA** nella barra della penna puoi inviare una nota o una selezione, oppure scegliere
-  **Chiedi uno schizzo**. Puoi includere tutti i tratti della pagina o solo quelli selezionati con
-  il lazo. Scegli Dosi o la chat di un tuo agente e rileggi la bozza prima di inviarla. Con **Nuova
-  sessione…** puoi avviare un agente in modalità Chat e poi scegliere qui la sessione. Avviarla non
-  invia la nota. Scegli uno schizzo o un'immagine in **Agenti IA** per inserirli separatamente.
-  **Sostituisci schizzo** conserva le annotazioni a mano. Sulle immagini la gomma cancella solo
-  i tuoi tratti.
-- **Condividi** invia la nota, o il testo che hai selezionato, a Dosi o a una delle tue sessioni con
-  un agente che mostra la sua chat: fai clic su un nome per mettere il testo nel suo campo del
-  messaggio, o sulla freccia accanto per inviarlo subito. **Condividi** copia inoltre la nota come
-  Markdown o come testo semplice e la esporta come file `.md`, e **Importa .md**, sotto l'elenco,
-  trasforma i file Markdown in note.
+  un blocco di codice, un divisore, uno schizzo, un file oppure la data e l'ora. **Allega file**
+  aggiunge immagini e file piccoli che si sincronizzano con la nota; su un computer, un file più
+  grande viene aggiunto con il suo nome e la sua posizione su quel computer, e **Mostra nella
+  cartella** sulla sua scheda lo mostra lì.
+- **Disegna** porta tre penne accanto alla pagina e, su un telefono, in una riga sotto il titolo.
+  Ognuna conserva la propria punta, il colore e lo spessore: fai clic su una per prenderla, e di
+  nuovo per cambiarla. Accanto ci sono la gomma, il lazo, le forme e la carta. Su un computer
+  disegni con il mouse o il trackpad, e su iPad o su un tablet Android la penna disegna su qualsiasi
+  pagina, anche accanto al testo. Il pulsante in alto a destra toglie tutto tranne la pagina, e lo
+  riporta.
+- Per chiedere a un agente, usa la barra con la **K** in fondo a una nota. La pagina accompagna la
+  tua domanda, scrittura a mano compresa, quindi puoi anche scrivere la domanda sulla pagina e fare
+  solo clic su **Chiedi**. Seleziona del testo o cerchia dei tratti con il lazo per chiedere solo di
+  quella parte. Fai clic sul nome nella barra per scegliere Dosi, una delle tue sessioni o **Nuova
+  sessione…**. Attiva **Schizzo** per avere un disegno come risposta. Continua a scrivere mentre
+  l'agente lavora: la risposta arriva sotto ciò che hai scritto, e **Annulla** la toglie.
+- Nel menu **Altro** di una nota, **Aggiungi dal canvas** mette sulla pagina uno schizzo o
+  un'immagine che un agente ti ha mostrato. **Sostituisci schizzo** conserva le annotazioni a mano.
+  Sulle immagini la gomma cancella solo i tuoi tratti.
+- **Condividi**, nello stesso menu, copia la nota, o il testo che hai selezionato, come Markdown o
+  come testo semplice e la esporta come file `.md`, e **Importa .md**, sotto l'elenco, trasforma i
+  file Markdown in note.
 - **Usa come pagina di prompt**, nel menu **Altro** di una nota, trasforma la nota in un elenco di
   prompt. Scrivi un nome e sotto il prompt, lasciando una riga vuota tra un prompt e l'altro. Fai
   clic sul pulsante di copia accanto a un nome, o premi ⌘C (Ctrl+C) senza nulla di selezionato, per

@@ -138,30 +138,36 @@ Sie bleiben auf dem Gerät und werden wieder synchronisiert, sobald du angemelde
   und die Lupe durchsucht alle deine Notizen. Im Menü **Mehr** einer Notiz hält **Notiz anheften**
   sie oben in der Liste, und **Notiz entfernen** entfernt sie.
 - **Kalender** hat für jeden Tag eine Seite. Schreib, wofür der Tag da ist, und darunter deine
-  Aufgaben; im Monat oder mit der Wochenleiste unten wechselst du zwischen den Tagen. Offene
-  Aufgaben wandern auf den heutigen Tag, wenn du deine Notizen das nächste Mal öffnest.
-- Beginne eine Zeile mit `[]` und einem Leerzeichen, um daraus eine Aufgabe zu machen, oder klicke
-  auf das blasse Kästchen neben einer Zeile. Klicke auf das Kästchen einer Aufgabe oder drücke
-  ⌘Return (Strg+Eingabe unter Linux und Windows), um sie abzuhaken.
+  Aufgaben; im Monat, mit der Wochenleiste unten oder auf Smartphone und Tablet mit den Pfeilen
+  neben dem Datum wechselst du zwischen den Tagen. Offene Aufgaben wandern auf den heutigen Tag,
+  wenn du deine Notizen das nächste Mal öffnest.
+- Beginne eine Zeile mit `[]` und einem Leerzeichen, um daraus eine Aufgabe zu machen. Klicke auf
+  das Kästchen einer Aufgabe oder drücke ⌘Return (Strg+Eingabe unter Linux und Windows), um sie
+  abzuhaken.
 - Tippe `/` am Anfang einer Zeile, um eine Überschrift, eine Liste, eine Tabelle, ein Zitat, einen
-  Codeblock, eine Trennlinie, eine Skizze, eine Datei oder Datum und Uhrzeit einzufügen. Auf einem
-  Computer skizzierst du mit **Zeichnen** per Maus oder Trackpad, und auf dem iPad und auf
-  Android-Tablets zeichnet ein Stift auf jeder Seite. **Datei anhängen** fügt Bilder und kleine
-  Dateien hinzu, die mit der Notiz synchronisiert werden; auf einem Computer wird eine größere Datei
-  mit ihrem Namen und ihrem Ort auf diesem Computer eingefügt, und **Im Ordner zeigen** auf ihrer
-  Karte zeigt sie dort.
-- Unter **KI-Agenten** in der Stiftleiste kannst du eine Notiz oder Auswahl senden oder **Um eine
-  Skizze bitten**. Füge alle Stiftstriche der Seite oder nur die mit dem Lasso ausgewählten hinzu.
-  Wähle Dosi oder einen deiner Agentenchats und prüfe den Entwurf vor dem Senden. Mit **Neue
-  Session…** startest du einen Agenten im Chat und wählst die Session dann hier aus. Beim Start
-  wird die Notiz nicht gesendet. Wähle eine Skizze oder ein Bild unter **KI-Agenten** aus, um es
-  separat einzufügen. **Skizze ersetzen** lässt deine Handschrift unverändert. Auf Bildern
-  entfernt der Radierer nur deine Striche.
-- **Teilen** sendet die Notiz oder den ausgewählten Text an Dosi oder an eine deiner Sessions mit
-  einem Agent, die ihren Chat zeigt: Klicke auf einen Namen, um den Text in dessen Nachrichtenfeld
-  zu setzen, oder auf den Pfeil daneben, um ihn sofort zu senden. **Teilen** kopiert die Notiz
-  außerdem als Markdown oder als reinen Text und exportiert sie als `.md`-Datei, und **.md
-  importieren** unter der Liste macht aus Markdown-Dateien Notizen.
+  Codeblock, eine Trennlinie, eine Skizze, eine Datei oder Datum und Uhrzeit einzufügen. **Datei
+  anhängen** fügt Bilder und kleine Dateien hinzu, die mit der Notiz synchronisiert werden; auf
+  einem Computer wird eine größere Datei mit ihrem Namen und ihrem Ort auf diesem Computer
+  eingefügt, und **Im Ordner zeigen** auf ihrer Karte zeigt sie dort.
+- **Zeichnen** holt drei Stifte neben die Seite, auf einem Smartphone in eine Reihe unter dem Titel.
+  Jeder behält seine eigene Spitze, Farbe und Stärke: Klicke auf einen, um ihn zu nehmen, und noch
+  einmal, um ihn zu ändern. Radierer, Lasso, Formen und Papier liegen daneben. Auf einem Computer
+  zeichnest du mit Maus oder Trackpad, und auf dem iPad und auf Android-Tablets zeichnet ein Stift
+  auf jeder Seite, auch neben dem Text. Die Taste oben rechts räumt alles außer der Seite weg und
+  holt es wieder zurück.
+- Einen Agent fragst du über die Leiste mit dem **K** unten in einer Notiz. Die Seite geht mit
+  deiner Frage mit, auch die Handschrift. Du kannst die Frage also auch direkt auf die Seite
+  schreiben und nur auf **Fragen** klicken. Wähle Text aus oder umkreise Striche mit dem Lasso, um
+  nur zu diesem Teil zu fragen. Klicke in der Leiste auf den Namen, um Dosi, eine deiner Sessions
+  oder **Neue Session…** zu wählen. Mit **Skizze** bekommst du eine Zeichnung als Antwort. Schreib
+  weiter, während der Agent arbeitet: Die Antwort landet unter deinem Text, und **Rückgängig** nimmt
+  sie wieder heraus.
+- Im Menü **Mehr** einer Notiz setzt **Aus dem Canvas hinzufügen** eine Skizze oder ein Bild, das
+  dir ein Agent gezeigt hat, auf die Seite. **Skizze ersetzen** lässt deine Handschrift unverändert.
+  Auf Bildern entfernt der Radierer nur deine Striche.
+- **Teilen** im selben Menü kopiert die Notiz oder den ausgewählten Text als Markdown oder als
+  reinen Text und exportiert sie als `.md`-Datei, und **.md importieren** unter der Liste macht aus
+  Markdown-Dateien Notizen.
 - **Als Prompts-Seite verwenden** im Menü **Mehr** einer Notiz macht aus der Notiz eine Liste von
   Prompts. Schreib einen Namen und darunter den Prompt, mit einer Leerzeile zwischen den Prompts.
   Klicke auf die Kopieren-Taste neben einem Namen oder drücke ⌘C (Strg+C), wenn nichts ausgewählt

@@ -101,7 +101,7 @@ public final class MyNotes {
         if let page, !held {
             page.restyle(look)
             page.rescale(scale)
-            page.updateHandlers(actions)
+            page.actions = actions
             entered = page
         } else {
             finishPreviousPage()
@@ -109,7 +109,7 @@ public final class MyNotes {
                 look: look,
                 scale: scale,
                 post: { [link] in link.send($0, to: notebook) },
-                close: { [weak self] in self?.lower() },
+                lower: { [weak self] in self?.lower() },
                 actions: actions,
             )
             page = entered

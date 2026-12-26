@@ -84,21 +84,22 @@ public struct SteadyScrollView<Content: View>: View {
         case .free:
             scroll(content)
         case let .page(alignment):
-            #if os(macOS)
-                // A scroll view aligns with an inset. That comes one step after the content, and calls the bar as well.
-                // A stack in the height of the page would give each part the same share, and cut the words of a longer one.
-                GeometryReader { room in
+            GeometryReader { room in
+                let page = content.environment(\.pageHeight, room.size.height)
+                #if os(macOS)
+                    // A scroll view aligns with an inset. That comes one step after the content, and calls the bar as well.
+                    // A stack in the height of the page would give each part the same share, and cut the words of a longer one.
                     scroll(
-                        VStack(spacing: 0) { content }
+                        VStack(spacing: 0) { page }
                             .fixedSize(horizontal: false, vertical: true)
                             .frame(width: max(0, room.size.width - ScrollBarRoom.shared.width))
                             .frame(minHeight: room.size.height.rounded(.down), alignment: Alignment(horizontal: .center, vertical: alignment)),
                     )
-                }
-            #else
-                scroll(content)
-                    .defaultScrollAnchor(alignment == .bottom ? .bottom : alignment == .center ? .center : nil, for: .alignment)
-            #endif
+                #else
+                    scroll(page)
+                        .defaultScrollAnchor(alignment == .bottom ? .bottom : alignment == .center ? .center : nil, for: .alignment)
+                #endif
+            }
         case let .upTo(width, height):
             Group {
                 #if os(macOS)

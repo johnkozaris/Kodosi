@@ -91,7 +91,6 @@ fn place(item: &DosiItem, canvases: &[SessionEntry]) -> Option<DosiPlace> {
             canvas: Some(target),
             ..
         }),
-        status,
         ..
     } = &item.body
     else {
@@ -107,7 +106,7 @@ fn place(item: &DosiItem, canvases: &[SessionEntry]) -> Option<DosiPlace> {
         "screen" => canvas.screen.is_some().then_some(None),
         key => {
             let mut files = canvas.items.iter().filter(|file| !file.missing);
-            let file = files.find(|file| file.key == key && *status == Status::Done);
+            let file = files.find(|file| file.key == key);
             file.map(|file| Some(file.name.clone()))
         }
     };

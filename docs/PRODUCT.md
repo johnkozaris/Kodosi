@@ -120,40 +120,45 @@ and content; a note can be a prompts page, whose blocks copy with one click. **C
 month to pick a day from and one page for each day with its tasks. A note takes Markdown as it is
 typed: headings, nested bullets, numbered lists, checklists, quotes, code blocks that copy, tables
 that are edited in place, images and files, and sketches. Notes import and export `.md` files. A
-note or a selection goes to Dosi or to a running session from the Share menu or the context menu,
-copies as Markdown, or goes to the system's share sheet. On a computer it has a window of its own,
-which stays open beside the work until the person closes it, and on a phone or a tablet it is a page
-of the app. The notebook lives on the device, and an account only syncs it: a computer has one
-before anyone signs in, a device keeps its notebook open with no connection and after a sign-out,
-and the notes that it wrote with no account join the account that signs in. It is never shared with
-anyone.
+note or a selection copies as Markdown or goes to the system's share sheet. On a computer it has a
+window of its own, which stays open beside the work until the person closes it, and on a phone or a
+tablet it is a page of the app. The notebook lives on the device, and an account only syncs it: a
+computer has one before anyone signs in, a device keeps its notebook open with no connection and
+after a sign-out, and the notes that it wrote with no account join the account that signs in. It is
+never shared with anyone.
 
-A pen writes across typed lines, the margins and empty space on the same page, and the words stay
-where they are when the pen comes out. Scrolling down grows the paper automatically below existing
-text and handwriting. Collapsing the pen toolbox in handwriting or draw mode tucks the top chrome
-away into a compact corner pill so the page stays clear. A finger scrolls or places the cursor,
-and Draw mode lets a mouse, trackpad or finger draw. The collapsible pen toolbox holds Pen,
-Fineliner, Marker, Shapes (line, arrow, rectangle, circle, triangle and diamond), Eraser, Lasso,
-paper, artwork from the canvas, and undo and redo. Pens and markers have separate color and width
-presets. The eraser has three sizes and can return to the last tool after one erase. Paper belongs
-to the page: blank, ruled, thin, narrow, wide or dotted lines, dots, two sizes of squares,
-Cornell, music staves, or a calendar for the page's month. A scribble over strokes erases them, a
-line held still at its end straightens, the lasso moves, duplicates, recolors, or removes the
-strokes it surrounds, and a tap of two fingers undoes, of three redoes. The page's ink or a lasso
-selection can be saved as a PNG without the typed text or paper template.
+The page has all the room of its window. Its keys float over it and step back while the person types
+on a computer, the list slides in over the page where there is no room beside it, and one key puts
+all of that away, so that only the page is left. What can be done with a note, and what there is to
+know about it, is in its **More** menu.
 
-**AI agents** opens a one-step Ask popover that previews and includes the page's or selection's
-ink by default, remembers your last target (Dosi or a running agent chat), and sends in place
-without leaving Notes while keeping **Draft in chat** as an option. An inline bar tracks status,
-retry, and the reply strictly for that originating request and note so you can keep writing in
-place and never mix replies across chats or notes. **Append below** adds the answer (text and any
-`.ink.svg` sketch or picture) as a new section below all existing handwriting in one undoable edit
-without covering ink. An agent that waits for you shows **Needs your answer** there. **Cancel**
-takes back what the agent did not read yet. When the agent you picked goes away, the question
-waits for your next pick instead of going to another one. **New session…** opens the launcher
-without passing it the draft; the new chat becomes a choice, not an automatic recipient. Picking a
-sketch or picture from the canvas inserts a separate block, and **Replace sketch** changes only
-the selected sketch's paths, never your ink.
+A pen writes across typed lines, beside them and above them, as far as the paper shows, and the
+paper has no end. The lines of words stay as they are when the pens come out. A finger scrolls or
+places the cursor, and Draw mode lets a mouse, trackpad or finger draw, while two fingers move the
+page. The pens float in a slim rail beside the page, on the side the person puts it, or in a row
+under the title on a phone: three pens that each keep their own tip (Pen, Fineliner or Marker),
+color and width, then Eraser, Lasso and Shapes (line, arrow, rectangle, circle, triangle and
+diamond). One tap takes a tool, and a tap on the tool in hand opens its choices. The eraser has
+three sizes and can return to the pen after one erase. A device keeps all of them as the person left
+them. Paper belongs to the page: blank, dots, ruled, faint, narrow, wide or dotted lines, two sizes
+of squares, Cornell, music staves, or a calendar for the page's month. A page for a pen has dots
+until the person picks another paper. A scribble over strokes erases them, a line held still at its
+end straightens, the lasso moves, duplicates, recolors, saves or removes the strokes it surrounds,
+and a tap of two fingers undoes, of three redoes. The page's ink or a lasso selection can be saved
+as a PNG without the typed text or paper template.
+
+The bar with the K at the bottom of a note is the one place to ask an agent. The page goes with the
+question as text and a picture of its ink, or only the part that the person selected or holds in the
+lasso, so one tap on **Ask** is enough. **Sketch** asks for a drawing. The question goes to Dosi or
+to one of the person's own sessions: the one asked last comes first, and **New session…** starts one
+and picks it. The person keeps writing while the agent works. The bar says when the agent needs the
+person, and **Open chat** leads there. The answer, with the sketch if the agent drew one, lands
+below everything on the note that asked, as one step that Undo takes back. A question on its way can
+be stopped, and one that fails says why and can be sent again. When its agent is gone, the key says
+who gets the question instead, and nobody gets it without that press. The bar folds into its K,
+which still tells when a question needs the person. A sketch or picture that the person adds from
+the canvas is a block of its own, and **Replace sketch** changes only the sketch's paths, never the
+person's ink.
 
 ### Dosi
 Dosi is your independent personal assistant in Kodosi. It runs on one of your computers with full
@@ -270,12 +275,13 @@ simulates keypresses for chat, so UI updates to an agent don't break it. Answeri
 the agent's real prompt, and permissions stay with the provider. A message sent while the agent
 works goes to the agent as early as its interface takes it, as typing in the agent's terminal
 does: into the running turn where the interface takes it there, else into the agent's own queue
-for its next turn, and otherwise it waits in Kodosi's queue. Stopping a turn never drops a message
-that the agent hasn't read. Reconnecting to the same conversation keeps those messages in
-the queue. If the conversation changes, unsent messages stay visible with an explanation so
-the person can decide what to send again. The terminal stays visible until chat connects, so
-startup questions stay in sight. Agents without chat stay in the terminal. Each device remembers
-the view a person picks for a session.
+for its next turn, and otherwise it waits in Kodosi's queue. A question from a note waits until
+the agent rests and gets a turn of its own, so its answer is about nothing else. Stopping a turn
+never drops a message that the agent hasn't read. Reconnecting to the same conversation keeps
+those messages in the queue. If the conversation changes, unsent messages stay visible with an
+explanation so the person can decide what to send again. The terminal stays visible until chat
+connects, so startup questions stay in sight. Agents without chat stay in the terminal. Each
+device remembers the view a person picks for a session.
 
 The mic in a session chat dictates a draft. Stopping, leaving the chat or pausing never sends a
 message. A file selected for one conversation cannot follow a switch to another conversation.

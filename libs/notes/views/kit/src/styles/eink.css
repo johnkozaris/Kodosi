@@ -1,9 +1,6 @@
 :root[data-paper="on"] {
   --accent-soft: color-mix(in srgb, var(--ink) 10%, var(--surface));
   --on-accent: var(--surface);
-  --bevel: linear-gradient(var(--ink), var(--ink));
-  --shade-low: none;
-  --shade-high: none;
   --well-inset: inset 0 0 0 1px var(--ink);
   --bar: var(--surface);
   --hairline: 1.5px solid var(--ink);
@@ -32,11 +29,20 @@
 }
 
 :root[data-paper="on"]
-  :is(.tool, .fmt-btn, .row-key, .dock-sketch, .choice, .swatch, .width, .day):is(
-    [aria-pressed="true"],
-    [aria-checked="true"],
-    [aria-current]
-  ) {
+  :is(
+    .tool,
+    .fmt-btn,
+    .row-key,
+    .dock-sketch,
+    .choice,
+    .swatch,
+    .width,
+    .day,
+    .pill,
+    .list-btn,
+    .list-foot-btn,
+    .slash-row
+  ):is([aria-pressed="true"], [aria-checked="true"], [aria-current], .active) {
   background: var(--ink);
   color: var(--on-accent);
 }
@@ -69,12 +75,6 @@
 
 :root[data-paper="on"] :is(.dock-state, .dock-k[data-phase]::after) {
   background: var(--ink);
-}
-
-:root[data-paper="on"] .popover,
-:root[data-paper="on"] .ctx-menu {
-  border: 1.5px solid var(--ink);
-  box-shadow: none;
 }
 
 :root[data-paper="on"] .column {
