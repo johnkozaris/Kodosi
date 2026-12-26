@@ -33,6 +33,7 @@ private struct SessionScreenContent: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.takesKeys) private var takesKeys
     @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @Environment(\.wideLayout) private var wide
     @State private var controller: SessionController
     @FocusState private var composing: Bool
 
@@ -132,7 +133,7 @@ private struct SessionScreenContent: View {
         .toolbar {
             if let session {
                 SessionBar(controller: controller, session: session, system: model.power.system(of: session.hostDeviceId),
-                           viewers: model.viewers(of: session), canvas: model.canvas)
+                           viewers: model.viewers(of: session), canvas: model.canvas, wide: wide)
             }
         }
         .toolbarVisibility(.hidden, for: .tabBar)
