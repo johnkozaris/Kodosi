@@ -46,11 +46,11 @@ public sealed class SessionService(KodosiDbContext db, ConnectionDirectory conne
         return sessions;
     }
 
-    private async Task<SessionDto> DescribeAsync(Session session, Guid viewer, CancellationToken ct) =>
-        (await DescribeAsync(db.Sessions.Where(x => x.Id == session.Id), viewer, null, 1, ct)).Single();
+    private async Task<SessionDto> DescribeAsync(Session session, Guid viewer, CancellationToken ct, ILookup<Guid, Guid>? people = null) =>
+        (await DescribeAsync(db.Sessions.Where(x => x.Id == session.Id), viewer, null, 1, ct, people)).Single();
 
     // The signature under a session's project is large, and only the computer that hosts the session checks it.
-    private async Task<List<SessionDto>> DescribeAsync(IQueryable<Session> sessions, Guid viewer, string? reader, int most, CancellationToken ct)
+    private async Task<List<SessionDto>> DescribeAsync(IQueryable<Session> sessions, Guid viewer, string? reader, int most, CancellationToken ct, ILookup<Guid, Guid>? people = null)
     {
         var rows = await (from session in sessions.AsNoTracking()
                           join owner in db.Users on session.OwnerUserId equals owner.Id
@@ -64,7 +64,7 @@ public sealed class SessionService(KodosiDbContext db, ConnectionDirectory conne
                               MarkedUnread = db.UnreadSessions.Any(x => x.SessionId == session.Id && x.UserId == viewer),
                           })
             .Take(most).ToListAsync(ct);
-        var people = await SessionAccess.PeopleAsync(db, rows.Select(x => x.Session.Id).ToArray(), ct);
+        people ??= await SessionAccess.PeopleAsync(db, rows.Select(x => x.Session.Id).ToArray(), ct);
         return rows.Select(row =>
         {
             var session = row.Session;
@@ -147,11 +147,11 @@ public sealed class SessionService(KodosiDbContext db, ConnectionDirectory conne
                 .Select(x => new UnreadSession { UserId = x.UserId, SessionId = body.Id }).ToListAsync(ct));
         await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
         foreach (var before in replaced) connections.RemoveSession(before.Id, userId);
-        var described = await DescribeAsync(session, userId, ct);
+        var described = await DescribeAsync(session, userId, CancellationToken.None);
         people.UnionWith([userId, .. described.SharedWith]);
         connections.Notify(people, "sessions");
-        await projects.NotifyFriendOnlyAsync(session.ProjectId, people, ct);
-        if (earlier?.ProjectId != session.ProjectId) await projects.NotifyFriendOnlyAsync(earlier?.ProjectId, people, ct);
+        await projects.NotifyFriendOnlyAsync(session.ProjectId, people);
+        if (earlier?.ProjectId != session.ProjectId) await projects.NotifyFriendOnlyAsync(earlier?.ProjectId, people);
         return described;
     }
 
@@ -160,7 +160,7 @@ public sealed class SessionService(KodosiDbContext db, ConnectionDirectory conne
         var session = Ordinary(await OwnerAsync(id, userId, ct)); Match(session, body.IncarnationId, body.ExpectedRevision);
         session.Name = Limits.Text(body.Name, "Session name", 128);
         await db.SaveChangesAsync(ct);
-        return await DescribeAndNotifyAsync(session, ct);
+        return await DescribeAndNotifyAsync(session);
     }
 
     public async Task<SessionDto> AttachAsync(Guid id, Guid userId, ApprovedDevice device, AttachSession body, CancellationToken ct)
@@ -177,17 +177,14 @@ public sealed class SessionService(KodosiDbContext db, ConnectionDirectory conne
         session.ProjectId = body.ProjectId;
         session.ProjectSequence = body.Choice.Sequence; session.ProjectDeviceId = device.Id; session.ProjectSignature = signature;
         session.ProjectHistory = body.Choice.History;
-        session.AuthorizationRevision = checked(session.AuthorizationRevision + 1);
-        await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
-        await SessionAccess.RevokeAsync(db, connections, [session], ct);
-        var described = await DescribeAsync(session, userId, ct);
-        connections.Notify(before.Concat(described.SharedWith).Append(userId), "sessions");
+        var people = await SessionAccess.CommitAsync(db, connections, [session], ct);
+        connections.Notify(before.Concat(people[id]), "sessions");
         if (previous != body.ProjectId)
         {
-            await projects.NotifyFriendOnlyAsync(previous, before, ct);
-            await projects.NotifyFriendOnlyAsync(body.ProjectId, described.SharedWith.Append(userId), ct);
+            await projects.NotifyFriendOnlyAsync(previous, before);
+            await projects.NotifyFriendOnlyAsync(body.ProjectId, people[id]);
         }
-        return described;
+        return await DescribeAsync(session, userId, CancellationToken.None, people);
     }
 
     public async Task<SessionDto> ShareAsync(Guid id, Guid userId, string deviceId, ShareSession body, CancellationToken ct)
@@ -207,11 +204,9 @@ public sealed class SessionService(KodosiDbContext db, ConnectionDirectory conne
         var affected = existing.Select(x => x.UserId).Union(selected).Append(userId).ToArray();
         db.SessionMembers.RemoveRange(existing.Where(x => !selected.Contains(x.UserId)));
         foreach (var recipient in added) db.SessionMembers.Add(new SessionMember { SessionId = id, UserId = recipient });
-        session.AuthorizationRevision = checked(session.AuthorizationRevision + 1);
-        await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
-        await SessionAccess.RevokeAsync(db, connections, [session], ct);
+        var people = await SessionAccess.CommitAsync(db, connections, [session], ct);
         connections.Notify(affected, "sessions");
-        return await DescribeAsync(session, userId, ct);
+        return await DescribeAsync(session, userId, CancellationToken.None, people);
     }
 
     public async Task LeaveAsync(Guid id, Guid userId, LeaveSession body, CancellationToken ct)
@@ -222,10 +217,8 @@ public sealed class SessionService(KodosiDbContext db, ConnectionDirectory conne
         var member = await db.SessionMembers.SingleOrDefaultAsync(x => x.SessionId == id && x.UserId == userId, ct) ?? throw ApiException.Missing();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         db.SessionMembers.Remove(member);
-        session.AuthorizationRevision = checked(session.AuthorizationRevision + 1);
-        await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
-        await SessionAccess.RevokeAsync(db, connections, [session], ct);
-        connections.Notify((await SessionAccess.PeopleAsync(db, id, ct)).Append(userId), "sessions");
+        var people = await SessionAccess.CommitAsync(db, connections, [session], ct);
+        connections.Notify(people[id].Append(userId), "sessions");
     }
 
     public async Task EndAsync(Guid id, Guid userId, string deviceId, Guid incarnationId, CancellationToken ct)
@@ -238,7 +231,7 @@ public sealed class SessionService(KodosiDbContext db, ConnectionDirectory conne
         End(session, clock.GetUtcNow());
         await db.SaveChangesAsync(ct);
         connections.RemoveSession(id, session.OwnerUserId);
-        await NotifyListsAsync(session, ct);
+        await NotifyListsAsync(session);
     }
 
     public async Task HideAsync(Guid id, Guid userId, HideSession body, CancellationToken ct)
@@ -282,7 +275,7 @@ public sealed class SessionService(KodosiDbContext db, ConnectionDirectory conne
         var asked = await db.Sessions.Where(x => x.Id == id && x.CloseSignature == null).ExecuteUpdateAsync(x => x
             .SetProperty(s => s.CloseUserId, userId).SetProperty(s => s.CloseDeviceId, device.Id).SetProperty(s => s.CloseSignature, signature), ct);
         if (asked == 0) return;
-        await NotifyListsAsync(session, ct);
+        await NotifyListsAsync(session);
         connections.TellHost(id);
     }
 
@@ -292,7 +285,7 @@ public sealed class SessionService(KodosiDbContext db, ConnectionDirectory conne
         if (session.CloseSignature is null) return;
         session.CloseUserId = null; session.CloseDeviceId = null; session.CloseSignature = null;
         await db.SaveChangesAsync(ct);
-        await NotifyListsAsync(session, ct);
+        await NotifyListsAsync(session);
     }
 
     private async Task<List<Guid>> LockFriendshipsAsync(Guid userId, Guid[] people, CancellationToken ct) =>
@@ -302,18 +295,18 @@ public sealed class SessionService(KodosiDbContext db, ConnectionDirectory conne
             FOR SHARE
             """).AsNoTracking().ToListAsync(ct)).Select(x => x.FirstUserId == userId ? x.SecondUserId : x.FirstUserId).ToList();
 
-    private async Task<SessionDto> DescribeAndNotifyAsync(Session session, CancellationToken ct)
+    private async Task<SessionDto> DescribeAndNotifyAsync(Session session)
     {
-        var described = await DescribeAsync(session, session.OwnerUserId, ct);
+        var described = await DescribeAsync(session, session.OwnerUserId, CancellationToken.None);
         connections.Notify(described.SharedWith.Append(described.OwnerUserId), "sessions");
         return described;
     }
 
-    private async Task NotifyListsAsync(Session session, CancellationToken ct)
+    private async Task NotifyListsAsync(Session session)
     {
-        var people = await SessionAccess.PeopleAsync(db, session.Id, ct);
+        var people = await SessionAccess.PeopleAsync(db, session.Id, CancellationToken.None);
         connections.Notify(people, "sessions");
-        await projects.NotifyFriendOnlyAsync(session.ProjectId, people, ct);
+        await projects.NotifyFriendOnlyAsync(session.ProjectId, people);
     }
 
     private static byte[] ProjectSignature(Session session, ApprovedDevice device, AttachSession body)

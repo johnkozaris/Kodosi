@@ -130,7 +130,6 @@ public sealed class FriendService(KodosiDbContext db, ConnectionDirectory connec
                 await RequireFriendSpaceAsync(userId, other.Id, ct);
                 link.Accepted = true;
                 shared = await SessionAccess.InProjectsBetween(db, userId, other.Id).ToListAsync(ct);
-                foreach (var session in shared) session.AuthorizationRevision = checked(session.AuthorizationRevision + 1);
                 break;
             case "reject":
             case "cancel":
@@ -156,10 +155,9 @@ public sealed class FriendService(KodosiDbContext db, ConnectionDirectory connec
                 break;
             default: throw ApiException.Invalid("Unknown friend operation.");
         }
-        await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
+        await SessionAccess.CommitAsync(db, connections, shared, ct);
         connections.Notify([userId, other.Id], "friends");
         if (shared.Count == 0) return;
-        await SessionAccess.RevokeAsync(db, connections, shared, ct);
         connections.Notify([userId, other.Id], "sessions");
         connections.Notify([userId, other.Id], "projects");
     }
@@ -195,10 +193,8 @@ public sealed class FriendService(KodosiDbContext db, ConnectionDirectory connec
             (m.UserId == userId && db.Sessions.Any(s => s.Id == m.SessionId && s.OwnerUserId == otherId))).ToListAsync(ct);
         db.SessionMembers.RemoveRange(grants);
         var sessionIds = grants.Select(x => x.SessionId).Distinct().ToArray();
-        var shared = await db.Sessions.Where(x => sessionIds.Contains(x.Id) && !x.Ended)
+        return await db.Sessions.Where(x => sessionIds.Contains(x.Id) && !x.Ended)
             .Union(SessionAccess.InProjectsBetween(db, userId, otherId)).ToListAsync(ct);
-        foreach (var session in shared) session.AuthorizationRevision = checked(session.AuthorizationRevision + 1);
-        return shared;
     }
 
     private static int PairLock(Guid first, Guid second)

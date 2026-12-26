@@ -97,9 +97,9 @@ public sealed partial class ProjectService(KodosiDbContext db, ConnectionDirecto
         });
     }
 
-    internal async Task NotifyFriendOnlyAsync(Guid? id, IEnumerable<Guid> people, CancellationToken ct)
+    internal async Task NotifyFriendOnlyAsync(Guid? id, IEnumerable<Guid> people)
     {
-        if (id is { } project) connections.Notify((await MemberIdsAsync(project, ct)).Except(people), "projects", project);
+        if (id is { } project) connections.Notify((await MemberIdsAsync(project, CancellationToken.None)).Except(people), "projects", project);
     }
 
     public async Task CreateAsync(Guid userId, CreateProject body, CancellationToken ct)
@@ -156,8 +156,8 @@ public sealed partial class ProjectService(KodosiDbContext db, ConnectionDirecto
         RefuseHidden(project);
         project.Name = Limits.Text(name, "Project name", 128);
         await db.SaveChangesAsync(ct);
-        await NotifyAsync(id, ct);
-        connections.Notify(await SessionPeopleAsync(id, ct), "sessions");
+        await NotifyAsync(id);
+        connections.Notify(await SessionPeopleAsync(id, CancellationToken.None), "sessions");
     }
 
     public async Task DeleteAsync(Guid id, Guid userId, CancellationToken ct)
@@ -170,27 +170,18 @@ public sealed partial class ProjectService(KodosiDbContext db, ConnectionDirecto
         var people = await MemberIdsAsync(id, ct, invited: true);
         var viewers = await SessionPeopleAsync(id, ct);
         var sessions = await RemoveProjectsAsync(db, [project], ct);
-        await db.SaveChangesAsync(ct); await transaction.CommitAsync(ct);
-        await SessionAccess.RevokeAsync(db, connections, sessions, ct);
+        await SessionAccess.CommitAsync(db, connections, sessions, ct);
         connections.Notify(people, "projects", id);
         connections.Notify(viewers, "sessions");
     }
 
     // Lock the projects before collecting sessions so nobody can attach one during deletion.
-    internal static async Task<List<Session>> RemoveProjectsAsync(KodosiDbContext db, IReadOnlyCollection<Project> projects,
-        CancellationToken ct, Guid? deletingAccount = null)
+    internal static async Task<List<Session>> RemoveProjectsAsync(KodosiDbContext db, IReadOnlyCollection<Project> projects, CancellationToken ct)
     {
-        var ids = projects.Select(x => x.Id).ToHashSet();
-        // A project owner need not be friends with the host. Count a session once even if both apply.
-        var shared = SessionAccess.People(db).Where(x => x.UserId == deletingAccount).Select(x => x.SessionId);
-        var sessions = await db.Sessions.Where(x => !x.Ended && x.OwnerUserId != deletingAccount
-            && ((x.ProjectId != null && ids.Contains(x.ProjectId.Value))
-                || (deletingAccount != null && shared.Contains(x.Id)))).ToListAsync(ct);
-        foreach (var session in sessions)
-        {
-            if (session.ProjectId is { } project && ids.Contains(project)) SessionService.LeaveProject(session);
-            session.AuthorizationRevision = checked(session.AuthorizationRevision + 1);
-        }
+        if (projects.Count == 0) return [];
+        var ids = projects.Select(x => x.Id).ToArray();
+        var sessions = await db.Sessions.Where(x => !x.Ended && x.ProjectId != null && ids.Contains(x.ProjectId.Value)).ToListAsync(ct);
+        foreach (var session in sessions) SessionService.LeaveProject(session);
         db.Projects.RemoveRange(projects);
         return sessions;
     }
@@ -217,7 +208,7 @@ public sealed partial class ProjectService(KodosiDbContext db, ConnectionDirecto
         await AppendKeysAsync(project, keys, ct);
         await transaction.CommitAsync(ct);
         connections.Notify([body.UserId], "projects", id);
-        await NotifyAsync(id, ct);
+        await NotifyAsync(id);
     }
 
     public async Task ResolveInvitationAsync(Guid id, ApprovedDevice device, bool accept, CancellationToken ct, ProjectKeyWrite? keys = null)
@@ -237,13 +228,17 @@ public sealed partial class ProjectService(KodosiDbContext db, ConnectionDirecto
                 db.ProjectMembers.Add(new ProjectMember { ProjectId = project.Id, UserId = userId });
             }
         }
-        db.ProjectInvitations.Remove(invitation); await db.SaveChangesAsync(ct);
-        if (!accept) await AppendKeysAsync(project, leaving, ct);
-        await SessionsOf(project.Id).ExecuteUpdateAsync(set => set.SetProperty(x => x.AuthorizationRevision, x => x.AuthorizationRevision + 1), ct);
-        await transaction.CommitAsync(ct);
-        await NotifyAsync(project.Id, ct); connections.Notify([userId], "projects", project.Id);
-        await SessionAccess.RevokeAsync(db, connections, await SessionsOf(project.Id).AsNoTracking().ToListAsync(ct), ct);
-        connections.Notify((await SessionPeopleAsync(project.Id, ct)).Append(userId), "sessions");
+        db.ProjectInvitations.Remove(invitation);
+        if (!accept)
+        {
+            await db.SaveChangesAsync(ct);
+            await AppendKeysAsync(project, leaving, ct);
+        }
+        var members = await MemberIdsAsync(project.Id, ct);
+        var sessions = await SessionsOf(project.Id).ToListAsync(ct);
+        var viewers = await SessionAccess.CommitAsync(db, connections, sessions, ct);
+        connections.Notify(members.Append(userId), "projects", project.Id);
+        connections.Notify(viewers.SelectMany(x => x).Append(userId), "sessions");
     }
 
     public async Task RemoveMemberAsync(Guid id, ApprovedDevice device, Guid userId, CancellationToken ct, ProjectKeyWrite? keys = null)
@@ -260,16 +255,11 @@ public sealed partial class ProjectService(KodosiDbContext db, ConnectionDirecto
         await db.ProjectInvitations.Where(x => x.ProjectId == id && x.UserId == userId).ExecuteDeleteAsync(ct);
         await db.ClearedConversations.Where(x => x.ProjectId == id && x.UserId == userId).ExecuteDeleteAsync(ct);
         await db.UnreadConversations.Where(x => x.ProjectId == id && x.UserId == userId).ExecuteDeleteAsync(ct);
-        foreach (var session in sessions)
-        {
-            if (session.OwnerUserId == userId) SessionService.LeaveProject(session);
-            session.AuthorizationRevision = checked(session.AuthorizationRevision + 1);
-        }
-        await db.SaveChangesAsync(ct);
         await AppendKeysAsync(project, prepared, ct);
-        await transaction.CommitAsync(ct);
-        await SessionAccess.RevokeAsync(db, connections, sessions, ct);
-        await NotifyAsync(id, ct); connections.Notify([userId], "projects", id);
+        var members = await MemberIdsAsync(id, ct);
+        foreach (var session in sessions.Where(x => x.OwnerUserId == userId)) SessionService.LeaveProject(session);
+        await SessionAccess.CommitAsync(db, connections, sessions, ct);
+        connections.Notify(members.Append(userId), "projects", id);
         connections.Notify(viewers.Append(userId), "sessions");
     }
 
@@ -280,7 +270,7 @@ public sealed partial class ProjectService(KodosiDbContext db, ConnectionDirecto
             throw ApiException.Conflict("Leave a project before you join or make another.");
     }
 
-    private async Task NotifyAsync(Guid id, CancellationToken ct) => connections.Notify(await MemberIdsAsync(id, ct), "projects", id);
+    private async Task NotifyAsync(Guid id) => connections.Notify(await MemberIdsAsync(id, CancellationToken.None), "projects", id);
 
     private static ApiException TooManyPeople(int most) =>
         ApiException.OverLimit("projectPeople", most, $"This project can have at most {Limits.Count(most, "person", "people")}, with its open invitations.");

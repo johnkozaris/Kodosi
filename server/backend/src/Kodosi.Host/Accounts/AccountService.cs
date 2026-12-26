@@ -19,16 +19,22 @@ public sealed class AccountService(KodosiDbContext db, ConnectionDirectory conne
     {
         // A token without the person's profile says nothing about their name.
         if (token.FindFirstValue("preferred_username") is null || CurrentUser.IssuedAt(token) is not { } issued) return;
+        if (user.NamedAt >= issued) return;
         var name = CurrentUser.NameOf(token, user.Handle);
-        if (name == user.DisplayName) return;
-        var changed = await db.Users.Where(x => x.Id == user.Id && (x.NamedAt == null || x.NamedAt < issued))
-            .ExecuteUpdateAsync(set => set.SetProperty(x => x.DisplayName, name).SetProperty(x => x.NamedAt, issued), ct);
-        if (changed == 0) return;
+        // Remember the newest profile even when the name stayed the same. Another device may have updated it since sign-in.
+        var previous = await db.Database.SqlQuery<string>($"""
+            UPDATE users SET "DisplayName" = {name}, "NamedAt" = {issued}
+            WHERE "Id" = {user.Id} AND ("NamedAt" IS NULL OR "NamedAt" < {issued})
+            RETURNING old."DisplayName"
+            """).ToListAsync(ct);
+        if (previous.Count == 0) return;
+        user.NamedAt = issued;
         user.DisplayName = name;
-        var friends = await FriendService.FriendsOf(db, user.Id).ToListAsync(ct);
+        if (previous[0] == name) return;
+        var friends = await FriendService.FriendsOf(db, user.Id).ToListAsync();
         connections.Notify(friends, "friends");
         connections.Notify(friends, "sessions");
-        await ProjectMembership.NotifyProjectsOfAsync(db, connections, user.Id, ct);
+        await ProjectMembership.NotifyProjectsOfAsync(db, connections, user.Id);
     }
 
     public async Task DeleteSignedInAsync(User user, DateTimeOffset? authenticatedAt, CancellationToken ct)
@@ -67,22 +73,21 @@ public sealed class AccountService(KodosiDbContext db, ConnectionDirectory conne
         var projectMemberships = await db.ProjectMembers.Where(x => x.UserId == userId).ToListAsync(ct);
         var invitations = await db.ProjectInvitations.Where(x => x.UserId == userId || x.InviterUserId == userId).ToListAsync(ct);
         var devices = await db.Devices.Where(x => x.UserId == userId).ToListAsync(ct);
-        var others = await ProjectService.RemoveProjectsAsync(db, ownedProjects, ct, deletingAccount: userId);
+        var shared = await db.Sessions.UsableBy(db, userId).Where(x => x.OwnerUserId != userId && !x.Ended).ToListAsync(ct);
+        var detached = await ProjectService.RemoveProjectsAsync(db, ownedProjects, ct);
+        var others = shared.Union(detached.Where(x => x.OwnerUserId != userId)).ToArray();
         db.SessionMembers.RemoveRange(memberships);
         db.Sessions.RemoveRange(owned);
         db.ProjectInvitations.RemoveRange(invitations);
         db.ProjectMembers.RemoveRange(projectMemberships);
         db.Friendships.RemoveRange(friendships);
-        await db.SaveChangesAsync(ct);
         db.DeviceLists.RemoveRange(await db.DeviceLists.Where(x => x.UserId == userId).ToListAsync(ct));
         db.Devices.RemoveRange(devices);
         db.Users.Remove(user);
-        await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
+        await SessionAccess.CommitAsync(db, connections, others, ct);
         deviceSessions.Remove(userId);
         foreach (var device in devices) connections.RemoveDevice(userId, device.Id);
         foreach (var session in owned) connections.RemoveSession(session.Id, session.OwnerUserId);
-        await SessionAccess.RevokeAsync(db, connections, others, ct);
         var people = projectPeople.Where(x => x != userId).ToArray();
         connections.Notify(friendships.Select(x => x.FirstUserId == userId ? x.SecondUserId : x.FirstUserId), "friends");
         connections.Notify(people, "projects");
