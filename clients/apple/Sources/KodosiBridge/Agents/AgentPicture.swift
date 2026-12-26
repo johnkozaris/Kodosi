@@ -5,8 +5,12 @@ import KodosiKit
 import UniformTypeIdentifiers
 
 public enum AgentPicture {
-    /// Larger than any window shows.
-    public static let shownSide = 4096
+    /// The longer side of a picture of this size as it shows, with at most as many pixels as a square of 4096. That is
+    /// larger than any window, and a long picture stays sharp. No layer can be longer than 16384.
+    static func shownSide(_ width: Int, _ height: Int) -> Int {
+        let (long, short) = (Double(max(width, height)), Double(min(width, height)))
+        return Int(min(long, 4096 * (long / short).squareRoot(), 16384))
+    }
 
     @concurrent
     public static func ready(_ data: Data) async -> Data? {
@@ -36,11 +40,12 @@ public enum AgentPicture {
         else { return nil }
         let type = [UTType.png, .jpeg, .webP].first { $0.identifier == kind }
         let turned = properties[kCGImagePropertyOrientation] as? Int ?? 1 != 1
-        if let mime = type?.preferredMIMEType, !turned, CGImageSourceGetCount(source) == 1, max(width, height) <= shownSide {
+        let side = shownSide(width, height)
+        if let mime = type?.preferredMIMEType, !turned, CGImageSourceGetCount(source) == 1, max(width, height) <= side {
             return (data, mime, CGSize(width: width, height: height))
         }
         let photo = type == .jpeg
-        guard let image = upright(source, side: shownSide), let data = encoded(image, png: !photo) else { return nil }
+        guard let image = upright(source, side: side), let data = encoded(image, png: !photo) else { return nil }
         return (data, photo ? "image/jpeg" : "image/png", CGSize(width: image.width, height: image.height))
     }
 

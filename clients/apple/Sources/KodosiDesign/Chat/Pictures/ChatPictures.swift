@@ -104,14 +104,14 @@ struct ChatPictureThumb: View {
         return WellBackground(shape: shape)
             .aspectRatio(size.width / size.height, contentMode: .fit)
             .frame(idealWidth: size.width, maxWidth: size.width)
-            .overlay {
+            // A picture that is longer than its place shows its upper part.
+            .overlay(alignment: .top) {
                 if let image {
-                    Image(decorative: image, scale: 1).resizable().interpolation(.high).scaledToFill()
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                        .transition(.opacity)
-                } else if sign {
-                    ChatPictureSign(side: min(size.width, size.height)).transition(.opacity)
+                    Image(decorative: image, scale: 1).resizable().interpolation(.high).scaledToFill().transition(.opacity)
                 }
+            }
+            .overlay {
+                if image == nil, sign { ChatPictureSign(side: min(size.width, size.height)).transition(.opacity) }
             }
             .clipShape(shape)
             .overlay {
