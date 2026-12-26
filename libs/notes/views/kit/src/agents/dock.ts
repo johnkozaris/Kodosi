@@ -311,7 +311,7 @@ export class Dock {
 
   private drawAsks(): void {
     const rows = this.asks
-      .filter(({ leaf, state }) => leaf === this.leaf && state !== "sent")
+      .filter(({ leaf }) => leaf === this.leaf)
       .map((ask) => {
         const agent = this.targets.find(({ session }) => session === ask.session);
         return rowOf(ask, agent, this.target);

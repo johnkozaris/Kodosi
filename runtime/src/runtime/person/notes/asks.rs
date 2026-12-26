@@ -142,9 +142,8 @@ impl Runtime {
         }
         let open = &mut self.asks.open;
         // A page shows its last question, and the new one takes that place. An answer that nobody saw yet stays.
-        let here = |ask: &Ask| ask.question.waits && ask.question.leaf == question.leaf;
-        if question.waits
-            && let Some(last) = open.iter().rposition(here)
+        let here = |ask: &Ask| ask.question.leaf == question.leaf;
+        if let Some(last) = open.iter().rposition(here)
             && open[last].going.is_none()
         {
             open.remove(last);
@@ -283,8 +282,6 @@ impl Runtime {
             (ask.going, ask.outcome) = (None, outcome);
         }
         self.tell_asks();
-        let sent = |ask: &Ask| ask.outcome == Outcome::Sent;
-        self.asks.open.retain(|ask| !sent(ask));
     }
 }
 

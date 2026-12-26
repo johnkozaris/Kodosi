@@ -104,8 +104,6 @@ pub struct Question {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub sketch: Option<String>,
-    /// Whether the page waits for the answer, or only hands the words over.
-    pub waits: bool,
 }
 
 /// A question, and how far it is.
@@ -129,8 +127,6 @@ pub struct Asked {
 #[serde(tag = "state", rename_all = "camelCase")]
 pub enum Outcome {
     Working,
-    /// It has the words, and the page waits for no answer.
-    Sent,
     Answered {
         text: String,
         /// What it drew for the answer.

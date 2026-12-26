@@ -240,8 +240,7 @@ export class Sheet {
         const question = await this.subject.ask(words, sketch);
         // The picture of a long page takes a moment, and the person can be elsewhere by then.
         if (leaf !== this.front.leaf) return false;
-        const sent =
-          question && (await this.book.askAgent({ leaf, target, ...question, waits: true }));
+        const sent = question && (await this.book.askAgent({ leaf, target, ...question }));
         if (sent) this.rail.write();
         else this.said.tell(say("Could not send to {name}", { name }));
         return !!sent;
