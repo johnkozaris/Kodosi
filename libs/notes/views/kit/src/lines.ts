@@ -165,6 +165,14 @@ function at(lines: readonly Line[], index: number): Line {
   return lines[index] ?? BLANK;
 }
 
+/** The line that Enter begins beside this one, with the words that go there. Below it a number counts on. */
+export function continued(line: Line, text: string, counts = 1): Line {
+  if (line.kind === "ol") return { ...line, text, ordinal: (line.ordinal ?? 1) + counts };
+  if (isListKind(line.kind) || (line.kind === "quote" && text))
+    return { ...line, kind: line.kind === "done" ? "open" : line.kind, text };
+  return { kind: "text", text };
+}
+
 export function split(lines: readonly Line[], caret: Place): Change {
   const line = at(lines, caret.line);
   if (!isTextLine(line)) {
@@ -178,22 +186,11 @@ export function split(lines: readonly Line[], caret: Place): Change {
     return { lines: lines.with(caret.line, next), caret: { line: caret.line, at: 0 } };
   }
   const before = caret.at === 0 && line.text !== "";
-  const text = before ? "" : line.text.slice(caret.at);
-  let continuation: Line = { kind: "text", text };
-  if (line.kind === "ol") {
-    continuation = { ...line, text, ordinal: (line.ordinal ?? 1) + (before ? 0 : 1) };
-  } else if (isListKind(line.kind) || (line.kind === "quote" && text)) {
-    continuation = { ...line, kind: line.kind === "done" ? "open" : line.kind, text };
-  }
+  const rows = before
+    ? [continued(line, "", 0), line]
+    : [{ ...line, text: line.text.slice(0, caret.at) }, continued(line, line.text.slice(caret.at))];
   return {
-    lines: before
-      ? lines.toSpliced(caret.line, 0, continuation)
-      : lines.toSpliced(
-          caret.line,
-          1,
-          { ...line, text: line.text.slice(0, caret.at) },
-          continuation,
-        ),
+    lines: lines.toSpliced(caret.line, 1, ...rows),
     caret: { line: caret.line + 1, at: 0 },
   };
 }

@@ -5,6 +5,7 @@ import { PAGE } from "./ink";
 import {
   BLANK,
   type Change,
+  continued,
   cut,
   ended,
   indentLine,
@@ -32,7 +33,7 @@ function runOf(target: EventTarget | null): HTMLElement | null {
   return target instanceof Element ? target.closest<HTMLElement>(".text") : null;
 }
 
-/** The line of an element that the browser made. It copies the attributes of the one beside it. */
+/** The line that the browser made an element beside. The element is a copy of it. */
 function likeness({ dataset: { kind, indent, ordinal } }: HTMLElement): Line {
   return {
     kind: (kind as LineKind) ?? "text",
@@ -274,9 +275,16 @@ export class Typing {
         if (last) rows.push({ ...last, text: last.text + joined });
         else loose = joined;
       } else if (line && node.dataset.preview === "true") add(node, line, line.text);
-      else
-        for (const part of kept ? [joined] : text.split("\n"))
-          add(node, line ?? likeness(node), part);
+      else {
+        const [first = "", ...more] = kept ? [joined] : text.split("\n");
+        let own = line ?? continued(likeness(node), first);
+        if (!line) this.editor.mark(node, own);
+        add(node, own, first);
+        for (const part of more) {
+          own = continued(own, part);
+          add(node, own, part);
+        }
+      }
     }
     if (loose || !rows.length) add(run, BLANK, loose);
     return { rows, owners };
