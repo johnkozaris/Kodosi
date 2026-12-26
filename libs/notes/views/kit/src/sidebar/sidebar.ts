@@ -146,7 +146,7 @@ export class Sidebar {
 
   private buildNotes(): HTMLElement[] {
     const actions = make("div", "list-action-row");
-    const newKey = button("new-wide desktop-only");
+    const newKey = button("new-wide");
     const words = make("span", "new-wide-lhs clip");
     words.append(icon("plus"), make("span", "", say("New note")));
     const mac = /Mac|iPhone|iPad/.test(navigator.platform);
@@ -179,13 +179,8 @@ export class Sidebar {
     this.filterKey.setAttribute("popovertarget", this.filterPopover.id);
     const left = make("div", "list-foot-left");
     left.append(this.count, this.filterKey);
-    const smallNewKey = button("mobile-new-btn mobile-only");
-    smallNewKey.append(icon("plus"), make("span", "", say("New note")));
-    smallNewKey.addEventListener("click", this.hooks.created);
-    const right = make("div", "list-foot-right");
-    right.append(this.importKey(), smallNewKey);
     const foot = make("div", "list-foot");
-    foot.append(left, right);
+    foot.append(left, this.importKey());
     return [actions, this.searchRow, this.chips, this.notes.root, foot];
   }
 

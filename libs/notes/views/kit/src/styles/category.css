@@ -18,12 +18,6 @@
     transform 100ms var(--out);
 }
 
-.shell[data-narrow="true"] .cat-compact {
-  flex: 1;
-  max-inline-size: none;
-  justify-content: space-between;
-}
-
 .cat-compact:active {
   transform: scale(0.97);
 }

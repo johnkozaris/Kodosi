@@ -110,6 +110,13 @@ export class Editor {
     this.render();
   }
 
+  /** The page scrolls in this element. */
+  watch(scroller: HTMLElement): void {
+    this.scroller = scroller;
+    this.writing.watch(scroller);
+    this.hand.watch(scroller);
+  }
+
   get lines(): readonly Line[] {
     return this.page.lines;
   }

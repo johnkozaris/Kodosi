@@ -50,8 +50,6 @@ public:
 
     Q_INVOKABLE void addFiles(const QList<QUrl>& files);
     Q_INVOKABLE bool paste();
-    Q_INVOKABLE bool canAddInk(const QString& encoded) const;
-    Q_INVOKABLE bool addInk(const QString& encoded);
     Q_INVOKABLE void removePicture(int index);
     Q_INVOKABLE void removeFile(int index);
 
@@ -84,7 +82,6 @@ private:
     [[nodiscard]] static std::optional<Picture> ready(QIODevice& source, const QString& file);
     [[nodiscard]] bool add(const QMimeData& mime);
     [[nodiscard]] bool takes(qint64 bytes);
-    [[nodiscard]] QByteArray inkFor(const QString& encoded) const;
     [[nodiscard]] qint64 bytes() const;
     void attach(const QFileInfo& file);
     void prepare(Waiting waiting);

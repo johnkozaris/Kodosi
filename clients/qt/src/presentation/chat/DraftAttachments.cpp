@@ -101,29 +101,6 @@ bool DraftAttachments::paste()
     return mime != nullptr && add(*mime);
 }
 
-QByteArray DraftAttachments::inkFor(const QString& encoded) const
-{
-    if (m_sending || !m_waiting.isEmpty() || m_pictures.size() + m_files.size() >= KODOSI_MESSAGE_MAX_FILES)
-        return {};
-    const auto png = QByteArray::fromBase64(encoded.toLatin1(), QByteArray::AbortOnBase64DecodingErrors);
-    return bytes() + png.size() <= KODOSI_MESSAGE_MAX_BYTES ? png : QByteArray {};
-}
-
-bool DraftAttachments::canAddInk(const QString& encoded) const
-{
-    return !inkFor(encoded).isEmpty();
-}
-
-bool DraftAttachments::addInk(const QString& encoded)
-{
-    const auto png = inkFor(encoded);
-    if (png.isEmpty())
-        return false;
-    QMimeData image;
-    image.setData(u"image/png"_s, png);
-    return add(image);
-}
-
 bool DraftAttachments::add(const QMimeData& mime)
 {
     QList<QUrl> files;

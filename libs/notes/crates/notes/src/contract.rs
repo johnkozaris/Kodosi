@@ -20,7 +20,7 @@ pub const MOST_FILE_BYTES: usize = 22 * 1024;
 pub(crate) const MOST_PAGES: usize = 128;
 pub(crate) const MOST_NAME_CHARS: usize = 80;
 pub(crate) const MOST_CATEGORY_CHARS: usize = 40;
-/// The words that go to an agent at once, or into its box.
+/// The letters that go to an agent at once.
 pub const MOST_QUESTION_CHARS: usize = 100_000;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]

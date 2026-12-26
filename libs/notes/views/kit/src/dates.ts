@@ -98,7 +98,7 @@ export function formatShortTime(timestamp: number, todayDay: string): string {
 
 export function formatFullDateTime(timestamp: number): string {
   if (timestamp <= 0) return "";
-  return format(new Date(timestamp), { dateStyle: "long", timeStyle: "short" });
+  return format(new Date(timestamp), { dateStyle: "medium", timeStyle: "short" });
 }
 
 export function formatDayHeading(day: string) {

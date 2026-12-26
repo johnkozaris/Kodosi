@@ -3,14 +3,7 @@
 #else
     import UIKit
 #endif
-import KodosiBridge
 import WebKit
-
-/// A message that begins in a note, for the box of a chat.
-public struct NotesDraft: Sendable {
-    public let text: String
-    public let picture: ChatDraftPicture?
-}
 
 private struct NotesSharePayload: Decodable {
     let text: String
@@ -19,13 +12,6 @@ private struct NotesSharePayload: Decodable {
 struct NotesFilePayload: Decodable {
     let name: String
     let data: String
-}
-
-private struct NotesChatRequest: Decodable {
-    /// The one with the chat, unless it is Dosi's.
-    let session: String?
-    let text: String?
-    let ink: String?
 }
 
 @MainActor
@@ -99,15 +85,7 @@ final class NotesMessages: NSObject, WKScriptMessageHandler, WKScriptMessageHand
         guard !stopped, finished == nil, message.frameInfo.isMainFrame else { return nil }
         switch message.name {
         case "openChat":
-            guard let text = message.body as? String,
-                  let request = try? JSONDecoder().decode(NotesChatRequest.self, from: Data(text.utf8))
-            else { return false }
-            var picture: ChatDraftPicture?
-            if let ink = request.ink {
-                picture = await ChatDraftPicture.ready(Data(base64Encoded: ink))
-                guard picture != nil, !stopped, finished == nil else { return false }
-            }
-            return actions.openChat(request.session, request.text.map { NotesDraft(text: $0, picture: picture) })
+            return actions.openChat(message.body as? String)
         #if os(macOS)
             case "pickFile", "importMarkdown":
                 return try await NotesFiles.pick(markdown: message.name == "importMarkdown", most: message.body as? Int ?? 0)

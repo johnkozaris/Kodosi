@@ -85,7 +85,6 @@
   "Inline code": "Code en ligne",
   "Insert": "Insérer",
   "Italic": "Italique",
-  "Just now": "À l’instant",
   "Keyboard": "Clavier",
   "Lasso": "Lasso",
   "Last 30 days": "30 derniers jours",
@@ -105,7 +104,6 @@
   "No matching notes": "Aucune note correspondante",
   "No notes yet": "Aucune note pour le moment",
   "Note": "Note",
-  "Note info": "Infos de la note",
   "Note removed": "Note supprimée",
   "Notes": "Notes",
   "Numbered list": "Liste numérotée",
@@ -231,5 +229,9 @@
   "Return to the pen after erasing": "Revenir au stylo après avoir gommé",
   "Shapes": "Formes",
   "Wide": "Espacé",
-  "Ask {name}": "Demander à {name}"
+  "Ask {name}": "Demander à {name}",
+  "Only the page": "Seulement la page",
+  "Show the tools": "Afficher les outils",
+  "The day after": "Le jour suivant",
+  "The day before": "Le jour précédent"
 }

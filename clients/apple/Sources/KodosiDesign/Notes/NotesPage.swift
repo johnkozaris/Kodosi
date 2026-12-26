@@ -36,7 +36,7 @@ final class NotesPage {
         ready: () => webkit.messageHandlers.ready.postMessage(true),
         close: desktop ? undefined : () => webkit.messageHandlers.close.postMessage(true),
         copy: (text) => webkit.messageHandlers.copy.postMessage(text),
-        openChat: (session, draft) => webkit.messageHandlers.openChat.postMessage(JSON.stringify({ session, ...draft })),
+        openChat: (session) => webkit.messageHandlers.openChat.postMessage(session ?? null),
         newSession: canStart ? () => webkit.messageHandlers.newSession.postMessage(true) : undefined,
         share: (payload) => webkit.messageHandlers.share.postMessage(JSON.stringify(payload)),
         pickFile: desktop ? (most) => webkit.messageHandlers.pickFile.postMessage(most).then(JSON.parse) : undefined,

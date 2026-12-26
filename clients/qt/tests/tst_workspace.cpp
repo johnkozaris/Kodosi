@@ -6,7 +6,6 @@
 #include "presentation/Pipes.hpp"
 #include "presentation/WorkbenchModel.hpp"
 #include "presentation/Workspace.hpp"
-#include "presentation/agents/AgentPictures.hpp"
 #include "presentation/canvas/CanvasModel.hpp"
 #include "presentation/notes/Notes.hpp"
 #include "presentation/sessions/StageModel.hpp"
@@ -166,7 +165,9 @@ private slots:
         auto& dosi = f.workspace.dosi();
         QImage line(64, 16, QImage::Format_RGB32);
         line.fill(Qt::blue);
-        QVERIFY(dosi.attachments()->addInk(QString::fromLatin1(kodosi::pngBytes(line).toBase64())));
+        const auto file = f.dir.filePath(u"line.png"_s);
+        QVERIFY(line.save(file));
+        dosi.attachments()->addFiles({ QUrl::fromLocalFile(file) });
         QTRY_COMPARE(dosi.attachments()->pictures().size(), 1);
         dosi.ask(u"Sketch"_s);
         dosi.send(u"Only these words"_s);

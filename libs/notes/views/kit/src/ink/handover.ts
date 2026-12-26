@@ -1,6 +1,6 @@
 import { make } from "../dom";
 import type { Editor } from "../page/editor";
-import { BLEED, WIDE } from "./ink";
+import { PAGE, reachOf, WIDE } from "./ink";
 import type { InHand } from "./pens";
 
 export interface InkHost {
@@ -13,9 +13,8 @@ interface Parts {
   /** What the person took. */
   inHand(): InHand;
   readonly scroll: HTMLElement;
-  readonly said: HTMLElement;
   /** What floats over the paper, where the pen does not draw. */
-  readonly floating: readonly HTMLElement[];
+  readonly floating: readonly Element[];
   covered(): boolean;
 }
 
@@ -99,7 +98,7 @@ export class Handover {
   }
 
   private state(): object {
-    const { editor, scroll, said, floating } = this.parts;
+    const { editor, scroll, floating } = this.parts;
     if (
       document.documentElement.dataset.shown === undefined ||
       !editor.writable ||
@@ -109,16 +108,15 @@ export class Handover {
     ) {
       return { areas: [] };
     }
-    const view = scroll.getBoundingClientRect();
     const page = editor.writing.layer.getBoundingClientRect();
     const unit = page.width / WIDE;
-    const bleed = BLEED * unit;
-    const { left, top, width, height } = page;
-    const area = within(new DOMRect(left - bleed, top, width + 2 * bleed, height), view);
+    const reach = reachOf(PAGE, page.height);
+    const [left, top] = [page.left + reach.left * unit, page.top + reach.top * unit];
+    const paper = new DOMRect(left, top, (reach.right - reach.left) * unit, page.bottom - top);
+    const area = within(paper, scroll.getBoundingClientRect());
     if (!area) return { areas: [] };
     const holes: Rect[] = [];
     for (const control of [
-      ...(said.querySelector(".act") ? [said] : []),
       ...floating,
       ...editor.root.querySelectorAll(
         ".file-card, .file-img-bar, .code-block, .table-wrap, .hr-block",

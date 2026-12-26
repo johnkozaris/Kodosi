@@ -13,7 +13,6 @@ import com.kodosi.mobile.BuildConfig.KODOSI_MESSAGE_MAX_FILES
 import com.kodosi.mobile.R
 import com.kodosi.mobile.chat.dock.ChatAttachments
 import com.kodosi.mobile.chat.dock.DraftAttachment
-import com.kodosi.mobile.chat.dock.DraftPicture
 import com.kodosi.mobile.runtime.RuntimeFailure
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
@@ -163,13 +162,5 @@ internal class DraftAttachments(private val sending: () -> Boolean, private val 
         items = items - sent.toSet()
         if (!retired) changed()
         withContext(NonCancellable) { sent.forEach { it.discard() } }
-    }
-
-    fun add(picture: DraftPicture): Boolean {
-        if (retired || sending() || preparing > 0 || !ChatAttachments.fits(items, picture)) return false
-        refusal = null
-        items = items + picture
-        changed()
-        return true
     }
 }

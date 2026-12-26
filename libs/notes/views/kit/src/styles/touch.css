@@ -1,19 +1,32 @@
+/* Under a finger everything is large enough to hit. */
 @media (pointer: coarse) {
   :root button,
   :root input,
-  .head .name,
   .search-well,
   .hr-block {
     min-block-size: var(--least, var(--tap));
     min-inline-size: var(--least, var(--tap));
   }
 
-  .sheet-inner .head .name {
-    align-self: stretch;
-    padding-block: max(0px, (var(--tap) - var(--title) * 1.25) / 2);
+  /* A key that is smaller than a finger answers a little around it. */
+  .tool::before {
+    content: "";
+    position: absolute;
+    inset: -0.125rem;
   }
 
-  .text > .ln:is([data-kind="open"], [data-kind="done"], .named) {
+  .fmt-btn {
+    --side: var(--key);
+    font-size: 0.875rem;
+  }
+
+  @container (inline-size < 47rem) {
+    .fmt-btn {
+      --side: 2.5rem;
+    }
+  }
+
+  .column:not([data-ruled]) .text > .ln:is([data-kind="open"], [data-kind="done"], .named) {
     padding-block: max(0px, (var(--tap) - var(--leading)) / 2);
   }
 
@@ -57,46 +70,6 @@
   .search-input {
     block-size: 100%;
   }
-
-  .head.is-day:has(.step) {
-    gap: 0.375rem;
-    margin-inline-start: 0.5rem;
-  }
-
-  .head.is-day .words {
-    min-inline-size: 0;
-    overflow-wrap: anywhere;
-  }
-
-  .head.is-day .step:first-of-type {
-    margin-inline-start: auto;
-  }
-}
-
-@media (pointer: coarse) {
-  @container (inline-size < 900px) or (inline-size < 47rem) {
-    .format-bar {
-      max-inline-size: calc(100% - 8px);
-      margin-inline: 4px;
-      padding-inline: 2px;
-      gap: 0;
-    }
-  }
-}
-
-@media (pointer: coarse) and (width < 356px) {
-  :root {
-    --key: var(--tap);
-  }
-
-  .sheet-inner {
-    padding-block-start: 0.5rem;
-  }
-
-  .cal-leaf.lg {
-    inline-size: 2.25rem;
-    block-size: 2.625rem;
-  }
 }
 
 @media (pointer: coarse) and (height < 640px) {
@@ -110,17 +83,13 @@
   }
 }
 
+/* A phone that lies on its side, or one with its keyboard out, has room for little beside the words. */
 @media (pointer: coarse) and (height < 440px) {
-  :root {
-    --key: var(--tap);
+  .shell[data-narrow="true"] .paper:has(.scroll [contenteditable]:focus) {
+    --top: 0.75rem;
   }
 
-  .topbar {
-    min-block-size: 0;
-    padding-block: 2px;
-  }
-
-  .shell[data-narrow="true"] .paper:has(.scroll [contenteditable]:focus) .topbar,
+  .shell[data-narrow="true"] .paper:has(.scroll [contenteditable]:focus) :is(.topbar, .rail),
   .sidebar:has(.list-search-row:not([hidden])) .group-label {
     display: none;
   }
@@ -128,24 +97,11 @@
   .sidebar .note-row-main {
     padding-block: 0.25rem;
   }
-
-  .sheet-inner {
-    padding-block-start: 0.5rem;
-  }
-
-  .head {
-    margin-block-end: 0.5rem;
-  }
-
-  .paper:has(.format-bar:not([hidden])) .week {
-    display: none;
-  }
 }
 
 @media (pointer: coarse) and (height < 240px) {
   .shell:has(.scroll [contenteditable]:focus) .sidebar,
-  .shell:has(.scroll [contenteditable]:focus, .search-input:focus)
-    :is(.topbar, .format-bar, .rail, .week, .dock, .mobile-dock),
+  .shell:has(.scroll [contenteditable]:focus, .search-input:focus) :is(.topbar, .foot, .rail),
   .sidebar:has(.search-input:focus) :is(.list-head, .list-action-row, .active-chips, .list-foot) {
     display: none;
   }
@@ -161,9 +117,5 @@
   .sidebar .note-row-main,
   .list-empty {
     padding-block: 0;
-  }
-
-  .scroll {
-    scroll-padding-block: 4px;
   }
 }
