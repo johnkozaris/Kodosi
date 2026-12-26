@@ -6,6 +6,8 @@ public struct ClickedLink: Equatable, Sendable {
     public enum Decision: Equatable, Sendable {
         case open(URL)
         case ask(URL)
+        /// A file that does not open here, because it could run or lies on another computer. A canvas can show it.
+        case show(Refusal)
         case refuse(Refusal)
     }
 
@@ -89,7 +91,7 @@ extension ClickedLink {
         let target = decided.target.flatMap(URL.init(string:))
         switch (decided.action, target) {
         case let (.open, .some(url)):
-            return url.isFileURL && runsCode(url) ? .refuse(.program) : .open(url)
+            return url.isFileURL && runsCode(url) ? .show(.program) : .open(url)
         case let (.ask, .some(url)):
             return .ask(url)
         case (.open, .none), (.ask, .none):
@@ -100,7 +102,7 @@ extension ClickedLink {
             case .hiddenCharacters: .refuse(.hiddenCharacters)
             case .missingFile: .refuse(.missingFile)
             case .program: .refuse(.program)
-            case .fileElsewhere: .refuse(.fileElsewhere(place))
+            case .fileElsewhere: .show(.fileElsewhere(place))
             case .addressElsewhere: .refuse(.addressElsewhere(place))
             case .malformed, .none: .refuse(.malformed)
             }

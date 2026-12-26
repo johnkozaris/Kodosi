@@ -1,6 +1,7 @@
 #if os(macOS)
     import AppKit
     import GhosttyTerminal
+    import KodosiLinks
     import SwiftUI
     import Synchronization
 
@@ -17,7 +18,7 @@
         private let allowsFocus: Bool
         private let allowsInput: Bool
         private let asksBeforeClipboardRead: Bool
-        private let otherComputer: String?
+        private let links: SessionLinks
         private let isSurfaceVisible: Bool
         private let onFocus: () -> Void
         private let onFocusChange: (_ focused: Bool, _ returning: Bool) -> Void
@@ -30,7 +31,7 @@
         public init(
             session: TerminalRendererSession, sessionName: String, accessibilityIdentifier: String,
             shouldFocus: Bool, focusRequest: Int, picks: Int, takesFocus: Bool, allowsFocus: Bool, allowsInput: Bool,
-            asksBeforeClipboardRead: Bool, otherComputer: String?, isSurfaceVisible: Bool,
+            asksBeforeClipboardRead: Bool, links: SessionLinks, isSurfaceVisible: Bool,
             onFocus: @escaping () -> Void, onFocusChange: @escaping (_ focused: Bool, _ returning: Bool) -> Void,
         ) {
             self.session = session
@@ -44,7 +45,7 @@
             self.allowsFocus = allowsFocus
             self.allowsInput = allowsInput
             self.asksBeforeClipboardRead = asksBeforeClipboardRead
-            self.otherComputer = otherComputer
+            self.links = links
             self.isSurfaceVisible = isSurfaceVisible
             self.onFocus = onFocus
             self.onFocusChange = onFocusChange
@@ -67,7 +68,7 @@
 
         private func configure(_ view: TerminalRendererHostedView) {
             view.sessionName = sessionName
-            view.otherComputer = otherComputer
+            view.links = links
             view.allowsFocus = allowsFocus
             view.asksBeforeClipboardRead = asksBeforeClipboardRead
             view.show(session, options: options, allowsInput: allowsInput, visible: isSurfaceVisible)

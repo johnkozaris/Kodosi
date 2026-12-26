@@ -35,9 +35,9 @@ on another computer directly, without opening a screen stream.
 
 ## Formats and pages
 
-- Read-only pages and images: HTML, Markdown, diffs, logs and CSV/TSV (`.log`, `.csv`, `.tsv`),
-  text files too large to edit live, and images (PNG, JPEG, GIF, WebP, SVG). Markdown, diffs, and
-  plain text use Kodosi's styling.
+- Read-only pages and images: HTML, Markdown, diffs, logs, CSV/TSV, source code and any other
+  UTF-8 text, text files too large to edit live, and images (PNG, JPEG, GIF, WebP, SVG). Markdown,
+  diffs, and plain text use Kodosi's styling.
 - Live-editable files: `.docx`, `.xlsx`, `.pptx`, text files (`.txt`, `.json`, `.yaml`, `.yml`,
   `.toml`, `.xml`), and `.pdf` forms and annotations (see `kodosi skill documents`).
 - Local HTML and Markdown pages run sandboxed with no network or local file access (`img-src`

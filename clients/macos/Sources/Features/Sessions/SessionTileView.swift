@@ -148,7 +148,7 @@ struct SessionTileView: View, Equatable {
         let chat = deps.chats.chat(session.id)
         let inUse = (projectEmbedded || isSelected) && chatInteractive
         return SessionChatView(chat: chat, agent: session.agent, me: deps.account.userId,
-                               otherComputer: session.otherComputer, canvas: session.canvas,
+                               links: deps.stageLinks(of: session), canvas: session.canvas,
                                openCanvas: { deps.openCanvas($0, of: session) },
                                names: [session.name, session.projectName, session.folderName].compactMap(\.self),
                                keys: chatKeys, canChangeModel: session.changesAgent,
@@ -223,7 +223,7 @@ struct SessionTileView: View, Equatable {
                 picks: deps.stage.picks,
                 allowsInput: takesKeys,
                 asksBeforeClipboardRead: !session.isOwner,
-                otherComputer: session.otherComputer,
+                links: deps.stageLinks(of: session),
                 isSurfaceVisible: state == .rendered,
             ) {
                 select()

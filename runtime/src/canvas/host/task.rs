@@ -261,12 +261,12 @@ impl Task {
         Ok(CanvasAnswer::Done)
     }
 
-    pub(super) async fn show_attached(&mut self, path: PathBuf) -> Result<String, Text> {
-        let key = key_of(&path);
+    /// Puts one file on the canvas for the person who asked for it. Nobody else's canvas opens.
+    pub(super) async fn put(&mut self, path: PathBuf) -> Result<String, Text> {
         let files = files::examine_all(vec![path]).await?;
-        self.files.show(files).await;
+        let mut showing = self.files.show(files).await;
         self.publish();
-        Ok(key)
+        Ok(showing.shown.pop().map_or_default(|file| file.key))
     }
 
     pub(super) fn edited(&mut self, file: PathBuf) {

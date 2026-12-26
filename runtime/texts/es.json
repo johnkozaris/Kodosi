@@ -228,7 +228,6 @@
 "The canvas did not take the file.": "El lienzo no ha aceptado el archivo.",
 "This terminal cannot safely paste these line breaks or control characters.": "Este terminal no puede pegar estos saltos de línea o caracteres de control de forma segura.",
 "The canvas is busy. Try again in a moment.": "El lienzo está ocupado. Inténtalo de nuevo en un momento.",
-"The canvas shows pages (HTML, Markdown, text), pictures, documents, sheets, presentations and PDFs.": "El lienzo muestra páginas (HTML, Markdown, texto), imágenes, documentos, hojas de cálculo, presentaciones y PDF.",
 "The connection is busy. Try again.": "La conexión está ocupada. Inténtalo de nuevo.",
 "The connection is too slow.": "La conexión es demasiado lenta.",
 "The connection service did not admit this device.": "El servicio de conexión no ha admitido este dispositivo.",
@@ -673,5 +672,9 @@
 "Managed settings": "Ajustes administrados",
 "Restored": "Restaurado",
 "The agent did not answer.": "El agente no ha respondido.",
-"Kodosi could not reach {name}. Try again.": "Kodosi no ha podido contactar con {name}. Inténtalo de nuevo."
+"Kodosi could not reach {name}. Try again.": "Kodosi no ha podido contactar con {name}. Inténtalo de nuevo.",
+"The canvas cannot show {name}. It shows text, pages, pictures, documents, sheets, presentations and PDFs.": "El lienzo no puede mostrar {name}. Muestra texto, páginas, imágenes, documentos, hojas de cálculo, presentaciones y PDF.",
+"There is no file {name}.": "No existe el archivo {name}.",
+"{name} is not a file.": "{name} no es un archivo.",
+"{name} has {size} MB. The canvas takes files up to {most} MB.": "{name} tiene {size} MB. El lienzo admite archivos de hasta {most} MB."
 }

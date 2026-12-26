@@ -228,7 +228,6 @@
 "The canvas did not take the file.": "画布未接收该文件。",
 "This terminal cannot safely paste these line breaks or control characters.": "此终端无法安全地粘贴这些换行符或控制字符。",
 "The canvas is busy. Try again in a moment.": "画布正忙。请稍后重试。",
-"The canvas shows pages (HTML, Markdown, text), pictures, documents, sheets, presentations and PDFs.": "画布可显示页面（HTML、Markdown、文本）、图片、文档、工作表、演示文稿和 PDF。",
 "The connection is busy. Try again.": "连接正忙。请重试。",
 "The connection is too slow.": "连接太慢。",
 "The connection service did not admit this device.": "连接服务未接纳此设备。",
@@ -673,5 +672,9 @@
 "Managed settings": "受管理的设置",
 "Restored": "已恢复",
 "The agent did not answer.": "Agent 没有回复。",
-"Kodosi could not reach {name}. Try again.": "Kodosi 无法连接到 {name}。请重试。"
+"Kodosi could not reach {name}. Try again.": "Kodosi 无法连接到 {name}。请重试。",
+"The canvas cannot show {name}. It shows text, pages, pictures, documents, sheets, presentations and PDFs.": "画布无法显示 {name}。它可显示文本、页面、图片、文档、工作表、演示文稿和 PDF。",
+"There is no file {name}.": "没有 {name} 这个文件。",
+"{name} is not a file.": "{name} 不是文件。",
+"{name} has {size} MB. The canvas takes files up to {most} MB.": "{name} 有 {size} MB。画布最多接受 {most} MB 的文件。"
 }

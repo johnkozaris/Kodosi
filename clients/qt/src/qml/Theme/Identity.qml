@@ -51,11 +51,6 @@ QtObject {
         return (session.connectedUsers || []).filter(user => user !== Models.Account.userId)
     }
 
-    /// The name of the computer that a session runs on, when it is not this one.
-    function otherComputer(session: var): string {
-        return session.kind === "local" ? "" : session.hostLabel || ""
-    }
-
     function accountTint(kind: string, account: int): color {
         const shades = {
             "claude": ["#d97757", "#c4301c", "#d38a0f", "#6b3420", "#c9456b"],

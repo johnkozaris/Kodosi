@@ -11,7 +11,7 @@ use crate::{
     text::{is_hidden, written_out},
 };
 
-const MOST_CHARACTERS: usize = 8_192;
+pub(crate) const MOST_CHARACTERS: usize = 8_192;
 
 const PROGRAM_SCHEMES: [&str; 7] = [
     "about",
@@ -103,6 +103,13 @@ pub fn decide(value: &str, other_computer: Option<&str>) -> LinkDecision {
         scheme if PROGRAM_SCHEMES.contains(&scheme) => refuse(&target, LinkRefusal::Program, None),
         _ => decided(LinkAction::Ask, &url, &target),
     }
+}
+
+/// The file or folder of this computer that a link names.
+#[cfg(feature = "host")]
+pub(crate) fn file_here(link: &str) -> Option<PathBuf> {
+    let target = decide(link, None).target?;
+    Url::parse(&target).ok()?.to_file_path().ok()
 }
 
 /// Whether a text, as a camera reads it or a link carries it, is the invite of a friend.

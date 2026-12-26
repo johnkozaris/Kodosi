@@ -38,7 +38,7 @@ EditorWebView {
 
     entryPoint: "kodosi-document://view/index.html"
     backgroundColor: KodosiTheme.surface
-    onLinkRequested: target => Models.Canvas.follow(root.sessionId, target)
+    onLinkRequested: target => Models.Canvas.followPage(root.sessionId, target)
 
     Component.onDestruction: Models.Pipes.close(root.pipe)
     onRendererLost: {

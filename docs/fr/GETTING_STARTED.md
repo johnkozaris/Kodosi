@@ -87,9 +87,9 @@ Raccourcis** :
 Maintenez ⌘ et cliquez sur un lien (Ctrl-clic sous Linux et Windows) pour l'ouvrir dans le
 navigateur par défaut de l'appareil que vous utilisez ; maintenez aussi Maj si le programme en
 cours capture la souris. Sur iPhone, touchez un lien (désactivé lorsqu'un programme capture la
-souris). Kodosi demande confirmation avant d'ouvrir un lien dans une autre app et bloque
-l'ouverture de fichiers exécutables ainsi que les chemins de fichiers locaux ou les URL `localhost`
-provenant d'ordinateurs distants.
+souris). Kodosi demande confirmation avant d'ouvrir un lien dans une autre app et bloque les URL
+`localhost` provenant d'ordinateurs distants. Un fichier qui pourrait s'exécuter à l'ouverture, ou
+qui se trouve sur un autre ordinateur, s'affiche à la place sur le canvas de la session.
 
 Pour transmettre une capture d'écran ou une image à un agent, collez-la avec ⌘V (Ctrl+Maj+V sous
 Linux et Windows, ou Coller sur iPhone). Kodosi l'enregistre sur la machine hôte de la session et

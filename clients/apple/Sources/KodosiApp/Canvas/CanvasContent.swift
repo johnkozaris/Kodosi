@@ -1,6 +1,7 @@
 import Foundation
 import KodosiBridge
 import KodosiDesign
+import KodosiLinks
 import SwiftUI
 #if os(macOS)
     import AppKit
@@ -27,6 +28,16 @@ public extension AppCore {
         case .browser where !held: openBrowser(of: session)
         case .screen where !held: openScreen(of: session)
         default: canvas.show(section, in: session)
+        }
+    }
+
+    /// The links in the chat, in the terminal and on the canvas of a session. `open` shows the canvas once a file of a link is on it.
+    func links(of session: RuntimeSession, open: @escaping () -> Void = {}) -> SessionLinks {
+        SessionLinks(otherComputer: session.otherComputer) { [commands, canvas] link in
+            commands.attempt {
+                try await canvas.show(file: link, in: session.id)
+                open()
+            }
         }
     }
 }
@@ -93,7 +104,7 @@ public struct CanvasContent: View {
                     CanvasShelf(session: session, store: store, pick: pick, remove: remove, actions: menu)
                 } else if let current {
                     CanvasItemView(session: session, shown: current, store: store, frames: frames, pages: app.documentPages,
-                                   typing: typing, ask: ask(current))
+                                   links: app.links(of: session), typing: typing, ask: ask(current))
                         .id(current.key)
                 } else if store.isOpening(session.id) {
                     Spinner(size: 20)

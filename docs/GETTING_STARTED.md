@@ -76,8 +76,8 @@ Shortcuts match Ghostty defaults and can be customized in **Settings › Shortcu
 Hold ⌘ and click a link (Ctrl-click on Linux and Windows) to open it in your default browser on the
 device you're using; hold Shift as well if the running program captures the mouse. On iPhone, tap a
 link (disabled while a program captures the mouse). Kodosi asks before handing a link to another
-app, and blocks opening executable files as well as local file paths or `localhost` URLs from
-remote computers.
+app and blocks `localhost` URLs from remote computers. A file that could run when opened, or that
+is on another computer, shows on the session's canvas instead.
 
 To share a screenshot or image with an agent, paste it with ⌘V (Ctrl+Shift+V on Linux and Windows,
 or Paste on iPhone). Kodosi saves it on the session's host machine and pastes its file path so the

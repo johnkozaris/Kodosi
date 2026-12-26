@@ -228,7 +228,6 @@
 "The canvas did not take the file.": "キャンバスはファイルを受け取りませんでした。",
 "This terminal cannot safely paste these line breaks or control characters.": "このターミナルでは、これらの改行や制御文字を安全にペーストできません。",
 "The canvas is busy. Try again in a moment.": "キャンバスは処理中です。少ししてからもう一度お試しください。",
-"The canvas shows pages (HTML, Markdown, text), pictures, documents, sheets, presentations and PDFs.": "キャンバスには、ページ（HTML、Markdown、テキスト）、画像、ドキュメント、シート、プレゼンテーション、PDF を表示できます。",
 "The connection is busy. Try again.": "接続が混み合っています。もう一度お試しください。",
 "The connection is too slow.": "接続が遅すぎます。",
 "The connection service did not admit this device.": "接続サービスはこのデバイスを受け入れませんでした。",
@@ -673,5 +672,9 @@
 "Managed settings": "管理者による設定",
 "Restored": "復元しました",
 "The agent did not answer.": "エージェントから返答がありませんでした。",
-"Kodosi could not reach {name}. Try again.": "Kodosi は {name} に接続できませんでした。もう一度お試しください。"
+"Kodosi could not reach {name}. Try again.": "Kodosi は {name} に接続できませんでした。もう一度お試しください。",
+"The canvas cannot show {name}. It shows text, pages, pictures, documents, sheets, presentations and PDFs.": "キャンバスは {name} を表示できません。表示できるのは、テキスト、ページ、画像、ドキュメント、シート、プレゼンテーション、PDF です。",
+"There is no file {name}.": "{name} というファイルはありません。",
+"{name} is not a file.": "{name} はファイルではありません。",
+"{name} has {size} MB. The canvas takes files up to {most} MB.": "{name} は {size} MB です。キャンバスで開けるファイルは {most} MB までです。"
 }

@@ -86,8 +86,9 @@ Halte ⌘ gedrückt und klicke auf einen Link (Strg-Klick unter Linux und Window
 Standardbrowser des Geräts zu öffnen, das du gerade nutzt; halte zusätzlich die Umschalttaste
 gedrückt, wenn das laufende Programm die Maus abfängt. Auf dem iPhone tippst du auf einen Link
 (deaktiviert, solange ein Programm die Maus abfängt). Kodosi fragt nach, bevor ein Link an eine
-andere App übergeben wird, und blockiert sowohl das Öffnen ausführbarer Dateien als auch lokale
-Dateipfade und `localhost`-URLs von entfernten Computern.
+andere App übergeben wird, und blockiert `localhost`-URLs von entfernten Computern. Eine Datei, die
+beim Öffnen etwas ausführen könnte oder auf einem anderen Computer liegt, erscheint stattdessen auf
+dem Canvas der Session.
 
 Um einem Agent einen Screenshot oder ein Bild zu zeigen, füge es mit ⌘V ein (Strg+Umschalt+V unter
 Linux und Windows oder **Einsetzen** auf dem iPhone). Kodosi speichert die Datei auf dem Computer,

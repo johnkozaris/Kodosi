@@ -86,8 +86,9 @@ Mantén pulsada ⌘ y haz clic en un enlace (Ctrl-clic en Linux y Windows) para 
 navegador predeterminado del dispositivo que estés usando; mantén pulsada también Mayús si el
 programa en ejecución captura el ratón. En el iPhone, toca el enlace (esta acción queda desactivada
 mientras un programa captura el ratón). Kodosi te pregunta antes de pasar un enlace a otra app y
-bloquea la apertura de archivos ejecutables, así como de rutas de archivos locales o direcciones
-`localhost` procedentes de ordenadores remotos.
+bloquea las direcciones `localhost` procedentes de ordenadores remotos. Un archivo que podría
+ejecutarse al abrirlo, o que está en otro ordenador, se muestra en cambio en el lienzo de la
+sesión.
 
 Para compartir una captura de pantalla o una imagen con un agente, pégala con ⌘V (Ctrl+Mayús+V en
 Linux y Windows, o Pegar en el iPhone). Kodosi la guarda en el ordenador anfitrión de la sesión y

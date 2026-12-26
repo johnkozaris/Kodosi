@@ -228,7 +228,6 @@
 "The canvas did not take the file.": "Le canvas n'a pas accepté le fichier.",
 "This terminal cannot safely paste these line breaks or control characters.": "Ce terminal ne peut pas coller ces sauts de ligne ou caractères de contrôle en toute sécurité.",
 "The canvas is busy. Try again in a moment.": "Le canvas est occupé. Réessayez dans un instant.",
-"The canvas shows pages (HTML, Markdown, text), pictures, documents, sheets, presentations and PDFs.": "Le canvas affiche des pages (HTML, Markdown, texte), des images, des documents, des feuilles de calcul, des présentations et des PDF.",
 "The connection is busy. Try again.": "La connexion est occupée. Réessayez.",
 "The connection is too slow.": "La connexion est trop lente.",
 "The connection service did not admit this device.": "Le service de connexion n'a pas admis cet appareil.",
@@ -673,5 +672,9 @@
 "Managed settings": "Réglages gérés",
 "Restored": "Restauré",
 "The agent did not answer.": "L'agent n'a pas répondu.",
-"Kodosi could not reach {name}. Try again.": "Kodosi n'a pas pu joindre {name}. Réessayez."
+"Kodosi could not reach {name}. Try again.": "Kodosi n'a pas pu joindre {name}. Réessayez.",
+"The canvas cannot show {name}. It shows text, pages, pictures, documents, sheets, presentations and PDFs.": "Le canvas ne peut pas afficher {name}. Il affiche du texte, des pages, des images, des documents, des feuilles de calcul, des présentations et des PDF.",
+"There is no file {name}.": "Le fichier {name} n’existe pas.",
+"{name} is not a file.": "{name} n’est pas un fichier.",
+"{name} has {size} MB. The canvas takes files up to {most} MB.": "{name} fait {size} Mo. Le canvas accepte les fichiers jusqu’à {most} Mo."
 }

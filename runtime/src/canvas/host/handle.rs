@@ -22,7 +22,7 @@ use super::{
     browser_agent::{self, AgentBrowser},
     documents::{DocumentAction, DocumentHost, RenderArguments},
     engine::BrowserHost,
-    files::key_of,
+    files::{cannot_show, key_of, no_file},
     render,
     show::{Show, ShowResult},
     task::Task,
@@ -461,6 +461,11 @@ impl CanvasHandle {
                 self.ask(move |canvas| Box::pin(canvas.read(key, revision, offset, preview)))
                     .await
             }
+            (CanvasRequest::Show { link }, _) => {
+                let file = crate::links::file_here(&link).ok_or_else(|| no_file(&link))?;
+                let key = self.ask(|canvas| Box::pin(canvas.put(file))).await?;
+                Ok(CanvasAnswer::Shown { key })
+            }
             (CanvasRequest::Remove { keys }, _) => {
                 self.ask(|canvas| Box::pin(canvas.remove(keys))).await
             }
@@ -480,10 +485,12 @@ impl CanvasHandle {
     }
 
     pub(crate) async fn attach(&self, file: SentFile, page: bool) -> Result<String, Text> {
-        if !page && crate::canvas::kind_of(Path::new(&file.name)).is_none() {
-            return Err(text!(
-                "The canvas shows pages (HTML, Markdown, text), pictures, documents, sheets, presentations and PDFs."
-            ));
+        let shows = || {
+            crate::canvas::kind_of(Path::new(&file.name)).is_some()
+                || crate::files::is_text(&file.bytes)
+        };
+        if !page && !shows() {
+            return Err(cannot_show(&file.name));
         }
         let window = if page {
             Some(
@@ -503,8 +510,7 @@ impl CanvasHandle {
                 .await
                 .ok_or_else(|| text!("The canvas did not take the file."));
         }
-        self.ask(|canvas| Box::pin(canvas.show_attached(path)))
-            .await
+        self.ask(|canvas| Box::pin(canvas.put(path))).await
     }
 
     pub(crate) fn restore(&self, saved: SavedCanvas, from: Uuid) {

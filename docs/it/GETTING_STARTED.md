@@ -85,9 +85,9 @@ Le scorciatoie riprendono quelle predefinite di Ghostty e si possono personalizz
 Tieni premuto ⌘ e fai clic su un link (Ctrl-clic su Linux e Windows) per aprirlo nel browser
 predefinito del dispositivo che stai usando; tieni premuto anche Maiusc se il programma in
 esecuzione cattura il mouse. Su iPhone, tocca il link (funzione disabilitata mentre un programma
-cattura il mouse). Kodosi chiede conferma prima di passare un link a un'altra app e blocca
-l'apertura di file eseguibili, nonché di percorsi di file locali o URL `localhost` provenienti da
-computer remoti.
+cattura il mouse). Kodosi chiede conferma prima di passare un link a un'altra app e blocca gli URL
+`localhost` provenienti da computer remoti. Un file che potrebbe essere eseguito all'apertura, o
+che si trova su un altro computer, viene invece mostrato sul canvas della sessione.
 
 Per condividere uno screenshot o un'immagine con un agente, incollala con ⌘V (Ctrl+Maiusc+V su
 Linux e Windows, oppure Incolla su iPhone). Kodosi la salva sul computer host della sessione e

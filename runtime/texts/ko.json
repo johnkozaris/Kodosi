@@ -228,7 +228,6 @@
 "The canvas did not take the file.": "캔버스가 파일을 받지 않았어요.",
 "This terminal cannot safely paste these line breaks or control characters.": "이 터미널에서는 이 줄바꿈이나 제어 문자를 안전하게 붙여넣을 수 없어요.",
 "The canvas is busy. Try again in a moment.": "캔버스가 사용 중이에요. 잠시 후 다시 시도하세요.",
-"The canvas shows pages (HTML, Markdown, text), pictures, documents, sheets, presentations and PDFs.": "캔버스에는 페이지(HTML, Markdown, 텍스트), 이미지, 문서, 시트, 프레젠테이션, PDF를 표시할 수 있어요.",
 "The connection is busy. Try again.": "연결이 혼잡해요. 다시 시도하세요.",
 "The connection is too slow.": "연결이 너무 느려요.",
 "The connection service did not admit this device.": "연결 서비스가 이 기기를 받아들이지 않았어요.",
@@ -673,5 +672,9 @@
 "Managed settings": "관리되는 설정",
 "Restored": "복원됨",
 "The agent did not answer.": "에이전트가 답하지 않았어요.",
-"Kodosi could not reach {name}. Try again.": "Kodosi가 {name}에 연결하지 못했어요. 다시 시도하세요."
+"Kodosi could not reach {name}. Try again.": "Kodosi가 {name}에 연결하지 못했어요. 다시 시도하세요.",
+"The canvas cannot show {name}. It shows text, pages, pictures, documents, sheets, presentations and PDFs.": "캔버스에서 {name}을(를) 표시할 수 없어요. 텍스트, 페이지, 이미지, 문서, 시트, 프레젠테이션, PDF를 표시할 수 있어요.",
+"There is no file {name}.": "{name} 파일이 없어요.",
+"{name} is not a file.": "{name}은(는) 파일이 아니에요.",
+"{name} has {size} MB. The canvas takes files up to {most} MB.": "{name}은(는) {size} MB예요. 캔버스는 {most} MB까지의 파일을 받아요."
 }

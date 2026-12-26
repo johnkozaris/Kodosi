@@ -228,7 +228,6 @@
 "The canvas did not take the file.": "Il canvas non ha accettato il file.",
 "This terminal cannot safely paste these line breaks or control characters.": "Questo terminale non può incollare in sicurezza queste interruzioni di riga o questi caratteri di controllo.",
 "The canvas is busy. Try again in a moment.": "Il canvas è occupato. Riprova tra un momento.",
-"The canvas shows pages (HTML, Markdown, text), pictures, documents, sheets, presentations and PDFs.": "Il canvas mostra pagine (HTML, Markdown, testo), immagini, documenti, fogli, presentazioni e PDF.",
 "The connection is busy. Try again.": "La connessione è occupata. Riprova.",
 "The connection is too slow.": "La connessione è troppo lenta.",
 "The connection service did not admit this device.": "Il servizio di connessione non ha ammesso questo dispositivo.",
@@ -673,5 +672,9 @@
 "Managed settings": "Impostazioni gestite",
 "Restored": "Ripristinato",
 "The agent did not answer.": "L'agente non ha risposto.",
-"Kodosi could not reach {name}. Try again.": "Kodosi non è riuscito a raggiungere {name}. Riprova."
+"Kodosi could not reach {name}. Try again.": "Kodosi non è riuscito a raggiungere {name}. Riprova.",
+"The canvas cannot show {name}. It shows text, pages, pictures, documents, sheets, presentations and PDFs.": "Il canvas non può mostrare {name}. Mostra testo, pagine, immagini, documenti, fogli, presentazioni e PDF.",
+"There is no file {name}.": "Il file {name} non esiste.",
+"{name} is not a file.": "{name} non è un file.",
+"{name} has {size} MB. The canvas takes files up to {most} MB.": "{name} ha {size} MB. Il canvas accetta file fino a {most} MB."
 }

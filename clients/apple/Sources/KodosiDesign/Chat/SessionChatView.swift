@@ -18,7 +18,7 @@ public struct SessionChatView<ModelKey: View, BarKey: View>: View {
     let chat: SessionChat
     let agent: AgentKind
     let me: String?
-    let otherComputer: String?
+    let links: SessionLinks
     let canvas: KodosiBridge.Canvas?
     let openCanvas: ((CanvasShown) -> Void)?
     let names: [String]
@@ -48,7 +48,7 @@ public struct SessionChatView<ModelKey: View, BarKey: View>: View {
     }
 
     public init(
-        chat: SessionChat, agent: AgentKind, me: String?, otherComputer: String?, canvas: KodosiBridge.Canvas? = nil,
+        chat: SessionChat, agent: AgentKind, me: String?, links: SessionLinks, canvas: KodosiBridge.Canvas? = nil,
         openCanvas: ((CanvasShown) -> Void)? = nil, names: [String] = [], keys: Int? = nil,
         canChangeModel: Bool, openSession: ((String) -> Void)? = nil, selectChat: (() -> Void)? = nil, goOn: (() -> Void)? = nil,
         finding: Binding<Bool>? = nil,
@@ -59,7 +59,7 @@ public struct SessionChatView<ModelKey: View, BarKey: View>: View {
         self.chat = chat
         self.agent = agent
         self.me = me
-        self.otherComputer = otherComputer
+        self.links = links
         self.canvas = canvas
         self.openCanvas = openCanvas
         self.names = names
@@ -157,7 +157,8 @@ public struct SessionChatView<ModelKey: View, BarKey: View>: View {
                 show()
                 return .handled
             }
-            return ClickedLink(link, otherComputer: otherComputer).openFromMessage()
+            links.follow(link, from: .terminal)
+            return .handled
         })
         .task(id: ObjectIdentifier(chat)) { await chat.watch() }
         #if os(macOS)
