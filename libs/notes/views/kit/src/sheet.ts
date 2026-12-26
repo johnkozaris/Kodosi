@@ -18,7 +18,7 @@ import { Layout } from "./layout";
 import { Outgoing, type Sink } from "./outgoing";
 import { Editor } from "./page/editor";
 import type { InsertAction } from "./page/formats";
-import { blocks } from "./page/lines";
+import { blocks, plainTextOf } from "./page/lines";
 import { Margin } from "./page/margin";
 import { type SharePayload, SharePopover } from "./share";
 import { NoteMenu } from "./sidebar/notemenu";
@@ -229,7 +229,11 @@ export class Sheet {
       picture: (id) => this.book.picture(id),
       place: (surface, item, data) => this.incoming.fromCanvas(surface, item, data),
       remove: (surface) => this.editor.inserts.illustrate(surface, undefined),
-      words: () => this.outgoing.selection || this.outgoing.note().plainText,
+      words: () => {
+        const { outgoing } = this;
+        const { forAgent } = outgoing.selection ? outgoing.selected() : outgoing.note();
+        return plainTextOf(forAgent);
+      },
       ink: () => {
         const selection = this.editor.hand.selectedStrokes();
         const strokes = selection.length ? selection : this.editor.writing.ink.strokes;

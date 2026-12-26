@@ -442,6 +442,15 @@ export function countWords(lines: readonly Line[]): { words: number; chars: numb
 
 const PLAIN_MARKS: Partial<Record<LineKind, string>> = { ul: "• ", open: "☐ ", done: "☑ " };
 
+/** The words with each file as `name` calls it. Its number says nothing outside of the notebook. */
+export function nameFiles(text: string, name: (id: string) => string | undefined): string {
+  const lines = text.split("\n").flatMap((raw) => {
+    const id = ATTACHMENT.exec(raw)?.[1];
+    return id ? (name(id) ?? []) : raw;
+  });
+  return lines.join("\n");
+}
+
 export function plainTextOf(text: string): string {
   return parse(text)
     .filter((line) => !isNonEditableBlock(line))

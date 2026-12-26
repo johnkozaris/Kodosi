@@ -124,12 +124,9 @@ export async function prepareAttachment(file: File | PickedFile): Promise<Prepar
     const blob = picked ? new Blob([base64ToBytes(file.data!)], { type: mime }) : file;
     const compressed = await compressImageBlob(blob);
     if (compressed) {
-      return {
-        id,
-        meta: { ...meta, mime: compressed.mime, size: compressed.size },
-        data: compressed.data,
-        synced: true,
-      };
+      const { mime, size, data } = compressed;
+      const name = file.name.replace(/(\.\w+)?$/, mime === "image/webp" ? ".webp" : ".jpg");
+      return { id, meta: { ...meta, name, mime, size }, data, synced: true };
     }
   }
   if (file.size > MOST_FILE_BYTES) return { id, meta, data: "", synced: false };

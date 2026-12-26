@@ -6,6 +6,8 @@ export interface SharePayload {
   readonly title: string;
   readonly text: string;
   readonly plainText: string;
+  /** The same words for an agent, which also hears where a file lies. */
+  readonly forAgent: string;
 }
 
 function targetRow(

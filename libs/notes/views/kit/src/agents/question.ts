@@ -30,11 +30,6 @@ export interface QuestionHooks {
 const MOST_TYPED = 4000;
 const MOST_WORDS = 100_000;
 
-/** Words for an agent. The empty lines where a person writes by hand say nothing to it. */
-export function withoutGaps(words: string): string {
-  return words.trim().replace(/\n{3,}/g, "\n\n");
-}
-
 function pill(sign: SVGSVGElement, name: string, on: boolean, run: () => void): HTMLButtonElement {
   const key = button("pill");
   key.append(sign, make("span", "clip", name));
@@ -94,7 +89,7 @@ export class QuestionForm {
 
   open(): void {
     const reference = this.hooks.ink();
-    const words = withoutGaps(this.hooks.words()).slice(0, MOST_WORDS);
+    const words = this.hooks.words().slice(0, MOST_WORDS);
     this.ink = reference && { selected: reference.selected, on: true };
     this.words = reference ? words : "";
     this.field.value = reference ? "" : words;

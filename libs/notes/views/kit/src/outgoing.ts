@@ -1,12 +1,11 @@
 import type { FileMeta, Stroke, Target } from "@notes/contract";
 import { say } from "@notes/words";
-import { withoutGaps } from "./agents/question";
 import { base64ToBytes, bytesToBase64 } from "./book/attachments";
 import type { Book } from "./book/book";
 import { dayOf } from "./dates";
 import { inkImage } from "./ink/image";
 import type { Editor } from "./page/editor";
-import { plainTextOf } from "./page/lines";
+import { nameFiles, plainTextOf } from "./page/lines";
 import type { SharePayload } from "./share";
 
 /** A message that a person goes on with in the chat. */
@@ -71,8 +70,8 @@ export class Outgoing {
     return this.editor.scroller?.contains(native.anchorNode) ? native.toString().trim() : "";
   }
 
-  selected(text = this.selection): SharePayload {
-    return { title: this.title(this.editor.leaf), text, plainText: plainTextOf(text) };
+  selected(words = this.selection): SharePayload {
+    return this.payload(this.editor.leaf, words);
   }
 
   private title(leaf: string): string {
@@ -82,10 +81,21 @@ export class Outgoing {
   }
 
   note(leaf = this.editor.leaf): SharePayload {
-    const title = this.title(leaf);
     const words = this.book.body(leaf).text.trim();
-    const text = (this.book.page(leaf)?.name.trim() ? `# ${title}\n\n${words}` : words).trim();
-    return { title, text, plainText: plainTextOf(text) };
+    const named = this.book.page(leaf)?.name.trim();
+    return this.payload(leaf, named ? `# ${this.title(leaf)}\n\n${words}` : words);
+  }
+
+  private payload(leaf: string, words: string): SharePayload {
+    const { files } = this.book.body(leaf);
+    const text = nameFiles(words, (id) => files[id]?.name).trim();
+    const placed = nameFiles(words, (id) => {
+      const { name, localPath } = files[id] ?? {};
+      return localPath ? `${name} (${localPath})` : name;
+    });
+    // Room for handwriting is empty lines, which say nothing to an agent.
+    const forAgent = placed.trim().replace(/\n{3,}/g, "\n\n");
+    return { title: this.title(leaf), text, plainText: plainTextOf(text), forAgent };
   }
 
   /** A note that may have to be read first. */
@@ -97,13 +107,12 @@ export class Outgoing {
   }
 
   /** Hands the words to an agent at once, or begins a message with them in its chat. */
-  async send(target: Target, payload: SharePayload, immediate: boolean): Promise<void> {
+  async send(target: Target, { forAgent }: SharePayload, immediate: boolean): Promise<void> {
     const { id, name, session } = target;
-    const text = withoutGaps(payload.text);
-    if (!text) this.tell(say("Nothing to send"));
+    if (!forAgent) this.tell(say("Nothing to send"));
     else if (immediate)
-      this.book.askAgent({ leaf: this.editor.leaf, target: id, text, waits: false });
-    else await this.showChat(session, name, { text });
+      this.book.askAgent({ leaf: this.editor.leaf, target: id, text: forAgent, waits: false });
+    else await this.showChat(session, name, { text: forAgent });
   }
 
   /** Opens a chat. The person hears when that did not work. */
