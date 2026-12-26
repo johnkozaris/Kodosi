@@ -402,10 +402,9 @@ impl Engine {
         let runs = self
             .unfinished()
             .is_some_and(|(running, _)| running == turn);
-        let said = (!queued && !runs)
+        (!queued && !runs)
             .then(|| self.chat.said_in(turn))
-            .flatten()?;
-        Some((said, self.chat.shown_in(turn)))
+            .flatten()
     }
 
     pub(crate) fn input_folder(&self) -> PathBuf {
@@ -484,26 +483,25 @@ impl Engine {
     }
 
     pub(crate) fn unqueue(&mut self, id: &str) -> Result<()> {
-        if self.left_queue(id) {
+        if self.left_queue(id).is_some() {
             return Ok(());
         }
         self.chat.unqueue(id)
     }
 
-    /// Takes back what waits for its turn. A turn that runs goes on.
-    pub(crate) fn take_back(&mut self, turn: &str) -> Result<()> {
-        if self.left_queue(turn) {
-            return Ok(());
+    /// Takes back what waits for its turn, and returns its words. A turn that runs goes on.
+    pub(crate) fn take_back(&mut self, turn: &str) -> Result<Option<String>> {
+        match self.left_queue(turn) {
+            Some(message) => Ok(Some(message.text)),
+            None => self.chat.take_back(turn),
         }
-        self.chat.take_back(turn).map(drop)
     }
 
-    fn left_queue(&mut self, id: &str) -> bool {
-        let before = self.queue.len();
-        self.queue.retain(|(queued, _)| queued.id != id);
-        let left = self.queue.len() < before;
-        self.chat.out.snapshot |= left;
-        left
+    fn left_queue(&mut self, id: &str) -> Option<DosiQueued> {
+        let at = self.queue.iter().position(|(queued, _)| queued.id == id)?;
+        let (message, _) = self.queue.remove(at)?;
+        self.chat.out.snapshot = true;
+        Some(message)
     }
 
     pub(crate) fn answer(&mut self, item: &str, choices: Vec<String>) -> Result<()> {

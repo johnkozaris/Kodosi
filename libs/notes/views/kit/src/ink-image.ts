@@ -6,13 +6,14 @@ import { boundsOf } from "./shapes";
 const MAX_SIDE = 8192;
 const PADDING = 24;
 
+/** Strokes as a PNG in base64, of at most so many pixels. */
 export async function inkImage(
   strokes: readonly Stroke[],
   paper: HTMLElement,
   pixels: number,
-): Promise<Blob | null> {
+): Promise<string | undefined> {
   const bounds = boundsOf(strokes);
-  if (!bounds) return null;
+  if (!bounds) return undefined;
   const width = bounds.right - bounds.left + 2 * PADDING;
   const height = bounds.bottom - bounds.top + 2 * PADDING;
   const scale = Math.min(
@@ -24,7 +25,7 @@ export async function inkImage(
   canvas.width = Math.max(1, Math.floor(width * scale));
   canvas.height = Math.max(1, Math.floor(height * scale));
   const context = canvas.getContext("2d");
-  if (!context) return null;
+  if (!context) return undefined;
   const background = getComputedStyle(paper).backgroundColor;
   const swatch = make("span", "probe");
   paper.append(swatch);
@@ -73,7 +74,8 @@ export async function inkImage(
       }
       if (tool === "marker" && colors.size) fill(1 - Number(getComputedStyle(swatch).opacity));
     }
-    return await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/png"));
+    // The web view of Android begins with `toBlob` only when it has nothing else to do, seconds later.
+    return canvas.toDataURL("image/png").split(",")[1];
   } finally {
     swatch.remove();
     canvas.width = 0;

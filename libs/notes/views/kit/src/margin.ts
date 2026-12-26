@@ -12,14 +12,28 @@ interface Hooks {
 interface Mark {
   readonly line: number;
   readonly name: string;
+  readonly top: number;
+  readonly indent: number;
   readonly done: boolean;
   readonly text?: string;
 }
 
+function alike(one: Mark, other: Mark | undefined): boolean {
+  return (
+    one.name === other?.name &&
+    one.top === other.top &&
+    one.indent === other.indent &&
+    one.done === other.done
+  );
+}
+
 export class Margin {
   readonly root = make("div", "gutter");
+  /** The marks that show, and the key of each. */
   private marks: readonly Mark[] = [];
   private keys: HTMLButtonElement[] = [];
+  /** The lines that name a prompt. */
+  private named: ReadonlySet<HTMLElement> = new Set();
   private copies = false;
   private queued = false;
   private readonly editor: Editor;
@@ -55,51 +69,59 @@ export class Margin {
   }
 
   draw(copies: boolean): void {
-    if (copies !== this.copies) this.keys = [];
+    if (copies !== this.copies) [this.keys, this.marks] = [[], []];
     this.copies = copies;
     if (this.queued) return;
     this.queued = true;
     queueMicrotask(() => {
       this.queued = false;
-      this.marks = this.wanted();
-      this.put();
+      this.put(this.wanted());
     });
   }
 
   private wanted(): Mark[] {
     const { lines } = this.editor;
     const prompts = this.copies ? blocks(lines) : [];
-    const named = new Set(prompts.map(({ name }) => name));
-    lines.forEach((_, at) => this.editor.lineAt(at)?.classList.toggle("named", named.has(at)));
+    this.nameLines(prompts.map(({ name }) => name));
+    const beside = (line: number) => ({
+      line,
+      name: lines[line]?.text ?? "",
+      top: this.editor.lineAt(line)?.offsetTop ?? 0,
+      indent: lines[line]?.indent ?? 0,
+    });
     if (this.copies)
-      return prompts.map(({ name, text }) => ({
-        line: name,
-        name: lines[name]?.text ?? "",
-        done: false,
-        text,
-      }));
-    return lines.flatMap(({ kind, text: name }, line) =>
-      kind === "open" || kind === "done" ? { line, name, done: kind === "done" } : [],
+      return prompts.map(({ name, text }) => ({ ...beside(name), done: false, text }));
+    return lines.flatMap(({ kind }, line) =>
+      kind === "open" || kind === "done" ? { ...beside(line), done: kind === "done" } : [],
     );
   }
 
-  private put(): void {
-    const { marks, editor } = this;
-    const tops = marks.map(({ line }) => `${editor.lineAt(line)?.offsetTop ?? 0}px`);
-    this.keys.length = Math.min(this.keys.length, marks.length);
-    while (this.keys.length < marks.length) this.keys.push(this.key());
-    marks.forEach(({ line, name, done }, at) => {
-      const key = this.keys[at]!;
-      key.style.top = tops[at]!;
-      const { indent } = editor.lines[line]!;
-      key.style.transform = indent ? `translateX(${indent * 1.25}rem)` : "";
-      if (this.copies) label(key, name ? say("Copy {name}", { name }) : say("Copy"));
-      else {
-        key.setAttribute("aria-checked", String(done));
-        key.setAttribute("aria-label", name || say("Checklist"));
-      }
+  private nameLines(lines: readonly number[]): void {
+    const named = new Set(lines.flatMap((line) => this.editor.lineAt(line) ?? []));
+    for (const line of this.named) if (!named.has(line)) line.classList.remove("named");
+    for (const line of named) if (!this.named.has(line)) line.classList.add("named");
+    this.named = named;
+  }
+
+  /** Changes only the keys that say something else now, because this happens for each letter that somebody types. */
+  private put(marks: readonly Mark[]): void {
+    this.keys = marks.map((mark, at) => {
+      const key = this.keys[at] ?? this.key();
+      if (!alike(mark, this.marks[at])) this.dress(key, mark);
+      return key;
     });
+    this.marks = marks;
     arrange(this.root, this.keys);
+  }
+
+  private dress(key: HTMLButtonElement, { name, top, indent, done }: Mark): void {
+    key.style.top = `${top}px`;
+    key.style.transform = indent ? `translateX(${indent * 1.25}rem)` : "";
+    if (this.copies) label(key, name ? say("Copy {name}", { name }) : say("Copy"));
+    else {
+      key.setAttribute("aria-checked", String(done));
+      key.setAttribute("aria-label", name || say("Checklist"));
+    }
   }
 
   private key(): HTMLButtonElement {
