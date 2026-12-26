@@ -52,7 +52,7 @@ public:
     void start();
     void stop();
     /// All pages keep what the person wrote last, and `then` follows, after two seconds at the most.
-    void finishWriting(std::function<void()> then);
+    void saveWriting(std::function<void()> then);
     Q_INVOKABLE void quit();
     Q_INVOKABLE void retry();
     Q_INVOKABLE void restartHost();

@@ -86,7 +86,7 @@ void ApplicationLifecycleModel::stop()
         m_runtime.quit(restartRequested() && m_updateInstalled);
 }
 
-void ApplicationLifecycleModel::finishWriting(std::function<void()> then)
+void ApplicationLifecycleModel::saveWriting(std::function<void()> then)
 {
     auto* patience = new QTimer(this);
     patience->setSingleShot(true);
@@ -104,7 +104,7 @@ void ApplicationLifecycleModel::finishWriting(std::function<void()> then)
 
 void ApplicationLifecycleModel::quit()
 {
-    finishWriting([] { QCoreApplication::quit(); });
+    saveWriting([] { QCoreApplication::quit(); });
 }
 
 void ApplicationLifecycleModel::restartHost()
@@ -170,12 +170,14 @@ void ApplicationLifecycleModel::requestRestart(bool quiet)
         return quit();
     }
     m_restart = Restart::Checking;
-    m_runtime.stopHostAsync(StopPolicy::QuietUpdate, [this](HostStop result) {
-        if (m_stopping)
-            return;
-        m_restart = result == HostStop::Stopped ? Restart::Quiet : Restart::Idle;
-        if (restartsQuietly())
-            QCoreApplication::exit();
+    saveWriting([this] {
+        m_runtime.stopHostAsync(StopPolicy::QuietUpdate, [this](HostStop result) {
+            if (m_stopping)
+                return;
+            m_restart = result == HostStop::Stopped ? Restart::Quiet : Restart::Idle;
+            if (restartsQuietly())
+                QCoreApplication::exit();
+        });
     });
 }
 

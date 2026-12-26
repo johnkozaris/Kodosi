@@ -41,7 +41,7 @@ EditorWebView {
           page.reopened.connect(host.reopen);
           page.lookChanged.connect(() => host.restyle(page.look));
           page.scaleChanged.connect(() => host.rescale(page.scale));
-          app.finishing.connect(() => host.finish().then(() => app.finished()));
+          app.finishing.connect(() => host.save().then(() => app.finished()));
           page.started();
         });`
 
