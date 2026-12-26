@@ -586,9 +586,7 @@ export class Editor {
   }
 
   focusCode(line: number): void {
-    requestAnimationFrame(() =>
-      this.lineAt(line)?.querySelector<HTMLElement>(".code-body")?.focus(),
-    );
+    this.lineAt(line)?.querySelector<HTMLElement>(".code-body")?.focus();
   }
 
   private writeOn(y: number): void {
