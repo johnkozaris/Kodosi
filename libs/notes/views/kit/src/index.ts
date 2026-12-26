@@ -34,9 +34,11 @@ export interface Hosted {
   };
 }
 
-// From iOS 27.3 on the page ends above the keyboard, but WebKit still counts that as an edge to keep free.
+// From iOS 27.3 on the page ends above the keyboard, but WebKit still counts that as an edge to keep free. A window of
+// a Mac has no outer height.
 visualViewport?.addEventListener("resize", () => {
-  document.documentElement.style.setProperty("--keyboard", `${outerHeight - innerHeight}px`);
+  const keyboard = Math.max(0, outerHeight - innerHeight);
+  document.documentElement.style.setProperty("--keyboard", `${keyboard}px`);
 });
 
 function restyle(theme: Theme): void {
