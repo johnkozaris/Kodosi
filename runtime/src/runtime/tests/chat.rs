@@ -170,7 +170,7 @@ async fn a_message_without_an_answer_goes_out_again_as_the_same_one_until_it_arr
 }
 
 #[tokio::test]
-async fn a_marked_picture_goes_only_to_the_agent_and_only_in_the_chosen_run_of_a_session() {
+async fn marks_go_only_to_the_agent_of_the_chosen_run_and_leave_their_sheet_once_it_has_them() {
     let (mut runtime, root) = registry_fixture();
     let remote = remote_session(Uuid::now_v7(), Uuid::now_v7());
     let (_view, mut requests, _updates) = open_view(&mut runtime, &remote).await;
@@ -184,8 +184,10 @@ async fn a_marked_picture_goes_only_to_the_agent_and_only_in_the_chosen_run_of_a
         session_id: remote.id.to_string(),
         expected_runtime_incarnation_id: incarnation.to_string(),
         key: "/work/plan.png".into(),
-        picture: picture.to_string_lossy().into_owned(),
+        pictures: vec![picture.to_string_lossy().into_owned()],
         address: None,
+        strokes: serde_json::from_value(json!([1, 2])).unwrap(),
+        sheet: "sheet".into(),
         note: note.into(),
     };
     for silent in ["", " "] {
@@ -197,35 +199,68 @@ async fn a_marked_picture_goes_only_to_the_agent_and_only_in_the_chosen_run_of_a
     assert!(requests.try_recv().is_err());
 
     let mut events = runtime.clients.listen();
-    let prompt = give(remote.incarnation_id, words);
-    runtime.command(
-        &as_client(&runtime, prompt.clone()),
-        Client::new(Origin::App),
-    );
-    let frames = pipe_opened(&mut requests).await;
     let [claude, copilot] = [(); 2].map(|()| Uuid::now_v7().to_string());
-    for frame in [
-        json!({"snapshot":{"destination":claude,"revision":0,"state":"idle","facts":{"agent":"claude"},"items":[]}}),
-        json!({"update":{"revision":1,"changes":[
-            {"change":"reset","destination":copilot},
-            {"change":"facts","facts":{"agent":"copilot"}},
-        ]}}),
-    ] {
-        let frame = serde_json::to_vec(&frame).unwrap();
-        frames.send(frame).await.unwrap();
+    let snapshot = json!({"snapshot":{"destination":claude,"revision":0,"state":"idle","facts":{"agent":"claude"},"items":[]}});
+    let update = json!({"update":{"revision":1,"changes":[
+        {"change":"reset","destination":copilot},
+        {"change":"facts","facts":{"agent":"copilot"}},
+    ]}});
+    let erase = |request: crate::network::TestRemoteRequest| match request {
+        crate::network::TestRemoteRequest::Control {
+            control: TerminalControl::Canvas { request },
+            reply,
+        } => Some((request, reply)),
+        _ => None,
+    };
+    for refusal in [Some(Text::plain("Not now.")), None] {
+        let prompt = give(remote.incarnation_id, words);
+        runtime.command(
+            &as_client(&runtime, prompt.clone()),
+            Client::new(Origin::App),
+        );
+        let frames = pipe_opened(&mut requests).await;
+        for frame in [&snapshot, &update] {
+            let frame = serde_json::to_vec(frame).unwrap();
+            frames.send(frame).await.unwrap();
+        }
+        let sent: Value = serde_json::from_slice(&pipe_message(&mut requests).await).unwrap();
+        let number = sent["id"].as_str().unwrap().to_owned();
+        let words = ["do", "destination", "promptFor", "text"].map(|part| &sent[part]);
+        let about = "About /work/plan.png: Make this red.";
+        assert_eq!(words, ["send", &copilot, "copilot", about]);
+        assert_eq!(sent["pictures"].as_array().unwrap().len(), 1);
+        frames.send(answer(&number, refusal.clone())).await.unwrap();
+        let done = async {
+            while runtime.jobs.len() > 0 {
+                complete_next_job(&mut runtime).await;
+            }
+        };
+        let erased = async {
+            while refusal.is_none() {
+                let request = requests.recv().await.unwrap();
+                if let Some((request, reply)) = erase(request) {
+                    drop(reply.send(Ok(json!({ "answer": "done" }))));
+                    return Some(request);
+                }
+            }
+            None
+        };
+        let ((), erased) = tokio::join!(done, erased);
+        let left = std::iter::from_fn(|| requests.try_recv().ok());
+        assert_eq!(left.filter_map(erase).count(), 0);
+        let taken = crate::canvas::CanvasRequest::Erase {
+            key: "/work/plan.png".into(),
+            sheet: "sheet".into(),
+            strokes: serde_json::from_value(json!([1, 2])).unwrap(),
+        };
+        assert_eq!(erased, refusal.is_none().then_some(taken));
+        let ended = if refusal.is_none() {
+            "command.done"
+        } else {
+            "command.error"
+        };
+        assert_eq!(told(&mut events, prompt.request_id()).await["type"], ended);
     }
-    let sent: Value = serde_json::from_slice(&pipe_message(&mut requests).await).unwrap();
-    let number = sent["id"].as_str().unwrap().to_owned();
-    let words = ["do", "destination", "promptFor", "text"].map(|part| &sent[part]);
-    let about = "About /work/plan.png: Make this red.";
-    assert_eq!(words, ["send", &copilot, "copilot", about]);
-    assert_eq!(sent["pictures"].as_array().unwrap().len(), 1);
-    frames.send(answer(&number, None)).await.unwrap();
-    while runtime.jobs.len() > 0 {
-        complete_next_job(&mut runtime).await;
-    }
-    let done = told(&mut events, prompt.request_id()).await;
-    assert_eq!(done["type"], "command.done");
 }
 
 #[tokio::test]
@@ -274,8 +309,10 @@ async fn a_dosi_upload_only_uses_the_chosen_owners_canvas_and_wont_join_a_replac
         session_id: remote.id.to_string(),
         expected_runtime_incarnation_id: Uuid::now_v7().to_string(),
         key: "/work/plan.png".into(),
-        picture: path.to_string_lossy().into_owned(),
+        pictures: vec![path.to_string_lossy().into_owned()],
         address: None,
+        strokes: Vec::new(),
+        sheet: String::new(),
         note: String::new(),
     };
     assert!(

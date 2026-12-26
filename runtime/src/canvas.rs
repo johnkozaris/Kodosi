@@ -25,6 +25,8 @@ const MOST_NAME: usize = 512;
 const MOST_PROBLEM: usize = 1024;
 const MOST_SIDE: u32 = 4096;
 const MOST_TEXT: usize = 1024 * 1024;
+/// One request to another computer holds so many numbers.
+pub(crate) const MOST_ERASED: usize = 1024;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type, Checked)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -43,6 +45,10 @@ pub struct Canvas {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[check]
     pub change: Option<CanvasOpen>,
+    /// The things that people drew on, for as long as a stroke is left.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[check(at_most(MOST_ITEMS + 1), each_one)]
+    pub marks: Vec<CanvasMarks>,
     /// What had changed by then came back with the session after a start, so it is new to nobody.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub restored: Option<u64>,
@@ -64,6 +70,17 @@ pub struct CanvasOpen {
     #[check(bounded(MOST_KEY))]
     pub key: String,
     pub at: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type, Checked)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CanvasMarks {
+    #[check(bounded(MOST_KEY))]
+    pub key: String,
+    /// When somebody began to draw there, the last time that nobody had the marks open before.
+    pub at: u64,
+    /// Somebody has them open now.
+    pub open: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type, Checked)]
@@ -262,6 +279,16 @@ pub enum CanvasRequest {
     },
     Act {
         action: BrowserAct,
+    },
+    /// Takes strokes off a sheet that an agent has now.
+    Erase {
+        #[check(bounded(MOST_KEY))]
+        key: String,
+        #[check(bounded(MOST_ID))]
+        sheet: String,
+        #[check(at_most(MOST_ERASED))]
+        #[specta(type = Vec<u64>)]
+        strokes: Vec<notes::StrokeId>,
     },
     ShowScreen,
 }

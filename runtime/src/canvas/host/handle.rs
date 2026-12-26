@@ -34,7 +34,7 @@ use crate::{
     desktop::Viewer,
     files::SentFile,
     pipe::{self, PipeEnds},
-    pipe::{BROWSER_PIPE, SCREEN_PIPE},
+    pipe::{BROWSER_PIPE, SCREEN_PIPE, SHEET_PIPE},
     text::Text,
 };
 
@@ -253,6 +253,9 @@ impl CanvasHandle {
         name: String,
         owner: Option<Viewer>,
     ) -> Result<PipeEnds, Text> {
+        if let Some(thing) = key.strip_prefix(SHEET_PIPE) {
+            return self.sheet(thing.to_owned(), person, name).await;
+        }
         let local = matches!(owner, Some(Viewer::Local));
         let viewer = |local| shared_browser::Viewer {
             id: view,
@@ -296,6 +299,15 @@ impl CanvasHandle {
                 self.services.documents.open(Path::new(file), viewer).await
             }
         }
+    }
+
+    async fn sheet(&self, thing: String, person: String, name: String) -> Result<PipeEnds, Text> {
+        if !self.state.borrow().holds(&thing) {
+            return Err(text!("This item is no longer on the canvas."));
+        }
+        let canvas = self.clone();
+        self.ask(move |task| Box::pin(ready(Ok(task.sit_down(canvas, thing, person, name)))))
+            .await
     }
 
     pub(crate) async fn document_command(
@@ -471,6 +483,18 @@ impl CanvasHandle {
             }
             (CanvasRequest::Trash { key }, _) => {
                 self.ask(|canvas| Box::pin(canvas.trash(key))).await
+            }
+            (
+                CanvasRequest::Erase {
+                    key,
+                    sheet,
+                    strokes,
+                },
+                _,
+            ) => {
+                self.step(move |canvas| canvas.erase(&key, &sheet, strokes))
+                    .await;
+                Ok(CanvasAnswer::Done)
             }
         }
     }
