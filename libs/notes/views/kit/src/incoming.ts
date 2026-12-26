@@ -66,6 +66,23 @@ function chooser(accept: string, take: (files: File[]) => void): HTMLInputElemen
   return field;
 }
 
+/** The files that can be read, alone and together, and the names of the others. */
+function small(
+  files: readonly File[],
+  most: (file: File) => number,
+): { fit: File[]; refused: string[] } {
+  let room = MOST_READ_BYTES;
+  const [fit, refused]: [File[], string[]] = [[], []];
+  for (const file of files.slice(0, MOST_FILES)) {
+    if (file.size > Math.min(most(file), room)) refused.push(file.name);
+    else {
+      room -= file.size;
+      fit.push(file);
+    }
+  }
+  return { fit, refused };
+}
+
 export function noRoom(): string {
   return say(
     "Your notebook has the most pages that it can have ({most}). Remove a page to make a new one.",
@@ -125,29 +142,16 @@ export class Incoming {
   private async read(files: readonly File[], leaf: string, surface?: string): Promise<void> {
     const most = ({ name, type }: File) =>
       type.startsWith("image/") || isSketch(name) ? MOST_PICTURE_BYTES : MOST_FILE_BYTES;
-    const refusal = (name: string) => say("Could not attach {name}", { name });
-    for (const file of this.small(files, most, refusal)) {
+    const { fit, refused } = small(files, most);
+    if (refused.length)
+      this.hooks.tell(say("Could not attach {name}", { name: refused.join(", ") }));
+    for (const file of fit) {
       if (!isSketch(file.name)) await this.put(leaf, await prepareAttachment(file), surface);
       else {
         const source = new Uint8Array(await file.arrayBuffer());
         if (this.editor.leaf === leaf) this.putSketch(file.name, source, surface);
       }
     }
-  }
-
-  /** The files that can be read, alone and together. The person hears about the others. */
-  private small(
-    files: readonly File[],
-    most: (file: File) => number,
-    refusal: (name: string) => string,
-  ): File[] {
-    let room = MOST_READ_BYTES;
-    return files.slice(0, MOST_FILES).filter((file) => {
-      const fits = file.size <= Math.min(most(file), room);
-      if (fits) room -= file.size;
-      else this.hooks.tell(refusal(file.name));
-      return fits;
-    });
   }
 
   /** Takes a pasted file, or the picture that only the app can read from the clipboard. */
@@ -268,28 +272,34 @@ export class Incoming {
   }
 
   private async readNotes(files: readonly File[]): Promise<void> {
-    const refusal = (name: string) => say("Could not import {name}", { name });
-    const small = this.small(files, () => MOST_NOTE_BYTES, refusal);
+    const { fit, refused } = small(files, () => MOST_NOTE_BYTES);
     const read = async (file: File) => ({
       name: file.name,
       text: await file.text().catch(() => undefined),
     });
-    await this.import(await Promise.all(small.map(read)));
+    const unread = refused.map((name) => ({ name }));
+    await this.import([...(await Promise.all(fit.map(read))), ...unread]);
   }
 
   private async import(docs: readonly ImportedMarkdown[]): Promise<void> {
+    const failed: string[] = [];
+    const tellFailed = () => {
+      if (failed.length)
+        this.hooks.tell(say("Could not import {name}", { name: failed.join(", ") }));
+    };
     const room = MOST_PAGES - this.book.pages.length;
     if (docs.length > room) this.hooks.tell(noRoom());
     const category = this.hooks.category();
     const notes = docs.slice(0, room).flatMap(({ name: file, text }) => {
       if (typeof text !== "string") {
-        this.hooks.tell(say("Could not import {name}", { name: file }));
+        failed.push(file);
         return [];
       }
       const { title, body } = parseImportedMarkdown(file, text);
       const name = [...title].slice(0, MOST_NAME_CHARS).join("");
       return { entry: blankPage({ name, category }), body };
     });
+    tellFailed();
     const { leaf: shown } = this.editor;
     if (!notes.length || !this.book.add(notes.map(({ entry }) => entry))) return;
     const saved = await Promise.all(
@@ -308,9 +318,10 @@ export class Incoming {
       else if (saved[at] === undefined) this.hooks.tell(say("Still saving {name}…", { name }));
       else {
         gone.push(`page:${entry.id}`);
-        this.hooks.tell(say("Could not import {name}", { name }));
+        failed.push(name);
       }
     }
+    if (gone.length) tellFailed();
     this.book.remove(...gone);
     const [first] = kept;
     if (first && this.editor.leaf === shown) this.hooks.imported(`page:${first.id}`);
