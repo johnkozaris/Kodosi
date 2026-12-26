@@ -35,6 +35,7 @@ public struct ConversationPart<Row: Identifiable<String>>: Identifiable {
 /// the difference.
 public struct ConversationPage<Row: Identifiable<String>, Head: View, Content: View>: View {
     @Environment(\.pagePlace) private var place
+    @Environment(\.pageHeight) private var pageHeight
     private let parts: [ConversationPart<Row>]
     private let following: Bool
     @Binding private var position: ScrollPosition
@@ -90,10 +91,9 @@ public struct ConversationPage<Row: Identifiable<String>, Head: View, Content: V
         .background { PageMark(place: place) }
     }
 
-    /// The first of the parts that always exist. They fill the page when each row is only a step. Its height is known before
-    /// the first rows come. Without it they fill the highest window.
+    /// Keep enough whole parts at the end to fill the page even when every row is a single step.
     private var newest: Int {
-        let enough = page.sight.height > 0 ? Int((page.sight.height / 26).rounded(.up)) : 60
+        let enough = Int((pageHeight / 26).rounded(.up))
         var first = parts.count, rows = 0
         while first > 0, rows < enough {
             first -= 1
@@ -224,6 +224,7 @@ final class PagePlace {
 
 extension EnvironmentValues {
     @Entry var pagePlace: PagePlace?
+    @Entry var pageHeight: CGFloat = 0
 }
 
 /// Stands behind a page, so that the scroll view around it can be found.
