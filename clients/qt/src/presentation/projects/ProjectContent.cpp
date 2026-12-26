@@ -25,7 +25,6 @@ ProjectPage& ProjectsModel::pageOf(const QString& id)
     auto*& page = m_pages[id];
     if (!page) {
         page = new ProjectPage(m_commands, this);
-        connect(page, &ProjectPage::sectionChanged, this, &ProjectsModel::seeSection);
         connect(page, &ProjectPage::sectionChanged, this, &ProjectsModel::placeChanged);
         connect(page, &ProjectPage::sessionChanged, this, &ProjectsModel::placeChanged);
         connect(page, &ProjectPage::readingChanged, this, &ProjectsModel::followReading);
@@ -171,16 +170,8 @@ void ProjectsModel::take(const QVariantMap& news)
     if (projectId.isEmpty() || (m_listed && !m_memberships.contains(projectId)))
         return;
     auto& membership = m_memberships[projectId];
-    const auto previous = std::exchange(membership.content, with(membership.content, news));
-    const auto& next = membership.content;
+    membership.content = with(membership.content, news);
     auto& page = pageOf(projectId);
-    const auto tell = [&](ProjectPage::Section section, const QString& field) {
-        const bool shown = projectId == m_selectedId && onScreen() && page.section() == section;
-        if (!previous.isEmpty() && previous.value(field) != next.value(field) && !shown)
-            page.tell(section);
-    };
-    tell(ProjectPage::Tasks, u"tasks"_s);
-    tell(ProjectPage::Repositories, u"repositories"_s);
     if (page.posting()) {
         const auto pending = idOf(page.post());
         const auto posted = std::ranges::any_of(news.value(u"messages"_s).toList(), [&](const QVariant& value) {
@@ -210,12 +201,5 @@ void ProjectsModel::followReading()
     const auto now = onScreen() && page()->showsLatest() ? m_selectedId : QString {};
     if (std::exchange(m_reading, now) != now)
         emit readingChanged();
-    seeSection();
-}
-
-void ProjectsModel::seeSection()
-{
-    if (onScreen())
-        page()->see();
 }
 }
