@@ -11,7 +11,7 @@ mod threads;
 mod tools;
 mod turn;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 
 use serde_json::{Value, json};
 
@@ -29,7 +29,7 @@ use crate::{
             json::{list, number, text, words},
             state::{Chat, Doing},
         },
-        items::{ChatBody, ChatPerson},
+        items::ChatBody,
     },
 };
 
@@ -60,7 +60,6 @@ pub(super) struct Codex {
     last_ended: Option<String>,
     reverted_turns: VecDeque<String>,
     items: Items,
-    reverted_by: HashMap<String, ChatPerson>,
     summary_part: Option<(String, u64)>,
     children: VecDeque<(String, Child)>,
     handed: Option<Handed>,
@@ -231,7 +230,6 @@ impl Agent for Codex {
         self.plan = None;
         self.asks_there = false;
         self.handed = None;
-        self.reverted_by.clear();
         self.children.clear();
         chat.leave();
     }

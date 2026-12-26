@@ -1,6 +1,7 @@
 //! The messages of people to Codex.
 
 use serde_json::{Value, json};
+use uuid::Uuid;
 
 use super::{Codex, IMPLEMENT, commands::Input, threads::Follows};
 use crate::chat::{
@@ -117,6 +118,7 @@ impl Codex {
         let params = json!({
             "threadId": thread,
             "expectedTurnId": turn,
+            "clientUserMessageId": Uuid::now_v7(),
             "input": input(&next.said, &next.pictured),
         });
         let queued = handed.queued.clone();
@@ -206,7 +208,11 @@ impl Codex {
             self.only_plan(queued.clone(), params);
             return true;
         }
-        let mut params = json!({"threadId": thread, "input": input(text, &next.pictured)});
+        let mut params = json!({
+            "threadId": thread,
+            "clientUserMessageId": Uuid::now_v7(),
+            "input": input(text, &next.pictured),
+        });
         if let Some(mode) = mode {
             params["collaborationMode"] = mode;
         }
@@ -269,12 +275,10 @@ impl Codex {
             }
             body
         };
-        if let Some(handed) = self.handed.take_if(|handed| handed.text == said) {
-            chat.read(&handed.queued, at, body);
-            return Some(handed.queued);
-        }
-        chat.queue.rests = false;
-        let by = self.reverted_by.remove(text(item, "id"));
-        Some(chat.push(at, body(by)))
+        let handed = self.handed.take_if(|handed| handed.text == said);
+        let queued = handed.map(|handed| handed.queued);
+        // Codex counts the items of an old thread anew each time, but keeps the name that a message came with.
+        let id = words(item, "clientId").unwrap_or_else(|| text(item, "id").to_owned());
+        Some(chat.said(&id, queued, at, body))
     }
 }

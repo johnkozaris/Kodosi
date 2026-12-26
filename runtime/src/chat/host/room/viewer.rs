@@ -28,7 +28,8 @@ const MOST_PICTURES_AT_ONCE: usize = 8;
 type Asked = (ChatRequest, Result<Attached, Text>);
 
 pub(super) struct Viewer {
-    pub(super) person: ChatPerson,
+    /// Who it is, unless it is the owner of the session. What an owner writes needs no name.
+    pub(super) visitor: Option<ChatPerson>,
     pub(super) frames: mpsc::Sender<Vec<u8>>,
     /// Whether the chat shows. One who only waits for an answer needs no news of it.
     pub(super) looks: bool,
@@ -45,7 +46,7 @@ impl Viewer {
     /// Gives the person the chat as it is, and brings what they ask to the room in turn.
     pub(super) fn open(
         id: u64,
-        person: ChatPerson,
+        visitor: Option<ChatPerson>,
         first: &ChatFrame,
         room: WeakChat,
         pictures: Pictures,
@@ -55,7 +56,7 @@ impl Viewer {
         drop(frames.try_send(encoded(first)));
         let reader = tokio::spawn(read(id, requests, room, pictures, frames.clone()));
         let viewer = Self {
-            person,
+            visitor,
             frames,
             looks: true,
             reader,

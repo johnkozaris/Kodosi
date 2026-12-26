@@ -20,6 +20,7 @@ use super::{
     mention::{Peer, Peers},
     pictures::Cache,
     room::{ChatHandle, WeakChat},
+    senders::Senders,
 };
 
 use codex::Addresses;
@@ -44,7 +45,7 @@ impl SessionChat {
     #[cfg(test)]
     pub(crate) fn alone() -> Self {
         Self {
-            handle: ChatHandle::spawn(String::new(), None, None, None),
+            handle: ChatHandle::spawn(String::new(), None, None, None, Arc::default()),
             variables: Vec::new(),
         }
     }
@@ -55,6 +56,7 @@ pub(crate) struct Links {
     rooms: Rooms,
     peers: Arc<watch::Sender<Peers>>,
     pictures: Option<Arc<Path>>,
+    senders: Arc<Senders>,
     addresses: Arc<[(&'static str, String)]>,
     codex: Option<Addresses>,
     stop: CancellationToken,
@@ -78,6 +80,7 @@ impl Links {
             rooms,
             peers: Arc::new(watch::Sender::new(Peers::default())),
             pictures: Some(pictures),
+            senders: Arc::new(Senders::load(root)),
             addresses: addresses.into(),
             codex,
             stop: stop.clone(),
@@ -92,6 +95,7 @@ impl Links {
             rooms: Rooms::default(),
             peers: Arc::new(watch::Sender::new(Peers::default())),
             pictures: None,
+            senders: Arc::default(),
             addresses: Arc::new([]),
             codex: None,
             stop: stop.clone(),
@@ -105,6 +109,7 @@ impl Links {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clear();
+        self.senders.saved().await;
         let Some(codex) = &self.codex else {
             return;
         };
@@ -121,6 +126,7 @@ impl Links {
             Some(self.peers.subscribe()),
             Some(files),
             pictures.clone(),
+            Arc::clone(&self.senders),
         );
         let stop = self.stop.child_token();
         let registration = Registration {

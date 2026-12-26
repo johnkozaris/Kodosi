@@ -100,21 +100,20 @@ impl Claude {
             }
         });
         if let Some(words) = output.strip_prefix(REFUSED_WITH_WORDS) {
-            Self::refused(chat, words, at);
+            Self::refused(chat, id, words, at);
         }
     }
 
     /// What a person said with a no. From the chat it is there already.
-    fn refused(chat: &mut Chat, words: &str, at: u64) {
-        let said = person(words, None);
-        let ChatBody::Person { text: words, .. } = &said else {
+    fn refused(chat: &mut Chat, call: &str, words: &str, at: u64) {
+        let ChatBody::Person { text: said, .. } = person(words, None) else {
             return;
         };
         let there = chat
             .this_turn()
-            .any(|item| matches!(&item.body, ChatBody::Person { text, .. } if text == words));
+            .any(|item| matches!(&item.body, ChatBody::Person { text, .. } if *text == said));
         if !there {
-            chat.push(at, said);
+            chat.said(call, None, at, |by| person(words, by));
         }
     }
 

@@ -43,6 +43,7 @@ impl Chat {
                 made: self.made,
                 home: self.home.clone(),
                 facts: self.facts.clone(),
+                senders: self.senders.clone(),
                 ..Self::default()
             },
             live: &self.items,
