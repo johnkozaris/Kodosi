@@ -6,6 +6,7 @@ mod frames;
 #[cfg(feature = "host")]
 mod host;
 mod items;
+mod note;
 mod questions;
 mod steps;
 mod transcript;
@@ -16,6 +17,7 @@ pub use frames::*;
 #[cfg(feature = "host")]
 pub(crate) use host::*;
 pub use items::*;
+pub use note::FromNote;
 pub use questions::*;
 pub use steps::*;
 pub(crate) use transcript::transcript;

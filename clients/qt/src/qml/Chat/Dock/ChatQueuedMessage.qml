@@ -19,7 +19,7 @@ Item {
     readonly property string given: modelData.given || ""
     readonly property string words: modelData.text || ""
     readonly property var pictures: modelData.pictures || []
-    readonly property var files: modelData.files || []
+    readonly property var files: [modelData.fromNote?.name, ...(modelData.files || [])].filter(name => !!name)
     readonly property bool attached: pictures.length > 0 || files.length > 0
     readonly property real widest: Math.max(0, width - (given.length > 0 ? 40 : 68))
     readonly property real gap: words.length > 0 && attached ? 6 : 0

@@ -95,4 +95,9 @@ import Testing
     let stopped = chat.transcript(observing: false).rows
     #expect(stopped.last?.end?.how == .stopped)
     #expect(stopped.contains { $0.work?.failed == 1 })
+    guard case let .person(question, _)? = chat.items.first?.body else {
+        Issue.record("Expected a question from a note")
+        return
+    }
+    #expect(question.fromNote?.name == "Whales" && question.fromNote?.text == "They sing at night.")
 }

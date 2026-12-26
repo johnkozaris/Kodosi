@@ -20,6 +20,7 @@ ChatEntry {
     readonly property string kind: line.kind || ""
     readonly property bool mine: kind === "person" && !line.relay
         && (!line.byId || !Models.Account.signedIn || line.byId === Models.Account.userId)
+    readonly property string noteKey: line.id + ".note"
     readonly property bool agents: line.agents === true
     readonly property bool lead: agents && line.lead === true
 
@@ -28,6 +29,11 @@ ChatEntry {
     signal linkActivated(string link)
     signal fileRequested(string key)
     signal pictureOpened(string name)
+
+    function toggleNote(): void {
+        root.held()
+        root.chat.thread.toggle(root.noteKey)
+    }
 
     z: pointed ? 2 : 1
     words: (kind === "answer" || kind === "plan" || kind === "person") && !line.live ? line.text || "" : ""
@@ -85,11 +91,14 @@ ChatEntry {
             text: root.line.text || ""
             parts: Mentions.said(text, root.line.mentions || [])
             handoff: root.line.handoff || null
+            fromNote: root.line.fromNote || null
+            noteOpen: root.chat.thread.opened.includes(root.noteKey)
             pictures: root.line.pictures || []
             files: root.line.files || []
             chat: root.chat
             look: root.look
             onLinkActivated: link => root.linkActivated(link)
+            onNoteToggled: root.toggleNote()
             onPictureOpened: name => root.pictureOpened(name)
 
             CopyKey {
@@ -108,10 +117,12 @@ ChatEntry {
 
         ChatPeerMessage {
             line: root.line
+            noteOpen: root.chat.thread.opened.includes(root.noteKey)
             chat: root.chat
             look: root.look
             pointed: root.pointed
             onLinkActivated: link => root.linkActivated(link)
+            onNoteToggled: root.toggleNote()
             onPictureOpened: name => root.pictureOpened(name)
         }
     }

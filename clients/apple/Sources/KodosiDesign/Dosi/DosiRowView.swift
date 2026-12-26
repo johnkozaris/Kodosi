@@ -4,6 +4,7 @@ import SwiftUI
 struct DosiRowView: View, Equatable {
     @Environment(DosiPlace.self) private var place
     @Environment(\.theme) private var theme
+    @Environment(\.findTarget) private var findTarget
     @Environment(\.lastDosiReply) private var lastReply
     let row: DosiRow
     let live: String?
@@ -27,10 +28,13 @@ struct DosiRowView: View, Equatable {
         case let .divider(label):
             LabeledDivider(label: label).padding(.top, 14).padding(.bottom, 2)
         case let .item(item):
-            if case let .person(text, attachments) = item.body {
+            if case let .person(text, note, attachments) = item.body {
                 let waiting = place.dosi.waiting(item)
+                let fromNote = note.map {
+                    FromNoteLine(note: $0, reveal: findTarget == FromNoteLine.target(in: item.id), hold: hold)
+                }
                 VStack(alignment: .trailing, spacing: 4) {
-                    PersonBubble(text: text, files: attachments.map(\.name))
+                    PersonBubble(text: text, fromNote: fromNote, files: attachments.map(\.name))
                     if let waiting {
                         DosiWaiting(item: item, ask: waiting).transition(AnyTransition.rise)
                     }

@@ -38,14 +38,15 @@ public struct DosiQueue: View {
 
     private var rows: some View {
         ForEach(dosi.queued) { queued in
+            let names = [queued.fromNote?.name].compactMap(\.self) + (queued.attachments ?? []).map(\.name)
             HStack(spacing: 7) {
                 VStack(alignment: .leading, spacing: 2) {
                     if !queued.text.isEmpty {
                         Text(verbatim: queued.text).appTextStyle(.footnote).foregroundStyle(theme.colors.ink).lineLimit(1)
                             .help(Text(verbatim: queued.text))
                     }
-                    if let files = queued.attachments, !files.isEmpty {
-                        MessageFiles(files: files.map(\.name), size: 22)
+                    if !names.isEmpty {
+                        MessageFiles(files: names, size: 22)
                     }
                 }
                 Spacer(minLength: 2)
@@ -54,7 +55,7 @@ public struct DosiQueue: View {
                 {
                     dosi.unqueue(queued)
                 }
-                .accessibilityValue(Text(verbatim: ([queued.text] + (queued.attachments ?? []).map(\.name)).filter { !$0.isEmpty }.formatted()))
+                .accessibilityValue(Text(verbatim: ([queued.text] + names).filter { !$0.isEmpty }.formatted()))
             }
             .padding(.vertical, 2).frame(minHeight: rowHeight)
             .transition(AnyTransition.rise)

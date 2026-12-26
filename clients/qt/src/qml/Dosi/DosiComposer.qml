@@ -139,7 +139,7 @@ Item {
                         anchors.right: remove.left
                         anchors.rightMargin: 2
                         anchors.verticalCenter: parent.verticalCenter
-                        text: [waiting.modelData.text || ""].concat((waiting.modelData.attachments || []).map(file => file.name)).filter(word => word.length > 0).join(" · ")
+                        text: [waiting.modelData.text, waiting.modelData.fromNote?.name, ...(waiting.modelData.attachments || []).map(file => file.name)].filter(word => !!word).join(" · ")
                         font.pixelSize: KodosiTheme.fontFootnote
                         ToolTip.visible: hover.hovered && truncated
                         ToolTip.text: text

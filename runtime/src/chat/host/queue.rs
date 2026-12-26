@@ -25,6 +25,7 @@ impl Waiting {
             shown: ChatQueued {
                 id: String::new(),
                 text: message.words,
+                from_note: message.from_note,
                 mentions: message.mentions,
                 handoff: message.handoff,
                 pictures: Vec::new(),

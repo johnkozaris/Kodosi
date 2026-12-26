@@ -675,6 +675,7 @@
     <string name="chat_mention">メンション</string>
     <string name="chat_hand_off">引き継ぎ</string>
     <string name="chat_hand_off_from">%1$s からの引き継ぎ</string>
+    <string name="chat_from_note">ノート %1$s から</string>
     <string name="chat_tokens_of">%2$s トークン中 %1$s</string>
     <string name="chat_resets_in">%1$s後にリセット</string>
     <string name="chat_this_conversation">この会話</string>

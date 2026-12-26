@@ -10,6 +10,8 @@ Item {
     property string text: ""
     property var parts: Mentions.said(root.text, [])
     property var handoff: null
+    property var fromNote: null
+    property bool noteOpen: false
     property var pictures: []
     property var files: []
     property Models.SessionChat chat: null
@@ -18,6 +20,7 @@ Item {
     readonly property real bubbleStart: bubble.x
 
     signal linkActivated(string link)
+    signal noteToggled
     signal pictureOpened(string name)
 
     implicitHeight: bubble.height
@@ -73,6 +76,17 @@ Item {
                     handoff: root.handoff
                     look: root.look
                     widest: root.widest
+                }
+            }
+            Loader {
+                visible: active
+                active: !!root.fromNote
+                sourceComponent: ChatFromNote {
+                    note: root.fromNote
+                    open: root.noteOpen
+                    look: root.look
+                    widest: root.widest
+                    onToggleRequested: root.noteToggled()
                 }
             }
             ChatFiles {

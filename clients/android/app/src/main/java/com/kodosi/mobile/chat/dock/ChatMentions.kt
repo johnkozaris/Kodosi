@@ -10,18 +10,22 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -53,13 +57,17 @@ import com.kodosi.mobile.R
 import com.kodosi.mobile.chat.ChatBody
 import com.kodosi.mobile.chat.ChatMention
 import com.kodosi.mobile.chat.ChatPeer
+import com.kodosi.mobile.chat.FromNote
 import com.kodosi.mobile.chat.pictures.MessagePictures
 import com.kodosi.mobile.chat.prose.LocalChatProse
 import com.kodosi.mobile.chat.prose.ProseRun
 import com.kodosi.mobile.chat.prose.appendRun
+import com.kodosi.mobile.chat.steps.WorkChevron
 import com.kodosi.mobile.chat.thread.PassageText
 import com.kodosi.mobile.sessions.AgentKind
 import com.kodosi.mobile.ui.AgentMark
+import com.kodosi.mobile.ui.AppIcon
+import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.KodosiColors
 import com.kodosi.mobile.ui.KodosiMenu
 import com.kodosi.mobile.ui.KodosiTheme
@@ -292,19 +300,60 @@ internal fun HandOffLine(handoff: ChatMention) {
     }
 }
 
+/** The note that a question is about: one quiet line below the words, which opens what is written there. */
 @Composable
-internal fun handOffWords(name: String): AnnotatedString {
-    val words = stringResource(R.string.chat_hand_off_from, NAME_SLOT)
-    return remember(words, name) {
-        val at = words.indexOf(NAME_SLOT)
-        buildAnnotatedString {
-            if (at < 0) {
-                append(words)
-            } else {
-                append(words.substring(0, at))
-                withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(name) }
-                append(words.substring(at + NAME_SLOT.length))
-            }
+internal fun FromNoteLine(id: String, note: FromNote, reveal: Boolean, hold: () -> Unit) {
+    val colors = KodosiTheme.colors
+    var open by rememberSaveable(id) { mutableStateOf(false) }
+    LaunchedEffect(reveal) { if (reveal) open = true }
+    val opens = Modifier.toggleable(value = open, role = Role.Button) {
+        hold()
+        open = it
+    }
+    Column {
+        SpacedRow(6.dp, (if (note.text.isEmpty()) Modifier else opens).heightIn(min = 32.dp)) {
+            AppIcon(AppSymbol.NOTES, Modifier.size(12.dp), tint = colors.inkMuted)
+            Text(
+                namedIn(stringResource(R.string.chat_from_note, NAME_SLOT), note.name),
+                Modifier.weight(1f, fill = false),
+                style = KodosiType.footnote,
+                color = colors.inkMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (note.text.isNotEmpty()) WorkChevron(open, 9.dp)
+        }
+        if (open) {
+            val hairline = colors.hairline
+            PassageText(
+                remember(note.text) { AnnotatedString(note.text) },
+                Modifier
+                    .drawBehind {
+                        drawLine(hairline, Offset(4.dp.toPx(), 0f), Offset(4.dp.toPx(), size.height), 1.dp.toPx())
+                    }
+                    .padding(start = 14.dp),
+                style = KodosiType.footnote,
+                color = colors.inkMuted
+            )
+        }
+    }
+}
+
+@Composable
+internal fun handOffWords(name: String): AnnotatedString =
+    namedIn(stringResource(R.string.chat_hand_off_from, NAME_SLOT), name)
+
+/** The words with this name in its place. */
+@Composable
+private fun namedIn(words: String, name: String): AnnotatedString = remember(words, name) {
+    val at = words.indexOf(NAME_SLOT)
+    buildAnnotatedString {
+        if (at < 0) {
+            append(words)
+        } else {
+            append(words.substring(0, at))
+            withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(name) }
+            append(words.substring(at + NAME_SLOT.length))
         }
     }
 }
@@ -312,7 +361,12 @@ internal fun handOffWords(name: String): AnnotatedString {
 private const val NAME_SLOT = "￼"
 
 @Composable
-internal fun PersonSaid(person: ChatBody.Person, fill: Color, terminals: MentionSessions) {
+internal fun PersonSaid(
+    person: ChatBody.Person,
+    fill: Color,
+    terminals: MentionSessions,
+    fromNote: @Composable (FromNote) -> Unit = {}
+) {
     val colors = KodosiTheme.colors
     val targets = remember(person.mentions, terminals, colors) {
         person.mentions.map { mention ->
@@ -322,7 +376,7 @@ internal fun PersonSaid(person: ChatBody.Person, fill: Color, terminals: Mention
         }
     }
     val handoff = person.handoff
-    if (handoff == null && person.pictures.isEmpty() && person.files.isEmpty()) {
+    if (handoff == null && person.fromNote == null && person.pictures.isEmpty() && person.files.isEmpty()) {
         PersonWords(person.text, targets, fill, open = terminals.open)
         return
     }
@@ -330,6 +384,7 @@ internal fun PersonSaid(person: ChatBody.Person, fill: Color, terminals: Mention
         if (handoff != null) HandOffLine(handoff)
         if (person.pictures.isNotEmpty()) MessagePictures(person.pictures, fill)
         if (person.text.isNotEmpty()) PersonWords(person.text, targets, fill, open = terminals.open)
+        person.fromNote?.let { fromNote(it) }
         if (person.files.isNotEmpty()) FileTiles(person.files, fill)
     }
 }

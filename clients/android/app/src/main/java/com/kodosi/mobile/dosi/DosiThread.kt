@@ -30,6 +30,7 @@ import com.kodosi.mobile.canvas.rememberSessionLinks
 import com.kodosi.mobile.chat.ChatWords
 import com.kodosi.mobile.chat.WorkingLabel
 import com.kodosi.mobile.chat.dock.FileTiles
+import com.kodosi.mobile.chat.dock.FromNoteLine
 import com.kodosi.mobile.chat.dock.PersonWords
 import com.kodosi.mobile.chat.prose.ChatProse
 import com.kodosi.mobile.chat.steps.CanvasResult
@@ -41,6 +42,7 @@ import com.kodosi.mobile.chat.thread.MessageKeys
 import com.kodosi.mobile.chat.thread.MineShape
 import com.kodosi.mobile.chat.thread.ThreadFind
 import com.kodosi.mobile.chat.thread.matchMark
+import com.kodosi.mobile.chat.thread.noteOf
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
@@ -168,7 +170,10 @@ private fun DosiRowView(
 
             is DosiRow.Foot -> if (keys) (row.item.body as? DosiBody.Text)?.let { MessageKeys(it.text) }
 
-            is DosiRow.One -> DosiItemView(model, row.item, keys, reveal = hit != null, hold)
+            is DosiRow.One -> {
+                val reveal = if (said == null) hit != null else hit?.targetId == noteOf(row.item.id)
+                DosiItemView(model, row.item, keys, reveal, hold)
+            }
         }
     }
     row.items.forEach { item ->
@@ -227,6 +232,7 @@ private fun DosiItemView(model: AppModel, item: DosiItem, showKeys: Boolean, rev
                 ) {
                     if (body.attachments.isNotEmpty()) FileTiles(body.attachments, colors.lifted)
                     if (body.text.isNotEmpty()) PersonWords(body.text, emptyList(), colors.lifted)
+                    body.fromNote?.let { FromNoteLine(item.id, it, reveal, hold) }
                 }
             }
         }

@@ -31,7 +31,11 @@ struct DosiRow: Identifiable, Equatable {
         case .divider, .footer:
             return []
         case let .item(item):
-            return Self.itemMatches(item, query: query, in: dosi) ? [FindHit(row: id, target: item.id)] : []
+            if Self.itemMatches(item, query: query, in: dosi) {
+                return [FindHit(row: id, target: item.id)]
+            }
+            guard case let .person(_, note?, _) = item.body, note.text.localizedCaseInsensitiveContains(query) else { return [] }
+            return [FindHit(row: id, target: FromNoteLine.target(in: item.id))]
         case let .work(items, _):
             return items.compactMap { Self.itemMatches($0, query: query, in: dosi) ? FindHit(row: id, target: $0.id) : nil }
         case let .file(_, name, items):
@@ -45,7 +49,7 @@ struct DosiRow: Identifiable, Equatable {
 
     @MainActor private static func itemMatches(_ item: DosiItem, query: String, in dosi: DosiStore?) -> Bool {
         let words: [String] = switch item.body {
-        case let .person(text, attachments): [text] + attachments.map(\.name)
+        case let .person(text, note, attachments): [text, note?.name ?? ""] + attachments.map(\.name)
         case let .text(text, _), let .reasoning(text, _, _): [dosi?.writing(item.id)?.text ?? text]
         case let .tool(tool): [tool.target?.value, tool.text, tool.output].compactMap(\.self)
         case let .notice(notice): [notice.text ?? ""]

@@ -623,8 +623,10 @@ class ChatFrameTest {
         next()
         assertEquals(settled, chat.view.value.chat)
         next()
-        val rows = checkNotNull(chat.view.value.chat).rows
-        assertEquals(TurnEnd.STOPPED, rows.last().end?.how)
-        assertTrue(rows.any { it.work?.failed == 1 })
+        val stopped = checkNotNull(chat.view.value.chat)
+        assertEquals(TurnEnd.STOPPED, stopped.rows.last().end?.how)
+        assertTrue(stopped.rows.any { it.work?.failed == 1 })
+        val question = stopped.items.first().body as ChatBody.Person
+        assertEquals(FromNote("Whales", "They sing at night."), question.fromNote)
     }
 }

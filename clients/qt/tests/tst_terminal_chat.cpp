@@ -148,6 +148,8 @@ private slots:
                 open.chat->lines(), [](const QVariant& line) { return line.toMap().value(u"kind"_s) == "answer"_L1; }));
         }
         QCOMPARE(answers, (QList<qsizetype> { answers.first(), 2, 3, 3, 1 }));
+        const auto note = open.chat->lines().first().toMap().value(u"fromNote"_s).toMap();
+        QCOMPARE(note.value(u"name"_s).toString() + note.value(u"text"_s).toString(), u"WhalesThey sing at night."_s);
 
         const auto tool = [](const QString& id, const QString& kind, const QJsonObject& detail) {
             return QJsonObject { { u"id"_s, id }, { u"at"_s, 1 }, { u"body"_s, QJsonObject { { u"kind"_s, u"tool"_s },

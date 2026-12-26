@@ -95,7 +95,13 @@ pub struct Question {
     pub id: String,
     pub leaf: String,
     pub target: String,
+    /// What the person asks.
     pub text: String,
+    /// The name of the note, and what is written on it or on the part that the question is about.
+    pub note: String,
+    pub words: String,
+    /// Whether the answer should be a sketch.
+    pub sketch: bool,
     /// The handwriting that belongs to it, as a PNG in base64.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]

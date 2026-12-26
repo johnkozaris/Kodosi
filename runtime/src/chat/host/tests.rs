@@ -8,6 +8,7 @@ use tokio::sync::oneshot;
 use super::*;
 use super::{agents::Agent, asks::MOST_ASKS, room::ChatHandle, state::Chat};
 use crate::chat::{
+    FromNote,
     frames::ChatFrame,
     items::{ChatBody, ChatSource, TurnEnd},
     questions::{AskBody, ChatAnswer},
@@ -64,11 +65,18 @@ fn the_reply_replay_matches_the_reconnected_transcript() {
         assert_eq!(view.rows, state::rows(&view.items, view.state));
     }
     assert!(reconnected);
+    let from_note = match &view.items[0].body {
+        ChatBody::Person { from_note, .. } => from_note.as_ref(),
+        _ => None,
+    };
+    let note = from_note.map(|note| (&*note.name, &*note.text));
+    assert_eq!(note, Some(("Whales", "They sing at night.")));
 }
 
 fn person(words: &str) -> ChatBody {
     ChatBody::Person {
         text: words.to_owned(),
+        from_note: None,
         by: None,
         relay: None,
         mentions: Vec::new(),
@@ -104,6 +112,45 @@ fn a_question_gets_a_turn_of_its_own_and_only_a_person_writes_into_it() {
         assert_eq!(play.answer_to(&whale), answer("A blue whale."), "{name}");
         assert_eq!(play.answer_to(&shark), answer("A shark."), "{name}");
     }
+}
+
+/// The agent reads all of it. The chat shows what the person asked, and the note apart.
+#[test]
+fn a_question_from_a_note_shows_apart_from_the_words_of_the_note() {
+    let question = "Why do they sing?";
+    let note = FromNote {
+        name: "Whales".to_owned(),
+        text: "They are mammals.\n\nThey sing.".to_owned(),
+    };
+    let asked = note.asked(question, true);
+    let shown = (question, &Some(note.clone()));
+    for name in AGENTS {
+        let mut play = Play::new(name);
+        play.says("Wait");
+        play.reads("Wait");
+        play.asks(&asked);
+        let waits = &play.view.queued.last().unwrap();
+        assert_eq!((&*waits.text, &waits.from_note), shown, "{name}");
+        play.rests();
+        assert_eq!(play.got(&asked), 1, "{name}");
+        play.reads(&asked);
+        play.says_back("To find each other.");
+        let said = play
+            .view
+            .items
+            .iter()
+            .rev()
+            .find_map(|item| match &item.body {
+                ChatBody::Person {
+                    text, from_note, ..
+                } => Some((&**text, from_note)),
+                _ => None,
+            });
+        assert_eq!(said, Some(shown), "{name}");
+        let taken_over = crate::chat::transcript(&play.view, &[]).unwrap();
+        assert!(taken_over.contains(&note.text), "{name}: {taken_over}");
+    }
+    assert_eq!(mention::in_words(&asked), "Why do they sing?\nWhales");
 }
 
 #[test]

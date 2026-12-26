@@ -56,12 +56,12 @@ ThreadView {
             }
             return hits
         }
-        const words = [line.text, line.name, line.error, line.byName, line.summary, ...(line.files || [])]
+        const words = [line.text, line.name, line.error, line.byName, line.summary, line.fromNote?.name, ...(line.files || [])]
         if (line.relay)
             words.push(line.relay.person, line.relay.agentLabel, line.relay.session, line.relay.project)
         for (const source of line.sources || [])
             words.push(source.label, source.url)
-        return words.some(has) ? [line.id || ""] : []
+        return words.some(has) ? [line.id || ""] : has(line.fromNote?.text) ? [line.id + ".note"] : []
     }
     function revealHit(line: var, target: string): void {
         if (line.kind === "work") {
@@ -73,8 +73,8 @@ ThreadView {
                 const batch = line.railEntries?.find(entry => entry.kind === "fileBatch" && target.startsWith(entry.id + ":"))
                 chat.thread.open(batch?.id ?? target)
             }
-        } else if (line.kind === "reasoning" || line.kind === "sources") {
-            chat.thread.open(line.id)
+        } else if (line.kind === "reasoning" || line.kind === "sources" || target === line.id + ".note") {
+            chat.thread.open(target)
         }
     }
     thread: chat.thread

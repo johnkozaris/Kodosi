@@ -33,14 +33,13 @@ impl Antigravity {
             _ => return,
         };
         self.finish_writing(chat);
-        if let Some(item) = self.told.clone()
-            && let Some(ChatBody::Person { text, pictures, .. }) = chat.body(&item)
-        {
-            let words = format!("{text}{more}");
-            let pictures = pictures.iter().cloned().chain(image).collect();
-            chat.put(&item, pictured(&words, None, pictures));
-        } else {
-            self.told = Some(chat.push(at, pictured(more, None, image.into_iter().collect())));
+        let told = self.told.get_or_insert_default();
+        told.said.push_str(more);
+        told.pictures.extend(image);
+        let body = pictured(&told.said, None, told.pictures.clone());
+        match &told.item {
+            Some(item) => chat.put(item, body),
+            None => told.item = Some(chat.push(at, body)),
         }
     }
 

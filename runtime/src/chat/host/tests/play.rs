@@ -174,14 +174,14 @@ impl Play {
 
     /// How often the agent got these words.
     pub(super) fn got(&self, words: &str) -> usize {
-        let sent = self.sent.iter().map(json_of);
-        sent.filter(|sent| sent.contains(words)).count()
+        let sent = self.sent.iter();
+        sent.filter(|sent| carries(sent, words)).count()
     }
 
     /// The agent reads words that it got, in the turn that runs or as the first of a new one.
     pub(super) fn reads(&mut self, words: &str) {
         let works = matches!(self.agent.does(), Doing::Works(_));
-        let got = self.sent.iter().rfind(|sent| json_of(sent).contains(words));
+        let got = self.sent.iter().rfind(|sent| carries(sent, words));
         let n = got.expect("the agent has them")["n"].clone();
         match self.agent.name() {
             "claude" => {
@@ -430,4 +430,8 @@ pub(super) fn until(record: &str, kind: &str) -> (String, Value) {
 
 pub(super) fn json_of(value: &impl serde::Serialize) -> String {
     serde_json::to_string(value).expect("JSON")
+}
+
+fn carries(sent: &Value, words: &str) -> bool {
+    json_of(sent).contains(json_of(&words).trim_matches('"'))
 }
