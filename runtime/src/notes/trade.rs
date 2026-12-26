@@ -9,7 +9,7 @@ use std::{
 use notes::{Notes, Push};
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
-use tokio_util::sync::{CancellationToken, DropGuard};
+use tokio_util::task::AbortOnDropHandle;
 use uuid::Uuid;
 
 use super::desk::Desk;
@@ -66,7 +66,7 @@ impl Trade {
         desk: &Arc<Desk>,
         root: &Path,
         account: Uuid,
-    ) -> DropGuard {
+    ) -> AbortOnDropHandle<()> {
         let trade = Self {
             network: network.clone(),
             account,
@@ -74,15 +74,7 @@ impl Trade {
             heard: None,
             desk: Arc::clone(desk),
         };
-        let closed = CancellationToken::new();
-        let ended = closed.clone();
-        tokio::spawn(async move {
-            tokio::select! {
-                () = ended.cancelled() => {}
-                () = trade.run() => {}
-            }
-        });
-        closed.drop_guard()
+        AbortOnDropHandle::new(tokio::spawn(trade.run()))
     }
 
     async fn run(mut self) {
