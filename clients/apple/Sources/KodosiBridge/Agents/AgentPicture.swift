@@ -25,10 +25,15 @@ public enum AgentPicture {
         return side == 0 ? data : encoded(source, side: Int(side), alpha: alpha)
     }
 
-    /// The picture upright, and at most this large.
+    /// The picture upright, and no larger than it has to be to fill a square with this side.
     @concurrent
-    public static func image(of data: Data, side: Int) async -> CGImage? {
-        CGImageSourceCreateWithData(data as CFData, nil).flatMap { upright($0, side: side) }
+    public static func image(of data: Data, filling side: Int) async -> CGImage? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int, let height = properties[kCGImagePropertyPixelHeight] as? Int,
+              width > 0, height > 0
+        else { return nil }
+        return upright(source, side: side * max(width, height) / min(width, height))
     }
 
     /// A still picture as every web view reads it, upright, with its kind and its size in pixels.
