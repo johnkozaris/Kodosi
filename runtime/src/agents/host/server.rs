@@ -11,8 +11,10 @@ use tokio::{
 use super::{Runner, shell::quiet_command};
 use crate::agents::Agent;
 
+const ANSWER_TIME: Duration = Duration::from_secs(20);
 const END_GRACE: Duration = Duration::from_secs(2);
-const MAX_MESSAGE: usize = 1024 * 1024;
+/// More than any answer needs. Codex tells a page of a conversation with all that its commands printed.
+const MAX_MESSAGE: usize = 64 * 1024 * 1024;
 const MAX_HEADER: u64 = 1024;
 pub(crate) const COPILOT_SERVER: &[&str] = &["--server", "--stdio", "--no-auto-update"];
 
@@ -198,6 +200,15 @@ impl Process {
     fn ended(&self) -> String {
         format!("{} ended without an answer.", self.agent.label())
     }
+}
+
+/// What a program says, unless it takes too long.
+pub(super) async fn in_time<T>(
+    agent: Agent,
+    saying: impl Future<Output = Result<T, String>>,
+) -> Result<T, String> {
+    let said = tokio::time::timeout(ANSWER_TIME, saying).await;
+    said.unwrap_or_else(|_| Err(format!("{} did not answer in time.", agent.label())))
 }
 
 fn answer(mut message: Value, id: u64) -> Option<Result<Value, String>> {

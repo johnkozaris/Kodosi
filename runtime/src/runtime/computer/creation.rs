@@ -15,6 +15,7 @@ use super::{
 };
 use crate::{
     Command, Error, EventBody, Result, agents::RunningAgent, ids::parse_id, protocol::Reply,
+    provider::ConversationIdentity,
 };
 
 mod start;
@@ -23,6 +24,16 @@ use start::Start;
 pub(super) use start::{Restored, shell};
 
 impl Here {
+    /// Whether a session shows this conversation, or is made for it now.
+    fn has_open(&self, saved: &ConversationIdentity) -> bool {
+        let mut running = self.local.values();
+        let mut made = self.creating.values();
+        running.any(|local| local.conversation.shows(&saved.native_conversation_id))
+            || made.any(|command| {
+                matches!(command, Command::CreateSession { resume: Some(own), .. } if own == saved)
+            })
+    }
+
     fn running_agent(&self, terminal: &str) -> Result<Option<RunningAgent>> {
         let local = self
             .local
@@ -68,11 +79,11 @@ impl Runtime {
         let Command::CreateSession { resume, like, .. } = command else {
             return Err(Error::Invalid("expected session creation".to_owned()));
         };
-        if let Some(resume) = resume
-            && self.here.local.values().map(|local| &local.creation).chain(self.here.creating.values())
-                .any(|command| matches!(command, Command::CreateSession { resume: Some(active), .. } if active == resume)) {
-                return Err(Error::Refused(crate::provider::still_open()));
-            }
+        if let Some(saved) = resume
+            && self.here.has_open(saved)
+        {
+            return Err(Error::Refused(crate::provider::still_open()));
+        }
         let like = match like {
             Some(terminal) => self.here.running_agent(terminal)?,
             None => None,

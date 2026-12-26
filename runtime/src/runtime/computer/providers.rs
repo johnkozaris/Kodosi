@@ -7,10 +7,10 @@ use std::{
 
 use uuid::Uuid;
 
-use super::{Here, Runtime, creation::shell};
+use super::{Here, Runtime};
 use crate::{
     Command, Error, Result,
-    agents::{Agent, AgentSettings, decisions::Account},
+    agents::{Agent, AgentSettings, Launcher, decisions::Account},
     protocol::{Reply, SessionEntry, SessionStatus},
     provider,
     text::Text,
@@ -181,26 +181,16 @@ impl Runtime {
     }
 }
 
-async fn provider_reply(home: &Path, shell: &Path, command: &Command) -> Result<Reply> {
-    let root = |provider| provider::state_root(home, provider);
+async fn provider_reply(launcher: &Launcher, command: &Command) -> Result<Reply> {
     Ok(match command {
         Command::DiscoverConversations {
             provider,
             working_directory,
             cursor,
-            limit,
-            max_bytes,
             ..
         } => {
-            let root = root(*provider)?;
-            let page = provider::discover_history(
-                &root,
-                *provider,
-                working_directory.as_deref(),
-                cursor.as_deref(),
-                *limit,
-                *max_bytes,
-            );
+            let folder = working_directory.as_deref();
+            let page = provider::discover_history(launcher, *provider, folder, cursor.as_deref());
             Reply::Conversations {
                 result: page.await?,
             }
@@ -209,20 +199,15 @@ async fn provider_reply(home: &Path, shell: &Path, command: &Command) -> Result<
             provider,
             working_directory,
             native_conversation_id,
-            before_byte,
-            limit,
-            max_bytes,
+            before,
             ..
         } => {
-            let root = root(*provider)?;
             let page = provider::read(
-                &root,
+                launcher,
                 *provider,
                 working_directory,
                 native_conversation_id,
-                *before_byte,
-                *limit,
-                *max_bytes,
+                before.as_deref(),
             );
             Reply::Conversation {
                 result: page.await?,
@@ -233,9 +218,7 @@ async fn provider_reply(home: &Path, shell: &Path, command: &Command) -> Result<
             working_directory,
             ..
         } => {
-            let program = crate::agents::executable(shell, provider.executable()).await;
-            let root = root(*provider)?;
-            let info = provider::inspect(&root, *provider, working_directory.as_deref(), program);
+            let info = provider::inspect(launcher, *provider, working_directory.as_deref());
             Reply::Provider {
                 result: info.await?,
             }
@@ -248,8 +231,8 @@ impl Runtime {
     pub(super) fn provider(&mut self, command: &Command) -> Result<()> {
         self.job_capacity()?;
         let asked = command.clone();
-        let (home, shell) = (self.here.config.home.clone(), shell(&self.here.config));
-        let reply = async move { provider_reply(&home, &shell, &asked).await };
+        let launcher = Arc::clone(&self.here.launcher);
+        let reply = async move { provider_reply(&launcher, &asked).await };
         self.spawn_for(command, reply, |runtime, command, reply| {
             runtime.reply(command, reply);
             Ok(())

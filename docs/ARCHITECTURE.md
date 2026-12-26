@@ -221,8 +221,10 @@ computers of the person to do the same.
 ## Agents and chat
 
 Kodosi works with agents through their own CLIs and their extension or server interfaces, and reads some
-files that they keep, such as saved conversations. It types an agent's command into a shell, gives it a
-short note and the `kodosi` skills, and leaves execution, permissions, settings, and conversations with the
+files that they keep, such as the saved conversations of Claude and Copilot. The form of Codex's files
+changes with its versions, so its own server tells its conversations and runs only for each question.
+Kodosi types an agent's command into a shell, also to go on with a saved conversation, gives it a short
+note and the `kodosi` skills, and leaves execution, permissions, settings, and conversations with the
 provider. Whatever Kodosi changes in an agent's own folders while it runs, it restores when it stops. One
 line stays: the leave that lets Copilot load Kodosi's extension in a folder without a question.
 

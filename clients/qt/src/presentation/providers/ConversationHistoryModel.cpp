@@ -92,12 +92,12 @@ void ConversationHistoryModel::readPage(qsizetype page)
 {
     QJsonObject fields { { u"nativeConversationId"_s, idOf(m_selected) } };
     if (page > 0)
-        fields.insert("beforeByte"_L1, m_boundaries.at(page - 1));
+        fields.insert("before"_L1, m_boundaries.at(page - 1));
     request("provider.readConversation"_L1, m_provider, m_selected.value(u"workingDirectory"_s).toString(), fields,
         [this, page](const QJsonObject& result) {
             m_page = page;
             m_boundaries.resize(page);
-            if (const auto next = result["nextBeforeByte"_L1].toInteger(); next > 0)
+            if (const auto next = result["nextBefore"_L1].toString(); !next.isEmpty())
                 m_boundaries.append(next);
             m_entries = result["entries"_L1].toArray().toVariantList();
             m_prose.retain({});

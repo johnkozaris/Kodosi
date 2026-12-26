@@ -59,7 +59,7 @@ pub(super) enum Action {
     Auth(AuthAction),
     #[command(
         subcommand,
-        about = "Read the saved conversations of Claude Code and Copilot CLI."
+        about = "Read the saved conversations of Claude Code, Codex and Copilot CLI."
     )]
     Provider(ProviderAction),
     #[command(
@@ -260,7 +260,7 @@ pub(super) enum SessionAction {
         #[command(flatten)]
         choices: AgentChoices,
     },
-    /// Start a session that resumes a saved conversation of Claude Code or Copilot CLI.
+    /// Start a session that resumes a saved conversation of Claude Code, Codex or Copilot CLI.
     Resume {
         provider: Provider,
         conversation: Uuid,
@@ -537,9 +537,9 @@ pub(super) enum ProviderAction {
         provider: Provider,
         conversation: Uuid,
         directory: PathBuf,
-        /// Read the earlier page ending at nextBeforeByte.
+        /// Read the earlier page that ends at nextBefore.
         #[arg(long)]
-        before_byte: Option<u64>,
+        before: Option<String>,
     },
 }
 

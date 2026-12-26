@@ -9,7 +9,7 @@ use std::{
 
 use serde_json::Value;
 
-use crate::{Error, Result, check::invalid, provider::Provider};
+use crate::{Error, Result, check::invalid};
 
 pub(super) const MAX_DIRECTORY_ENTRIES: usize = 4_096;
 
@@ -47,35 +47,6 @@ pub(super) fn conversation_id(value: &str) -> Result<String> {
         return invalid("Conversation ID must be a canonical nonzero UUID");
     }
     Ok(value.to_owned())
-}
-
-fn provider_home(provider: Provider) -> Result<(&'static str, &'static str)> {
-    let home = provider.agent().known().home;
-    home.map_or_else(|| invalid("This agent keeps no conversations"), Ok)
-}
-
-pub(super) fn provider_root(home: &Path, provider: Provider) -> Result<PathBuf> {
-    let (_, variable) = provider_home(provider)?;
-    resolve_provider_root(home, provider, std::env::var_os(variable).as_deref())
-}
-
-pub(super) fn resolve_provider_root(
-    home: &Path,
-    provider: Provider,
-    configured: Option<&std::ffi::OsStr>,
-) -> Result<PathBuf> {
-    let (folder, _) = provider_home(provider)?;
-    let root = configured
-        .filter(|value| !value.is_empty())
-        .map_or_else(|| home.join(folder), PathBuf::from);
-    let fits = |value: &str| value.len() <= 4096 && !value.chars().any(char::is_control);
-    if !root.is_absolute()
-        || !root.to_str().is_some_and(fits)
-        || root.components().any(|part| part == Component::ParentDir)
-    {
-        return invalid("Provider root must be a bounded absolute path without parent traversal");
-    }
-    Ok(root)
 }
 
 /// What a folder holds, as far as Kodosi looks.
@@ -117,13 +88,6 @@ pub(super) fn record(line: &[u8]) -> Option<Value> {
 
 pub(super) fn is_in(group: u32, pid: u32) -> bool {
     pid == group || kodosi_pty::process_group(pid) == Some(group)
-}
-
-pub(super) fn bounded(label: &str, value: usize, maximum: usize) -> Result<usize> {
-    if value == 0 || value > maximum {
-        return invalid(format!("{label} must be between 1 and {maximum}"));
-    }
-    Ok(value)
 }
 
 pub(super) fn timestamp(value: SystemTime) -> Option<String> {

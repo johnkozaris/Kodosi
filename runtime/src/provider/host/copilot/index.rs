@@ -73,7 +73,6 @@ pub(in super::super) fn list(
     directory: Option<&Path>,
     cursor: Option<&str>,
     limit: usize,
-    budget: usize,
 ) -> Result<ConversationListPage> {
     if !state_root.join(FILE).try_exists()? {
         return match cursor {
@@ -99,7 +98,7 @@ pub(in super::super) fn list(
         ))
         .map_err(unknown)?;
 
-    let mut page = Page::new(budget);
+    let mut page = Page::default();
     let found = newest_first(&transaction, key, directory.as_deref(), cursor)?;
     for (index, (id, key)) in found.into_iter().enumerate() {
         if index >= MAX_DIRECTORY_ENTRIES {
@@ -112,7 +111,7 @@ pub(in super::super) fn list(
         if storage::conversation_id(&id).is_err() || is_kept().is_err() {
             continue;
         }
-        if page.len() == limit {
+        if page.items.len() == limit {
             return Ok(page.more(Provider::Copilot));
         }
         let (working_directory, title, created_at, updated_at) = details
@@ -130,9 +129,7 @@ pub(in super::super) fn list(
         if let Some(title) = &mut item.title {
             title.truncate(title.floor_char_boundary(MOST_TITLE_BYTES));
         }
-        if !page.add(item)? {
-            return Ok(page.more(Provider::Copilot));
-        }
+        page.add(item);
     }
     Ok(page.end(Provider::Copilot, None))
 }
