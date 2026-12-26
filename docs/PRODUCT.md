@@ -286,6 +286,7 @@ Unsent text stays on the device where you wrote it. It comes back when you open 
 conversation, terminal, project, Dosi or new session again, also after the app was closed. It never
 goes to another device or the agent until you send it. If the connection falls while a message is on
 its way, Kodosi sends it again by itself, and it arrives once. Reopening a draft does not reopen files.
+A text of more than 100,000 letters is too long to keep, and Kodosi says so once.
 
 A message that is begun keeps its box when the agent asks something, so no word of it ever answers a
 question: it is begun once it has words, a quote or files, while you dictate it and, on a phone or

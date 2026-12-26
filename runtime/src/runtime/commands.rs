@@ -203,10 +203,7 @@ impl Runtime {
                 self.finish(command, Some(Reply::Draft { draft }));
             }
             Command::SaveDraft { place, draft, .. } => self.save_draft(place, draft.clone())?,
-            Command::AppendDraft { place, text, .. } => {
-                let key = self.draft_key(place)?;
-                self.drafts.append(key, text);
-            }
+            Command::AppendDraft { place, text, .. } => self.append_to_draft(place, text)?,
             Command::NotesSend {
                 notebook, frame, ..
             } => self.notes_send(*notebook, frame),

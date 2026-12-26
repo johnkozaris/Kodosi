@@ -237,5 +237,6 @@
   "Retry": "再試行",
   "Needs your answer": "回答が必要",
   "Working…": "処理中…",
-  "Waiting…": "待機中…"
+  "Waiting…": "待機中…",
+  "This text is too long. Only its beginning fits.": "この文章は長すぎます。入るのは最初の部分だけです。"
 }

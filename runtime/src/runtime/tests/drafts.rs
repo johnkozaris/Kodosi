@@ -107,3 +107,27 @@ async fn a_message_for_dosi_is_unsent_until_dosi_has_it_and_the_next_words_stay(
     send(&mut desk);
     assert_eq!(desk.kept().await, "Second");
 }
+
+#[tokio::test]
+async fn a_box_keeps_as_much_as_a_note_hands_over_and_says_once_when_it_has_more() {
+    let mut desk = Desk::new(DraftPlace::Dosi);
+    let mut events = desk.runtime.clients.listen();
+    let mut told = || {
+        let told = heard_by(&mut events).into_iter();
+        told.filter(|(_, event)| event["type"] == "session.notice")
+            .count()
+    };
+    let whole = "字".repeat(100_000);
+    desk.write(&whole);
+    assert!(desk.kept().await == whole);
+    assert_eq!(told(), 0);
+    for more in ["a", "ab"] {
+        desk.write(&format!("{whole}{more}"));
+    }
+    assert!(desk.kept().await == whole, "the last copy that fits stays");
+    assert_eq!(told(), 1);
+    desk.write("Short");
+    assert_eq!(desk.kept().await, "Short");
+    desk.write(&format!("{whole}a"));
+    assert_eq!(told(), 1);
+}

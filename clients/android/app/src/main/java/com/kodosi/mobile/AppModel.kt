@@ -354,7 +354,7 @@ class AppModel(
                 observeCanvases()
             }
 
-            "session" -> receiveFile(event)
+            "session" -> receiveSession(event)
 
             "friends" -> people.receive(event)
 
@@ -384,10 +384,16 @@ class AppModel(
         }
     }
 
-    /** A file that the person sent into a session. Only a failure needs words. */
-    private fun receiveFile(event: RuntimeEvent) {
-        if (event.type != "session.file") event.untaken()
-        if (event.string("state") == "failed") notify(event.string("message") ?: words.didNotWork)
+    private fun receiveSession(event: RuntimeEvent) {
+        when (event.type) {
+            "session.notice" -> Unit
+
+            // A file that the person sent into a session. Only a failure needs words.
+            "session.file" -> if (event.string("state") != "failed") return
+
+            else -> event.untaken()
+        }
+        notify(event.string("message") ?: words.didNotWork)
     }
 
     private fun receiveSystem(event: RuntimeEvent) {

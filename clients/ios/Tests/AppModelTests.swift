@@ -34,8 +34,8 @@ struct AppModelTests {
         try deliver("account.state", ["step": "ready", "done": 3, "deviceId": "iphone"])
         // Only the app of a computer gets these. The C interface keeps the last for itself.
         #expect(try RuntimeContract.untaken(by: model.receive) == [
-            "meeting.notice", "meeting.request", "meeting.state", "project.show", "session.notice", "session.show",
-            "system.restart", "term.bell", "term.notification", "sharing.waiting",
+            "meeting.notice", "meeting.request", "meeting.state", "project.show", "session.show", "system.restart", "term.bell",
+            "term.notification", "sharing.waiting",
         ])
     }
 

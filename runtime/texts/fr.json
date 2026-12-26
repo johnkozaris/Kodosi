@@ -674,5 +674,6 @@
 "Managed settings": "Réglages gérés",
 "Restored": "Restauré",
 "The agent did not answer.": "L'agent n'a pas répondu.",
-"Kodosi could not reach {name}. Try again.": "Kodosi n'a pas pu joindre {name}. Réessayez."
+"Kodosi could not reach {name}. Try again.": "Kodosi n'a pas pu joindre {name}. Réessayez.",
+"This text is too long to keep for later. Send it now or make it shorter.": "Ce texte est trop long pour être gardé pour plus tard. Envoyez-le maintenant ou raccourcissez-le."
 }

@@ -21,6 +21,7 @@ pub use steps::*;
 pub(crate) use transcript::transcript;
 
 pub const MOST_MESSAGE_ID: usize = 64;
+#[cfg(feature = "host")]
 pub(crate) const MOST_MESSAGE: usize = 64 * 1024;
 /// What one session writes to another.
 pub(crate) const MOST_RELAYED: usize = 1500;

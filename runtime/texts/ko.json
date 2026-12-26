@@ -674,5 +674,6 @@
 "Managed settings": "관리되는 설정",
 "Restored": "복원됨",
 "The agent did not answer.": "에이전트가 답하지 않았어요.",
-"Kodosi could not reach {name}. Try again.": "Kodosi가 {name}에 연결하지 못했어요. 다시 시도하세요."
+"Kodosi could not reach {name}. Try again.": "Kodosi가 {name}에 연결하지 못했어요. 다시 시도하세요.",
+"This text is too long to keep for later. Send it now or make it shorter.": "이 글은 너무 길어서 나중을 위해 보관할 수 없어요. 지금 보내거나 더 짧게 줄이세요."
 }

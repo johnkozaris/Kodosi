@@ -40,7 +40,6 @@ class AppModelTest {
             "meeting.request",
             "meeting.state",
             "project.show",
-            "session.notice",
             "session.show",
             "system.restart",
             "term.bell",
