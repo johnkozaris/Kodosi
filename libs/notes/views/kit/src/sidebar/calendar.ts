@@ -61,7 +61,7 @@ export class Calendar {
   private readonly today = button("cal-today-banner");
   private readonly card = make("div", "cal-card");
   private readonly list = make("div", "note-list");
-  readonly count = make("span", "rail-count clip");
+  readonly count = make("span", "list-count clip");
   readonly parts: readonly HTMLElement[];
   /** A day in the month that shows. */
   private month = dayOf(new Date());

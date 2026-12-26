@@ -13,7 +13,7 @@ import type { Layout } from "./layout";
 import type { Editor } from "./page/editor";
 import { countWords } from "./page/lines";
 import type { Margin } from "./page/margin";
-import type { RailMode, Sidebar } from "./sidebar/sidebar";
+import type { ListMode, Sidebar } from "./sidebar/sidebar";
 import { Soon } from "./time";
 
 interface Parts {
@@ -47,7 +47,7 @@ const TURN: KeyframeAnimationOptions = {
 /** The page in front: which one it is, how another one takes its place, and all that says something about it. */
 export class Front {
   private today = dayOf(new Date());
-  private mode: RailMode = "notes";
+  private mode: ListMode = "notes";
   private lastNote = "";
   private lastDay = `day:${this.today}`;
   private openedOnce = false;
@@ -137,7 +137,7 @@ export class Front {
     this.drawSidebar();
   }
 
-  showList(next: RailMode): void {
+  showList(next: ListMode): void {
     if (next === this.mode) return;
     this.mode = next;
     const { book, layout } = this.parts;

@@ -1,6 +1,6 @@
 /* What a mouse finds: keys light up under it, and some keys show only then. */
 @media (hover: hover) and (pointer: fine) {
-  :is(.stamp-btn, .rail-btn, .rail-import-btn, .row-act, .head-cat, .code-btn):hover,
+  :is(.stamp-btn, .list-btn, .list-import-btn, .row-act, .head-cat, .code-btn):hover,
   .bar-btn:not([aria-pressed="true"]):hover {
     background: var(--raised);
     color: var(--ink);

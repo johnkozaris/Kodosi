@@ -12,7 +12,7 @@ import {
 } from "../dom";
 import { blockKey, type InlineFormat, type InsertAction, inlineKeys } from "../page/formats";
 import type { LineKind } from "../page/lines";
-import type { RailMode } from "../sidebar/sidebar";
+import type { ListMode } from "../sidebar/sidebar";
 import { icon } from "../signs";
 
 interface TopBarHooks {
@@ -207,7 +207,7 @@ export class EditorChrome {
     if (out) this.wake();
   }
 
-  setBackTitle(mode: RailMode): void {
+  setBackTitle(mode: ListMode): void {
     this.backLabel.textContent = mode === "calendar" ? say("Calendar") : say("Notes");
   }
 

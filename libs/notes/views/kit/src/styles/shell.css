@@ -9,11 +9,11 @@
 }
 
 .sidebar {
-  container: rail / inline-size;
+  container: list / inline-size;
   flex: none;
   display: flex;
   flex-direction: column;
-  inline-size: var(--rail-width);
+  inline-size: var(--list-width);
   min-block-size: 0;
   background: var(--surface);
   border-inline-end: 1px solid var(--edge);
