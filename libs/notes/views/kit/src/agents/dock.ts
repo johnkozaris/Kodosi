@@ -138,10 +138,6 @@ export class Dock {
       this.askKey,
       foldKey,
     );
-    // What is selected on the page stays when a key is pressed. Only the field takes the keyboard.
-    this.root.addEventListener("mousedown", (event) => {
-      if (event.target !== this.words) event.preventDefault();
-    });
     this.card.append(this.list, this.long, bar);
     this.root.append(this.card, this.openKey);
     this.draw();
@@ -152,6 +148,7 @@ export class Dock {
     this.openKey.hidden = !folded;
     this.card.hidden = folded;
     this.fit();
+    this.refresh();
     this.hooks.changed();
   }
 
@@ -241,8 +238,15 @@ export class Dock {
     this.refresh();
   }
 
+  /** Whether there is somebody to ask now, and something to ask about. */
+  private get ready(): boolean {
+    const { target, sending, words, subject } = this;
+    return !!target && !sending && (words.value.trim() !== "" || !subject.isEmpty);
+  }
+
   /** What the question is about may be something else now, or there may be one. This runs for each letter. */
   refresh(): void {
+    if (this.card.hidden) return;
     const { target, chosen, subject, sending, words } = this;
     const about = subject.isPart ? say("Ask about this part") : say("Ask about this page");
     const hint = chosen && !target ? say("Choose another agent") : about;
@@ -256,7 +260,7 @@ export class Dock {
       label(this.askKey, ask);
       this.askKey.toggleAttribute("data-sending", sending);
     }
-    this.askKey.disabled = !target || sending || (!words.value.trim() && subject.isEmpty);
+    this.askKey.disabled = !this.ready;
     this.long.hidden = !subject.isLong;
   }
 
@@ -271,8 +275,7 @@ export class Dock {
 
   async send(): Promise<void> {
     const { target, words } = this;
-    this.refresh();
-    if (!target || this.askKey.disabled) return;
+    if (!target || !this.ready) return;
     this.sending = true;
     this.refresh();
     const sent = await this.hooks.ask(target, words.value.trim(), this.sketch);

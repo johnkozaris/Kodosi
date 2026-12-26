@@ -19,8 +19,8 @@ final class NotesPage: HostedPage {
     @ObservationIgnored private let post: (String) -> Void
     @ObservationIgnored private let lower: () -> Void
     @ObservationIgnored private var scale: Double
-    /// Waits until all that was written is kept. Nothing else that the page wants counts by then.
-    @ObservationIgnored private var kept: (() -> Void)?
+    /// Only what was written still counts, until the notebook has it.
+    @ObservationIgnored private var isFinishing = false
 
     init(look: [String: String], scale: Double, post: @escaping (String) -> Void, lower: @escaping () -> Void, actions: NotesActions) {
         self.scale = scale
@@ -52,9 +52,7 @@ final class NotesPage: HostedPage {
         switch (type, data as? String) {
         case let ("frame", frame?):
             post(frame)
-        case ("kept", _):
-            kept?()
-        case _ where kept != nil:
+        case _ where isFinishing:
             break
         case ("close", _):
             lower()
@@ -76,7 +74,7 @@ final class NotesPage: HostedPage {
     }
 
     override func answer(_ question: String, _ data: Any?) async throws -> Any? {
-        guard kept == nil else { return nil }
+        guard !isFinishing else { return nil }
         switch question {
         case "openChat":
             return actions.openChat(data as? String)
@@ -100,14 +98,9 @@ final class NotesPage: HostedPage {
     }
 
     override func watch(_ watched: Bool) {
-        guard kept == nil, isWatched != watched else { return }
+        guard !isFinishing, isWatched != watched else { return }
         super.watch(watched)
         call(watched ? "show()" : "hide()")
-    }
-
-    override func close() {
-        super.close()
-        kept = nil
     }
 
     func deliver(_ frame: String) {
@@ -128,16 +121,11 @@ final class NotesPage: HostedPage {
         call("rescale(scale)", ["scale": scale])
     }
 
-    /// Calls back once all that was written is kept, or after two seconds.
-    func finish(_ done: @escaping () -> Void) {
-        guard isHosted else { return done() }
-        watch(false)
-        kept = done
-        call("afterSaves(() => webkit.messageHandlers.tell.postMessage({ type: 'kept' }))")
-        Task { [weak self] in
-            try? await Task.sleep(for: .seconds(2))
-            self?.kept?()
-        }
+    /// Nobody writes here any more. The notebook has all of it once this is over.
+    func finish() async {
+        super.watch(false)
+        isFinishing = true
+        await finish("finish()")
     }
 
     private func save(_ bytes: Data, as name: String) {

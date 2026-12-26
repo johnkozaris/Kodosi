@@ -1,5 +1,5 @@
 import { say } from "@notes/words";
-import { atCaret, button, iconButton, label, make } from "../dom";
+import { button, iconButton, label, make } from "../dom";
 import { type InlineFormat, inlineKeys } from "../page/formats";
 import { mark } from "../signs";
 
@@ -12,15 +12,13 @@ export class SelectionBubble {
     this.root.setAttribute("role", "toolbar");
     this.root.setAttribute("aria-label", say("Formatting"));
 
-    const ask = atCaret(button("bubble-btn"), onAsk);
+    const copy = iconButton("bubble-btn", "copy", say("Copy"));
+    copy.addEventListener("click", onCopy);
+    const ask = button("bubble-btn");
     ask.append(mark());
     label(ask, say("Ask about this part"));
-    this.root.append(
-      ...inlineKeys("bubble-btn", onInline),
-      make("span", "bubble-sep"),
-      atCaret(iconButton("bubble-btn", "copy", say("Copy")), onCopy),
-      ask,
-    );
+    ask.addEventListener("click", onAsk);
+    this.root.append(...inlineKeys("bubble-btn", onInline), make("span", "bubble-sep"), copy, ask);
   }
 
   position(rect: DOMRect | undefined, container: HTMLElement): void {
