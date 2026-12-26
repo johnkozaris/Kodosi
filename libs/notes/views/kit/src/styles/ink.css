@@ -21,6 +21,7 @@
 }
 
 .ln[data-kind="ink"]:has(> .sketch) {
+  border-radius: 0.75rem;
   background-color: light-dark(transparent, var(--sheet));
 }
 
