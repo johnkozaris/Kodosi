@@ -162,7 +162,13 @@ export function isListKind(kind: LineKind): boolean {
   return kind === "open" || kind === "done" || kind === "ul" || kind === "ol";
 }
 
+/** What a line becomes by the marks that a person types at its start. */
 export function typed(line: Line, tasks = true): Line {
+  if (line.kind === "ul") {
+    // The dash made a bullet of it before the brackets of a task came.
+    const task = prefixed(`- ${line.text}`, tasks, true);
+    return !task || task.kind === "ul" ? line : withIndent(task, line.indent ?? 0);
+  }
   if (line.kind !== "text") return line;
   if (line.text === "---") return { kind: "hr", text: "" };
   if (line.text.startsWith("```") && line.text.endsWith(" ") && line.text.length >= 4) {
@@ -196,6 +202,10 @@ export function split(lines: readonly Line[], caret: Place): Change {
     const next = line.indent ? withIndent(line, line.indent - 1) : BLANK;
     return { lines: lines.with(caret.line, next), caret: { line: caret.line, at: 0 } };
   }
+  // Return ends the mark of some code as a space does.
+  const code = typed({ ...line, text: `${line.text} ` });
+  if (code.kind === "code" && caret.at === line.text.length)
+    return { lines: lines.with(caret.line, code), caret: { line: caret.line, at: 0 } };
   const before = caret.at === 0 && line.text !== "";
   const rows = before
     ? [continued(line, "", 0), line]
