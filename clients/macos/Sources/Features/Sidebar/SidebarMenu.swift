@@ -153,7 +153,9 @@ private struct SidebarMenuList: View {
                 }
                 .kodosiFlyout(isPresented: flyout == .takeover) { choices }
             } else {
+                // The menu stays until it runs, to say why it did not start.
                 PanelMenuRow(choices.title, icon: .window, identifier: "desktop.takeover", action: choices.startApple)
+                    .environment(\.closePanel, ClosePanelAction())
                     .onHover(perform: closeFlyout)
             }
             if let error = choices.failure {
