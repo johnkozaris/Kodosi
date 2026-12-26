@@ -18,6 +18,18 @@ export interface BlockHooks {
 
 const MOST_IMAGE_HEIGHT = WIDE * 4;
 
+/** Whether the caret stands in the first line of some code, or in its last one. */
+function atEdge(code: HTMLElement, by: -1 | 1): boolean {
+  const selection = getSelection();
+  if (!selection?.isCollapsed || !code.contains(selection.focusNode)) return false;
+  const beyond = document.createRange();
+  beyond.selectNodeContents(code);
+  if (by < 0) beyond.setEnd(selection.focusNode!, selection.focusOffset);
+  else beyond.setStart(selection.focusNode!, selection.focusOffset);
+  // A break at the very end begins no line that shows.
+  return (by < 0 ? /^.*$/ : /^.*\n?$/).test(beyond.toString());
+}
+
 /** What stands between the runs of text: drawings, attachments, tables, code and dividers. */
 export class Blocks {
   private drawings = new Map<string, HTMLElement>();
@@ -294,6 +306,11 @@ export class Blocks {
           event.preventDefault();
           const line = this.editor.lineOf(wrap);
           this.editor.apply({ lines: this.editor.lines.with(line, BLANK), caret: { line, at: 0 } });
+        } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+          const by = event.key === "ArrowUp" ? -1 : 1;
+          if (event.shiftKey || !atEdge(body, by)) return;
+          event.preventDefault();
+          this.editor.leaveBlock(wrap, by);
         }
       });
     }
