@@ -82,7 +82,8 @@ private fun Notebook(model: AppModel, page: NotesPage, showChat: ((String?) -> U
             lower = lower,
             openChat = showChat?.let { show ->
                 { session ->
-                    val there = session == null || model.sessions.session(session) != null
+                    val there =
+                        if (session == null) model.dosi.state.value.status.on else model.sessions.session(session) != null
                     if (there) show(session)
                     there
                 }

@@ -50,8 +50,9 @@ EditorWebView {
     /// Shows the chat of a session, or of Dosi without one. It says whether there is such a chat.
     function openChat(id: string): bool {
         if (id.length === 0) {
-            Models.Dosi.openConversation();
-            return true;
+            if (Models.Dosi.on)
+                Models.Dosi.openConversation();
+            return Models.Dosi.on;
         }
         const session = Identity.session(id);
         if (!session)

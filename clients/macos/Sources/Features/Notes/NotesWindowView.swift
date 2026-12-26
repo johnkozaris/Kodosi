@@ -81,6 +81,7 @@ struct NotesWindowView: View {
         if let id {
             guard let session = deps.sessions.session(id), deps.opener.open(id, inProject: session.projectId) else { return false }
         } else {
+            guard deps.dosi.status.on else { return false }
             deps.workbench.askDosi()
         }
         deps.windows.showMain()
