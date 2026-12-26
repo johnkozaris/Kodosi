@@ -4,7 +4,7 @@ use bytes::Bytes;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::LocalActor;
+use super::task::Task;
 use crate::{Error, Result, terminal::ViewSize};
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -13,7 +13,7 @@ pub(super) enum Controller {
     Remote(Uuid),
 }
 
-impl LocalActor {
+impl Task {
     pub(super) async fn apply_resize(
         &mut self,
         controller: Controller,

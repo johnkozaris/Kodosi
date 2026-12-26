@@ -239,8 +239,8 @@ impl Runtime {
         }
         view.incarnation = Some(incarnation);
         if let Some(session) = view.session.as_ref().filter(|session| !session.is_closed()) {
-            // Admission is not a successful handoff. Keep the attempt until this
-            // actor reports that it has installed the replacement transport.
+            // Admission is not a successful handoff. Keep the attempt until the session's
+            // task reports that it has installed the replacement transport.
             if session.resume(connection) {
                 opening.handing_off = true;
             } else {
@@ -338,7 +338,7 @@ impl Runtime {
         view.linked(Link::Lost(began));
         if !interrupted || view.clients.is_empty() {
             view.disconnect();
-            // The actor reports interruptions in order. A lost transport before
+            // The session's task reports interruptions in order. A lost transport before
             // the resume receipt still belongs to the old connection.
             if view.opening().is_some_and(|opening| opening.handing_off) {
                 self.connection_failed(id, Error::Text(reason));

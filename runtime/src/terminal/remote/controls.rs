@@ -11,7 +11,7 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{reconnecting, screen::Screen};
+use super::{screen::Screen, task::reconnecting};
 use crate::{
     Error, Result,
     network::{

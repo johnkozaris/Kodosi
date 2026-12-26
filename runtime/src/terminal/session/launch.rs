@@ -1,4 +1,4 @@
-//! How a shell starts: its folder, its environment and the actor that runs it.
+//! How a shell starts: its folder, its environment and the task that runs it.
 
 use std::{
     path::{Path, PathBuf},
@@ -15,8 +15,12 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{
-    Beside, Ending, Kept, Linked, LocalActor, TerminalSession, program::Program, record,
-    record::Record, screen::Screen, typing::Typing,
+    TerminalSession,
+    program::Program,
+    record::{self, Record},
+    screen::Screen,
+    task::{Beside, Ending, Kept, Linked, Task},
+    typing::Typing,
 };
 use crate::{
     Error, Result,
@@ -82,13 +86,13 @@ impl NewSession {
 
 impl TerminalSession {
     pub(crate) async fn spawn(new: NewSession) -> Result<Self> {
-        let (session, actor) = LocalActor::open(new).await?;
-        tokio::spawn(actor.run());
+        let (session, task) = Task::open(new).await?;
+        tokio::spawn(task.run());
         Ok(session)
     }
 }
 
-impl LocalActor {
+impl Task {
     pub(super) async fn open(new: NewSession) -> Result<(TerminalSession, Self)> {
         let NewSession {
             id,
@@ -170,7 +174,7 @@ impl LocalActor {
             input_budget,
             files: files.clone(),
         };
-        let actor = Self {
+        let task = Self {
             id,
             pty,
             reader,
@@ -207,7 +211,7 @@ impl LocalActor {
                 saving: JoinSet::new(),
             },
         };
-        Ok((session, actor))
+        Ok((session, task))
     }
 }
 
