@@ -2,6 +2,7 @@ import { composingKey } from "../dom";
 import { PAGE } from "../ink/ink";
 import { isBlockElement, type Selected } from "./caret";
 import type { Editor } from "./editor";
+import { retyped } from "./inline";
 import {
   BLANK,
   type Change,
@@ -229,7 +230,8 @@ export class Typing {
       nodes.length === until - from && nodes.every((n, i) => n === this.editor.lineAt(from + i));
     const { rows, owners } = this.rowsOf(run, kept);
     this.editor.elements.splice(from, until - from, ...owners);
-    const caret = this.editor.caret.selected()?.to;
+    const before = this.editor.lines;
+    const caret = this.editor.caret.selected(before.toSpliced(from, until - from, ...rows))?.to;
     this.disarm();
 
     let moved = caret;
@@ -244,9 +246,10 @@ export class Typing {
         moved = { line: caret.line + 1, at: 0 };
       }
     }
-    this.editor.replaceLines(this.editor.lines.toSpliced(from, until - from, ...rows));
-    const clean =
-      kept && moved === caret && owners.every((e) => e.dataset.preview === "true" || tidy(e));
+    this.editor.replaceLines(before.toSpliced(from, until - from, ...rows));
+    const stays = (e: HTMLElement, i: number) =>
+      e.dataset.preview ? rows[i] === before[from + i] : tidy(e);
+    const clean = kept && moved === caret && owners.every(stays);
     // Until a word is composed, its line belongs to the browser.
     if (!clean && !this.composing) {
       this.editor.activeLine = moved?.line ?? -1;
@@ -277,7 +280,7 @@ export class Typing {
         const last = rows.pop();
         if (last) rows.push({ ...last, text: last.text + joined });
         else loose = joined;
-      } else if (line && node.dataset.preview === "true") add(node, line, line.text);
+      } else if (line && node.dataset.preview) add(node, line, retyped(line.text, joined));
       else {
         const [first = "", ...more] = kept ? [joined] : text.split("\n");
         let own = line ?? continued(likeness(node), first);
