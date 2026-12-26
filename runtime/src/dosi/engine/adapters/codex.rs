@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use serde_json::{Value, json};
 
 use super::{Adapter, Choice, Event, Framing, Input, Launch, owned, some_text, text};
-use crate::dosi::receipt::unwrap_shell;
+use crate::chat::codex_command;
 
 #[derive(Default)]
 pub(super) struct Codex {
@@ -85,7 +85,7 @@ impl Codex {
                 }];
             }
             "command_execution" => {
-                let command = unwrap_shell(&text(&item["command"]));
+                let command = codex_command(&text(&item["command"]));
                 ("shell".to_owned(), json!({ "command": command }))
             }
             "file_change" => ("edit".to_owned(), json!({"changes":item["changes"]})),

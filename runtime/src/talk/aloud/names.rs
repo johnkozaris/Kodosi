@@ -1,6 +1,7 @@
 //! Names of files, code and short forms as words.
 
 use super::numbers::*;
+use crate::paths::begins_a_path;
 
 const WORD_ENDINGS: &str = "toml yaml lock env swift gradle log zip proto go";
 const OTHER_ENDINGS: [(&str, &str); 4] = [
@@ -235,9 +236,6 @@ pub(super) fn path(text: &str) -> Option<String> {
     }
     let trimmed = text.trim_end_matches('/');
     let last = trimmed.rsplit('/').next()?;
-    let rooted = ["/", "./", "../", "~/"]
-        .iter()
-        .any(|start| text.starts_with(start));
     let deep = trimmed.matches('/').count() >= 2;
     if let Some(file) = file(last) {
         return Some(file);
@@ -246,7 +244,7 @@ pub(super) fn path(text: &str) -> Option<String> {
         part.chars()
             .all(|sign| sign.is_alphanumeric() || matches!(sign, '_' | '-' | '.' | '~'))
     });
-    (names && (rooted || deep) && has_letter(last)).then(|| name(last))
+    (names && (deep || begins_a_path(text)) && has_letter(last)).then(|| name(last))
 }
 
 fn has_letter(text: &str) -> bool {
