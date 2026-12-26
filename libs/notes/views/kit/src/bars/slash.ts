@@ -29,16 +29,22 @@ export class SlashMenu {
     this.index = Math.min(this.index, this.items.length - 1);
     this.render();
     this.root.hidden = false;
-    const hostRect = container.getBoundingClientRect();
-    const left = Math.max(12, Math.min(hostRect.width - 230, anchor.left - hostRect.left));
-    const below = anchor.bottom - hostRect.top + 6;
-    const menuHeight = this.root.offsetHeight || 220;
+    const { style } = this.root;
+    const host = container.getBoundingClientRect();
+    const left = Math.max(12, Math.min(host.width - 230, anchor.left - host.left));
+    // It stands on the side of the line with more room, no higher than that. Two rows always show.
+    const above = anchor.top - host.top - 14;
+    const below = host.bottom - anchor.bottom - 18;
+    style.maxBlockSize = "";
+    const whole = this.root.offsetHeight;
+    const height = Math.min(whole, Math.max(above, below, 96));
     const top =
-      below + menuHeight > hostRect.height - 12
-        ? Math.max(8, anchor.top - hostRect.top - menuHeight - 6)
-        : below;
-    this.root.style.left = `${left}px`;
-    this.root.style.top = `${top}px`;
+      whole > below && above > below
+        ? above + 8 - height
+        : host.height - 12 - Math.max(below, height);
+    style.maxBlockSize = `${height}px`;
+    style.left = `${left}px`;
+    style.top = `${Math.max(8, top)}px`;
   }
 
   hide(): void {
@@ -75,5 +81,6 @@ export class SlashMenu {
         return row;
       }),
     );
+    this.root.children[this.index]?.scrollIntoView({ block: "nearest" });
   }
 }
