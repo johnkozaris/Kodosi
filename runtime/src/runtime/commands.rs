@@ -7,7 +7,8 @@ use crate::{
     Command, CommandEnvelope, Error, EventBody, Result,
     files::SentFile,
     ids::parse_id,
-    protocol::{AppLifecycle, PowerBusy, Reply},
+    projects::Action,
+    protocol::{AppLifecycle, DraftPlace, PowerBusy, Reply},
 };
 
 // Android cuts an app's network access five seconds after the app moves to the background.
@@ -201,10 +202,7 @@ impl Runtime {
                 let draft = self.unsent(place)?;
                 self.finish(command, Some(Reply::Draft { draft }));
             }
-            Command::SaveDraft { place, draft, .. } => {
-                let key = self.draft_key(place)?;
-                self.drafts.put(key, draft);
-            }
+            Command::SaveDraft { place, draft, .. } => self.save_draft(place, draft.clone())?,
             Command::AppendDraft { place, text, .. } => {
                 let key = self.draft_key(place)?;
                 self.drafts.append(key, text);
@@ -270,6 +268,22 @@ impl Runtime {
                     self.see_project(project_id);
                 }
                 self.job_capacity()?;
+                self.network_command(command.clone());
+            }
+            Command::ActInProject {
+                request_id,
+                project_id,
+                action:
+                    Action::Post {
+                        text,
+                        drafted: true,
+                        ..
+                    },
+            } => {
+                self.job_capacity()?;
+                let project_id = project_id.clone();
+                let key = self.draft_key(&DraftPlace::Project { project_id })?;
+                self.drafts.leave(request_id, key, text.as_str().into());
                 self.network_command(command.clone());
             }
             Command::MarkSession {

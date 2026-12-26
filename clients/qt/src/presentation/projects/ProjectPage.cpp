@@ -64,9 +64,8 @@ void ProjectPage::beginPost(const QVariantMap& message)
     emit readingChanged();
 }
 
-void ProjectPage::endPost(bool arrived)
+void ProjectPage::endPost()
 {
-    m_message.settle(arrived);
     if (!std::exchange(m_post, {}).isEmpty())
         emit postingChanged();
 }

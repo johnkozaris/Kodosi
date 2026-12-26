@@ -107,10 +107,6 @@ class DosiStore(private val commands: CommandSink, private val scope: CoroutineS
     fun reset() {
         state.value = DosiState()
         writings.clear()
-        clearDraft()
-    }
-
-    internal fun clearDraft() {
         draft.replaceAttachments()
         unsent.forget()
         draft = MessageDraft(scope, unsent)
@@ -184,13 +180,19 @@ class DosiStore(private val commands: CommandSink, private val scope: CoroutineS
         val message = draft
         if (!message.ready) return
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            message.send { words, attachments -> send(words.text, computer, attachments) }
+            message.send { words, attachments -> send(words.text, computer, attachments, drafted = true) }
         }
     }
 
     suspend fun send(text: String, computer: DosiComputer) = send(text, computer, emptyList())
 
-    internal suspend fun send(text: String, computer: DosiComputer, attachments: List<DraftAttachment>) {
+    /** [drafted] says that these are the words of the box. */
+    internal suspend fun send(
+        text: String,
+        computer: DosiComputer,
+        attachments: List<DraftAttachment>,
+        drafted: Boolean = false
+    ) {
         val paths = if (attachments.isEmpty()) {
             emptyMap()
         } else {
@@ -199,7 +201,8 @@ class DosiStore(private val commands: CommandSink, private val scope: CoroutineS
                 "files" to attachments.filterIsInstance<DraftFile>().map { it.file.absolutePath }
             )
         }
-        commands.request("dosi.send", fields("text" to text.trim(), "device" to computer.device) + paths)
+        val message = fields("text" to text.trim(), "device" to computer.device, "drafted" to drafted)
+        commands.request("dosi.send", message + paths)
     }
 
     fun stop() = commands.perform("dosi.stop")

@@ -138,6 +138,7 @@
       "dosi.send": {
         "context?": "DosiContext | null",
         "device?": "string | null",
+        "drafted?": "boolean",
         "files?": "[string]",
         "pictures?": "[string]",
         "requestId": "string",
@@ -532,7 +533,7 @@
         "deleteMessage": {"messageId":"string"},
         "importIssue": {"number":"u64","repositoryId":"string"},
         "issues": {"repositoryId":"string"},
-        "post": {"agent?":"string | null","terminalId?":"string | null","text":"string"},
+        "post": {"agent?":"string | null","drafted?":"boolean","terminalId?":"string | null","text":"string"},
         "read": {"before?":"u64 | null"},
         "taskFromMessage": {"position":"u64"},
         "updateTask": {"change":"TaskChange","note?":"string | null","taskId":"string","terminalId?":"string | null"}

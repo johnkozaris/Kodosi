@@ -78,7 +78,7 @@ public:
     [[nodiscard]] QVariantMap post() const { return m_post; }
     [[nodiscard]] bool posting() const { return !m_post.isEmpty(); }
     void beginPost(const QVariantMap& message);
-    void endPost(bool arrived);
+    void endPost();
 
     /// The task is in the project. What the person changed since then stays.
     void added(const Task& task);

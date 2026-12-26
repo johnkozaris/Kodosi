@@ -117,7 +117,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        if (isFinishing) model.forgetDrafts()
+        if (isFinishing) model.forgetFiles()
         super.onDestroy()
     }
 

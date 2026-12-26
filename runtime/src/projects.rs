@@ -27,6 +27,10 @@ pub enum Action {
         terminal_id: Option<String>,
         #[serde(default)]
         agent: Option<String>,
+        /// These are the unsent words of the project's box. They leave the draft when they are in the
+        /// project. Until then the next words of the box are kept below them.
+        #[serde(default)]
+        drafted: bool,
     },
     DeleteMessage {
         message_id: String,
@@ -281,6 +285,7 @@ impl Action {
                 text: value,
                 agent,
                 terminal_id,
+                ..
             } => {
                 text(value, MAX_TEXT_BYTES)?;
                 if let Some(agent) = agent {

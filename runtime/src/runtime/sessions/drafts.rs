@@ -1,7 +1,11 @@
 //! The words that a person wrote on this device and did not send. They come back when the app, the
 //! computer or the session starts again.
 
-use std::{collections::BTreeSet, path::Path, time::Duration};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+    time::Duration,
+};
 
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
@@ -137,6 +141,18 @@ impl Runtime {
         Ok(self.drafts.get(&key).cloned().unwrap_or_default())
     }
 
+    /// Keeps what a box has now.
+    pub(in crate::runtime) fn save_draft(
+        &mut self,
+        place: &DraftPlace,
+        draft: ChatDraft,
+    ) -> Result<()> {
+        let key = self.draft_key(place)?;
+        let unsent = self.drafts.below_leaving(&key, draft);
+        self.drafts.put(key, &unsent);
+        Ok(())
+    }
+
     /// The unsent words of the conversation that this chat shows.
     pub(in crate::runtime) fn unsent_message(
         &mut self,
@@ -176,6 +192,9 @@ fn size(draft: &ChatDraft) -> usize {
 
 pub(in crate::runtime) struct Drafts {
     entries: Vec<Saved>,
+    /// The messages that left their box at once and are on their way, by their request. They stay unsent
+    /// until they arrived, above what the box has now.
+    leaving: BTreeMap<String, (Key, ChatDraft)>,
     saver: Saver,
     due: Option<Instant>,
 }
@@ -185,6 +204,7 @@ impl Drafts {
         let (entries, saver) = Saver::load(root.join("chat-drafts.json"), "unsent words");
         Self {
             entries,
+            leaving: BTreeMap::new(),
             saver,
             due: None,
         }
@@ -229,6 +249,13 @@ impl Drafts {
         self.entries.drain(..self.entries.len() - keep);
     }
 
+    /// All that is unsent there when the box has this now.
+    pub(in crate::runtime) fn below_leaving(&self, key: &Key, draft: ChatDraft) -> ChatDraft {
+        let left = self.leaving.values().rev();
+        left.filter(|(from, _)| from == key)
+            .fold(draft, |draft, (_, words)| draft.below(words.clone()))
+    }
+
     // Dictation can finish after the editor has moved on. Only this store still has the
     // latest text and quote of the old conversation.
     pub(in crate::runtime) fn append(&mut self, key: Key, words: &str) {
@@ -254,6 +281,20 @@ impl Drafts {
                 .get_or_insert_with(|| Instant::now() + Duration::from_millis(350));
         }
         self.keep(saved);
+    }
+
+    /// This message leaves its box at once, because the app shows it as sent.
+    pub(in crate::runtime) fn leave(&mut self, request: &str, key: Key, words: ChatDraft) {
+        self.leaving.insert(request.to_owned(), (key, words));
+    }
+
+    /// The message of a request is on its way no more.
+    pub(in crate::runtime) fn left(&mut self, request: &str, arrived: bool) {
+        if let Some((key, words)) = self.leaving.remove(request)
+            && arrived
+        {
+            self.arrived(key, &words);
+        }
     }
 
     pub(in crate::runtime) fn turn(&mut self, key: Key) -> Uuid {

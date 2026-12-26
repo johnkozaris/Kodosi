@@ -269,6 +269,7 @@ void DosiModel::send(const QString& words)
         message.insert("pictures"_L1, QJsonArray::fromStringList(attached.pictures));
     if (!attached.files.isEmpty())
         message.insert("files"_L1, QJsonArray::fromStringList(attached.files));
+    message.insert("drafted"_L1, true);
     m_attachments.beginSend();
     m_commands.ask("dosi.send"_L1, message, this, [this, written = m_unsent.words()](const CommandSink::Answer& answer) {
         m_attachments.endSend(answer.has_value());

@@ -77,8 +77,9 @@ class ProjectStoreTest {
         testScheduler.runCurrent()
         draft.words.setTextAndPlaceCursorAtEnd("First")
         projects.post("team")
-        assertEquals("the engine keeps a message until it is posted", "First", kept())
         draft.words.edit { append("Next") }
+        draft.unsent.now()
+        assertEquals("the engine keeps the next words while the first are on their way", "Next", kept())
         sent.lose("project.act")
         testScheduler.runCurrent()
         assertEquals(pieces("First", "Next"), draft.words.text.toString())

@@ -274,6 +274,7 @@ impl BackendClient {
                 text,
                 terminal_id,
                 agent,
+                ..
             } => act.post(text, terminal_id, agent).await?,
             Action::DeleteMessage { message_id } => act.delete_message(message_id).await?,
             Action::ClearConversation => act.clear_conversation().await?,

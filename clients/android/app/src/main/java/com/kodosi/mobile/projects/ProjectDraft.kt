@@ -4,6 +4,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.kodosi.mobile.chat.draft.MessageWords
 import com.kodosi.mobile.chat.draft.UnsentWords
 
 /** The message that a person writes in one project, and the one that is being posted. */
@@ -21,10 +22,15 @@ internal class ProjectDraft(val unsent: UnsentWords) {
         failure = null
     }
 
-    fun finish(request: String, error: String? = null) {
-        if (pending?.id != request) return
+    fun finish(request: String): Boolean {
+        if (pending?.id != request) return false
         pending = null
-        failure = error
-        unsent.settle(arrived = error == null)
+        return true
+    }
+
+    fun fail(request: String, message: MessageWords, why: String) {
+        if (!finish(request)) return
+        failure = why
+        unsent.returned(message)
     }
 }

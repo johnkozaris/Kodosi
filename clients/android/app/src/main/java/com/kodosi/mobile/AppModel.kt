@@ -439,10 +439,10 @@ class AppModel(
         return shown()
     }
 
-    /** Drafts live as long as the app is open. */
-    internal fun forgetDrafts() {
+    /** Files live as long as the app is open. The engine keeps the words. */
+    internal fun forgetFiles() {
         shares.dismiss()
-        if (!dosi.draft.sending) dosi.clearDraft()
+        dosi.draft.replaceAttachments()
     }
 
     internal fun wantTalk() {

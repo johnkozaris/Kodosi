@@ -31,6 +31,15 @@ pub enum DraftAction {
     Returned { draft: ChatDraft },
 }
 
+impl From<&str> for ChatDraft {
+    fn from(text: &str) -> Self {
+        Self {
+            text: text.to_owned(),
+            ..Self::default()
+        }
+    }
+}
+
 impl ChatDraft {
     #[must_use]
     pub fn step(self, action: DraftAction) -> Self {
@@ -91,7 +100,7 @@ impl ChatDraft {
         }
     }
 
-    fn below(self, returned: Self) -> Self {
+    pub(crate) fn below(self, returned: Self) -> Self {
         if self.text.trim().is_empty() {
             return returned;
         }

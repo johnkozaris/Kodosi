@@ -283,8 +283,10 @@ What a person wrote for somebody else and has not sent has one owner, the runtim
 the words for each conversation, each project, Dosi, the first prompt of a new session and the message box
 that a phone has under a terminal. A client shows them in a text field and hands over every change. The
 runtime also has the rules: how dictated words join the ones that are there, what stays after a send, and
-when a slash is no command. The device keeps up to 32 drafts and 128 KiB of text and quotes in total. An
-edit above 64 KiB leaves the previous saved copy in place.
+when a slash is no command. A client says that a message has the words of a box, and the runtime lets them
+go when the agent, the project or Dosi has it. A message for a project leaves the box at once, so until it
+is there the runtime keeps the next words below it. The device keeps up to 32 drafts and 128 KiB of text
+and quotes in total. An edit above 64 KiB leaves the previous saved copy in place.
 
 A message on its way waits in the runtime until the chat says that it has it. If the connection falls, the
 message goes out again over the next one. Its number comes from its words, its files and the turn in which
