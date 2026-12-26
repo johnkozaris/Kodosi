@@ -138,31 +138,35 @@ elles restent sur l'appareil et se synchronisent à nouveau dès que vous êtes 
   catégorie, et la loupe cherche dans toutes vos notes. Dans le menu **Plus** d'une note, **Épingler
   la note** la garde en haut de la liste et **Supprimer la note** la supprime.
 - **Calendrier** contient une page par jour. Écrivez à quoi sert la journée et vos tâches en
-  dessous, et passez d'un jour à l'autre dans le mois ou avec la rangée de la semaine, en bas. Les
-  tâches que vous laissez ouvertes passent à aujourd'hui la prochaine fois que vous ouvrez vos
-  notes.
-- Commencez une ligne par `[]` et une espace pour en faire une tâche, ou cliquez sur la case
-  estompée à côté d'une ligne. Cliquez sur la case d'une tâche, ou appuyez sur ⌘Return (Ctrl+Entrée
-  sous Linux et Windows), pour la cocher.
+  dessous, et passez d'un jour à l'autre dans le mois, avec la rangée de la semaine en bas ou, sur
+  un téléphone ou une tablette, avec les flèches à côté de la date. Les tâches que vous laissez
+  ouvertes passent à aujourd'hui la prochaine fois que vous ouvrez vos notes.
+- Commencez une ligne par `[]` et une espace pour en faire une tâche. Cliquez sur la case d'une
+  tâche, ou appuyez sur ⌘Return (Ctrl+Entrée sous Linux et Windows), pour la cocher.
 - Tapez `/` au début d'une ligne pour ajouter un titre, une liste, un tableau, une citation, un bloc
-  de code, un séparateur, un croquis, un fichier ou la date et l'heure. Sur un ordinateur,
-  **Dessiner** vous permet de faire un croquis à la souris ou au trackpad, et sur iPad ou sur une
-  tablette Android le stylet dessine sur n'importe quelle page. **Joindre un fichier** ajoute des
-  images et de petits fichiers qui se synchronisent avec la note ; sur un ordinateur, un fichier
-  plus volumineux est ajouté avec son nom et son emplacement sur cet ordinateur, et **Afficher dans
-  le dossier** sur sa carte l'y affiche.
-- Dans la barre du stylet, **Agents IA** permet d'envoyer une note ou une sélection, ou de
-  **Demander un croquis**. Vous pouvez joindre tous les traits de la page ou ceux sélectionnés au
-  lasso. Choisissez Dosi ou une discussion avec un de vos agents et relisez le brouillon avant
-  l'envoi. **Nouvelle session…** permet de lancer un agent en mode Chat, puis de choisir cette
-  session ici. Le lancement n'envoie pas la note. Dans **Agents IA**, sélectionnez un croquis ou
-  une image pour l'insérer séparément. **Remplacer le croquis** conserve vos annotations
-  manuscrites. Sur les images, la gomme n'efface que vos traits.
-- **Partager** envoie la note, ou le texte que vous avez sélectionné, à Dosi ou à l'une de vos
-  sessions avec un agent qui affiche son chat : cliquez sur un nom pour placer le texte dans son
-  champ de message, ou sur la flèche à côté pour l'envoyer tout de suite. **Partager** copie aussi
-  la note en Markdown ou en texte brut et l'exporte en fichier `.md`, et **Importer .md**, sous la
-  liste, transforme des fichiers Markdown en notes.
+  de code, un séparateur, un croquis, un fichier ou la date et l'heure. **Joindre un fichier**
+  ajoute des images et de petits fichiers qui se synchronisent avec la note ; sur un ordinateur, un
+  fichier plus volumineux est ajouté avec son nom et son emplacement sur cet ordinateur, et
+  **Afficher dans le dossier** sur sa carte l'y affiche.
+- **Dessiner** fait apparaître trois stylos à côté de la page et, sur un téléphone, en rangée sous
+  le titre. Chacun garde sa pointe, sa couleur et son épaisseur : cliquez sur l'un d'eux pour le
+  prendre, et une nouvelle fois pour le modifier. La gomme, le lasso, les formes et le papier sont à
+  côté. Sur un ordinateur, vous dessinez à la souris ou au trackpad, et sur iPad ou sur une tablette
+  Android le stylet dessine sur n'importe quelle page, même à côté du texte. Le bouton en haut à
+  droite range tout sauf la page, et le fait revenir.
+- Pour interroger un agent, utilisez la barre avec le **K** en bas d'une note. La page accompagne
+  votre question, écriture manuscrite comprise : vous pouvez donc écrire la question sur la page
+  elle-même et cliquer simplement sur **Demander**. Sélectionnez du texte ou entourez des traits au
+  lasso pour n'interroger que sur cette partie. Cliquez sur le nom dans la barre pour choisir Dosi,
+  l'une de vos sessions ou **Nouvelle session…**. Activez **Croquis** pour recevoir un dessin en
+  réponse. Continuez à écrire pendant que l'agent travaille : la réponse s'ajoute sous votre texte,
+  et **Annuler** la retire.
+- Dans le menu **Plus** d'une note, **Ajouter depuis le canvas** place sur la page un croquis ou une
+  image qu'un agent vous a montré. **Remplacer le croquis** conserve vos annotations manuscrites.
+  Sur les images, la gomme n'efface que vos traits.
+- **Partager**, dans le même menu, copie la note, ou le texte que vous avez sélectionné, en Markdown
+  ou en texte brut et l'exporte en fichier `.md`, et **Importer .md**, sous la liste, transforme des
+  fichiers Markdown en notes.
 - **Utiliser comme page de prompts**, dans le menu **Plus** d'une note, fait de la note une liste de
   prompts. Écrivez un nom et le prompt en dessous, en laissant une ligne vide entre deux prompts.
   Cliquez sur le bouton de copie à côté d'un nom, ou appuyez sur ⌘C (Ctrl+C) sans rien sélectionner,

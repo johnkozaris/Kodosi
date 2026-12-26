@@ -121,25 +121,30 @@ sync again once you're signed in.
   beside **New note** shows one category, and the magnifier searches all your notes. In a note's
   **More** menu, **Pin note** keeps it at the top of the list and **Remove note** removes it.
 - **Calendar** has a page for each day. Write what the day is for and your tasks below it, and move
-  between days in the month or with the week row at the bottom. Tasks you leave open move to today
-  the next time you open your notes.
-- Start a line with `[]` and a space to make it a task, or click the faint box beside a line. Click
-  a task's box, or press ⌘Return (Ctrl+Enter on Linux and Windows), to check it off.
+  between days in the month, with the week row at the bottom, or on a phone or a tablet with the
+  arrows beside the date. Tasks you leave open move to today the next time you open your notes.
+- Start a line with `[]` and a space to make it a task. Click a task's box, or press ⌘Return
+  (Ctrl+Enter on Linux and Windows), to check it off.
 - Type `/` at the start of a line to add a heading, a list, a table, a quote, a code block, a
-  divider, a sketch, a file, or the date and time. On a computer, **Draw** lets you sketch with a
-  mouse or a trackpad, and on an iPad or an Android tablet a pen draws on any page. **Attach file**
-  adds pictures and small files that sync with the note; on a computer, a bigger file is added by
-  its name and its place on that computer, and **Show in folder** on its card shows it there.
-- In the pen toolbar, **AI agents** lets you send a note or selection, or **Ask for a sketch**.
-  You can include the page's ink or just the strokes you lassoed. Choose Dosi or one of your
-  agent chats and review the draft before sending. **New session…** lets you start an agent in
-  Chat, then pick that session here. Starting it doesn't send the note.
-  Pick a sketch or picture under **AI agents** to insert it separately. **Replace sketch** leaves
-  your handwriting in place. On pictures, the eraser removes only your marks.
-- **Share** sends the note, or the text you selected, to Dosi or to one of your agent sessions that
-  shows its chat: click a name to put the text in its message field, or the arrow beside it to send
-  it at once. **Share** also copies the note as Markdown or as plain text and exports it as a `.md`
-  file, and **Import .md** below the list turns Markdown files into notes.
+  divider, a sketch, a file, or the date and time. **Attach file** adds pictures and small files
+  that sync with the note; on a computer, a bigger file is added by its name and its place on that
+  computer, and **Show in folder** on its card shows it there.
+- **Draw** brings three pens out beside the page, on a phone in a row under its title. Each keeps
+  its own tip, color and width: click one to take it, and click it again to change it. The eraser,
+  the lasso, the shapes and the paper are next to them. On a computer you draw with a mouse or a
+  trackpad, and on an iPad or an Android tablet a pen draws on any page, also beside the words. The
+  button at the top right leaves only the page, and brings the rest back.
+- To ask an agent, use the bar with the **K** at the bottom of a note. The page goes along with your
+  question, handwriting included, so you can also write the question on the page itself and just
+  click **Ask**. Select text or circle strokes with the lasso to ask about that part only. Click the
+  name in the bar to pick Dosi, one of your sessions, or **New session…**. Turn on **Sketch** to get
+  a drawing for an answer. Keep writing while the agent works: the answer lands below your writing,
+  and **Undo** takes it out again.
+- In a note's **More** menu, **Add from the canvas** puts a sketch or picture that an agent showed
+  you on the page. **Replace sketch** leaves your handwriting in place. On pictures, the eraser
+  removes only your marks.
+- **Share** in the same menu copies the note, or the text you selected, as Markdown or as plain text
+  and exports it as a `.md` file, and **Import .md** below the list turns Markdown files into notes.
 - **Use as prompts page** in a note's **More** menu makes the note a list of prompts. Write a name
   with the prompt below it, and leave an empty line between prompts. Click the copy button beside a
   name, or press ⌘C (Ctrl+C) with nothing selected, to copy the prompt. On a computer the notebook

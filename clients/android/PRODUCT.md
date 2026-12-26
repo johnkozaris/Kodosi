@@ -190,17 +190,15 @@ On a phone, **Notes** is a place of the bar when it has a key there, and else a 
 list of the bar's last key that fills the screen until Back lowers it. On a tablet or another wide
 window it is a place of the rail. While nobody is signed in, a device that kept a notebook has a
 **Notes** key on the sign-in pages, which opens the notebook over them until Back lowers it.
-On those pages a note cannot go to an agent. **Draft in chat** and **Open chat** leave Notes for that
-chat. A draft puts the words and a picture of the ink into its box, and you send it there.
-On an e-paper tablet with a pen, a note opens ready to write edge to edge, and scrolling down
-grows the paper automatically. The drawing tools can sit above or below the page, and collapsing
-them tucks the top bar away into a small corner pill. A finger scrolls the page without
-bringing up the keyboard. Tap **Keyboard** to type or edit the title, and again to return to the pen.
+On those pages a note cannot go to an agent. **Open chat** in the K bar leaves Notes for that chat.
+On an e-paper tablet with a pen, a note opens ready to write, up to the edges of the paper. A finger
+scrolls the page without bringing up the keyboard. Tap **Keyboard** to type, and again to return to
+the pen. A tap on the title renames the note.
 Crossing strokes and holding the nib still leave the handwriting alone. Use Eraser, Shapes, Undo
-and Redo in the toolbar instead of gestures. Switching notes and back returns to the same line.
-On supported BOOX readers, Notes automatically uses the panel for Pen, Fineliner, Marker and
-Eraser, pausing raw drawing cleanly across tool and toolbar changes so the screen never freezes.
-The strokes stay editable. If the pen reader cannot start, Android takes over.
+and Redo instead of gestures. Switching notes and back returns to the same line.
+On supported BOOX readers, the panel itself draws Pen, Fineliner, Marker and Eraser, pausing cleanly
+while a tool or a menu changes so the screen never freezes. The strokes stay editable. If the pen
+reader cannot start, Android takes over.
 
 ## E-paper displays
 
@@ -210,7 +208,7 @@ e-paper look on or off for any device. A terminal shows what the person types at
 program's output a few times a second, waits for a program's synchronized update to finish, and
 shows an animated picture's frame of the moment. Answers that stream into the chat appear in steps.
 The shared browser and a computer's screen show a few pictures a second while you work in them and
-fewer while you watch, always ending on the newest, and other people's pointers move in steps. Notes drops its shadows, bevels, and fades, and its caret stops blinking.
+fewer while you watch, always ending on the newest, and other people's pointers move in steps. Notes drops its shadows and fades, and its caret stops blinking.
 A session's menu offers Refresh screen, which clears the ghosts that quick updates leave: on a BOOX
 through its own full refresh, elsewhere with a black and then a white screen. On a BOOX, Settings
 explains which battery settings let notifications arrive.
