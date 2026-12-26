@@ -45,8 +45,7 @@ export class Subject {
 
   /** Whether an agent cannot get all of the words at once. */
   get isLong(): boolean {
-    // Hardly a page is so long that its words have to be counted without their marks.
-    return this.editor.markdown.length > MOST_WORDS && this.words.length > MOST_WORDS;
+    return this.words.length > MOST_WORDS;
   }
 
   private get words(): string {

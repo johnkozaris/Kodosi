@@ -88,7 +88,7 @@ export class Outgoing {
     return { title: this.title(leaf), text, plainText: plainTextOf(text) };
   }
 
-  /** The words of the page for an agent, or some of them. It also hears where a file lies. */
+  /** The page for an agent as it is written, or a part of it. It also hears where a file lies. */
   forAgent(chosen: string): string {
     const { leaf } = this.editor;
     const { files } = this.book.body(leaf);
@@ -97,7 +97,7 @@ export class Outgoing {
       return localPath ? `${name} (${localPath})` : name;
     });
     // Room for handwriting is empty lines, which say nothing to an agent.
-    return plainTextOf(words.trim().replace(/\n{3,}/g, "\n\n"));
+    return words.trim().replace(/\n{3,}/g, "\n\n");
   }
 
   /** A note that may have to be read first. */
