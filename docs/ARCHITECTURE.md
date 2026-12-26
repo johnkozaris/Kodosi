@@ -625,10 +625,11 @@ What people write in the chat still goes into the turn that runs, so the chat sa
 which files the agent showed for it. A drawing or a picture among them stays with the question, because the
 canvas can be out of reach when the page wants it. Words that cannot go out within half a minute stay here
 until the person sends them on or puts them away. The same agent gets them under the same name then, so they
-arrive once. Words that go to another agent, and those of a question that the person takes back, come back
-from the first one if it does not have them yet. Its chat hears that also when its computer is away for a
-moment. Every open page hears how far each question is, so an answer finds its note after the page was
-closed. A new start of the runtime forgets the questions, and the chat still has the answers.
+arrive once. When the person stops a question or sends it to another agent, the words come back from the
+first one if it does not have them yet, and a turn that is about nothing else stops. A turn in which
+somebody wrote words of their own goes on. Its chat hears that also when its computer is away for a moment.
+Every open page hears how far each question is, so an answer finds its note after the page was closed. A new
+start of the runtime forgets the questions, and the chat still has the answers.
 
 On a phone the runtime also decides which computer Dosi answers on: the one that the person picked,
 else where Dosi answered last, else the first that can start something. The apps show it and pass a

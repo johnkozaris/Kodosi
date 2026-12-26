@@ -341,7 +341,7 @@ async fn words_that_were_taken_back_without_a_connection_come_back_with_the_next
     asking.settle().await;
     asking.after(1).await;
     let chat = asking.chat().await;
-    let back = json!({"do":"unqueue","id":sent["id"]});
+    let back = json!({"do":"letGo","id":sent["id"]});
     assert_eq!(asking.heard().await, back);
     chat.says(json!({"answered":{"id":sent["id"],"text":"","failure":"No answer."}}))
         .await;

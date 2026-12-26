@@ -17,7 +17,7 @@ use super::{Step, Words, chat_of, failed};
 use crate::runtime::{
     Runtime,
     person::dosi::ForDosi,
-    pipes::{Missed, Prompt, answer, give, linked, take_back},
+    pipes::{Missed, Prompt, answer, give, let_go, linked},
 };
 use crate::{
     Error, Result,
@@ -118,7 +118,7 @@ impl Runtime {
     /// The time of a question is over.
     fn ask_late(&mut self, id: &str, step: Step) {
         match step {
-            Step::TakeBack => self.asks.forget(id),
+            Step::LetGo => self.asks.forget(id),
             Step::Drawing { text, .. } => self.ask_over(id, answered(text, None)),
             // Nobody knows whether the agent has the words, so another try goes on with them.
             Step::Answer | Step::Turn(_) => {
@@ -138,9 +138,9 @@ impl Runtime {
             return;
         };
         let words = Arc::clone(&ask.words);
-        if matches!(step, Step::TakeBack) {
-            let taking = async move { take_back(&mut opening.await.ok()?, &words.name).await };
-            return self.work_for(id, taking, |runtime, id, ()| runtime.asks.forget(id));
+        if matches!(step, Step::LetGo) {
+            let telling = async move { let_go(&mut opening.await.ok()?, &words.name).await };
+            return self.work_for(id, telling, |runtime, id, ()| runtime.asks.forget(id));
         }
         let talk = converse(opening, ask.question.clone(), words, agent, until);
         self.work_for(id, talk, |runtime, id, (said, shown)| {

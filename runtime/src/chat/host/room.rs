@@ -91,6 +91,14 @@ struct Link {
     gone: Option<Instant>,
 }
 
+/// The turn that a person wants to stop.
+enum Stop {
+    /// The one that they saw in this revision.
+    Seen(u64),
+    /// The one about this message. The agent can still be about to read it.
+    About(String),
+}
+
 struct Room {
     id: String,
     peers: Option<watch::Receiver<Peers>>,
@@ -113,8 +121,7 @@ struct Room {
     shown: Option<String>,
     told: Instant,
     text_due: Option<Instant>,
-    /// The revision that the person saw who wants the turn to stop.
-    stop: Option<u64>,
+    stop: Option<Stop>,
     viewers: HashMap<u64, Viewer>,
     made: u64,
     taken: VecDeque<Taken>,
@@ -338,7 +345,8 @@ impl Room {
                 terminal,
             } if current(&destination) => self.hand_off(by, &terminal),
             ChatRequest::AwaitAnswer { id } => self.await_answer(viewer, id),
-            ChatRequest::Unqueue { id } => self.take_back(id),
+            ChatRequest::Unqueue { id } => self.take_back(&id),
+            ChatRequest::LetGo { id } => self.let_go(viewer, id),
             ChatRequest::Answer { ask, answer } => self.answer(viewer, &by, ask, &answer),
             ChatRequest::Stop {
                 destination,
@@ -346,7 +354,7 @@ impl Room {
             } if current(&destination) => {
                 self.resume = None;
                 if self.chat.can_stop(revision) {
-                    self.stop = Some(revision);
+                    self.stop = Some(Stop::Seen(revision));
                 }
             }
             ChatRequest::Settings { destination } if current(&destination) => {
@@ -369,15 +377,12 @@ impl Room {
 
     /// Takes back a message that the agent does not have, or closes what a command opened in the
     /// terminal. There an Escape would answer an open question.
-    fn take_back(&mut self, id: String) {
-        let Some(name) = self.forget(id) else {
-            return;
-        };
-        if !self.chat.queue.is_out(&name) {
-            self.chat.queue.remove(&name);
+    fn take_back(&mut self, name: &str) {
+        if !self.chat.queue.is_out(name) {
+            self.chat.queue.remove(name);
         } else if self.chat.asks.is_empty()
             && let Some(agent) = &mut self.agent
-            && agent.closes(&mut self.chat, &name)
+            && agent.closes(&mut self.chat, name)
         {
             self.press(Key::Escape);
         }
@@ -407,13 +412,17 @@ impl Room {
     }
 
     fn stop_if_current(&mut self) {
-        let Some(revision) = self.stop else { return };
-        if !self.chat.can_stop(revision) {
+        let current = match &self.stop {
+            Some(Stop::Seen(revision)) => self.chat.can_stop(*revision),
+            Some(Stop::About(message)) => self.chat.is_about(message),
+            None => return,
+        };
+        if !current {
             self.stop = None;
             return;
         }
         let listens = self.link.as_ref().is_some_and(Link::listens);
-        if self.chat.asks.is_empty() && !listens {
+        if !self.chat.works() || self.chat.asks.is_empty() && !listens {
             return;
         }
         self.stop = None;

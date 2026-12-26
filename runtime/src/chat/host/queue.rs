@@ -94,17 +94,18 @@ impl Queue {
         next.filter(|_| !self.rests)
     }
 
-    pub(super) fn knows(&self, id: &str) -> bool {
-        self.messages.iter().any(|message| message.shown.id == id)
+    /// What the agent has and nobody knows it to have read, by name.
+    pub(super) fn out(&self) -> impl Iterator<Item = &str> {
+        let out = self.messages.iter().filter(|message| message.out);
+        out.map(|message| message.shown.id.as_str())
     }
 
     pub(super) fn is_out(&self, id: &str) -> bool {
-        let mut messages = self.messages.iter();
-        messages.any(|message| message.out && message.shown.id == id)
+        self.out().any(|out| out == id)
     }
 
     pub(super) fn any_out(&self) -> bool {
-        self.messages.iter().any(|message| message.out)
+        self.out().next().is_some()
     }
 
     pub(super) fn has_returned(&self, id: &str) -> bool {
@@ -234,11 +235,7 @@ impl Queue {
 
     /// The agent is gone. The messages that it had are unconfirmed, and the others wait for it.
     pub(super) fn lose(&mut self) {
-        let out = self.messages.iter().filter(|message| message.out);
-        for id in out
-            .map(|message| message.shown.id.clone())
-            .collect::<Vec<_>>()
-        {
+        for id in self.out().map(str::to_owned).collect::<Vec<_>>() {
             self.unconfirm(&id);
         }
         self.take_back_all();

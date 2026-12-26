@@ -18,10 +18,23 @@ pub(in crate::chat::host) enum Doing {
 }
 
 impl Chat {
+    pub(in crate::chat::host) fn works(&self) -> bool {
+        matches!(self.state(), ChatState::Working | ChatState::Asking)
+    }
+
     /// Whether a stop is for the turn that runs, and not for one before it.
     pub(in crate::chat::host) fn can_stop(&self, revision: u64) -> bool {
-        matches!(self.state(), ChatState::Working | ChatState::Asking)
-            && (self.turn_since..=self.told.revision).contains(&revision)
+        self.works() && (self.turn_since..=self.told.revision).contains(&revision)
+    }
+
+    /// Whether the turn that runs, or that begins now, is about this message and nothing else that a person wrote.
+    pub(in crate::chat::host) fn is_about(&self, message: &str) -> bool {
+        let Some(read) = self.items.iter().rposition(|item| item.id == message) else {
+            return self.queue.out().eq([message]);
+        };
+        let more =
+            |item: &ChatItem| matches!(item.body, ChatBody::Person { .. } | ChatBody::Turn { .. });
+        !self.queue.any_out() && !self.items[read + 1..].iter().any(more)
     }
 
     pub(in crate::chat::host) fn does(&mut self, doing: Doing) {

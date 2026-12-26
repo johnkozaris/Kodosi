@@ -25,7 +25,7 @@ use delivery::{ChatReader, Delivery, News};
 use outbox::Outbox;
 use pictures::Coming;
 pub(super) use pictures::forget_all as forget_pictures;
-pub(super) use prompt::{Missed, Prompt, WAY, answer, give, linked, take_back};
+pub(super) use prompt::{Missed, Prompt, WAY, answer, give, let_go, linked};
 use video::{Outlet, Video};
 
 const MOST_PIPES: usize = 32;

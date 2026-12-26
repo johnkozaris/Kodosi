@@ -65,8 +65,8 @@ enum Step {
     Turn(String),
     /// The answer is here, but not what the agent showed for it.
     Drawing { text: String, keys: Vec<String> },
-    /// The person took the words back, and their chat has to hear so. The pages hear no more of them.
-    TakeBack,
+    /// The person needs no answer any more, and the chat has to hear so. The pages hear no more of it.
+    LetGo,
 }
 
 /// What a question needs until it ends.
@@ -182,7 +182,7 @@ impl Runtime {
     pub(super) fn tell_asks(&self) {
         if let Some(notebook) = self.notes.state() {
             let asks = self.asks.open.iter();
-            let asks = asks.filter(|ask| !matches!(ask.step, Step::TakeBack));
+            let asks = asks.filter(|ask| !matches!(ask.step, Step::LetGo));
             let asks = asks.map(|ask| Asked {
                 id: ask.question.id.clone(),
                 leaf: ask.question.leaf.clone(),
@@ -255,18 +255,18 @@ impl Runtime {
         self.tell_asks();
     }
 
-    /// Words that the agent does not have yet come back.
+    /// Words that the agent does not have yet come back, and what it does for them alone stops.
     fn let_go(&mut self, mut ask: Ask) {
         match &ask.step {
             // A chat can have them, and has to hear that. Another agent can get the question under its own name.
             Step::Answer if ask.words.conversation.get_or_init(|| None).is_some() => {
                 ask.question.id.clone_from(&ask.words.name);
-                ask.step = Step::TakeBack;
+                ask.step = Step::LetGo;
                 ask.going.get_or_insert_with(Going::begin).go_on(WAY);
                 self.asks.open.push(ask);
             }
             Step::Turn(turn) => {
-                if let Err(error) = self.dosi.take_back(turn) {
+                if let Err(error) = self.dosi.let_go(turn) {
                     tracing::debug!(%error, "a question from a note was not taken back");
                 }
             }
