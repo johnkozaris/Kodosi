@@ -416,6 +416,14 @@ NATIVE(jboolean, isInvite, jbyteArray text) {
     return invite ? JNI_TRUE : JNI_FALSE;
 }
 
+NATIVE(jboolean, isDeviceLink, jbyteArray text, jboolean approve) {
+    span_t words;
+    if (!hold(env, text, &words)) return JNI_FALSE;
+    bool valid = kodosi_is_device_link(words.bytes, words.length, approve == JNI_TRUE);
+    release(env, text, words);
+    return valid ? JNI_TRUE : JNI_FALSE;
+}
+
 NATIVE(jint, log, jint level, jbyteArray line) {
     span_t words;
     if (!hold(env, line, &words)) return KODOSI_FFI_DESER_FAILED;
