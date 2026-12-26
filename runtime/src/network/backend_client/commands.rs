@@ -284,10 +284,20 @@ impl BackendClient {
                 self.act_in_project(named(project_id)?, request_id, action.clone())
                     .await?
             }
+            Command::MarkProject {
+                project_id, unread, ..
+            } => {
+                let project = named(project_id)?;
+                self.mark(Marked::Project(project), *unread).await?;
+                NetworkEvent::ProjectMark {
+                    project,
+                    unread: *unread,
+                }
+                .into()
+            }
             Command::CreateProject { .. }
             | Command::RenameProject { .. }
             | Command::DeleteProject { .. }
-            | Command::MarkProject { .. }
             | Command::InviteProject { .. }
             | Command::AcceptProject { .. }
             | Command::RejectProject { .. }
