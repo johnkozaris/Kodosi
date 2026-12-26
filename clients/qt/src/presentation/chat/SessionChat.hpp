@@ -104,7 +104,8 @@ public:
     void releaseIdleHistory();
     Q_INVOKABLE bool submit();
     Q_INVOKABLE void answer(quint32 version, const QVariantMap& answer);
-    Q_INVOKABLE void pick(quint32 version, int index, const QStringList& values);
+    /// An option by its place, or words.
+    Q_INVOKABLE void pick(quint32 version, int index, const QVariantList& values);
     Q_INVOKABLE void unqueue(const QString& id);
     Q_INVOKABLE bool handOff(const QString& sessionId);
     Q_INVOKABLE void stop();

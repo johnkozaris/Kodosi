@@ -6,7 +6,10 @@ use super::{Codex, refused, threads::Follows};
 use crate::chat::{
     host::{
         MOST_TARGET,
-        agents::{bodies::failed_note, items::is_name},
+        agents::{
+            bodies::{failed_note, own_words},
+            items::is_name,
+        },
         asks::Ask,
         json::{list, number, text, words},
         state::Chat,
@@ -209,7 +212,7 @@ impl Codex {
         }
         if end == TurnEnd::Failed {
             let error = turn.pointer("/error/message").and_then(Value::as_str);
-            chat.push(at, failed_note("", error.unwrap_or_default()));
+            chat.push(at, failed_note(own_words(""), error.unwrap_or_default()));
         }
         let ms = number(turn, "durationMs");
         chat.push(at, ChatBody::Turn { end, ms });

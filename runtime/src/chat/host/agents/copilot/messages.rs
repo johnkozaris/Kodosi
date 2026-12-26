@@ -6,7 +6,7 @@ use super::{Copilot, tools::is_picture};
 use crate::{
     chat::{
         host::{
-            agents::bodies::{answer, failed_note},
+            agents::bodies::{answer, failed_note, own_words},
             command::slash,
             json::{list, text, words},
             mention::pictured,
@@ -15,7 +15,7 @@ use crate::{
         },
         items::ChatGiven,
     },
-    text::without_escapes,
+    text::{Text, without_escapes},
 };
 
 const MOST_CHANGES: usize = 16;
@@ -145,12 +145,11 @@ impl Copilot {
     pub(super) fn did(&mut self, chat: &mut Chat, event: &Value, at: u64) {
         let n = event["n"].as_u64();
         let error = if event["timedOut"] == true {
-            Some(
-                text!("No answer arrived in time, and Kodosi did not send the request again.")
-                    .to_string(),
-            )
+            Some(text!(
+                "No answer arrived in time, and Kodosi did not send the request again."
+            ))
         } else {
-            words(event, "error")
+            words(event, "error").map(|words| own_words(&words))
         };
         if event["stop"] == true {
             self.stopping = false;
@@ -174,7 +173,7 @@ impl Copilot {
             return;
         }
         if let Some(error) = error {
-            chat.push(at, failed_note(&error, ""));
+            chat.push(at, failed_note(error, ""));
         }
     }
 
@@ -182,7 +181,7 @@ impl Copilot {
         &mut self,
         chat: &mut Chat,
         n: Option<u64>,
-        error: Option<String>,
+        error: Option<Text>,
         event: &Value,
         at: u64,
     ) {

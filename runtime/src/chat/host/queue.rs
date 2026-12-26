@@ -53,7 +53,7 @@ impl Waiting {
         self.shown.starting = false;
     }
 
-    fn refuse(&mut self, reason: String) {
+    fn refuse(&mut self, reason: Text) {
         self.back();
         self.shown.refused = Some(reason);
     }
@@ -116,7 +116,7 @@ impl Queue {
     pub(super) fn refusal_of(&self, id: &str) -> Option<Text> {
         let mut messages = self.messages.iter();
         match messages.find(|message| message.shown.id == id) {
-            Some(message) => message.shown.refused.clone().map(Text::plain),
+            Some(message) => message.shown.refused.clone(),
             None => Some(crate::agents::no_answer()),
         }
     }
@@ -203,7 +203,7 @@ impl Queue {
 
     /// The agent did not take it. A message waits until the person writes again. A command does
     /// not go out a second time.
-    pub(super) fn refuse(&mut self, id: &str, reason: String) {
+    pub(super) fn refuse(&mut self, id: &str, reason: Text) {
         let mut active = self.active().iter();
         if active.any(|message| message.shown.id == id && message.is_command()) {
             self.give_back(id, reason);
@@ -214,7 +214,7 @@ impl Queue {
     }
 
     /// Gives it back to its sender for good.
-    pub(super) fn give_back(&mut self, id: &str, reason: String) {
+    pub(super) fn give_back(&mut self, id: &str, reason: Text) {
         let mut active = self.active().iter();
         if let Some(at) = active.position(|message| message.shown.id == id) {
             self.messages[self.returned..=self.returned + at].rotate_right(1);
@@ -229,7 +229,7 @@ impl Queue {
     /// Nobody will know whether the agent read it.
     pub(super) fn unconfirm(&mut self, id: &str) {
         let reason = text!("Delivery is unconfirmed. Check the conversation before sending again.");
-        self.give_back(id, reason.to_string());
+        self.give_back(id, reason);
     }
 
     /// The agent is gone. The messages that it had are unconfirmed, and the others wait for it.
@@ -248,7 +248,7 @@ impl Queue {
     /// terminal ended with the old one, or led here.
     pub(super) fn give_back_all(&mut self) {
         self.messages.retain(|message| !message.shown.terminal);
-        let reason = text!("This message was not sent to the new conversation.").to_string();
+        let reason = text!("This message was not sent to the new conversation.");
         for message in &mut self.messages[self.returned..] {
             message.refuse(reason.clone());
         }

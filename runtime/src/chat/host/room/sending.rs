@@ -195,8 +195,7 @@ impl Room {
             kept = self.enqueue(Some(by), text, nothing, literal).await;
         }
         if let Ok(Some(id)) = kept {
-            let reason = other_conversation().to_string();
-            self.chat.queue.give_back(&id, reason);
+            self.chat.queue.give_back(&id, other_conversation());
         }
     }
 

@@ -4,7 +4,6 @@ use super::{Chat, MOST_SHOWS};
 use crate::{
     agents::{Said, Spoken, last_words, no_answer},
     chat::items::{ChatBody, ChatItem, ChatNote, TurnEnd},
-    text::Text,
 };
 
 impl Chat {
@@ -71,7 +70,7 @@ impl Chat {
         let failure = part.rev().find_map(|body| match body {
             ChatBody::Note {
                 note: ChatNote::Failed { error, .. },
-            } => Some(Text::plain(error.clone())),
+            } => Some(error.clone()),
             _ => None,
         });
         Some((Err(failure.unwrap_or_else(no_answer)), shown))

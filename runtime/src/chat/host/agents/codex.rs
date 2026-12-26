@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 
 use super::{
     Agent, Route,
-    bodies::{failed_note, tasks},
+    bodies::{failed_note, own_words, tasks},
     calls::{Calls, outcome},
     items::Items,
 };
@@ -305,6 +305,6 @@ impl Agent for Codex {
 
 /// The words of Codex for something that it did not do.
 fn refused(error: &Value) -> ChatBody {
-    let error = words(error, "message").unwrap_or_else(|| text!("That did not work.").to_string());
-    failed_note(&error, "")
+    let error = words(error, "message").map(|words| own_words(&words));
+    failed_note(error.unwrap_or_else(|| text!("That did not work.")), "")
 }

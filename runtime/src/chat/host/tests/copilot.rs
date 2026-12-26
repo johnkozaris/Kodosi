@@ -301,7 +301,10 @@ fn what_a_person_answered_comes_back_from_the_record_of_copilot() {
     let Some(ToolDetail::Question { answers, .. }) = &question.detail else {
         panic!("a question");
     };
-    assert_eq!(*answers, ["large", "olives"]);
+    assert_eq!(
+        *answers,
+        ["large", "olives"].map(crate::text::Text::verbatim)
+    );
 }
 
 #[test]

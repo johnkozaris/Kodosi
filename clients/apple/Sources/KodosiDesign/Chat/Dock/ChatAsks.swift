@@ -177,7 +177,7 @@ private struct ChatQuestions: View {
     let agent: AgentKind
     let questions: [ChatQuestion]
     let filling: FocusState<Bool>.Binding
-    private var picked: [Int: [String]] {
+    private var picked: [Int: [ChatPick]] {
         chat.picks(for: ask)
     }
 
@@ -234,8 +234,8 @@ private struct ChatQuestions: View {
                     ChatOptions(question: question, chosen: picked[index] ?? []) { choose($0, in: index) }
                 } else if !direct {
                     TextField(text: Binding(
-                        get: { picked[index]?.first ?? "" },
-                        set: { chat.pick([$0], at: index, for: ask) },
+                        get: { picked[index]?.first?.words ?? "" },
+                        set: { chat.pick([.words($0)], at: index, for: ask) },
                     )) { EmptyView() }
                         .textFieldStyle(WellTextFieldStyle())
                         .focused(filling)
@@ -252,26 +252,26 @@ private struct ChatQuestions: View {
             Button { send() } label: { Text("Send", bundle: .module) }
                 .buttonStyle(.kodosi(.primary, size: .small))
                 .disabled(questions.indices.contains { index in
-                    !questions[index].optional && (picked[index] ?? []).allSatisfy { $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+                    !questions[index].optional && (picked[index] ?? []).allSatisfy(\.isBlank)
                 })
                 .accessibilityIdentifier("chat.ask.send")
         }
     }
 
-    private func choose(_ label: String, in index: Int) {
+    private func choose(_ option: ChatPick, in index: Int) {
         if direct {
-            chat.answer(ask, .answers([[label]]))
+            chat.answer(ask, .answers([[option]]))
             return
         }
         var chosen = picked[index] ?? []
         if questions[index].multiple {
-            if let at = chosen.firstIndex(of: label) {
+            if let at = chosen.firstIndex(of: option) {
                 chosen.remove(at: at)
             } else {
-                chosen.append(label)
+                chosen.append(option)
             }
         } else {
-            chosen = questions[index].optional && chosen.contains(label) ? [] : [label]
+            chosen = questions[index].optional && chosen.contains(option) ? [] : [option]
         }
         withAnimation(theme.motion.snappy) { chat.pick(chosen, at: index, for: ask) }
     }
@@ -284,15 +284,16 @@ private struct ChatQuestions: View {
 private struct ChatOptions: View {
     @Environment(\.theme) private var theme
     let question: ChatQuestion
-    let chosen: [String]
-    let choose: (String) -> Void
+    let chosen: [ChatPick]
+    let choose: (ChatPick) -> Void
     @Namespace private var thumb
 
     var body: some View {
         VStack(spacing: 2) {
-            ForEach(question.options, id: \.label) { option in
-                let on = chosen.contains(option.label)
-                Button { choose(option.label) } label: {
+            ForEach(question.options.indices, id: \.self) { place in
+                let option = question.options[place]
+                let on = chosen.contains(.option(place))
+                Button { choose(.option(place)) } label: {
                     HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(verbatim: option.label).appTextStyle(.subhead)
@@ -317,7 +318,7 @@ private struct ChatOptions: View {
                         if on {
                             RaisedBackground(shape: RoundedRectangle(cornerRadius: Radius.md - 3, style: .continuous),
                                              fill: theme.colors.raised, elevation: .resting)
-                                .matchedGeometryEffect(id: question.multiple ? option.label : "thumb", in: thumb)
+                                .matchedGeometryEffect(id: question.multiple ? place : 0, in: thumb)
                         }
                     }
                     .hoverRow(radius: Radius.md - 3, selected: on)
