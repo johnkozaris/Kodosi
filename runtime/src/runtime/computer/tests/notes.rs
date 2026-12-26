@@ -208,6 +208,38 @@ async fn a_question_from_a_note_reaches_its_agent_once_and_the_answer_comes_afte
     runtime.notes.shutdown().await;
 }
 
+/// A phone has no session open while its notes show.
+#[tokio::test]
+async fn an_agent_can_be_asked_while_nobody_has_its_session_open() {
+    let (mut runtime, _root) = registry_fixture();
+    sign_in(&mut runtime, true);
+    let runs = |program: &str| {
+        let status = json!({"state":"idle","program":program});
+        serde_json::from_value::<crate::network::TerminalStatus>(status).unwrap()
+    };
+    let mut remote = my_terminal("studio");
+    remote.status = Some(runs("copilot"));
+    runtime.replace_remotes(vec![remote.clone()]);
+    runtime.refresh_details();
+    let detail = json!({"sessionId":remote.id.to_string(),"program":"copilot","face":"chat"});
+    let details = crate::protocol::Reply::Details {
+        details_version: 1,
+        details: Some(vec![serde_json::from_value(detail).unwrap()]),
+    };
+    runtime.details_answered("studio", Ok(Some(details)));
+    let chats = |runtime: &Runtime| {
+        let entry = runtime.listing(runtime.entries()).sessions.remove(0);
+        entry.face.is_some() && entry.shown_face == crate::agents::SessionFace::Chat
+    };
+    assert!(chats(&runtime));
+
+    // What the computer told was about another program.
+    let mut later = remote.clone();
+    later.status = Some(runs("claude"));
+    runtime.replace_remotes(vec![later]);
+    assert!(!chats(&runtime));
+}
+
 #[tokio::test]
 async fn a_question_that_cannot_go_out_ends_and_never_goes_out_later() {
     let (mut runtime, _root) = registry_fixture();

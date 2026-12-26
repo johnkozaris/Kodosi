@@ -16,7 +16,7 @@ use crate::runtime::Runtime;
 use crate::{
     Command, Error, EventBody, Result, names,
     network::{self, RemoteSession, TerminalNotice, TerminalStatus},
-    protocol::{Joined, Reply, SessionEntry, SessionKind, SessionStatus},
+    protocol::{Joined, Reply, SessionDetail, SessionEntry, SessionKind, SessionStatus},
     terminal::{ProgramState, TerminalMetadata},
 };
 
@@ -363,8 +363,13 @@ impl Runtime {
         }
     }
 
+    /// What its computer tells about the person's own session. Nobody tells about a friend's.
+    fn detail_of(&self, listed: &RemoteSession) -> Option<&SessionDetail> {
+        self.details.told(listed).filter(|_| self.owns(listed))
+    }
+
     /// A session's own words while a view follows them. Otherwise its computer tells about it and
-    /// the server says what runs there, and the last title stays only with its program.
+    /// the server says what runs there, and the last title and face stay only with their program.
     fn known_record(&self, remote: &Remote) -> TerminalMetadata {
         let Remote { listed, record, .. } = remote;
         let mut record = record.clone();
@@ -372,7 +377,7 @@ impl Runtime {
         if view.is_some_and(|view| !view.rests()) {
             return record;
         }
-        if let Some(told) = self.details.told(listed).filter(|_| self.owns(listed)) {
+        if let Some(told) = self.detail_of(listed) {
             if told.working_dir.is_some() {
                 record.directory.clone_from(&told.working_dir);
             }
@@ -383,7 +388,7 @@ impl Runtime {
         }
         let shared = listed.status.as_ref();
         if shared.is_some_and(|status| status.program != record.program) {
-            record.title = None;
+            (record.title, record.face) = (None, None);
         }
         record.connected_users.clear();
         record.program = shared.and_then(|status| status.program.clone());
@@ -404,7 +409,7 @@ impl Runtime {
         if !viewed {
             record.context = None;
             record.canvas = None;
-            record.face = None;
+            record.face = record.face.filter(|_| self.detail_of(listed).is_some());
             record.screen_available = false;
         }
         if !viewed || !listed.online {
