@@ -28,10 +28,11 @@
   padding-block-end: calc(var(--off) + var(--kept-bottom));
 }
 
-/* A picture stands in the middle, as large as it fits. A page keeps its width and scrolls, and one from a small
-   screen gets no larger than one can read from here. A scroll bar lies over it, as it did on the canvas. */
+/* A picture stands in the middle, as large as it fits, and stays so while a keyboard takes some of the room. A page
+   keeps its width and scrolls, and one from a small screen gets no larger than one can read from here. A scroll bar
+   lies over it, as it did on the canvas. */
 .ground {
-  --wide: min(100cqi, 100cqb * var(--width) / var(--whole));
+  --wide: min(100cqi, var(--held, 100cqb * var(--width) / var(--whole)));
   position: relative;
   flex: none;
   background: var(--canvas);
