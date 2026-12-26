@@ -11,6 +11,7 @@ public struct Canvas: Decodable, Equatable, Sendable {
     public let screen: CanvasScreen?
     public let open: CanvasOpen?
     public let change: CanvasOpen?
+    @OrEmpty private(set) var marks: [CanvasMarks]
     let restored: UInt64?
     @OrEmpty public private(set) var home: String
 
@@ -30,6 +31,11 @@ public struct Canvas: Decodable, Equatable, Sendable {
         shown.first { $0.key == key }
     }
 
+    /// What people drew on this thing.
+    public func marks(on key: String) -> CanvasMarks? {
+        marks.first { $0.key == key }
+    }
+
     /// What the runtime's canvas view reads of a canvas.
     var held: JSONValue {
         func mark(_ mark: CanvasOpen) -> JSONValue {
@@ -37,6 +43,7 @@ public struct Canvas: Decodable, Equatable, Sendable {
         }
         return ["files": .array(items.map { ["key": .string($0.key), "changed": .uint($0.changed)] }), "screen": .bool(screen != nil),
                 "browser": browser.map { JSONValue.uint($0.changed) }, "open": open.map(mark), "change": change.map(mark),
+                "marks": .array(marks.map { ["key": .string($0.key), "at": .uint($0.at), "open": .bool($0.open)] }),
                 "restored": restored.map(JSONValue.uint)]
     }
 
@@ -65,6 +72,15 @@ public enum CanvasSection: String, Identifiable, Sendable {
 public struct CanvasOpen: Decodable, Equatable, Sendable {
     public let key: String
     public let at: UInt64
+}
+
+/// What people drew on a thing, for as long as a stroke is left.
+public struct CanvasMarks: Decodable, Equatable, Sendable {
+    let key: String
+    /// When somebody began to draw there.
+    let at: UInt64
+    /// Somebody has them open now.
+    let open: Bool
 }
 
 public enum CanvasShown: Equatable, Identifiable, Sendable {
@@ -96,15 +112,15 @@ public enum CanvasShown: Equatable, Identifiable, Sendable {
     }
 
     /// The page that the browser shows.
-    var address: String? {
+    public var address: String? {
         guard case let .browser(browser) = self, let page = browser.activeTab?.url, !page.isEmpty else { return nil }
         return page
     }
 
-    /// A person can draw on what it shows, and send that to the agent.
-    public var takesMarks: Bool {
+    /// A person can draw on what it shows, and send that to the agent. `opens` says which files open in a viewer.
+    public func takesMarks(opens: (CanvasItem.View) -> Bool) -> Bool {
         switch self {
-        case let .item(item): !item.missing && (item.isPage || item.kind == .picture)
+        case let .item(item): !item.missing && (item.isPage || item.kind == .picture || item.view.map(opens) == true)
         case let .browser(browser): browser.state == .awake
         case .screen: false
         }

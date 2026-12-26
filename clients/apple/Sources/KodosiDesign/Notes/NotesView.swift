@@ -1,6 +1,5 @@
 import KodosiBridge
 import SwiftUI
-import WebKit
 #if os(iOS)
     import UIKit
 #endif
@@ -14,14 +13,8 @@ struct NotesActions {
 
 public struct NotesView: View {
     @Environment(\.theme) private var theme
-    @Environment(\.self) private var environment
     @Environment(\.onScreen) private var onScreen
-    #if os(iOS)
-        @Environment(\.scenePhase) private var scenePhase
-        @ScaledMetric(relativeTo: .body) private var textSize: CGFloat = 100
-        @State private var document = ScrollPosition(edge: .top)
-        @State private var resetTopScheduled = false
-    #endif
+    private var dress = PageDress()
     let notes: MyNotes
     let actions: NotesActions
     @State private var page: NotesPage?
@@ -42,28 +35,7 @@ public struct NotesView: View {
     public var body: some View {
         ZStack {
             if let page {
-                let takesInput = notes.raised && page.ready
-                WebView(page.page)
-                    .webViewLinkPreviews(.disabled)
-                    .webViewBackForwardNavigationGestures(.disabled)
-                    .webViewMagnificationGestures(.disabled)
-                    .webViewContentBackground(.hidden)
-                #if os(macOS)
-                    .background(NotesKeyboard(given: takesInput))
-                #endif
-                    .allowsHitTesting(takesInput)
-                #if os(iOS)
-                    // WebKit moves the whole page up to show the caret above the keyboard, hiding its top.
-                    .webViewScrollPosition($document)
-                    .webViewOnScrollGeometryChange(for: Bool.self) { $0.contentOffset.y > -$0.contentInsets.top } action: { _, moved in
-                        guard moved, !resetTopScheduled else { return }
-                        resetTopScheduled = true
-                        Task { @MainActor in
-                            resetTopScheduled = false
-                            withTransaction(\.disablesAnimations, true) { document.scrollTo(edge: .top) }
-                        }
-                    }
-                #endif
+                HostedPageView(page: page, takesInput: notes.raised && page.ready)
             }
             if slow, !ready {
                 Spinner(size: 18).transition(.opacity)
@@ -76,7 +48,7 @@ public struct NotesView: View {
             slow = true
         }
         .onChange(of: notes.notebook, initial: true) {
-            page = notes.enter(look: look, scale: scale, actions: actions)
+            page = notes.enter(look: dress.look, scale: dress.scale, actions: actions)
             page?.watch(onScreen && notes.raised)
         }
         .onDisappear {
@@ -87,29 +59,12 @@ public struct NotesView: View {
             page = nil
         }
         .onChange(of: onScreen && notes.raised) { _, active in page?.watch(active) }
-        .onChange(of: look) { _, look in page?.restyle(look) }
-        .onChange(of: scale) { _, scale in page?.rescale(scale) }
-        #if os(iOS)
-            .onChange(of: scenePhase) { _, phase in
-                if phase == .inactive { page?.cancelPen() }
-            }
-        #endif
+        .onChange(of: dress.look) { _, look in page?.restyle(look) }
+        .onChange(of: dress.scale) { _, scale in page?.rescale(scale) }
     }
 
     private var ready: Bool {
         page?.ready == true
-    }
-
-    private var look: [String: String] {
-        theme.look(in: environment)
-    }
-
-    private var scale: Double {
-        #if os(iOS)
-            Double(textSize) / 100
-        #else
-            Double(theme.textScale)
-        #endif
     }
 }
 

@@ -213,7 +213,7 @@ private slots:
         QCOMPARE(given["sessionId"_L1].toString(), test::id(1));
         QCOMPARE(given["expectedRuntimeIncarnationId"_L1].toString(), u"then"_s);
         QCOMPARE(given["key"_L1].toString(), plan);
-        QCOMPARE(given["note"_L1].toString(), u"Make this red"_s);
+        QCOMPARE(given["text"_L1].toString(), u"Make this red"_s);
         f.commands.refuse(given, u"It runs no more"_s);
         QCOMPARE(marked.takeFirst(), (QVariantList { test::id(1), false }));
         QTRY_VERIFY(!QFile::exists(file));

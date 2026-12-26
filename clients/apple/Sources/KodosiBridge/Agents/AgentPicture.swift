@@ -21,16 +21,27 @@ public enum AgentPicture {
         return side == 0 ? data : encoded(source, side: Int(side), alpha: alpha)
     }
 
-    @concurrent
-    public static func ready(_ image: CGImage) async -> Data? {
-        guard let data = encoded(image, png: true) else { return nil }
-        return await ready(data)
-    }
-
     /// The picture upright, and at most this large.
     @concurrent
     public static func image(of data: Data, side: Int) async -> CGImage? {
         CGImageSourceCreateWithData(data as CFData, nil).flatMap { upright($0, side: side) }
+    }
+
+    /// A still picture as every web view reads it, upright, with its kind and its size in pixels.
+    @concurrent
+    public static func still(of data: Data) async -> (data: Data, mime: String, size: CGSize)? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil), let kind = CGImageSourceGetType(source) as String?,
+              let properties = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = properties[kCGImagePropertyPixelWidth] as? Int, let height = properties[kCGImagePropertyPixelHeight] as? Int
+        else { return nil }
+        let type = [UTType.png, .jpeg, .webP].first { $0.identifier == kind }
+        let turned = properties[kCGImagePropertyOrientation] as? Int ?? 1 != 1
+        if let mime = type?.preferredMIMEType, !turned, CGImageSourceGetCount(source) == 1, max(width, height) <= shownSide {
+            return (data, mime, CGSize(width: width, height: height))
+        }
+        let photo = type == .jpeg
+        guard let image = upright(source, side: shownSide), let data = encoded(image, png: !photo) else { return nil }
+        return (data, photo ? "image/jpeg" : "image/png", CGSize(width: image.width, height: image.height))
     }
 
     @concurrent

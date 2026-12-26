@@ -6,19 +6,13 @@ struct DosiCanvas: View {
     @Environment(AppDependencies.self) private var deps
     @Environment(\.theme) private var theme
     let canvas: RuntimeSession
-    /// The canvas that a person draws on. Another computer has another one.
-    @State private var marked: String?
 
     var body: some View {
         let look: TerminalLook = theme.isDark ? .dark : .light
         ZStack {
             CanvasBody(look: look, seam: 0, depth: 0, radius: Radius.tile)
-            CanvasPanel(session: canvas, look: look, wide: true,
-                        marking: Binding { marked == canvas.id } set: { marked = $0 ? canvas.id : nil }, widen: nil)
-            {
-                deps.workbench.dosiCanvasShown = false
-            }
-            .id(canvas.id)
+            CanvasPanel(session: canvas, look: look, wide: true, widen: nil) { deps.workbench.dosiCanvasShown = false }
+                .id(canvas.id)
         }
         .padding(TilingStage.edge)
         .environment(\.canvasPlace, CanvasPlace { shown, section in deps.canvas.open(shown, at: section) })

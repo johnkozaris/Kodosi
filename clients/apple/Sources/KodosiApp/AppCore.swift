@@ -386,6 +386,10 @@ public extension AppCore {
         sessions.documentPages
     }
 
+    var marksPages: CanvasMarksPages {
+        sessions.marksPages
+    }
+
     func personName(_ id: String) -> String {
         people.name(of: id, account: account, projects: projects) ?? String(localized: "Someone")
     }

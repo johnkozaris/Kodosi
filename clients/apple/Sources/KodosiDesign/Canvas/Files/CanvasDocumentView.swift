@@ -11,10 +11,9 @@ struct CanvasDocumentView: View {
         @Environment(\.scenePhase) private var scenePhase
     #endif
     @AppStorage(DocumentViewers.storageKey) private var viewers = DocumentViewers()
-    let session: String
+    let thing: MarkedThing
     let item: CanvasItem
     let view: CanvasItem.View
-    let store: CanvasStore
     let pages: CanvasDocumentPages
     let links: SessionLinks
     @State private var page: CanvasDocumentPage?
@@ -30,6 +29,7 @@ struct CanvasDocumentView: View {
                         .webViewBackForwardNavigationGestures(.disabled)
                         .webViewMagnificationGestures(.disabled)
                         .modifier(CanvasPageCover(kind: item.kind, ready: page.shown))
+                        .marked(thing, by: page, ready: page.shown, typing: page.typing.on)
                         .task(id: page.ready) { await page.present() }
                 }
             } else {
@@ -39,10 +39,11 @@ struct CanvasDocumentView: View {
         .onAppear {
             if page == nil {
                 page = pages.enter(item.key, in: session) {
-                    CanvasDocumentPage(link: store.document(item, in: session), view: view, look: look,
+                    CanvasDocumentPage(link: thing.store.document(item, in: session), view: view, look: look,
                                        preferences: viewers.preferences(for: view))
                 }
             }
+            page?.revision = item.revision
             page?.links.open = { links.follow($0, from: .canvas) }
             page?.restyle(look)
             page?.prefer(viewers.preferences(for: view))
@@ -56,12 +57,17 @@ struct CanvasDocumentView: View {
             page = nil
         }
         .onChange(of: onScreen) { _, onScreen in page?.watch(onScreen) }
+        .onChange(of: item.revision) { _, revision in page?.revision = revision }
         #if os(iOS)
             // When someone swipes the app away, background can come too late to commit a cell.
             .onChange(of: scenePhase) { before, _ in if before == .active { page?.leave() } }
         #endif
             .onChange(of: look) { _, look in page?.restyle(look) }
             .onChange(of: viewers.preferences(for: view)) { _, preferences in page?.prefer(preferences) }
+    }
+
+    private var session: String {
+        thing.session.id
     }
 
     private var look: [String: String] {
@@ -104,16 +110,7 @@ public final class CanvasDocumentPages {
     }
 
     public func selectedWords(of key: String, in session: String) async -> String? {
-        await shown(key, in: session)?.selectedWords()
-    }
-
-    /// What the document shows now.
-    public func picture(of key: String, in session: String) async -> CGImage? {
-        await shown(key, in: session)?.page.picture()
-    }
-
-    private func shown(_ key: String, in session: String) -> CanvasDocumentPage? {
-        pages.last { $0.session == session && $0.key == key && $0.closing == nil }?.page
+        await pages.last { $0.session == session && $0.key == key && $0.closing == nil }?.page.selectedWords()
     }
 
     public func keep(_ sessions: Set<String>) {
@@ -184,6 +181,9 @@ public final class CanvasDocumentPages {
 @Observable
 final class CanvasDocumentPage: HostedPage {
     @ObservationIgnored let links: CanvasLinks
+    let typing: PageTyping
+    /// The version of the file that the canvas knows.
+    @ObservationIgnored var revision: UInt64 = 0
     @ObservationIgnored private let link: PipeLink
     @ObservationIgnored private let view: CanvasItem.View
     @ObservationIgnored private var preferences: [String: Bool]
@@ -195,7 +195,8 @@ final class CanvasDocumentPage: HostedPage {
         self.view = view
         self.preferences = preferences
         links = CanvasLinks()
-        super.init(.document, look: look, links: links)
+        typing = PageTyping()
+        super.init(.document, look: look, links: links, typing: typing)
         link.onFrame = { [weak self] in self?.call("deliver(data)", ["data": $0.base64EncodedString()]) }
         link.onNews = { [weak self] news in
             MainActor.assumeIsolated { self?.hear(news) }
@@ -263,5 +264,22 @@ final class CanvasDocumentPage: HostedPage {
         try? await page.waitForCanvasDrawing()
         guard !Task.isCancelled, ready else { return }
         shown = true
+    }
+}
+
+/// A document is one view for those who draw on it, below its own bar. It goes on under them.
+extension CanvasDocumentPage: MarksCamera {
+    func top() async -> CGFloat {
+        await (try? page.callJavaScript("return documentHost.top()", contentWorld: .page) as? Double) ?? 0
+    }
+
+    func see() async throws -> (place: MarkedPlace, still: CanvasStill) {
+        // What the person typed last is in the picture, and no caret.
+        await wait(for: "documentHost.leave()")
+        let size = "document.activeElement?.blur(); return [innerWidth, innerHeight]"
+        guard let view = try await page.callJavaScript(size, contentWorld: .page) as? [Double], view.count == 2 else { throw CanvasError.unreadable }
+        let top = await top()
+        let file = CGRect(x: 0, y: top, width: view[0], height: view[1] - top)
+        return try await (MarkedPlace(shows: .revision(revision), size: file.size), CanvasStill(data: page.still(of: file)))
     }
 }

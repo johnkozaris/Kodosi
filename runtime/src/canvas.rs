@@ -3,7 +3,7 @@
 use kodosi_protocol_derive::Checked;
 use serde::{Deserialize, Serialize};
 
-use crate::pipe::ENCODED_PART_BYTES;
+use crate::pipe::{BROWSER_PIPE, ENCODED_PART_BYTES, SCREEN_PIPE};
 
 #[cfg(feature = "host")]
 mod host;
@@ -55,6 +55,16 @@ pub struct Canvas {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     #[check(bounded(MOST_KEY))]
     pub home: String,
+}
+
+impl Canvas {
+    pub(crate) fn holds(&self, key: &str) -> bool {
+        match key {
+            BROWSER_PIPE => self.browser.is_some(),
+            SCREEN_PIPE => self.screen.is_some(),
+            key => self.items.iter().any(|item| item.key == key),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]

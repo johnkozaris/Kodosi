@@ -82,19 +82,26 @@ export class AskLine {
     key.disabled = !this.ready;
   }
 
+  write(text: string): void {
+    this.words.value = text;
+    this.fit();
+    this.refresh();
+  }
+
   async send(): Promise<void> {
     if (!this.ready) return;
+    const { words } = this;
+    const asked = words.value;
     this.sending = true;
     this.refresh();
     const sent = await this.hooks.send(this.typed);
     this.sending = false;
-    if (sent) {
-      this.words.value = "";
-      this.words.blur();
-      this.hooks.sent();
-    }
-    this.fit();
-    this.refresh();
+    // What the person wrote meanwhile is for the next question.
+    const next = words.value.startsWith(asked) ? words.value.slice(asked.length) : words.value;
+    this.write(sent ? next.trimStart() : words.value);
+    if (!sent) return;
+    if (!words.value) words.blur();
+    this.hooks.sent();
   }
 
   /** Gives the words the room that they need. When they need a second line, they stand above the keys. */

@@ -108,7 +108,7 @@ impl Runtime {
     /// Answers a command that worked. Whichever way marks went, an agent has them then.
     pub(super) fn result(&mut self, command: &Command) {
         if matches!(command, Command::CanvasMark { .. }) {
-            self.erase_marks(command);
+            self.marks_arrived(command);
         }
         self.emit(EventBody::done(command.request_id(), command.operation()));
     }

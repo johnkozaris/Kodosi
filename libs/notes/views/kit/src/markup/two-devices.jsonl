@@ -5,7 +5,7 @@
 ["Ben", "opens"]
 ["Ben", "says", {"type": "look", "stills": 1}]
 ["Ben", "hears", {"type": "sheet", "sheet": null}]
-"Both draw at once. Ana is first, so what Ben drew on his own picture goes away."
+"Both draw at once. Ana is first, so what Ben drew on another picture goes away."
 ["Ana", "draws", 1]
 ["Ana", "says", {"type": "begin", "place": {"shows": {"revision": 3}, "width": 900, "height": 600, "whole": 1200}, "still": {"sheet": "sheet-1", "index": 0, "mime": "image/png", "data": "Ana0", "top": 0, "over": []}, "add": [{"id": 1, "width": 4, "points": []}]}]
 ["Ana", "hears", {"type": "sheet", "sheet": {"id": "sheet-1", "place": {"shows": {"revision": 3}, "width": 900, "height": 600, "whole": 1200}, "stills": 1, "marks": [{"id": 1, "width": 4, "points": []}]}}]
@@ -27,7 +27,7 @@
 ["Ana", "says", {"type": "still", "sheet": "sheet-1", "index": 1, "mime": "image/png", "data": "Ana1", "top": 600, "over": []}]
 ["Ben", "hears", {"type": "still", "sheet": "sheet-1", "index": 1, "mime": "image/png", "data": "Ana1", "top": 600, "over": []}]
 ["Ben", "has", "Ana0", "Ana1"]
-"Ana's connection goes right after a stroke, and she draws on. Ben takes that stroke off."
+"Ana's connection goes right after a stroke, and Ana draws on. Ben takes that stroke off."
 ["Ana", "draws", 3]
 ["Ana", "says", {"type": "change", "sheet": "sheet-1", "add": [{"id": 3, "width": 4, "points": []}], "drop": []}]
 ["Ana", "leaves"]
@@ -38,7 +38,7 @@
 ["Ben", "sees", 1, 2]
 ["Ben", "says", {"type": "change", "sheet": "sheet-1", "add": [], "drop": [3]}]
 ["Ben", "hears", {"type": "changed", "sheet": "sheet-1", "add": [], "drop": [3]}]
-"She comes back, says both again, and hears which one is off. No picture comes twice."
+"Ana comes back, says both again, and hears which one is off. No picture comes twice."
 ["Ana", "opens"]
 ["Ana", "says", {"type": "look", "sheet": "sheet-1", "stills": 2}]
 ["Ana", "hears", {"type": "sheet", "sheet": {"id": "sheet-1", "place": {"shows": {"revision": 3}, "width": 900, "height": 600, "whole": 1200}, "stills": 2, "marks": [{"id": 1, "width": 4, "points": []}, {"id": 2, "width": 4, "points": [], "by": "Ben"}]}}]
@@ -47,7 +47,7 @@
 ["Ben", "hears", {"type": "changed", "sheet": "sheet-1", "add": [{"id": 4, "width": 4, "points": [], "by": "Ana"}], "drop": [3]}]
 ["Ana", "sees", 1, 2, 4]
 ["Ben", "sees", 1, 2, 4]
-"While Ben is away, Ana takes everything off. She can go on with the same picture."
+"While Ben is away, Ana takes everything off, and can go on with the same picture."
 ["Ben", "leaves"]
 ["Ben", "draws", 5]
 ["Ana", "drops", 1, 2, 4]
@@ -55,7 +55,7 @@
 ["Ana", "hears", {"type": "sheet", "sheet": null}]
 ["Ana", "sees"]
 ["Ana", "stays"]
-"What Ben drew since then begins a new sheet, with the pictures that he has. Ana draws on the same picture meanwhile, so her stroke counts there."
+"What Ben drew since then begins a new sheet, with the same pictures. Ana draws on them meanwhile, so that stroke counts there."
 ["Ben", "opens"]
 ["Ben", "says", {"type": "look", "sheet": "sheet-1", "stills": 2}]
 ["Ben", "hears", {"type": "sheet", "sheet": null}]
@@ -75,7 +75,7 @@
 ["Ben", "hears", {"type": "changed", "sheet": "sheet-3", "add": [{"id": 6, "width": 4, "points": [], "by": "Ana"}], "drop": []}]
 ["Ana", "sees", 5, 6]
 ["Ben", "sees", 5, 6]
-"Ben takes the last strokes off. He can go on with the same picture, and the canvas comes back to Ana."
+"Ben takes the last strokes off, and can go on with the same picture. The canvas comes back to Ana."
 ["Ben", "drops", 5, 6]
 ["Ben", "says", {"type": "change", "sheet": "sheet-3", "add": [], "drop": [5, 6]}]
 ["Ben", "hears", {"type": "sheet", "sheet": null}]

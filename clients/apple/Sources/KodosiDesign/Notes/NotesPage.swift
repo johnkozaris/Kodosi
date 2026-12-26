@@ -18,21 +18,19 @@ final class NotesPage: HostedPage {
     @ObservationIgnored var actions: NotesActions
     @ObservationIgnored private let post: (String) -> Void
     @ObservationIgnored private let lower: () -> Void
-    @ObservationIgnored private var scale: Double
     /// Only what was written still counts, until the notebook has it.
     @ObservationIgnored private var isFinishing = false
 
     init(look: [String: String], scale: Double, post: @escaping (String) -> Void, lower: @escaping () -> Void, actions: NotesActions) {
-        self.scale = scale
         self.post = post
         self.lower = lower
         self.actions = actions
-        super.init(.notes, look: look)
+        super.init(.notes, look: look, scale: scale)
     }
 
     override var options: (script: String, values: [String: any Sendable]) {
         let script = """
-        scale, dates,
+        dates,
         close: desktop ? undefined : () => tell("close"),
         copy: (text) => tell("copy", text),
         openChat: (session) => ask("openChat", session),
@@ -46,7 +44,7 @@ final class NotesPage: HostedPage {
         showFile: desktop ? (path) => ask("showFile", path) : undefined
         """
         let values: [String: any Sendable] = [
-            "scale": scale, "dates": AppLanguage.dates, "desktop": Self.isDesktop, "canStart": actions.newSession != nil,
+            "dates": AppLanguage.dates, "desktop": Self.isDesktop, "canStart": actions.newSession != nil,
         ]
         return (script, values)
     }
@@ -112,16 +110,6 @@ final class NotesPage: HostedPage {
 
     func reopen() {
         if isWatched { call("reopen()") }
-    }
-
-    func cancelPen() {
-        if isWatched { call("pen.cancel()") }
-    }
-
-    func rescale(_ scale: Double) {
-        guard scale != self.scale else { return }
-        self.scale = scale
-        call("rescale(scale)", ["scale": scale])
     }
 
     /// The notebook has all that was written once this is over.

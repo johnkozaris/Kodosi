@@ -13,7 +13,6 @@ struct CanvasPanel: View {
     let wide: Bool
     var isFocused = false
     var projectEmbedded = false
-    @Binding var marking: Bool
     let widen: ((Bool) -> Void)?
     let hide: () -> Void
     @State private var hover = TileHover()
@@ -23,7 +22,7 @@ struct CanvasPanel: View {
         let shown = revealed || theme.motion.reduced
         VStack(spacing: 0) {
             header(shown: shown)
-            CanvasContent(session: session, marking: $marking, add: addFile, show: show, save: save, asked: asked, close: hide)
+            CanvasContent(session: session, add: addFile, show: show, save: save, asked: asked, close: hide)
                 .dropDestination(for: URL.self) { urls, _ in
                     let files = urls.filter(\.isFileURL)
                     guard !files.isEmpty else { return false }
@@ -43,9 +42,8 @@ struct CanvasPanel: View {
         .onAppear {
             revealed = true
         }
-        .onChange(of: marking) { _, marking in
-            // The note of Markup had the keyboard until now.
-            guard !marking else { return }
+        .onChange(of: deps.marksPages.isOpen(on: session.id)) { _, open in
+            guard !open, CanvasMarksPages.hadKeys(of: AppWindow.main.window) else { return }
             if session.isDosi { deps.workbench.askDosi() } else { deps.stage.returnKeys() }
         }
         .onHover { inside in withAnimation(theme.motion.hover) { hover.inside = inside } }
@@ -76,7 +74,7 @@ struct CanvasPanel: View {
             .animation(theme.motion.snappy, value: revealed)
             .layoutPriority(1)
             Color.clear.frame(minWidth: 6, maxWidth: .infinity).titleBarGap()
-            CanvasMarkupKey(session: session, marking: $marking, size: 26)
+            CanvasMarksKey(session: session, store: deps.canvas, pages: deps.marksPages)
             if session.isDosi {
                 DosiCanvasHideButton(hover: hover, hide: hide)
             } else {

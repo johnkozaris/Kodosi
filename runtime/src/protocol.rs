@@ -35,7 +35,7 @@ pub const VERSION: u32 = 175;
 pub const APPROVAL_WAIT: std::time::Duration = std::time::Duration::from_mins(5);
 pub const APPROVAL_READ: std::time::Duration = std::time::Duration::from_secs(5);
 pub(crate) const REPORT_NOTE_BYTES: usize = 1000;
-pub(crate) const MARK_NOTE_BYTES: usize = 16 * 1024;
+pub(crate) const MARK_TEXT_BYTES: usize = 16 * 1024;
 
 /// Where a person writes words that are not sent yet.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq, specta::Type, Checked)]
@@ -55,6 +55,12 @@ pub enum DraftPlace {
     /// The message box under the terminal of a session.
     Terminal {
         session_id: String,
+    },
+    /// The bar over what people marked on a canvas.
+    Marks {
+        session_id: String,
+        #[check(text(crate::canvas::MOST_KEY))]
+        key: String,
     },
     Project {
         #[check(id)]

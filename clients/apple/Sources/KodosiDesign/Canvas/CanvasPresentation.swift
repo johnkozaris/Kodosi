@@ -69,9 +69,13 @@ public extension RuntimeSession {
         isDosi ? nil : AgentKind(program: program)
     }
 
+    /// Who takes the questions here.
+    internal var askedName: String {
+        isDosi ? "Dosi" : AgentKind(program: program).label
+    }
+
     var askTitle: String {
-        let name = isDosi ? "Dosi" : AgentKind(program: program).label
-        return isDosi || AgentKind(program: program).isAgent ? String(localized: "Ask \(name) about this", bundle: .module)
+        isDosi || AgentKind(program: program).isAgent ? String(localized: "Ask \(askedName) about this", bundle: .module)
             : String(localized: "Ask about this", bundle: .module)
     }
 }

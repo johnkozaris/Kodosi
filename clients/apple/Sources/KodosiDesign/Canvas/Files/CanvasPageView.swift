@@ -12,7 +12,7 @@ import WebKit
 struct CanvasPageView: View {
     @Environment(\.onScreen) private var onScreen
     @Environment(\.theme) private var theme
-    let key: String
+    let thing: MarkedThing
     let frames: CanvasFrames
     let content: Data?
     let revision: UInt64
@@ -26,6 +26,15 @@ struct CanvasPageView: View {
         let revision: UInt64
     }
 
+    private var key: String {
+        thing.shown.key
+    }
+
+    /// A page that people draw on waits with its next version.
+    private var reads: Bool {
+        onScreen && !thing.pages.isOpen(key, in: thing.session.id)
+    }
+
     var body: some View {
         ZStack {
             if frame?.state == .failed(revision), content != nil {
@@ -36,6 +45,7 @@ struct CanvasPageView: View {
                     .webViewBackForwardNavigationGestures(.disabled)
                     .overlay { selectionKey(frame) }
                     .modifier(CanvasPageCover(kind: .page, ready: content != nil && frame.revision == revision))
+                    .marked(thing, by: frame, ready: frame.revision != nil, typing: frame.typing.on)
             } else {
                 CanvasLoading(kind: .page)
             }
@@ -56,7 +66,7 @@ struct CanvasPageView: View {
                 await frame.show(next.content, revision: next.revision)
             }
         }
-        .onChange(of: onScreen && content != nil ? revision : nil) {
+        .onChange(of: reads && content != nil ? revision : nil) {
             if frame?.state != .failed(revision) { load() }
         }
         .onDisappear {
@@ -70,7 +80,7 @@ struct CanvasPageView: View {
     }
 
     private func load() {
-        loads?.yield(onScreen ? content.map { Load(content: $0, revision: revision) } : nil)
+        loads?.yield(reads ? content.map { Load(content: $0, revision: revision) } : nil)
     }
 
     private func selectionKey(_ frame: CanvasFrame) -> some View {
@@ -167,12 +177,6 @@ public final class CanvasFrames {
     public func selectedWords(of key: String) async -> String? {
         await frames[key]?.selectedWords()
     }
-
-    /// What the page shows now.
-    public func picture(of key: String) async -> CGImage? {
-        guard let frame = frames[key], frame.revision != nil else { return nil }
-        return await frame.page.picture()
-    }
 }
 
 @MainActor
@@ -191,11 +195,18 @@ final class CanvasFrame {
     /// Tells which words are selected and where, from a world of its own. Every app runs the one script of
     /// clients/assets/canvas behind its own `tellSelection`.
     nonisolated static let watch = "var tellSelection = (selection) => webkit.messageHandlers.selection.postMessage(selection);\n"
-        + (Bundle.main.url(forResource: "selection", withExtension: "js", subdirectory: "canvas")
-            .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "")
+        + script("selection")
+    /// Moves the page for those who draw on pictures of it, as `kodosiPage`.
+    nonisolated static let mover = script("still")
+
+    nonisolated static func script(_ name: String) -> String {
+        Bundle.main.url(forResource: name, withExtension: "js", subdirectory: "canvas")
+            .flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
+    }
 
     @ObservationIgnored let page: WebPage
     @ObservationIgnored let links = CanvasLinks()
+    let typing = PageTyping()
     private(set) var selection: CanvasSelection?
     private(set) var state = State.loading
     var revision: UInt64? {
@@ -208,6 +219,8 @@ final class CanvasFrame {
     @ObservationIgnored private let scripts: WKUserContentController
     @ObservationIgnored private var shown = 0
     @ObservationIgnored private var place: [Double]?
+    /// The version that people draw on, and where it lies in the view.
+    @ObservationIgnored private var marked: (revision: UInt64, view: CGRect)?
 
     init() {
         var configuration = WebPage.Configuration()
@@ -216,9 +229,12 @@ final class CanvasFrame {
         configuration.upgradeKnownHostsToHTTPS = false
         let world = WKContentWorld.world(name: Self.world)
         scripts = configuration.userContentController
-        scripts.addUserScript(WKUserScript(source: Self.watch, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: world))
+        for source in [Self.watch, Self.mover] {
+            scripts.addUserScript(WKUserScript(source: source, injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: world))
+        }
         scripts.add(watcher, contentWorld: world, name: "selection")
         links.watch(scripts)
+        typing.watch(scripts)
         page = WebPage(configuration: configuration, navigationDecider: CanvasNavigation(links: links) {
             $0.scheme == Self.scheme || $0.absoluteString == "about:blank" || $0.absoluteString == "about:srcdoc"
         })
@@ -275,10 +291,38 @@ final class CanvasFrame {
     }
 }
 
+extension CanvasFrame: MarksCamera {
+    func see() async throws -> (place: MarkedPlace, still: CanvasStill) {
+        let place = try await move("place()") as? [String: Any]
+        guard let revision, let top = place?["top"] as? Double, let width = place?["width"] as? Double, let height = place?["height"] as? Double,
+              let scale = place?["scale"] as? Double, let whole = place?["whole"] as? Double
+        else { throw CanvasError.unreadable }
+        // On a phone the view goes on below the page.
+        let view = CGRect(x: 0, y: 0, width: width * scale, height: height * scale)
+        marked = (revision, view)
+        let still = try await CanvasStill(data: page.still(of: view), top: top, over: place?["over"] as? [[Double]] ?? [])
+        return (MarkedPlace(shows: .revision(revision), size: CGSize(width: width, height: height), whole: whole), still)
+    }
+
+    func part(_ line: Double) async -> CanvasStill? {
+        guard let marked, revision == marked.revision, let top = try? await move("show(line)", ["line": line]) as? Double,
+              let data = try? await page.still(of: marked.view) else { return nil }
+        return CanvasStill(data: data, top: top)
+    }
+
+    func rest(_ line: Double?) async {
+        _ = if let line { try? await move("rest(line)", ["line": line]) } else { try? await move("rest()") }
+    }
+
+    private func move(_ way: String, _ values: [String: Any] = [:]) async throws -> Any? {
+        try await page.callJavaScript("return kodosiPage.\(way)", arguments: values, contentWorld: .world(name: Self.world))
+    }
+}
+
 extension WebPage {
-    func picture() async -> CGImage? {
-        guard let data = try? await exported(as: .image(afterScreenUpdates: true)) else { return nil }
-        return await AgentPicture.image(of: data, side: AgentPicture.shownSide)
+    /// What a part of the view shows now, as a PNG.
+    func still(of part: CGRect) async throws -> Data {
+        try await exported(as: .image(region: .rect(part), afterScreenUpdates: true))
     }
 
     func waitForCanvasDrawing() async throws {

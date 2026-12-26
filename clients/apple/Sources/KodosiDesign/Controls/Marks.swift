@@ -246,13 +246,19 @@ public struct CountBadge: View {
     }
 }
 
+/// Says that there is something new. It can stay for hours, so it stands still.
 public struct NewDot: View {
     @Environment(\.theme) private var theme
+    private let color: Color?
+    private let size: CGFloat
 
-    public init() {}
+    public init(color: Color? = nil, size: CGFloat = 8) {
+        self.color = color
+        self.size = size
+    }
 
     public var body: some View {
-        Circle().fill(theme.colors.accent).frame(width: 8, height: 8)
+        Circle().fill(color ?? theme.colors.accent).frame(width: size, height: size)
     }
 }
 

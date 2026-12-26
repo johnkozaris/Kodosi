@@ -15,9 +15,8 @@ import { picturesOf } from "./views";
 
 /** What goes to the agent of the session. The strokes leave their sheet once it has them. */
 export interface Question {
-  /** What the person asks, and the name of what it is about, as in a question from a note. */
+  /** What the person asks. The app knows what it is about. */
   readonly text: string;
-  readonly note: string;
   /** PNGs in base64. */
   readonly pictures: readonly string[];
   readonly strokes: readonly number[];
@@ -27,7 +26,7 @@ export interface Question {
 }
 
 export interface MarkupHost extends Camera {
-  /** The name of what is marked. */
+  /** The name of what is marked, for whoever hears the page. */
   readonly title: string;
   readonly agent: string;
   /** Somebody marked it before, so the pictures come with the sheet. */
@@ -36,10 +35,15 @@ export interface MarkupHost extends Camera {
   readonly asked: boolean;
   /** There is something to see, so all of this can lie over the canvas. */
   ready(): void;
+  /** What stands in the bar now, to be kept until it is sent. */
+  typed(words: string): void;
   /** Says whether the agent has it. */
   ask(question: Question): Promise<boolean>;
-  /** The person is done here. The page of this device goes on at this line. `waits` says that something is here alone. */
-  close(line: number | undefined, waits: boolean): void;
+  /**
+   * The person is done here. The page of this device goes on at this line. `drawn` says that marks are left, and
+   * `waits` that a stroke is on this device alone. Once that is heard, this comes again.
+   */
+  close(line: number | undefined, drawn: boolean, waits: boolean): void;
   readonly ink?: InkHost | undefined;
 }
 
@@ -63,6 +67,8 @@ export class Markup {
   private readonly touch = matchMedia("(pointer: coarse)");
   /** The person's own strokes that went off, for a second thought. */
   private undone: Mark[] = [];
+  /** It was put away before its last stroke was heard. */
+  private leaves = false;
 
   constructor(host: MarkupHost, post: (message: ToSheet) => void) {
     this.host = host;
@@ -89,7 +95,10 @@ export class Markup {
       hint: () => say("Ask {name}", { name: host.agent }),
       ready: (typed) => typed || this.shared.marks.length > 0,
       send: (text) => this.send(text),
-      sent: () => this.dismiss(),
+      sent: () => {
+        host.typed(this.line.words.value);
+        this.dismiss();
+      },
       changed: () => this.pen?.update(),
     });
     const bar = make("div", "dock-bar");
@@ -117,13 +126,21 @@ export class Markup {
     const { marks } = this.shared;
     this.shared.take(message);
     if (this.shared.marks !== marks) this.pen?.refresh();
+    // The marks that the app knew of are off again, before this device saw them.
     const gone = message.type === "sheet" && !message.sheet;
-    // The marks that the app knew of are off again.
-    if (gone && this.host.marked && !this.ground.place) void this.see();
-    else void this.sight.fill();
+    if (!gone || !this.host.marked || this.ground.place) void this.sight.fill();
+    else if (this.host.asked) void this.see();
+    else this.dismiss();
+    if (this.leaves && !this.shared.waits) this.dismiss();
+  }
+
+  /** Brings back what the person wrote before and did not send. */
+  write(words: string): void {
+    this.line.write(words);
   }
 
   show(): void {
+    this.leaves = false;
     document.documentElement.dataset.shown = "";
     this.pen?.resume();
   }
@@ -142,8 +159,9 @@ export class Markup {
   /** Puts it away, for this device only. */
   dismiss(): void {
     this.cancelPen();
-    const { sight, shared, line } = this;
-    this.host.close(sight.isOwn ? sight.top : undefined, shared.waits || line.words.value !== "");
+    const { sight, shared } = this;
+    this.leaves = shared.waits;
+    this.host.close(sight.isOwn ? sight.top : undefined, shared.marks.length > 0, shared.waits);
   }
 
   cancelPen(): void {
@@ -157,6 +175,9 @@ export class Markup {
   private shown(): void {
     this.sight.start();
     this.draw();
+    // Whoever comes to the marks of others sees at once whose they are.
+    const last = this.shared.marks.findLast((mark) => mark.by);
+    if (last) this.sight.follow(last, this.foot.offsetHeight);
     if (this.host.asked && !this.touch.matches) this.line.focus();
     this.host.ready();
   }
@@ -172,6 +193,7 @@ export class Markup {
     this.undoKey.addEventListener("click", () => this.undo());
     this.clearKey.addEventListener("click", () => this.takeOff(this.shared.marks));
     document.addEventListener("keydown", (event) => this.key(event));
+    this.line.words.addEventListener("input", () => host.typed(this.line.words.value));
     root.addEventListener("contextmenu", (event) => {
       if (event.target !== this.line.words) event.preventDefault();
     });
@@ -276,6 +298,6 @@ export class Markup {
     const shows = ground.place?.shows;
     const address = shows && "address" in shows ? shows.address : undefined;
     const strokes = marks.map(({ id }) => id);
-    return this.host.ask({ text, note: this.host.title, pictures, strokes, sheet, address });
+    return this.host.ask({ text, pictures, strokes, sheet, address });
   }
 }

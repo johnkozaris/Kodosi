@@ -81,12 +81,12 @@
         "address?": "string | null",
         "expectedRuntimeIncarnationId": "string",
         "key": "string",
-        "note?": "string",
         "pictures": "[string]",
         "requestId": "string",
         "sessionId": "string",
         "sheet?": "string",
-        "strokes?": "[u64]"
+        "strokes?": "[u64]",
+        "text?": "string"
       },
       "canvas.request": {"request":"CanvasRequest","requestId":"string","sessionId":"string"},
       "canvas.show": {
@@ -1172,6 +1172,7 @@
         "chat": {"conversation":"string","sessionId":"string"},
         "dosi": {},
         "launcher": {},
+        "marks": {"key":"string","sessionId":"string"},
         "project": {"projectId":"string"},
         "terminal": {"sessionId":"string"}
       }

@@ -14,6 +14,7 @@ use uuid::Uuid;
 use super::entry::continues;
 use crate::{
     Error, EventBody, Result,
+    canvas::Canvas,
     chat::ChatDraft,
     protocol::{ConnectionState, DraftPlace, SessionEntry, SessionKind},
     runtime::Runtime,
@@ -42,6 +43,11 @@ enum Place {
         conversation: String,
     },
     Terminal(Session),
+    Marks {
+        #[serde(flatten)]
+        session: Session,
+        key: String,
+    },
     Project(String),
     Dosi,
     Launcher,
@@ -60,14 +66,18 @@ struct Session {
 impl Key {
     const fn session(&self) -> Option<&Session> {
         match &self.place {
-            Place::Chat { session, .. } | Place::Terminal(session) => Some(session),
+            Place::Chat { session, .. }
+            | Place::Terminal(session)
+            | Place::Marks { session, .. } => Some(session),
             Place::Project(_) | Place::Dosi | Place::Launcher => None,
         }
     }
 
     const fn session_mut(&mut self) -> Option<&mut Session> {
         match &mut self.place {
-            Place::Chat { session, .. } | Place::Terminal(session) => Some(session),
+            Place::Chat { session, .. }
+            | Place::Terminal(session)
+            | Place::Marks { session, .. } => Some(session),
             Place::Project(_) | Place::Dosi | Place::Launcher => None,
         }
     }
@@ -80,6 +90,15 @@ impl Key {
             && session.kind == entry.kind
             && continues(entry, &session.id, owner, host);
         same.then_some(&entry.id)
+    }
+
+    /// The words are about a thing that left the canvas. A canvas that this device does not know now says nothing.
+    fn lacks_its_thing(&self, entry: &SessionEntry) -> bool {
+        let Place::Marks { session, key } = &self.place else {
+            return false;
+        };
+        let lacks = |canvas: &Canvas| !canvas.holds(key);
+        session.id == entry.id && entry.canvas.as_ref().is_some_and(lacks)
     }
 
     /// A conversation has a name of its own, also in another session. A terminal has none.
@@ -108,6 +127,10 @@ impl Runtime {
                 DraftPlace::Terminal { session_id } => {
                     Place::Terminal(self.drafted_in(session_id)?)
                 }
+                DraftPlace::Marks { session_id, key } => Place::Marks {
+                    session: self.drafted_in(session_id)?,
+                    key: key.clone(),
+                },
                 DraftPlace::Project { project_id } => Place::Project(project_id.clone()),
                 DraftPlace::Dosi => Place::Dosi,
                 DraftPlace::Launcher => Place::Launcher,
@@ -116,13 +139,15 @@ impl Runtime {
     }
 
     fn drafted_in(&self, session: &str) -> Result<Session> {
+        let writes = |entry: &SessionEntry| {
+            entry.id == session
+                && entry.connection_state != ConnectionState::Blocked
+                && !entry.hidden
+        };
         let entry = self
             .session_entries()
-            .find(|entry| {
-                entry.id == session
-                    && entry.connection_state != ConnectionState::Blocked
-                    && !entry.hidden
-            })
+            .find(writes)
+            .or_else(|| self.dosi_canvases().into_iter().find(writes))
             .ok_or(Error::NotFound)?;
         let remote = entry.kind == SessionKind::Remote;
         if remote && (entry.owner_user_id.is_none() || entry.host_device_id.is_none()) {
@@ -340,7 +365,10 @@ impl Drafts {
     }
 
     pub(in crate::runtime) fn follow(&mut self, user: Option<&str>, entries: &[SessionEntry]) {
-        let mut changed = false;
+        let before = self.entries.len();
+        self.entries
+            .retain(|saved| !entries.iter().any(|entry| saved.key.lacks_its_thing(entry)));
+        let mut changed = before != self.entries.len();
         for entry in entries.iter().filter(|entry| entry.restored_from.is_some()) {
             for saved in &mut self.entries {
                 if let Some(next) = saved.key.continued(user, entry)
@@ -539,5 +567,24 @@ mod tests {
         assert_eq!(runtime.unsent(&place(next)).unwrap(), draft);
         runtime.drafts.forget(&next.to_string());
         assert_eq!(runtime.unsent(&place(next)).unwrap(), none);
+    }
+
+    #[tokio::test]
+    async fn words_about_a_thing_on_the_canvas_go_with_it_and_stay_while_nobody_knows_the_canvas() {
+        let (mut runtime, _root) = registry_fixture();
+        let id = Uuid::now_v7();
+        let mut entry = list(&mut runtime, id, None);
+        let marks = DraftPlace::Marks {
+            session_id: id.to_string(),
+            key: "browser".into(),
+        };
+        let key = runtime.draft_key(&marks).unwrap();
+        runtime.drafts.put(key, &"Why is this red?".into());
+        entry.canvas = None;
+        runtime.drafts.follow(None, std::slice::from_ref(&entry));
+        assert_eq!(runtime.unsent(&marks).unwrap().text, "Why is this red?");
+        entry.canvas = Some(Canvas::default());
+        runtime.drafts.follow(None, &[entry]);
+        assert_eq!(runtime.unsent(&marks).unwrap(), ChatDraft::default());
     }
 }

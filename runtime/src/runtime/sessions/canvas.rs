@@ -10,7 +10,7 @@ use crate::{
     agents::{Agent, SessionFace},
     canvas::{CanvasAnswer, CanvasRequest, MOST_ERASED, view::question},
     ids::parse_id,
-    protocol::{Reply, SessionKind},
+    protocol::{DraftPlace, Reply, SessionKind},
     terminal::Board,
 };
 
@@ -35,7 +35,7 @@ impl Runtime {
             key,
             pictures,
             address,
-            note,
+            text,
             ..
         } = command
         else {
@@ -50,7 +50,7 @@ impl Runtime {
         (entry.incarnation_id == *run).ok_or(Error::Stale)?;
         let folder = entry.working_dir.as_deref().unwrap_or_default();
         let about = question(folder, key, address.as_deref().unwrap_or_default(), "");
-        let text = format!("{about}{}", note.trim());
+        let text = format!("{about}{}", text.trim());
         let pictures = pictures.clone();
         if entry.dosi {
             let elsewhere = entry.kind == SessionKind::Remote;
@@ -71,18 +71,27 @@ impl Runtime {
         }
     }
 
-    /// The agent has what was marked, so its strokes leave their sheet. What somebody drew meanwhile stays.
-    pub(in crate::runtime) fn erase_marks(&mut self, command: &Command) {
+    /// The agent has what was marked and asked. So the words leave their box and the strokes their sheet. What
+    /// somebody wrote or drew meanwhile stays.
+    pub(in crate::runtime) fn marks_arrived(&mut self, command: &Command) {
         let Command::CanvasMark {
             session_id,
             key,
             strokes,
             sheet,
+            text,
             ..
         } = command
         else {
             return;
         };
+        let place = DraftPlace::Marks {
+            session_id: session_id.clone(),
+            key: key.clone(),
+        };
+        if let Ok(place) = self.draft_key(&place) {
+            self.drafts.arrived(place, &text.as_str().into());
+        }
         let canvas = parse_id(session_id).and_then(|id| self.canvas_target(id));
         let Ok(canvas) = canvas else {
             return;

@@ -10,9 +10,11 @@ public struct CanvasItemView: View {
     let store: CanvasStore
     let frames: CanvasFrames
     let pages: CanvasDocumentPages
+    let marks: CanvasMarksPages
     let links: SessionLinks
-    var typing = false
-    var ask: CanvasAsk?
+    let typing: Bool
+    let ask: CanvasAsk?
+    let sent: () -> Void
 
     private struct File: Hashable {
         let store: ObjectIdentifier
@@ -20,24 +22,28 @@ public struct CanvasItemView: View {
         let key: String
     }
 
+    /// `sent` runs once a question about marks has gone out.
     public init(session: RuntimeSession, shown: CanvasShown, store: CanvasStore, frames: CanvasFrames, pages: CanvasDocumentPages,
-                links: SessionLinks, typing: Bool = false, ask: CanvasAsk? = nil)
+                marks: CanvasMarksPages, links: SessionLinks, typing: Bool, ask: CanvasAsk?, sent: @escaping () -> Void)
     {
         self.session = session
         self.shown = shown
         self.store = store
         self.frames = frames
         self.pages = pages
+        self.marks = marks
         self.links = links
         self.typing = typing
         self.ask = ask
+        self.sent = sent
     }
 
     public var body: some View {
+        let thing = MarkedThing(session: session, shown: shown, store: store, pages: marks, sent: sent)
         switch shown {
         case let .browser(browser):
             let feed = store.feed(session.id)
-            CanvasBrowserView(browser: browser, feed: feed, session: session, typing: typing, ask: ask)
+            CanvasBrowserView(browser: browser, feed: feed, thing: thing, typing: typing, ask: ask)
                 .id(ObjectIdentifier(feed))
         case .screen:
             let feed = store.screenFeed(session.id)
@@ -46,9 +52,9 @@ public struct CanvasItemView: View {
         case let .item(item):
             Group {
                 if let view = item.view, !item.missing, viewers.shows(view) {
-                    CanvasDocumentView(session: session.id, item: item, view: view, store: store, pages: pages, links: links)
+                    CanvasDocumentView(thing: thing, item: item, view: view, pages: pages, links: links)
                 } else {
-                    CanvasFileItem(session: session, item: item, store: store, frames: frames, links: links, ask: ask)
+                    CanvasFileItem(thing: thing, item: item, frames: frames, links: links, ask: ask)
                 }
             }
             .id(File(store: ObjectIdentifier(store), session: session.id, key: item.key))
@@ -58,9 +64,8 @@ public struct CanvasItemView: View {
 
 private struct CanvasFileItem: View {
     @Environment(\.theme) private var theme
-    let session: RuntimeSession
+    let thing: MarkedThing
     let item: CanvasItem
-    let store: CanvasStore
     let frames: CanvasFrames
     let links: SessionLinks
     let ask: CanvasAsk?
@@ -81,22 +86,34 @@ private struct CanvasFileItem: View {
                 CanvasFailure(message: failure) { Task { await load() } }
             } else if item.isPage {
                 let page = held
-                CanvasPageView(key: item.key, frames: frames, content: page?.data, revision: item.revision, links: links, ask: ask)
+                CanvasPageView(thing: thing, frames: frames, content: page?.data, revision: item.revision, links: links, ask: ask)
             } else if let content = held {
-                #if os(macOS)
-                    if let picture = content.picture {
-                        CanvasPictureView(image: picture, data: content.data, name: item.name).transition(.opacity)
-                    } else {
-                        CanvasFileView(content: content.data, name: item.name, revision: content.revision).transition(.opacity)
-                    }
-                #else
-                    CanvasFileView(content: content.data, name: item.name, revision: content.revision).transition(.opacity)
-                #endif
+                if item.kind == .picture {
+                    file(content).marked(thing, by: PictureCamera(shows: .revision(content.revision)) { content.data })
+                } else {
+                    file(content)
+                }
             } else {
                 CanvasLoading(kind: item.kind)
             }
         }
         .task(id: item.missing ? nil : item.revision) { await load() }
+    }
+
+    @ContentBuilder private func file(_ content: Content) -> some View {
+        #if os(macOS)
+            if let picture = content.picture {
+                CanvasPictureView(image: picture, data: content.data, name: item.name).transition(.opacity)
+            } else {
+                CanvasFileView(content: content.data, name: item.name, revision: content.revision).transition(.opacity)
+            }
+        #else
+            CanvasFileView(content: content.data, name: item.name, revision: content.revision).transition(.opacity)
+        #endif
+    }
+
+    private var files: CanvasFiles {
+        thing.store.files
     }
 
     private var held: Content? {
@@ -106,7 +123,7 @@ private struct CanvasFileItem: View {
         #if os(macOS)
             guard item.isPage || item.kind != .picture else { return nil }
         #endif
-        return store.files.stored(item, in: session.id).map { Content(revision: item.revision, data: $0, picture: nil) }
+        return files.stored(item, in: thing.session.id).map { Content(revision: item.revision, data: $0, picture: nil) }
     }
 
     private func load() async {
@@ -116,9 +133,9 @@ private struct CanvasFileItem: View {
             return
         }
         guard content?.revision != item.revision else { return }
-        let waited = !item.isPage && store.files.stored(item, in: session.id) == nil
+        let waited = !item.isPage && files.stored(item, in: thing.session.id) == nil
         do {
-            let (revision, data) = try await store.files.content(of: item, in: session.id)
+            let (revision, data) = try await files.content(of: item, in: thing.session.id)
             guard !Task.isCancelled else { return }
             #if os(macOS)
                 let picture = item.kind == .picture && !item.isPage ? await CanvasPicture.decoder.decode(data) : nil

@@ -19,6 +19,11 @@
   outline: none;
 }
 
+/* What fits the view only comes out from under the bar. */
+.markup > .scroll:has(> .ground:not([data-scrolls])) {
+  scrollbar-width: none;
+}
+
 .markup > .foot {
   padding-block-end: calc(var(--off) + var(--kept-bottom));
 }

@@ -181,7 +181,7 @@ async fn marks_go_only_to_the_agent_of_the_chosen_run_and_leave_their_sheet_once
     record.face = Some(crate::agents::SessionFace::Chat);
     let picture = root.path().join("marked.png");
     std::fs::write(&picture, crate::files::picture_fixtures::SCREENSHOT).unwrap();
-    let give = |incarnation: Uuid, note: &str| Command::CanvasMark {
+    let give = |incarnation: Uuid, text: &str| Command::CanvasMark {
         request_id: Uuid::now_v7().to_string(),
         session_id: remote.id.to_string(),
         expected_runtime_incarnation_id: incarnation.to_string(),
@@ -190,12 +190,19 @@ async fn marks_go_only_to_the_agent_of_the_chosen_run_and_leave_their_sheet_once
         address: None,
         strokes: serde_json::from_value(json!([1, 2])).unwrap(),
         sheet: "sheet".into(),
-        note: note.into(),
+        text: text.into(),
     };
     for silent in ["", " "] {
         give(remote.incarnation_id, silent).validate().unwrap();
     }
     let words = " Make this red. ";
+    let marks = DraftPlace::Marks {
+        session_id: remote.id.to_string(),
+        key: "/work/plan.png".into(),
+    };
+    let written = format!("{words}And this blue.");
+    let written = crate::chat::ChatDraft::from(&*written);
+    runtime.save_draft(&marks, written.clone()).unwrap();
     let other = runtime.mark_canvas(&give(Uuid::now_v7(), words));
     assert!(matches!(other, Err(Error::Stale)));
     assert!(requests.try_recv().is_err());
@@ -256,6 +263,11 @@ async fn marks_go_only_to_the_agent_of_the_chosen_run_and_leave_their_sheet_once
             strokes: serde_json::from_value(json!([1, 2])).unwrap(),
         };
         assert_eq!(erased, refusal.is_none().then_some(taken));
+        let left = match refusal {
+            Some(_) => written.clone(),
+            None => "And this blue.".into(),
+        };
+        assert_eq!(runtime.unsent(&marks).unwrap(), left);
         let ended = if refusal.is_none() {
             "command.done"
         } else {
@@ -315,7 +327,7 @@ async fn a_dosi_upload_only_uses_the_chosen_owners_canvas_and_wont_join_a_replac
         address: None,
         strokes: Vec::new(),
         sheet: String::new(),
-        note: String::new(),
+        text: String::new(),
     };
     assert!(
         matches!(runtime.mark_canvas(&mark), Err(Error::Stale)),
