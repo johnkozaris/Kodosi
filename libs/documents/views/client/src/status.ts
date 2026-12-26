@@ -26,12 +26,22 @@ function initialsOf(name: string): string {
   return letters || "·";
 }
 
+function isAgent({ id }: Peer): boolean {
+  return id.startsWith("agent-");
+}
+
+/** Whoever has the document open on two devices is there once. An agent is somebody of its own. */
+function whoOf(peer: Peer): string {
+  return isAgent(peer) ? peer.id : peer.person;
+}
+
 export class Status {
   private readonly state = element("output", "document-state");
   private readonly people = element("div", "document-peers");
   readonly element = element("div", "document-status", this.state, this.people);
   private readonly root: HTMLElement;
-  private readonly marks = new Map<string, { name: string; person: string; mark: HTMLElement }>();
+  private readonly marks = new Map<string, HTMLElement>();
+  private devices = new Map<string, string>();
   private readonly reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   private readonly notice = element("div", "");
   private readonly told = element("div", "document-told");
@@ -44,29 +54,30 @@ export class Status {
   }
 
   peers(peers: readonly Peer[]): void {
-    const present = new Set(peers.map((peer) => peer.id));
-    for (const [id, { mark }] of this.marks) {
-      if (present.has(id)) continue;
+    this.devices = new Map(peers.map((peer) => [peer.id, whoOf(peer)]));
+    const present = new Set(this.devices.values());
+    for (const [who, mark] of this.marks) {
+      if (present.has(who)) continue;
       mark.remove();
-      this.marks.delete(id);
+      this.marks.delete(who);
     }
-    for (const { id, person, name } of peers) {
-      const existing = this.marks.get(id);
-      if (existing?.name === name && existing.person === person) continue;
-      const mark = existing?.mark ?? this.people.appendChild(element("span", ""));
-      const agent = id.startsWith("agent-");
-      mark.className = agent ? "document-peer document-agent" : "document-peer";
+    for (const peer of peers) {
+      const { name, person } = peer;
+      const title = isAgent(peer) ? say("Agent · {name}", { name }) : name;
+      const mark = this.marks.get(whoOf(peer)) ?? this.people.appendChild(element("span", ""));
+      this.marks.set(whoOf(peer), mark);
+      if (mark.title === title) continue;
+      mark.className = isAgent(peer) ? "document-peer document-agent" : "document-peer";
       mark.role = "img";
-      mark.title = agent ? say("Agent · {name}", { name }) : name;
-      mark.ariaLabel = mark.title;
+      mark.title = title;
+      mark.ariaLabel = title;
       mark.textContent = initialsOf(name);
       mark.style.background = colorOf(person);
-      this.marks.set(id, { name, person, mark });
     }
   }
 
   edited(id: string): void {
-    const mark = this.marks.get(id)?.mark;
+    const mark = this.marks.get(this.devices.get(id) ?? "");
     if (!mark || this.root.dataset.motion === "reduce" || this.reducedMotion.matches) return;
     if (mark.getAnimations().length) return;
     mark.animate([{ outlineColor: mark.style.backgroundColor }, { outlineColor: "transparent" }], {
