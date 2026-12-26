@@ -20,7 +20,7 @@
   padding: 0 0.625rem 0 0.75rem;
   border-radius: 0.625rem;
   color: var(--ink);
-  font: 500 0.8125rem / 1 var(--sans);
+  font: 500 0.8125rem / 1.2 var(--sans);
   text-align: start;
   transition: background-color 110ms ease;
 }

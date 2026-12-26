@@ -70,6 +70,17 @@
   .search-input {
     block-size: 100%;
   }
+
+  /* The keys beside them take more room under a finger. */
+  .list-tab {
+    padding-inline: 0.1875rem;
+  }
+
+  @container list (inline-size < 20rem) {
+    .list-tab .cal-leaf {
+      display: none;
+    }
+  }
 }
 
 @media (pointer: coarse) and (height < 640px) {
