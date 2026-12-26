@@ -14,7 +14,7 @@ EditorWebView {
     property bool shown: false
 
     hostScript: `
-        new QWebChannel(qt.webChannelTransport, ({ objects: { page } }) => {
+        new QWebChannel(qt.webChannelTransport, ({ objects: { page, app } }) => {
           const host = window.documentHost = window.documentView.hosted(
             { kind: page.view, theme: page.look, preferences: page.preferences, language: page.language, ready: () => page.ready() },
             (frame) => page.sent(frame),
@@ -24,6 +24,7 @@ EditorWebView {
           page.detached.connect(host.detach);
           page.lookChanged.connect(() => host.restyle(page.look));
           page.preferencesChanged.connect(() => host.prefer(page.preferences));
+          app.finishing.connect(() => host.leave().then(() => app.finished()));
           page.started();
         });`
 

@@ -20,7 +20,7 @@ KDialog {
     onDiscarded: {
         Models.DesktopSettings.keepRunning = false;
         close();
-        Qt.quit();
+        Models.ApplicationLifecycle.quit();
     }
 
     Column {

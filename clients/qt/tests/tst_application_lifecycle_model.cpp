@@ -82,18 +82,28 @@ private slots:
         const auto hear = [&](bool restful) {
             f.runtime.receive({ { u"type"_s, u"system.restart"_s }, { u"accountEpoch"_s, 0 }, { u"quiet"_s, restful }, { u"stops"_s, 0 } });
         };
+        const auto asked = [&] {
+            QCoreApplication::processEvents();
+            return f.runtime.asked;
+        };
+        // A page still saves what the person typed before they left.
+        connect(&f.model, &kodosi::ApplicationLifecycleModel::finishing, this, [&] { f.model.setProperty("writing", 1); });
         f.model.setUpdateInstalled(true);
         hear(true);
         quiet = true;
         hear(false);
         f.model.setUpdatesAutomatically(false);
         hear(true);
-        QVERIFY(f.runtime.asked.empty() && !f.model.restartRequested());
+        QVERIFY(asked().empty() && f.model.property("writing") == 0 && !f.model.restartRequested());
         f.model.setUpdatesAutomatically(true);
-        QVERIFY(f.runtime.asked == std::vector { StopPolicy::QuietUpdate });
+        QVERIFY(asked().empty());
+        f.model.setProperty("writing", 0);
+        QVERIFY(asked() == std::vector { StopPolicy::QuietUpdate });
         f.runtime.answer(HostStop::Refused);
         QVERIFY(!f.model.restartRequested());
         hear(true);
+        f.model.setProperty("writing", 0);
+        QCOMPARE(asked().size(), 2);
         f.runtime.answer(HostStop::Stopped);
         QVERIFY(f.model.restartsQuietly());
         f.model.stop();

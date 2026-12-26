@@ -10,7 +10,7 @@
 
 namespace kodosi {
 
-/// Starts the runtime, starts it again when it stopped, and restarts the app for an update.
+/// Starts the runtime, starts it again when it stopped, restarts the app for an update, and quits it.
 class ApplicationLifecycleModel final : public QObject {
     Q_OBJECT
     Q_PROPERTY(State state READ state NOTIFY stateChanged FINAL)
@@ -22,6 +22,8 @@ class ApplicationLifecycleModel final : public QObject {
     Q_PROPERTY(bool updateInstalled READ updateInstalled NOTIFY updateInstalledChanged FINAL)
     /// How many sessions a restart would stop.
     Q_PROPERTY(int restartStops MEMBER m_restartStops NOTIFY restartStopsChanged FINAL)
+    /// How many pages still keep what the person wrote last.
+    Q_PROPERTY(int writing MEMBER m_writing NOTIFY writingChanged FINAL)
 
 public:
     enum class State { Starting, Ready, Failed };
@@ -49,6 +51,9 @@ public:
 
     void start();
     void stop();
+    /// All pages keep what the person wrote last, and `then` follows, after two seconds at the most.
+    void saveWriting(std::function<void()> then);
+    Q_INVOKABLE void quit();
     Q_INVOKABLE void retry();
     Q_INVOKABLE void restartHost();
     Q_INVOKABLE void restart() { requestRestart(false); }
@@ -59,6 +64,8 @@ signals:
     void updateInstalledChanged();
     void restartStopsChanged();
     void restartOffered();
+    void finishing();
+    void writingChanged();
 
 private:
     enum class Restart { Idle, Checking, Manual, Quiet };
@@ -76,6 +83,7 @@ private:
     Restart m_restart = Restart::Idle;
     bool m_restartQuiet = false;
     int m_restartStops = 0;
+    int m_writing = 0;
     bool m_updateInstalled = false;
     bool m_updatesAutomatically = true;
     std::function<bool()> m_locallyQuiet;
