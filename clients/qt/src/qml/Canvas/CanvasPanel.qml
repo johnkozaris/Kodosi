@@ -93,9 +93,12 @@ Item {
     Accessible.name: qsTr("Canvas of %1").arg(session.name || qsTr("Session"))
 
     HoverHandler { id: hover }
+    // It lies over an open page too, which would take the file for a link.
     DropArea {
         anchors.fill: parent
+        z: 1
         keys: ["text/uri-list"]
+        onEntered: drag => drag.accepted = drag.urls.some(url => url.toString().startsWith("file:"))
         onDropped: drop => {
             Models.AppState.addFiles(root.sessionId, drop.urls);
             drop.accept(Qt.CopyAction);
