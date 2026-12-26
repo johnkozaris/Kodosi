@@ -58,8 +58,8 @@ jobs:
             -CertStoreLocation Cert:\LocalMachine\TrustedPeople | Out-Null
           $version = (Get-Content VERSION).Trim()
           Add-AppxPackage -Path (Resolve-Path "clients\qt\build\release\Kodosi-$version.msixbundle").Path
-      - name: Run kodosi from the package and remove it
-        timeout-minutes: 10
+      - name: Run kodosi from the package
+        timeout-minutes: 5
         shell: pwsh
         run: |
           $version = (Get-Content VERSION).Trim()
@@ -67,4 +67,7 @@ jobs:
           if ($LASTEXITCODE -ne 0 -or "$output" -notmatch [regex]::Escape($version)) {
             throw "kodosi --version printed '$output'"
           }
-          Get-AppxPackage com.kodosi.Kodosi | Remove-AppxPackage
+      - name: Remove the package
+        timeout-minutes: 5
+        shell: pwsh
+        run: Get-AppxPackage com.kodosi.Kodosi | Remove-AppxPackage
