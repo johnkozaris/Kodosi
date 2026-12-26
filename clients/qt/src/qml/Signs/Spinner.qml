@@ -32,10 +32,10 @@ Item {
     KShape {
         anchors.fill: parent
 
-        NumberAnimation on rotation {
+        RotationAnimator on rotation {
             from: 0
             to: 360
-            duration: 800
+            duration: 1600
             loops: Animation.Infinite
             running: root.animate && !KodosiTheme.reduceMotion && KodosiTheme.shown && root.visible
         }

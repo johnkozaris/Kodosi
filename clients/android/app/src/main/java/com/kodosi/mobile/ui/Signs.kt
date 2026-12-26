@@ -103,7 +103,7 @@ private const val SIGN_STEP_MILLIS = 2400L / SIGN_STEPS
 
 private const val BREATHS = 3
 
-private const val SPIN_MILLIS = 800L
+private const val SPIN_MILLIS = 1600L
 
 private const val SPIN_REST_MILLIS = 28L
 

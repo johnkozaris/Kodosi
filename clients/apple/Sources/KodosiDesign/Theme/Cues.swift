@@ -83,7 +83,7 @@ public struct Spinner: View {
 }
 
 struct Spin: Hashable {
-    static let period: TimeInterval = 0.8
+    static let period: TimeInterval = 1.6
     static let lineWidth: CGFloat = 1.5
 
     let track: Color
