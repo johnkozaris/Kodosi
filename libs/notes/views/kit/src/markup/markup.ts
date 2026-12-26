@@ -153,7 +153,17 @@ export class Markup {
 
   /** The window or the letters have another size. */
   onResize(): void {
-    this.line.fit();
+    const { ground, line, sight } = this;
+    if (!line.hasKeyboard) ground.hold(false);
+    sight.settle();
+    line.fit();
+    this.keepLast();
+  }
+
+  /** The keyboard of a phone takes half of the page. */
+  private keepLast(): void {
+    const { foot, last, line, sight } = this;
+    if (line.hasKeyboard && last) sight.keep(last, foot.offsetHeight);
   }
 
   /** Puts it away, for this device only. */
@@ -161,7 +171,7 @@ export class Markup {
     this.cancelPen();
     const { sight, shared } = this;
     this.leaves = shared.waits;
-    this.host.close(sight.isOwn ? sight.top : undefined, shared.marks.length > 0, shared.waits);
+    this.host.close(sight.isOwn ? sight.line : undefined, shared.marks.length > 0, shared.waits);
   }
 
   cancelPen(): void {
@@ -186,6 +196,7 @@ export class Markup {
     const { foot, ground, host, sight } = this;
     const root = make("main", "markup");
     root.setAttribute("aria-label", host.title);
+    document.title = host.title;
     root.append(sight.root, foot);
     document.documentElement.dataset.markup = "";
     document.body.append(root);
@@ -194,6 +205,7 @@ export class Markup {
     this.clearKey.addEventListener("click", () => this.takeOff(this.shared.marks));
     document.addEventListener("keydown", (event) => this.key(event));
     this.line.words.addEventListener("input", () => host.typed(this.line.words.value));
+    this.line.words.addEventListener("focus", () => ground.hold(this.touch.matches));
     root.addEventListener("contextmenu", (event) => {
       if (event.target !== this.line.words) event.preventDefault();
     });
@@ -201,6 +213,7 @@ export class Markup {
     new ResizeObserver(() => this.onResize()).observe(root);
     new ResizeObserver(() => {
       root.style.setProperty("--foot", `${foot.offsetHeight}px`);
+      this.keepLast();
     }).observe(foot);
     // What the pen draws began on a picture of another size, or on another one.
     new ResizeObserver(() => this.cancelPen()).observe(ground.root);

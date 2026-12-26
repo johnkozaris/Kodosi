@@ -144,7 +144,8 @@ private struct ChatDraftPictureView: View {
                 Image(icon: .picture).foregroundStyle(theme.colors.inkFaint)
             }
         }
-        .frame(width: 48, height: 48)
+        // A picture that is longer than its place shows its upper part.
+        .frame(width: 48, height: 48, alignment: picture?.thumbnail == nil ? .center : .top)
         .clipShape(shape)
         .overlay { shape.strokeBorder(theme.colors.hairline, lineWidth: 0.5) }
         .accessibilityElement()

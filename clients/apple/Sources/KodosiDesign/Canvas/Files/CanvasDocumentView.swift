@@ -273,13 +273,13 @@ extension CanvasDocumentPage: MarksCamera {
         await (try? page.callJavaScript("return documentHost.top()", contentWorld: .page) as? Double) ?? 0
     }
 
-    func see() async throws -> (place: MarkedPlace, still: CanvasStill) {
+    func see(from left: CGFloat) async throws -> (place: MarkedPlace, still: CanvasStill) {
         // What the person typed last is in the picture, and no caret.
         await wait(for: "documentHost.leave()")
         let size = "document.activeElement?.blur(); return [innerWidth, innerHeight]"
         guard let view = try await page.callJavaScript(size, contentWorld: .page) as? [Double], view.count == 2 else { throw CanvasError.unreadable }
         let top = await top()
-        let file = CGRect(x: 0, y: top, width: view[0], height: view[1] - top)
+        let file = CGRect(x: left, y: top, width: view[0], height: view[1] - top)
         return try await (MarkedPlace(shows: .revision(revision), size: file.size), CanvasStill(data: page.still(of: file)))
     }
 }

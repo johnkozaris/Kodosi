@@ -42,8 +42,8 @@ struct MarkedPlace {
 protocol MarksCamera {
     /// How far below its top the thing begins, when it has a bar of its own.
     func top() async -> CGFloat
-    /// What the person sees now.
-    func see() async throws -> (place: MarkedPlace, still: CanvasStill)
+    /// What the person sees now. The thing begins so far `left` in its view.
+    func see(from left: CGFloat) async throws -> (place: MarkedPlace, still: CanvasStill)
     /// The view that begins at this line, as long as the page is the same.
     func part(_ line: Double) async -> CanvasStill?
     /// The page goes on at this line, or where it was.
@@ -62,7 +62,7 @@ struct PictureCamera: MarksCamera {
     let shows: MarkedPlace.Shows
     let picture: () async throws -> Data
 
-    func see() async throws -> (place: MarkedPlace, still: CanvasStill) {
+    func see(from _: CGFloat) async throws -> (place: MarkedPlace, still: CanvasStill) {
         guard let (data, mime, size) = try await AgentPicture.still(of: picture()) else { throw CanvasError.unreadable }
         return (MarkedPlace(shows: shows, size: size), CanvasStill(data: data, mime: mime))
     }

@@ -57,6 +57,12 @@ export class Ground implements Pictures {
     return { height: Math.min(height, LONG * width) * unit, whole: whole * unit };
   }
 
+  /** It keeps the size that it has now, also in less room. */
+  hold(on: boolean): void {
+    const { root } = this;
+    root.style.setProperty("--held", on ? `${root.clientWidth}px` : "");
+  }
+
   begin(place: Place): void {
     for (const { image } of this.stills) image.remove();
     [this.place, this.stills] = [place, []];
