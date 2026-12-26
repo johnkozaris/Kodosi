@@ -31,18 +31,6 @@ data class AgentSettings(
             "fast" to fast
         ).filterValues { it != JsonNull }
     )
-
-    fun applying(pending: AgentSettings): AgentSettings {
-        val sameModel = pending.model == null
-        return AgentSettings(
-            model = pending.model ?: model,
-            effort = pending.effort ?: effort.takeIf { sameModel },
-            context = pending.context ?: context.takeIf { sameModel },
-            permissions = pending.permissions ?: permissions,
-            output = pending.output ?: output,
-            fast = pending.fast ?: fast
-        )
-    }
 }
 
 @Serializable

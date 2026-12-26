@@ -27,8 +27,12 @@ pub(in crate::runtime) fn describe(entry: &mut SessionEntry, record: TerminalMet
     );
     entry.program = record.program;
     entry.program_account = record.account;
-    entry.program_settings = record.settings.map(|settings| *settings);
+    let runs = record.settings.map(|settings| *settings);
     entry.program_pending = record.pending.map(|pending| *pending);
+    entry.program_settings = match &entry.program_pending {
+        Some(pending) => Some(runs.unwrap_or_default().changed(pending)),
+        None => runs,
+    };
     entry.program_status = record.status;
     entry.context = record.context;
     entry.shows_screen = owner && entry.kind == SessionKind::Remote && record.screen_available;
