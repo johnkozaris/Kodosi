@@ -12,17 +12,21 @@ export interface Page {
   readonly files: Files;
 }
 
+export function sameLine(one: Line, other: Line | undefined): boolean {
+  return (
+    one === other ||
+    (one.kind === other?.kind &&
+      one.text === other.text &&
+      one.indent === other.indent &&
+      one.ordinal === other.ordinal &&
+      one.lang === other.lang)
+  );
+}
+
 export function alike(one: Page, other: Page): boolean {
   return (
     one.lines.length === other.lines.length &&
-    one.lines.every(
-      (line, at) =>
-        line.kind === other.lines[at]?.kind &&
-        line.text === other.lines[at]?.text &&
-        line.indent === other.lines[at]?.indent &&
-        line.ordinal === other.lines[at]?.ordinal &&
-        line.lang === other.lines[at]?.lang,
-    ) &&
+    one.lines.every((line, at) => sameLine(line, other.lines[at])) &&
     sameInks(one.inks, other.inks) &&
     sameFiles(one.files, other.files)
   );

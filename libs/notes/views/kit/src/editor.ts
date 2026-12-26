@@ -19,8 +19,8 @@ import {
   toggled,
   words,
 } from "./lines";
-import { alike, canonicalPage, type Inks, type Page } from "./page";
-import { Typing, type TypingHooks } from "./typing";
+import { alike, canonicalPage, type Inks, type Page, sameLine } from "./page";
+import { Typing, type TypingHooks, tidy } from "./typing";
 import { reanchor, Writing } from "./writing";
 
 type Input = "mixed" | "handwriting" | "keyboard";
@@ -77,6 +77,8 @@ export class Editor {
   private printed: { readonly lines: readonly Line[]; readonly text: string } | undefined;
   /** What shows each line. A table is one element for all of its lines. */
   elements: HTMLElement[] = [];
+  /** The line that an element was drawn for. */
+  private readonly drawn = new WeakMap<HTMLElement, Line>();
   private past: Moment[] = [];
   private future: Moment[] = [];
   activeLine = -1;
@@ -346,6 +348,7 @@ export class Editor {
 
   /** Shows a line with its marks drawn, or as it is written while the caret is in it. */
   private dressLine(element: HTMLElement, line: Line, raw: boolean): void {
+    this.drawn.set(element, line);
     if (raw || !this.isRich(line)) {
       delete element.dataset.preview;
       element.replaceChildren(line.text || document.createElement("br"));
@@ -367,30 +370,59 @@ export class Editor {
       );
   }
 
+  /** Whether an element shows this line. A person types into it, so it can hold other words by now. */
+  private shows(element: HTMLElement | undefined, line: Line): boolean {
+    const drawn = element && this.drawn.get(element);
+    if (!drawn) return !isTextLine(line);
+    if (!sameLine(drawn, line)) return false;
+    return (
+      element.dataset.preview === "true" || (tidy(element) && element.textContent === line.text)
+    );
+  }
+
+  /** The element that a line can keep: those above the first change and below the last one. */
+  private kept(): (at: number) => HTMLElement | undefined {
+    const { elements, lines } = this;
+    const shift = elements.length - lines.length;
+    let head = 0;
+    while (head < lines.length && this.shows(elements[head], lines[head]!)) head++;
+    let tail = lines.length;
+    while (
+      tail > head + Math.max(0, -shift) &&
+      this.shows(elements[tail - 1 + shift], lines[tail - 1]!)
+    )
+      tail--;
+    return (at) => (at < head ? elements[at] : at >= tail ? elements[at + shift] : undefined);
+  }
+
   render(): void {
     this.hand.abandon();
     this.typing.disarm();
     const { lines } = this.page;
+    const kept = this.kept();
     const runs = [...this.root.querySelectorAll<HTMLElement>(":scope > .text")];
     const drawings = this.blocks.start();
     const children: HTMLElement[] = [];
     const elements: HTMLElement[] = [];
-    let run: HTMLElement | undefined;
+    let run: HTMLElement[] | undefined;
+    const endRun = () => {
+      if (!run) return;
+      const text = runs.shift() ?? this.run();
+      text.contentEditable = String(this.canType);
+      arrange(text, run);
+      children.push(text);
+      run = undefined;
+    };
     while (elements.length < lines.length) {
-      const line = lines[elements.length]!;
+      const at = elements.length;
+      const line = lines[at]!;
       if (isTextLine(line)) {
-        if (!run) {
-          run = runs.shift() ?? this.run();
-          run.contentEditable = String(this.canType);
-          run.replaceChildren();
-          children.push(run);
-        }
-        const element = this.element(line, elements.length);
-        run.append(element);
+        const element = this.element(line, at, kept(at));
+        (run ??= []).push(element);
         elements.push(element);
         continue;
       }
-      run = undefined;
+      endRun();
       const rows = [line.text];
       while (line.kind === "table" && lines[elements.length + rows.length]?.kind === "table")
         rows.push(lines[elements.length + rows.length]!.text);
@@ -399,6 +431,7 @@ export class Editor {
       elements.push(...rows.map(() => block));
     }
 
+    endRun();
     this.elements = elements;
     arrange(this.root, children);
     this.layoutWriting();
@@ -415,11 +448,17 @@ export class Editor {
     return run;
   }
 
-  private element(line: Line, index: number): HTMLElement {
+  private element(line: Line, index: number, kept: HTMLElement | undefined): HTMLElement {
+    const raw = index === this.activeLine;
+    if (kept) {
+      const preview = !raw && this.isRich(line);
+      if (preview !== (kept.dataset.preview === "true")) this.dressLine(kept, line, raw);
+      return kept;
+    }
     const element = document.createElement("div");
     element.className = "ln";
     this.mark(element, line);
-    this.dressLine(element, line, index === this.activeLine);
+    this.dressLine(element, line, raw);
     return element;
   }
 

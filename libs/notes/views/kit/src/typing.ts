@@ -43,7 +43,8 @@ function likeness({ dataset: { kind, indent, ordinal } }: HTMLElement): Line {
   };
 }
 
-function tidy(element: HTMLElement): boolean {
+/** Whether an element holds nothing but its words, or the break of an empty line. */
+export function tidy(element: HTMLElement): boolean {
   const only = element.childNodes.length === 1 ? element.firstChild : null;
   if (only instanceof Text) return only.data !== "" && !only.data.includes("\n");
   return only instanceof HTMLElement && only.tagName === "BR";
