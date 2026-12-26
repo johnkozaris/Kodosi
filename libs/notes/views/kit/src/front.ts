@@ -3,11 +3,11 @@ import { say } from "@notes/words";
 import type { Head } from "./bars/head";
 import type { Rail } from "./bars/rail";
 import type { Said } from "./bars/said";
-import type { EditorChrome } from "./bars/toolbar";
+import type { TopBar } from "./bars/topbar";
 import type { Week } from "./bars/week";
 import type { Book } from "./book/book";
 import { blankPage } from "./book/list";
-import { dayOf, formatFullDateTime, formatShortTime } from "./dates";
+import { dayOf, formatFullDateTime } from "./dates";
 import { noRoom } from "./incoming";
 import type { Layout } from "./layout";
 import type { Editor } from "./page/editor";
@@ -23,11 +23,10 @@ interface Parts {
   readonly head: Head;
   readonly margin: Margin;
   readonly sidebar: Sidebar;
-  readonly chrome: EditorChrome;
+  readonly topbar: TopBar;
   readonly week: Week;
   readonly rail: Rail;
   readonly layout: Layout;
-  readonly paper: HTMLElement;
   readonly scroll: HTMLElement;
   /** Whether the person has the notes before them. */
   shown(): boolean;
@@ -58,7 +57,6 @@ export class Front {
   private midnight: ReturnType<typeof setTimeout> | undefined;
   private readonly around = new Soon(() => this.drawAround());
   private readonly fine = matchMedia("(pointer: fine)");
-  private readonly touch = matchMedia("(pointer: coarse)");
   private readonly still = matchMedia("(prefers-reduced-motion: reduce)");
   private readonly parts: Parts;
 
@@ -143,7 +141,7 @@ export class Front {
     const { book, layout } = this.parts;
     const calendar = next === "calendar";
     const [first] = book.pages;
-    if (layout.overlaySidebar || calendar === this.isDay) this.drawSidebar();
+    if (layout.overlay || calendar === this.isDay) this.drawSidebar();
     else if (calendar) this.select(this.lastDay);
     else if (book.page(this.lastNote)) this.select(this.lastNote);
     else if (first) this.select(`page:${first.id}`);
@@ -154,7 +152,7 @@ export class Front {
     const { leaf: left } = this;
     const { layout } = this.parts;
     if (leaf !== left) this.wantsFocus = focus && !layout.penFirst;
-    if (layout.overlaySidebar) layout.setSidebarCollapsed(true);
+    if (layout.overlay) layout.openList(false);
     this.goTo(leaf);
     if (leaf !== left) this.sweep(left);
   }
@@ -307,11 +305,11 @@ export class Front {
 
   /** Begins a page that was turned at its top. */
   private turn(moves: boolean): void {
-    const { editor, chrome, scroll } = this.parts;
-    editor.writing.resetRunway();
+    const { editor, topbar, scroll } = this.parts;
     this.parts.turned();
     scroll.scrollTop = 0;
-    chrome.wake();
+    editor.writing.turn();
+    topbar.wake();
     const now = performance.now();
     const quick = now - this.turnedAt < TURNS_FOR;
     this.turnedAt = now;
@@ -332,10 +330,7 @@ export class Front {
     const { page, day } = this;
     const { head, book } = this.parts;
     if (page) head.page(page, book.categories);
-    else {
-      head.date(day, day === this.today);
-      this.placeWeekArrows();
-    }
+    else head.date(day, day === this.today);
   }
 
   /** What shows of a page beside it: its line in the list, and the mark under its day. */
@@ -346,37 +341,27 @@ export class Front {
 
   drawSidebar(): void {
     const { mode, today, leaf } = this;
-    const { chrome, layout, sidebar } = this.parts;
-    chrome.setBackTitle(mode);
-    if (!layout.sidebarCollapsed) sidebar.draw({ mode, today, leaf });
+    const { layout, sidebar } = this.parts;
+    if (layout.listOpen) sidebar.draw({ mode, today, leaf });
   }
 
-  private drawWeek(): void {
-    const { book, week } = this.parts;
-    week.root.hidden = !this.isDay;
+  drawWeek(): void {
+    const { book, head, layout, week } = this.parts;
+    week.root.hidden = !this.isDay || layout.overlay || layout.focused;
     if (!this.isDay) return;
+    week.placeArrows(layout.overlay ? head.root : undefined);
     week.draw(this.day, this.today, (day) => book.summary(`day:${day}`)?.title);
   }
 
-  placeWeekArrows(): void {
-    if (!this.isDay) return;
-    const { head, paper, week } = this.parts;
-    const compact = this.touch.matches && paper.clientWidth < 9 * 48 + 16;
-    week.placeArrows(compact ? head.root : undefined);
-  }
-
   private updateMeta(): void {
-    const { page, day } = this;
-    const { chrome, editor } = this.parts;
-    const written = page ? page.updatedAt || page.createdAt : 0;
-    const today = day === this.today ? say("Today") : day;
-    chrome.updateMeta({
+    const { page } = this;
+    const { topbar, editor } = this.parts;
+    topbar.tell({
       isDay: !page,
       isPrompt: page?.kind === "copy",
       pinned: page?.pinned === true,
-      stamp: page ? formatShortTime(written, this.today) || say("Just now") : today,
       created: formatFullDateTime(page?.createdAt ?? 0),
-      updated: formatFullDateTime(written),
+      updated: formatFullDateTime(page?.updatedAt || page?.createdAt || 0),
       ...countWords(editor.lines),
     });
   }
@@ -387,9 +372,9 @@ export class Front {
   }
 
   private settled(): void {
-    const { chrome, editor, rail } = this.parts;
+    const { topbar, editor, rail } = this.parts;
     rail.setPaper(editor.paper);
-    chrome.steps(editor.canUndo, editor.canRedo);
+    topbar.steps(editor.canUndo, editor.canRedo);
   }
 
   private focus(): void {

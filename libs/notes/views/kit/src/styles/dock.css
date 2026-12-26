@@ -21,21 +21,33 @@
 }
 
 .dock-bar {
-  --key: 2.125rem;
   display: flex;
   align-items: flex-end;
   gap: 0.4375rem;
   padding: 0.4375rem 0.5rem 0.4375rem 0.75rem;
 }
 
-@media (pointer: coarse) {
-  .dock-bar {
-    --key: 2.75rem;
-  }
-}
-
 .dock-bar .sep {
   align-self: center;
+}
+
+/* A longer question has the whole width, above the keys. */
+.dock[data-wide] .dock-bar {
+  flex-wrap: wrap;
+  row-gap: 0.125rem;
+}
+
+.dock[data-wide] .dock-words {
+  order: -1;
+  flex-basis: 100%;
+}
+
+.dock[data-wide] .dock-bar .sep {
+  display: none;
+}
+
+.dock[data-wide] .dock-sketch {
+  margin-inline-start: auto;
 }
 
 .dock button:active:not(:disabled) {
@@ -169,7 +181,7 @@
 /* On a phone the arrow says it, in every language. */
 @container (inline-size < 30rem) {
   .dock-bar {
-    --key: 2.5rem;
+    --key: min(2.5rem, 44px);
     gap: 0.25rem;
     padding: 0.3125rem 0.375rem;
   }

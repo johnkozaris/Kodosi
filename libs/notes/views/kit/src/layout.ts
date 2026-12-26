@@ -1,7 +1,8 @@
 import { say } from "@notes/words";
+import type { FormatBar } from "./bars/formatbar";
 import type { Head } from "./bars/head";
 import type { Rail } from "./bars/rail";
-import type { EditorChrome } from "./bars/toolbar";
+import type { TopBar } from "./bars/topbar";
 import { button, leave } from "./dom";
 import type { InkHost } from "./ink/handover";
 import type { Editor } from "./page/editor";
@@ -11,10 +12,11 @@ interface Parts {
   readonly shell: HTMLElement;
   readonly sidebar: HTMLElement;
   readonly paper: HTMLElement;
-  /** What scrolls. The name of the page stands on it, or in the bar at the top. */
+  /** What scrolls. The head of the page stands on it, or in the bar at the top. */
   readonly sheet: HTMLElement;
   readonly head: Head;
-  readonly chrome: EditorChrome;
+  readonly topbar: TopBar;
+  readonly formatBar: FormatBar;
   readonly rail: Rail;
   readonly editor: Editor;
   /** The window became narrow, or wide again. */
@@ -25,20 +27,25 @@ interface Parts {
   changed(): void;
   /** The pens came out, went away or went to the other side. */
   penned(): void;
+  /** Only the page shows now, or its tools are back. */
+  focused(on: boolean): void;
 }
 
 /** How the notebook lies in its window: the list, the bars and the pens, and whether keys or a pen write. */
 export class Layout {
-  readonly dismissSidebar = button("dismiss-sidebar");
+  readonly dismissList = button("dismiss-list");
   narrow: boolean;
-  sidebarCollapsed: boolean;
   formatOpen = false;
   /** Whether a finger or the mouse draws. */
   drawMode = false;
+  /** Only the page shows, without its tools. */
+  focused = false;
   /** The person put the pens away, so not even a pen writes. */
   private pensAway = false;
-  /** The choice of the person for a wide window. */
-  private collapses = false;
+  /** Whether the person wants the list beside the page, where it has room there. */
+  private beside = true;
+  /** Whether it lies over the page now, where it has none. */
+  private over = false;
   private stylusSeen: boolean;
   private readonly touch = matchMedia("(pointer: coarse)");
   private readonly parts: Parts;
@@ -46,10 +53,9 @@ export class Layout {
   constructor(parts: Parts) {
     this.parts = parts;
     this.narrow = this.measured();
-    this.sidebarCollapsed = this.overlaySidebar;
     this.stylusSeen = !!parts.ink;
-    this.dismissSidebar.setAttribute("aria-label", say("Close"));
-    this.dismissSidebar.addEventListener("click", () => this.setSidebarCollapsed(true));
+    this.dismissList.setAttribute("aria-label", say("Close"));
+    this.dismissList.addEventListener("click", () => this.openList(false));
     for (const sign of ["pointerover", "pointerdown"] as const)
       document.addEventListener(sign, (event) => this.pointed(event), true);
   }
@@ -64,9 +70,13 @@ export class Layout {
     return this.penPaper || this.parts.ink?.penFirst === true;
   }
 
-  /** The list lies over the paper when it opens. */
-  get overlaySidebar(): boolean {
-    return this.narrow || this.penPaper;
+  /** In a small window, and under a finger or a pen, the page has all the room. The list lies over it. */
+  get overlay(): boolean {
+    return this.narrow || this.touch.matches || this.penFirst;
+  }
+
+  get listOpen(): boolean {
+    return !this.focused && (this.overlay ? this.over : this.beside);
   }
 
   /** Whether the pens lie ready. */
@@ -97,7 +107,7 @@ export class Layout {
     const narrow = this.measured();
     if (narrow !== this.narrow) {
       this.narrow = narrow;
-      this.sidebarCollapsed = this.overlaySidebar || this.collapses;
+      this.over = false;
       shell.dataset.resizing = "true";
       requestAnimationFrame(() => {
         delete shell.dataset.resizing;
@@ -109,27 +119,27 @@ export class Layout {
 
   /** Puts everything where it belongs now. */
   sync(): void {
-    const { shell, sidebar, paper, sheet, head, chrome, rail, editor } = this.parts;
-    const { narrow, drawMode, formatOpen, penFirst, pensOut } = this;
+    const { shell, sidebar, paper, sheet, head, topbar, formatBar, rail, editor } = this.parts;
+    const { drawMode, focused, formatOpen, listOpen, narrow, overlay, penFirst, pensOut } = this;
     const { dataset } = shell;
-    const tablet = !narrow && this.penPaper;
-    shell.toggleAttribute("data-pen-tablet", tablet);
-    if (tablet && head.root.parentElement === sheet) chrome.inlineHeading(head.root);
-    else if (!tablet && head.root.parentElement !== sheet) sheet.prepend(head.root);
+    if (shell.hasAttribute("data-focus") !== focused) {
+      shell.toggleAttribute("data-focus", focused);
+      this.parts.focused(focused);
+    }
     dataset.narrow = String(narrow);
-    dataset.sidebar = this.sidebarCollapsed ? "closed" : "open";
-    if (!this.sidebarCollapsed && sidebar.inert) this.parts.listed();
-    sidebar.inert = this.sidebarCollapsed;
-    this.dismissSidebar.hidden = !tablet || this.sidebarCollapsed;
-    paper.inert = this.overlaySidebar && !this.sidebarCollapsed;
-    chrome.setSidebarCollapsed(this.sidebarCollapsed);
-    chrome.useKeyboard(penFirst);
-    chrome.setFormatOpen(formatOpen);
-    chrome.setPensOut(pensOut);
+    dataset.list = listOpen ? "open" : "closed";
+    shell.toggleAttribute("data-overlay", overlay);
+    if (overlay) topbar.take(head.root);
+    else if (head.root.parentElement !== sheet) sheet.prepend(head.root);
+    if (listOpen && sidebar.inert) this.parts.listed();
+    sidebar.inert = !listOpen;
+    this.dismissList.hidden = !overlay || !listOpen;
+    paper.inert = overlay && listOpen;
+    topbar.show({ overlay, listOpen, pensOut, formatOpen, penFirst, focused });
+    formatBar.open = formatOpen && !focused;
 
     const { input } = this;
     if (editor.input !== input) {
-      head.editable = input !== "handwriting";
       shell.toggleAttribute("data-handwriting", input === "handwriting");
       editor.input = input;
     }
@@ -137,12 +147,24 @@ export class Layout {
     editor.hand.drawWithPointer = drawMode;
     document.documentElement.toggleAttribute("data-draw", drawMode);
 
-    const moved = rail.root.hidden === pensOut || dataset.side !== rail.side;
+    const railOut = pensOut && !focused;
+    const turned = rail.root.hidden === railOut;
+    const moved = turned || dataset.side !== rail.side;
     dataset.side = rail.side;
-    rail.root.hidden = !pensOut;
-    if (!pensOut) rail.close();
+    if (turned) this.layPens(railOut);
     if (moved) this.parts.penned();
     this.parts.changed();
+  }
+
+  /** On a phone the pens take a row above the words. What the person scrolled to keeps its place. */
+  private layPens(out: boolean): void {
+    const { shell, rail, editor } = this.parts;
+    const { root, scroller } = editor;
+    const from = root.getBoundingClientRect().top;
+    shell.toggleAttribute("data-pens", out);
+    rail.root.hidden = !out;
+    if (!out) rail.close();
+    if (scroller?.scrollTop) scroller.scrollTop += root.getBoundingClientRect().top - from;
   }
 
   private get input(): Editor["input"] {
@@ -150,9 +172,16 @@ export class Layout {
     return this.penFirst ? "handwriting" : "mixed";
   }
 
-  setSidebarCollapsed(collapsed: boolean): void {
-    this.sidebarCollapsed = collapsed;
-    if (!this.overlaySidebar) this.collapses = collapsed;
+  openList(open: boolean): void {
+    if (open) this.focused = false;
+    if (this.overlay) this.over = open;
+    else this.beside = open;
+    this.sync();
+  }
+
+  focus(on: boolean): void {
+    this.focused = on;
+    this.over = false;
     this.sync();
   }
 
@@ -162,13 +191,14 @@ export class Layout {
   }
 
   setFormatOpen(open: boolean): void {
-    const { chrome, editor } = this.parts;
+    const { formatBar, editor } = this.parts;
     if (open && this.takeTurns) this.drawMode = false;
+    if (open) this.focused = false;
     this.formatOpen = open;
     this.sync();
     if (!open) return;
     if (this.penFirst) editor.writeBelow();
-    chrome.setActiveKind(editor.activeKind());
+    formatBar.mark(editor.activeKind());
   }
 
   /** Where the pen writes first, the keyboard stays for one page only. */
@@ -188,6 +218,7 @@ export class Layout {
     const pen = this.penFirst || this.stylusSeen;
     this.pensAway = pen && !on;
     this.drawMode = on && !this.penFirst && !(pen && this.touch.matches);
+    if (on) this.focused = false;
     if (on && this.takeTurns) {
       this.formatOpen = false;
       leave(this.parts.editor.root);

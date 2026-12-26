@@ -85,7 +85,6 @@
   "Inline code": "인라인 코드",
   "Insert": "삽입",
   "Italic": "기울임꼴",
-  "Just now": "방금",
   "Keyboard": "키보드",
   "Lasso": "올가미",
   "Last 30 days": "최근 30일",
@@ -105,7 +104,6 @@
   "No matching notes": "일치하는 메모가 없습니다",
   "No notes yet": "아직 메모가 없습니다",
   "Note": "메모",
-  "Note info": "메모 정보",
   "Note removed": "메모가 삭제됨",
   "Notes": "메모",
   "Numbered list": "번호 매기기 목록",
@@ -231,5 +229,9 @@
   "Return to the pen after erasing": "지운 후 펜으로 돌아가기",
   "Shapes": "도형",
   "Wide": "넓은 줄",
-  "Ask {name}": "{name}에 질문"
+  "Ask {name}": "{name}에 질문",
+  "Only the page": "페이지만 보기",
+  "Show the tools": "도구 보기",
+  "The day after": "다음 날",
+  "The day before": "전날"
 }

@@ -642,7 +642,8 @@ the sketch, below the pen strokes. Neither the source program nor SVG markup run
 Ordinary images remain attachments; `file:<id>` in the ink map holds only their annotations.
 The `page:` layer holds the paper and freehand marks without adding blocks to Markdown. A mark
 anchored to a paragraph stores its vertical offset from that Markdown row. Text edits move the
-anchor, not the points, and each view projects it onto its own layout.
+anchor, not the points, and each view projects it onto its own layout. How the person left the pens
+stays in the notebook's folder on the device and does not sync.
 
 The notebook packs stroke samples as binary deltas. A page keeps a short tail of new ink and
 ordered ranges into immutable blocks. Each block is saved and synced before the page that names

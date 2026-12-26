@@ -4,11 +4,12 @@ import { Dock } from "./agents/dock";
 import { Gallery } from "./agents/gallery";
 import { Subject } from "./agents/subject";
 import { SelectionBubble } from "./bars/bubble";
+import { FormatBar } from "./bars/formatbar";
 import { Head } from "./bars/head";
 import { Rail } from "./bars/rail";
 import { Said } from "./bars/said";
 import { SlashMenu } from "./bars/slash";
-import { EditorChrome } from "./bars/toolbar";
+import { TopBar } from "./bars/topbar";
 import { Week } from "./bars/week";
 import { Book } from "./book/book";
 import { composingKey, dropZone, isOpen, leave, make } from "./dom";
@@ -40,7 +41,8 @@ export class Sheet {
   private readonly editor: Editor;
   private readonly margin: Margin;
   private readonly sidebar: Sidebar;
-  private readonly chrome: EditorChrome;
+  private readonly topbar: TopBar;
+  private readonly formatBar: FormatBar;
   private readonly bubble: SelectionBubble;
   private readonly slash: SlashMenu;
   private readonly sharePopover: SharePopover;
@@ -58,7 +60,6 @@ export class Sheet {
 
   private readonly shell = make("div", "shell");
   private readonly paper = make("main", "paper");
-  private readonly stage = make("div", "stage");
   private readonly foot = make("div", "foot");
   private readonly scroll = make("div", "scroll");
   private readonly sheetInner = make("div", "sheet-inner");
@@ -122,7 +123,7 @@ export class Sheet {
       },
       surfacesChanged: () => this.overlayChanged(),
       selectionChanged: () => this.updateSelectionUI(),
-      typed: () => this.chrome.noteTyping(),
+      typed: () => this.topbar.recede(),
       slashChanged: (query, anchor) => {
         if (query === undefined || !anchor) this.slash.hide();
         else this.slash.show(query, anchor, this.paper);
@@ -145,7 +146,7 @@ export class Sheet {
     });
 
     this.sidebar = new Sidebar(this.book, {
-      close: () => this.layout.setSidebarCollapsed(true),
+      close: () => this.layout.openList(false),
       modeChanged: (mode) => this.front.showList(mode),
       picked: (leaf) => this.front.pick(leaf),
       created: () => this.front.create(),
@@ -156,26 +157,30 @@ export class Sheet {
       queryChanged: (query) => this.editor.setSearchQuery(query),
     });
 
-    this.chrome = new EditorChrome(
-      {
-        toggleSidebar: () => this.toggleSidebar(),
-        newNote: () => this.front.create(),
-        toggleFormatBar: () => this.toggleFormatBar(),
-        togglePens: () => this.layout.usePens(!this.layout.pensOut),
-        undo: () => this.step(false),
-        redo: () => this.step(true),
-        addPicture: () => this.gallery.root.showPopover(),
-        attachFile: () => this.incoming.pickFiles(),
-        togglePin: () => this.book.pin(this.front.leaf),
-        togglePromptMode: () => {
-          const { leaf, page } = this.front;
-          this.book.change(leaf, { kind: page?.kind === "copy" ? "notes" : "copy" });
-        },
-        deleteNote: () => void this.front.remove(this.front.leaf),
+    this.topbar = new TopBar({
+      toggleList: () => this.toggleList(),
+      newNote: () => this.front.create(),
+      togglePens: () => this.layout.usePens(!this.layout.pensOut),
+      undo: () => this.step(false),
+      redo: () => this.step(true),
+      toggleFormat: () => this.toggleFormat(),
+      toggleFocus: () => this.layout.focus(!this.layout.focused),
+      addPicture: () => this.gallery.root.showPopover(),
+      attachFile: () => this.incoming.pickFiles(),
+      share: () => this.sharePopover.root.showPopover(),
+      chooseCategory: () => this.head.categoryPopover.showPopover(),
+      togglePin: () => this.book.pin(this.front.leaf),
+      togglePrompts: () => {
+        const { leaf, page } = this.front;
+        this.book.change(leaf, { kind: page?.kind === "copy" ? "notes" : "copy" });
       },
-      (action) => this.runBlockAction(action, false),
-      (fmt) => this.editor.inserts.format(fmt),
-    );
+      remove: () => void this.front.remove(this.front.leaf),
+    });
+    this.formatBar = new FormatBar({
+      block: (action) => this.runBlockAction(action, false),
+      inline: (format) => this.editor.inserts.format(format),
+      toggle: () => this.toggleFormat(),
+    });
 
     this.bubble = new SelectionBubble(
       (fmt) => {
@@ -290,8 +295,7 @@ export class Sheet {
       this.sharePopover.root,
       this.gallery.root,
       this.dock.agents,
-      this.chrome.morePopover,
-      this.chrome.infoPopover,
+      this.topbar.menu,
       this.head.categoryPopover,
       ...this.rail.popovers,
     ];
@@ -302,15 +306,20 @@ export class Sheet {
       paper: this.paper,
       sheet: this.sheetInner,
       head: this.head,
-      chrome: this.chrome,
+      topbar: this.topbar,
+      formatBar: this.formatBar,
       rail: this.rail,
       editor: this.editor,
       reshaped: () => {
         if (!this.layout.narrow) this.front.widened();
       },
       listed: () => this.front.drawSidebar(),
-      changed: () => this.overlayChanged(),
+      changed: () => {
+        this.front.drawWeek();
+        this.overlayChanged();
+      },
       penned: () => this.pen?.refresh(),
+      focused: (on) => this.dock.fold(on),
     });
     this.front = new Front({
       book: this.book,
@@ -319,11 +328,10 @@ export class Sheet {
       head: this.head,
       margin: this.margin,
       sidebar: this.sidebar,
-      chrome: this.chrome,
+      topbar: this.topbar,
       week: this.week,
       rail: this.rail,
       layout: this.layout,
-      paper: this.paper,
       scroll: this.scroll,
       shown: () => !this.shell.inert,
       turned: () => {
@@ -344,8 +352,7 @@ export class Sheet {
           editor: this.editor,
           inHand: () => this.rail.inHand,
           scroll: this.scroll,
-          said: this.said.root,
-          floating: [this.rail.root, this.dock.root],
+          floating: [...this.topbar.root.children, this.rail.root, ...this.foot.children],
           covered: () => this.covered,
         })
       : undefined;
@@ -417,7 +424,7 @@ export class Sheet {
     if (picker) picker.hidePopover();
     else if (this.noteMenu.open) this.noteMenu.hide();
     else if (picture) picture.click();
-    else if (this.paper.inert) this.layout.setSidebarCollapsed(true);
+    else if (this.paper.inert) this.layout.openList(false);
   }
 
   private build(): void {
@@ -432,26 +439,29 @@ export class Sheet {
     );
     this.sheetInner.append(this.head.root, column);
     this.scroll.append(this.sheetInner);
-    this.foot.append(this.said.root, this.dock.root);
-    this.stage.append(this.scroll, this.rail.root, this.foot);
-    this.editor.scroller = this.scroll;
-    this.editor.writing.watch(this.scroll);
+    this.foot.append(
+      this.said.root,
+      this.formatBar.root,
+      this.formatBar.row,
+      this.dock.root,
+      this.week.root,
+    );
+    this.editor.watch(this.scroll);
 
     this.dropOverlay.hidden = true;
     this.dropOverlay.append(make("span", "drop-label", say("Drop files or images to attach")));
 
     this.paper.append(
-      this.chrome.topBar,
-      this.chrome.formatBar,
-      this.stage,
-      this.week.root,
-      this.chrome.mobileDock,
+      this.scroll,
+      this.topbar.root,
+      this.rail.root,
+      this.foot,
       this.bubble.root,
       this.slash.root,
       this.dropOverlay,
     );
 
-    this.shell.append(this.sidebar.root, this.layout.dismissSidebar, this.paper);
+    this.shell.append(this.sidebar.root, this.layout.dismissList, this.paper);
     this.shell.inert = true;
 
     for (const popover of this.popovers)
@@ -506,10 +516,10 @@ export class Sheet {
 
     new ResizeObserver(() => this.front.dress()).observe(this.editor.root);
     new ResizeObserver(() => {
-      this.stage.style.setProperty("--foot", `${this.foot.offsetHeight}px`);
+      this.paper.style.setProperty("--foot", `${this.foot.offsetHeight}px`);
     }).observe(this.foot);
     new ResizeObserver(() => {
-      this.front.placeWeekArrows();
+      this.dock.fit();
       const active = document.activeElement;
       if (active && this.head.root.contains(active)) active.scrollIntoView({ block: "nearest" });
       else this.editor.caret.reveal();
@@ -528,12 +538,12 @@ export class Sheet {
     n: () => this.front.create(),
     f: () => {
       this.front.showList("notes");
-      if (this.layout.sidebarCollapsed) this.layout.setSidebarCollapsed(false);
+      if (!this.layout.listOpen) this.layout.openList(true);
       this.sidebar.focusSearch();
     },
-    F: () => this.toggleFormatBar(),
+    F: () => this.toggleFormat(),
     k: () => this.dock.focus(),
-    "\\": () => this.toggleSidebar(),
+    "\\": () => this.toggleList(),
     D: () => this.front.goToToday(),
   };
 
@@ -551,8 +561,9 @@ export class Sheet {
   private back(): boolean {
     const { layout } = this;
     if (this.openPicker || document.querySelector(".lightbox")) return false;
-    if (layout.overlaySidebar && !layout.sidebarCollapsed) layout.setSidebarCollapsed(true);
+    if (layout.overlay && layout.listOpen) layout.openList(false);
     else if (this.editor.hand.unchoose()) return true;
+    else if (layout.focused) layout.focus(false);
     else if (layout.drawMode) layout.usePens(false);
     else if (layout.formatOpen) layout.setFormatOpen(false);
     else if (this.host.close) this.host.close();
@@ -575,11 +586,11 @@ export class Sheet {
     this.book.keepTools({ ...this.rail.kept, sketch: this.dock.sketch });
   }
 
-  private toggleSidebar(): void {
-    this.layout.setSidebarCollapsed(!this.layout.sidebarCollapsed);
+  private toggleList(): void {
+    this.layout.openList(!this.layout.listOpen);
   }
 
-  private toggleFormatBar(): void {
+  private toggleFormat(): void {
     this.layout.setFormatOpen(!this.layout.formatOpen);
   }
 
@@ -592,12 +603,12 @@ export class Sheet {
     }
     if (this.editor.input === "handwriting") this.layout.setFormatOpen(true);
     this.editor.inserts.block(action, stripSlash);
-    this.chrome.setActiveKind(this.editor.activeKind());
+    this.formatBar.mark(this.editor.activeKind());
   }
 
   private updateSelectionUI(): void {
     const { caret } = this.editor;
-    this.chrome.setActiveKind(this.editor.activeKind());
+    this.formatBar.mark(this.editor.activeKind());
     const chosen = caret.selectedText().trim() !== "";
     this.bubble.position(chosen ? caret.selectionRect() : undefined, this.paper);
     if (!this.dock.hasKeyboard) this.subject.select();

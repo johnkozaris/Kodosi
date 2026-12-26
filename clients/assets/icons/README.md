@@ -10,7 +10,9 @@ platform. Each file is one icon as filled outlines on a 24-point grid:
 
 The icons follow the Kodosi logo: pieces with flat ends, a hairline gap where a diagonal piece
 crosses another, containers drawn as the wordmark's rounded o instead of circles, square dots, and
-the copper cursor block as the live part of an icon.
+the copper cursor block as the live part of an icon. What floats over a page of Notes is the
+exception: its tools are drawn in lines, larger and lighter, in
+[signs.ts](../../../libs/notes/views/kit/src/signs.ts).
 
 Change an icon here, then run each app's `generate-icons.py` and `python3 clients/assets/icons/generate-notes.py`
 to refresh the native and Notes copies. CI checks them against the originals. The
@@ -91,7 +93,7 @@ such as a status sign.
 | Select text | `focus` | | Selects part of a message |
 | Read aloud | `speaker` | | Reads a message aloud |
 | Agent | `agent` | | An agent, its model and its instructions |
-| AI agents in Notes | `about.fill` with `agent.fill` | | Opens agent drafts and the sketches and pictures from chats |
+| Ask from a note | `about.fill` | the logo itself where the screen has colors | The bar that asks an agent about a note |
 | Agents | `agents` | | Several agents: the helpers that an agent started, or the agents on a computer |
 | Ask | `ask` | mark in a row while it waits | A question: the Ask mode, an agent's question, waiting for your answer |
 | Auto | `wand` | | The Auto mode |

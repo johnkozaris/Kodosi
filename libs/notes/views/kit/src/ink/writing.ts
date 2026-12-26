@@ -7,7 +7,11 @@ import { BLEED, firstY, PAGE, redraw, sheet, WIDE } from "./ink";
 import { boundsOf, lowest, shifted, strokeBox } from "./shapes";
 
 const EMPTY: Ink = { height: WIDE, strokes: [] };
-const MOST_RUNWAY = 24_000;
+/** How much paper waits below all that is on the page, in heights of the view. */
+const AHEAD = 0.75;
+const LONGEST = 400_000;
+/** The papers whose lines are for words. */
+const RULED: ReadonlySet<Paper> = new Set(["ruled", "thin", "narrow", "wide", "dotted"]);
 
 function crosses(stroke: Stroke, top: number, bottom: number): boolean {
   const box = strokeBox(stroke);
@@ -102,8 +106,8 @@ export class Writing {
   private band: { top: number; bottom: number; strokes: Stroke[] } | undefined;
   pinned: ReadonlySet<number> | undefined;
   private bottom = 0;
-  /** The paper that scrolling added below the writing. */
-  private runway = 0;
+  /** How far down the page the person looked. */
+  private seen = 0;
   private day = "";
 
   /** `moved` runs when the words broke anew, and the ink on them went along. */
@@ -111,6 +115,7 @@ export class Writing {
     this.text = text;
     this.rest = rest;
     this.background.setAttribute("aria-hidden", "true");
+    this.background.style.setProperty("--reach", String(BLEED / WIDE));
     this.layer.dataset.ink = PAGE;
     this.layer.setAttribute("role", "group");
     this.layer.setAttribute("aria-label", say("Ink"));
@@ -127,33 +132,18 @@ export class Writing {
 
   watch(scroll: HTMLElement): void {
     this.scroll = scroll;
-    scroll.addEventListener(
-      "scroll",
-      () => {
-        this.viewport();
-        this.lengthen(scroll);
-      },
-      { passive: true },
-    );
-    new ResizeObserver(() => {
-      this.sizeRest();
+    const looked = () => {
       this.viewport();
-    }).observe(scroll);
-  }
-
-  /** More paper comes when its end comes near. */
-  private lengthen({ scrollTop, clientHeight, scrollHeight }: HTMLElement): void {
-    const left = scrollHeight - scrollTop - clientHeight;
-    if (!scrollTop || left >= Math.max(220, clientHeight * 0.45) || this.runway >= MOST_RUNWAY)
-      return;
-    this.runway += Math.max(320, Math.round(clientHeight * 0.75));
-    this.sizeRest();
+      this.lengthen();
+    };
+    scroll.addEventListener("scroll", looked, { passive: true });
+    new ResizeObserver(looked).observe(scroll);
   }
 
   /** Another page begins with the paper that it needs. */
-  resetRunway(): void {
-    this.runway = 0;
-    this.sizeRest();
+  turn(): void {
+    this.seen = 0;
+    this.lengthen();
   }
 
   /** Where the lowest stroke ends, in the pixels of the page. */
@@ -161,10 +151,15 @@ export class Writing {
     return (this.bottom * this.layer.clientWidth) / WIDE;
   }
 
-  private sizeRest(): void {
-    const extra = Math.max(0, Math.ceil(this.bottomPx - this.text.offsetHeight));
-    const tail = Math.max(360, Math.round((this.scroll?.clientHeight ?? 0) * 0.85));
-    this.rest.style.minBlockSize = `${extra + tail + this.runway}px`;
+  /** The paper has no end. Some of it always waits below the words, the ink and the view. */
+  private lengthen(): void {
+    const { scroll, text } = this;
+    if (!scroll?.clientHeight) return;
+    const top = text.getBoundingClientRect().top - scroll.getBoundingClientRect().top;
+    this.seen = Math.min(LONGEST, Math.max(this.seen, scroll.clientHeight - top));
+    const words = text.offsetHeight;
+    const end = Math.max(this.seen, this.bottomPx, words) + AHEAD * scroll.clientHeight;
+    this.rest.style.minBlockSize = `${Math.ceil(end - words)}px`;
   }
 
   template(paper: Paper, day: string): void {
@@ -172,6 +167,7 @@ export class Writing {
     if (!column || (paper === column.dataset.template && this.day === day)) return;
     this.day = day;
     column.dataset.template = paper;
+    column.toggleAttribute("data-ruled", RULED.has(paper));
     this.background.dataset.template = paper;
     this.background.replaceChildren();
     if (paper === "calendar") this.background.append(calendar(day));
@@ -188,7 +184,7 @@ export class Writing {
     if (!this.stored.strokes.length && !this.visible.strokes.length) {
       this.visible = this.stored;
       this.bottom = 0;
-      this.sizeRest();
+      this.lengthen();
       return;
     }
     const box = this.layer.getBoundingClientRect();
@@ -217,10 +213,11 @@ export class Writing {
     if (!box.width) return stroke;
     const scale = WIDE / box.width;
     const y = firstY(stroke);
-    const index = lastAtOrBefore(
+    const above = lastAtOrBefore(
       this.elements,
       (element) => (element.getBoundingClientRect().top - box.top) * scale <= y,
     );
+    const index = Math.max(0, above);
     const line = this.elements[index];
     const row = this.rows[index] ?? index;
     const { row: _old, ...mark } = stroke;
@@ -262,7 +259,7 @@ export class Writing {
     }
     this.text.toggleAttribute("data-written", ink.strokes.length > 0);
     this.makeRoom(ink);
-    this.sizeRest();
+    this.lengthen();
   }
 
   /** Tells the page how far its ink ran past the words. */
