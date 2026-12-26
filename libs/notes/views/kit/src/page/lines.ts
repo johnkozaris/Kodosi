@@ -28,7 +28,7 @@ export interface Line {
 export interface Place {
   readonly line: number;
   readonly at: number;
-  /** Which cell of a table it is in. */
+  /** Which cell of a table it is in, or -1 for the language of some code. */
   readonly cell?: number;
 }
 

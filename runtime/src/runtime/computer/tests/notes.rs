@@ -104,7 +104,8 @@ async fn notes_can_only_pick_a_current_picture_from_the_owners_canvas() {
     let copy = copy.unwrap();
     assert!(copy.len() <= ::notes::MOST_FILE_BYTES, "it fits a note");
     let copy = image::load_from_memory(&copy).unwrap();
-    assert_eq!(copy.width() * 3, copy.height() * 4);
+    let bent = (copy.width() * 3).abs_diff(copy.height() * 4);
+    assert!(bent < 4, "it keeps its shape, to the pixel");
     let named = json!({"name":"photo.jpg","mime":"image/jpeg","size":file["size"],"data":null});
     assert_eq!(file, named);
     runtime.here.dosi_canvas.stop().await;

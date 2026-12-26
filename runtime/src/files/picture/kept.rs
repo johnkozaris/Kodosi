@@ -87,7 +87,7 @@ pub(crate) fn copy_within(bytes: &[u8], most: usize) -> Result<Vec<u8>> {
     )))
 }
 
-/// The picture with at most so many pixels on a side, the right way up.
+/// The picture with no more pixels than a square of this side, the right way up.
 fn decoded(bytes: &[u8], side: u32) -> Result<DynamicImage> {
     let mut reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
     let mut limits = Limits::default();
@@ -112,12 +112,16 @@ fn fit(picture: DynamicImage, side: u32) -> Result<DynamicImage> {
         .map_err(|error| Error::Other(format!("The picture could not be resized: {error}")))
 }
 
+/// How much smaller a picture gets. A long one keeps enough of its width, because the apps show its upper part.
+fn scale((width, height): (u32, u32), side: u32) -> f64 {
+    f64::from(side) / (f64::from(width) * f64::from(height)).sqrt()
+}
+
 fn resized(mut picture: DynamicImage, side: u32) -> std::result::Result<DynamicImage, ResizeError> {
-    let longest = picture.width().max(picture.height());
-    if longest <= side {
+    let scale = scale((picture.width(), picture.height()), side);
+    if scale >= 1.0 {
         return Ok(picture);
     }
-    let scale = f64::from(side) / f64::from(longest);
     let scaled = |n: u32| ((f64::from(n) * scale).round() as u32).max(1);
     let mut preview = DynamicImage::new(
         scaled(picture.width()),
@@ -153,7 +157,7 @@ fn small_file(folder: &Path, original: PathBuf, name: &str, side: u32) -> Result
     if header.format() != Some(ImageFormat::WebP)
         && header
             .into_dimensions()
-            .is_ok_and(|(w, h)| w.max(h) <= side)
+            .is_ok_and(|size| scale(size, side) >= 1.0)
     {
         return Ok(original);
     }

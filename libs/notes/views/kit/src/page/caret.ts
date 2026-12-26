@@ -96,9 +96,11 @@ export class Caret {
       const line = this.current();
       return this.selected()?.to ?? (line === undefined ? undefined : { line, at: 0 });
     }
+    const line = this.editor.lineOf(block);
+    if (active instanceof HTMLInputElement) return { line, at: active.selectionEnd ?? 0, cell: -1 };
     const { focusNode, focusOffset = 0 } = getSelection() ?? {};
     return {
-      line: this.editor.lineOf(block),
+      line,
       at: focusNode ? lettersTo(active, focusNode, focusOffset) : 0,
       cell: Math.max(0, fieldsOf(block).indexOf(active as HTMLElement)),
     };
@@ -113,7 +115,11 @@ export class Caret {
     const selection = getSelection();
     const fields = fieldsOf(element);
     const words = fields[Math.min(cell, fields.length - 1)] ?? element;
-    if (isBlockElement(words)) {
+    const language = cell < 0 ? element.querySelector("input") : null;
+    if (language) {
+      language.focus({ preventScroll: true });
+      language.setSelectionRange(at, at);
+    } else if (isBlockElement(words)) {
       selection?.removeAllRanges();
       words.focus({ preventScroll: true });
     } else {
@@ -146,7 +152,8 @@ export class Caret {
   /** Where the person writes, if the keyboard is on the page. */
   typing(): Place | undefined {
     const { activeElement: active } = document;
-    const writes = active instanceof HTMLElement && active.isContentEditable;
+    const writes =
+      active instanceof HTMLElement && (active.isContentEditable || active.matches("input"));
     return writes && this.editor.root.contains(active) ? this.place() : undefined;
   }
 
