@@ -2,9 +2,9 @@ import type { Ink, Paper, Stroke } from "@notes/contract";
 import { say } from "@notes/words";
 import { dateOf, monthGrid, monthLabel, weekdayLetters } from "../dates";
 import { make } from "../dom";
-import { type Line, print } from "../page/lines";
-import { BLEED, firstY, PAGE, redraw, sheet, WIDE } from "./ink";
-import { boundsOf, lowest, shifted, strokeBox } from "./shapes";
+import { BLEED, firstY, PAGE, redraw, sheet, WIDE } from "../ink/ink";
+import { boundsOf, lowest, shifted, strokeBox } from "../ink/shapes";
+import { type Line, print } from "./lines";
 
 const EMPTY: Ink = { height: WIDE, strokes: [] };
 /** How much paper waits below all that is on the page, in heights of the view. */

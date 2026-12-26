@@ -207,8 +207,17 @@ impl Chat {
         turn.map_or(Ok(()), |turn| self.take_back(&turn).map(drop))
     }
 
+    /// Nobody waits for the answer in this turn any more. It stops, or it goes to no computer and gives its words back.
+    pub(crate) fn let_go(&mut self, turn: &str) -> Result<Option<String>> {
+        if self.works_on(turn) {
+            self.stop();
+            return Ok(None);
+        }
+        self.take_back(turn)
+    }
+
     /// Takes a request back that no computer took yet, and returns its words.
-    pub(crate) fn take_back(&mut self, turn: &str) -> Result<Option<String>> {
+    fn take_back(&mut self, turn: &str) -> Result<Option<String>> {
         let asked = self.conversation.as_mut();
         let asked = asked.and_then(|conversation| conversation.ask_mut(turn));
         let Some((item, ask)) = asked.filter(|(_, ask)| ask.state == Asked::Waiting) else {

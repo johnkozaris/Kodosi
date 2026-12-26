@@ -9,7 +9,8 @@ extension AppDependencies {
 
     func openLauncher(projectId: String? = nil) {
         newSession.project = projectId
-        let onHome = workbench.section == .sessions && !stageAwaits && !stage.staged.contains { session($0) != nil }
+        let onStage = workbench.section == .sessions && !showsDosiCanvas
+        let onHome = onStage && !stageAwaits && !stage.staged.contains { session($0) != nil }
         if onHome, projectId == nil {
             workbench.launcherFocus += 1
         } else {

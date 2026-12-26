@@ -187,6 +187,13 @@ open class AppCore {
         self.phase = phase
     }
 
+    /// The app quits. What the person wrote last is kept once this is over.
+    public func finishWriting() async {
+        async let notes: Void = notes.finish()
+        async let documents: Void = documentPages.finish()
+        _ = await (notes, documents)
+    }
+
     open func shutdown(completion: @escaping @MainActor () -> Void = {}) {
         followers = []
         network = nil

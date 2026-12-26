@@ -12,7 +12,7 @@ import { SlashMenu } from "./bars/slash";
 import { TopBar } from "./bars/topbar";
 import { Week } from "./bars/week";
 import { Book } from "./book/book";
-import { composingKey, dropZone, isOpen, leave, make } from "./dom";
+import { composingKey, dropZone, isOpen, keepCaret, leave, make } from "./dom";
 import { watchFingers } from "./fingers";
 import { Front } from "./front";
 import { Incoming, type Source } from "./incoming";
@@ -272,7 +272,7 @@ export class Sheet {
     });
     this.rail = new Rail({
       changed: () => {
-        if (this.rail.inHand.mode !== "lasso") this.editor.hand.unchoose();
+        if (this.rail.inHand.mode !== "lasso") this.editor.lasso.release();
         this.keepTools();
         this.layout.sync();
       },
@@ -350,10 +350,16 @@ export class Sheet {
     this.build();
     this.pen = host.ink
       ? new Handover(host.ink, {
-          editor: this.editor,
+          pad: this.editor.pad,
+          hand: this.editor.hand,
           inHand: () => this.rail.inHand,
           scroll: this.scroll,
-          floating: [...this.topbar.root.children, this.rail.root, ...this.foot.children],
+          apart: () => [
+            ...this.topbar.root.children,
+            this.rail.root,
+            ...this.foot.children,
+            ...this.editor.blocks.apart,
+          ],
           covered: () => this.covered,
         })
       : undefined;
@@ -467,6 +473,10 @@ export class Sheet {
 
     for (const popover of this.popovers)
       popover.addEventListener("toggle", () => this.overlayChanged());
+    // Whoever takes a pen wants the caret gone. Everything else that floats leaves it on the page.
+    const { topbar, foot, bubble, slash, noteMenu, popovers } = this;
+    for (const over of [topbar.root, foot, bubble.root, slash.root, noteMenu.root, ...popovers])
+      keepCaret(over);
     document.body.append(this.shell, ...this.incoming.fields, ...this.popovers, this.noteMenu.root);
 
     this.scroll.addEventListener("scroll", () => this.noteMenu.hide(), { passive: true });
@@ -515,7 +525,10 @@ export class Sheet {
       },
     });
 
-    new ResizeObserver(() => this.front.dress()).observe(this.editor.root);
+    new ResizeObserver(() => {
+      this.front.dress();
+      this.pen?.update();
+    }).observe(this.editor.root);
     new ResizeObserver(() => {
       this.paper.style.setProperty("--foot", `${this.foot.offsetHeight}px`);
     }).observe(this.foot);
@@ -563,7 +576,7 @@ export class Sheet {
     const { layout } = this;
     if (this.openPicker || document.querySelector(".lightbox")) return false;
     if (layout.overlay && layout.listOpen) layout.openList(false);
-    else if (this.editor.hand.unchoose()) return true;
+    else if (this.editor.lasso.release()) return true;
     else if (layout.focused) layout.focus(false);
     else if (layout.drawMode) layout.usePens(false);
     else if (layout.formatOpen) layout.setFormatOpen(false);

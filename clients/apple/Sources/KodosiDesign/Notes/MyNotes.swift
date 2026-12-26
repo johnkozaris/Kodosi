@@ -54,6 +54,11 @@ public final class MyNotes {
         turn(to: nil)
     }
 
+    /// The app quits. The notebook has what was written last once this is over.
+    public func finish() async {
+        await page?.finish()
+    }
+
     public func add(_ words: String) {
         guard let notebook else { return }
         let day = Date.now.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day())
@@ -89,8 +94,9 @@ public final class MyNotes {
         guard let previous = page else { return }
         page = nil
         finishing.append(previous)
-        previous.finish { [weak self, weak previous] in
-            previous?.close()
+        Task { [weak self] in
+            await previous.finish()
+            previous.close()
             self?.finishing.removeAll { $0 === previous }
         }
     }

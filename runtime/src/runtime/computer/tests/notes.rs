@@ -341,7 +341,7 @@ async fn words_that_were_taken_back_without_a_connection_come_back_with_the_next
     asking.settle().await;
     asking.after(1).await;
     let chat = asking.chat().await;
-    let back = json!({"do":"unqueue","id":sent["id"]});
+    let back = json!({"do":"letGo","id":sent["id"]});
     assert_eq!(asking.heard().await, back);
     chat.says(json!({"answered":{"id":sent["id"],"text":"","failure":"No answer."}}))
         .await;
@@ -399,9 +399,9 @@ async fn an_agent_that_began_anew_gets_a_question_only_when_the_person_sends_it_
     asking.runtime.notes.shutdown().await;
 }
 
-/// Its drawing goes to Dosi's computer first.
+/// Its drawing goes to Dosi's computer first, and the person can begin anew with Dosi meanwhile.
 #[tokio::test]
-async fn a_question_with_a_drawing_goes_into_no_other_conversation_with_dosi() {
+async fn a_question_with_a_drawing_goes_into_the_conversation_that_dosi_has_by_then() {
     let mut asking = Asking::new().await;
     asking.runtime.keep_dosi_canvas();
     asking.runtime.tell_dosi_status(true);
@@ -412,9 +412,9 @@ async fn a_question_with_a_drawing_goes_into_no_other_conversation_with_dosi() {
     assert_eq!(asking.state().await, "working");
     asking.runtime.dosi.renew().unwrap();
     asking.settle().await;
-    assert_eq!(asking.state().await, "failed");
+    assert_eq!(asking.state().await, "working");
     let dosi = format!("{:?}", asking.runtime.dosi.snapshot());
-    assert!(!dosi.contains("What is this?"), "{dosi}");
+    assert_eq!(dosi.matches("What is this?").count(), 1, "{dosi}");
     asking.runtime.here.dosi_canvas.stop().await;
     asking.runtime.notes.shutdown().await;
 }
