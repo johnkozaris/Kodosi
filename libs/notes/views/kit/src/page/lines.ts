@@ -355,10 +355,14 @@ export function setLineKind(
   return { lines: lines.with(index, styled), caret };
 }
 
-export function nearest(lines: readonly Line[], line: Line, from: number): number {
+export function nearest(
+  lines: readonly Line[],
+  fits: (line: Line) => boolean,
+  from: number,
+): number {
   let found = -1;
-  lines.forEach((other, index) => {
-    if (other.kind !== line.kind || other.text !== line.text) return;
+  lines.forEach((line, index) => {
+    if (!fits(line)) return;
     if (found < 0 || Math.abs(index - from) < Math.abs(found - from)) found = index;
   });
   return found;

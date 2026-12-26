@@ -93,9 +93,7 @@ export class Editor {
   scroller: HTMLElement | undefined;
   private accepting: Input = "mixed";
   private penned = false;
-  private readonly resting = new Soon(() => {
-    if (!this.hand.busy && !this.typing.composes) this.hooks.held(false);
-  });
+  private readonly resting = new Soon(() => this.letGo());
 
   constructor(hooks: Hooks) {
     this.hooks = hooks;
@@ -276,8 +274,10 @@ export class Editor {
     const kept = this.hand.busy || this.typing.composes || alike(clean, this.page);
     if (again && !locks && kept) return;
     if (locks) this.lasso.drop();
-    const caret = again ? this.caret.selected()?.to : undefined;
-    const line = caret ? this.lines[caret.line] : undefined;
+    // What a person selected stays selected when they put the keyboard away.
+    const writes = again && this.root.contains(document.activeElement);
+    const selected = writes ? this.caret.selected() : undefined;
+    const caret = selected?.to;
     // Nothing above an answer moves when it comes or goes, so what the person does there goes on.
     if (again && !locks && answered(clean, this.page) && (caret?.line ?? 0) < clean.lines.length) {
       this.remember();
@@ -287,18 +287,16 @@ export class Editor {
       this.render(above);
       return;
     }
+    const held = caret && this.elements[caret.line];
     this.leaf = leaf;
     this.page = clean;
     [this.past, this.future] = [[], []];
-    this.activeLine = caret?.line ?? -1;
-    this.render();
-    if (!caret || !line) return;
-    const near = nearest(clean.lines, line, caret.line);
-    const at =
-      near >= 0 && Math.abs(near - caret.line) <= 8
-        ? near
-        : Math.min(caret.line, clean.lines.length - 1);
-    this.caret.put({ line: at, at: Math.min(caret.at, clean.lines[at]?.text.length ?? 0) });
+    this.activeLine = Math.min(caret?.line ?? -1, clean.lines.length - 1);
+    this.render(0, held);
+    if (!caret) return;
+    const { activeLine: line } = this;
+    if (selected?.collapsed && this.elements[line] === held) this.caret.reveal();
+    else this.caret.put({ line, at: Math.min(caret.at, clean.lines[line]?.text.length ?? 0) });
   }
 
   /** What the last answer has on the page, from its first block to its last. */
@@ -341,6 +339,13 @@ export class Editor {
   /** What came from elsewhere can show once the hand rests. An answer does not come between two words of ink. */
   free(): void {
     this.resting.in(RESTS, Infinity);
+  }
+
+  /** The hand rests, or the person wants to see at once what becomes of the page. */
+  letGo(): void {
+    if (this.hand.busy) return;
+    this.typing.rest();
+    this.hooks.held(false);
   }
 
   /** Goes on below everything, also the handwriting. */
@@ -456,8 +461,8 @@ export class Editor {
     );
   }
 
-  /** The element that a line can keep: those above the first change and below the last one. */
-  private kept(): (at: number) => HTMLElement | undefined {
+  /** What stays, by line: all above the first change, all below the last one, and what is held if its line is still there. */
+  private kept(held: HTMLElement | undefined): readonly (HTMLElement | undefined)[] {
     const { elements, lines } = this;
     const shift = elements.length - lines.length;
     let head = 0;
@@ -468,23 +473,39 @@ export class Editor {
       this.shows(elements[tail - 1 + shift], lines[tail - 1]!)
     )
       tail--;
-    return (at) => (at < head ? elements[at] : at >= tail ? elements[at + shift] : undefined);
+    const kept = lines.map((_, at) =>
+      at < head ? elements[at] : at >= tail ? elements[at + shift] : undefined,
+    );
+    if (held && !kept.includes(held)) {
+      const at = elements.indexOf(held) - head;
+      const near = nearest(lines.slice(head, tail), (line) => this.shows(held, line), at);
+      if (near >= 0) kept[head + near] = held;
+    }
+    return kept;
   }
 
-  /** Draws the page. The blocks above a line stay as they are, if somebody says that they did not change. */
-  render(from = 0): void {
+  /**
+   * Draws the page. The blocks above a line stay as they are, if somebody says that they did not change. The caret stays
+   * in the element that is held, so that the keyboard can go on with its word there.
+   */
+  render(from = 0, held?: HTMLElement): void {
     this.hand.abandon();
     this.typing.disarm();
     const { lines } = this.page;
-    const kept = this.kept();
-    const runs = [...this.root.querySelectorAll<HTMLElement>(":scope > .text")];
+    const kept = this.kept(held);
+    const line = held ? kept.indexOf(held) : -1;
+    if (line >= 0) this.activeLine = line;
+    const own = line >= 0 ? held?.parentElement : undefined;
+    const runs = [...this.root.querySelectorAll<HTMLElement>(":scope > .text")].filter(
+      (run) => run !== own,
+    );
     const drawings = this.blocks.start();
     const children: HTMLElement[] = [];
     const elements: HTMLElement[] = [];
     let run: HTMLElement[] | undefined;
     const endRun = () => {
       if (!run) return;
-      const text = runs.shift() ?? this.run();
+      const text = own && run.includes(held!) ? own : (runs.shift() ?? this.run());
       text.contentEditable = String(this.canType);
       arrange(text, run);
       children.push(text);
@@ -494,7 +515,7 @@ export class Editor {
       const at = elements.length;
       const line = lines[at]!;
       if (isTextLine(line)) {
-        const element = this.element(line, at, kept(at));
+        const element = this.element(line, at, kept[at]);
         (run ??= []).push(element);
         elements.push(element);
         continue;
@@ -504,7 +525,7 @@ export class Editor {
       while (line.kind === "table" && lines[elements.length + rows.length]?.kind === "table")
         rows.push(lines[elements.length + rows.length]!.text);
       const stays = at < from && line.kind !== "ink";
-      const block = stays ? this.elements[at]! : this.blocks.block(line, rows, drawings, kept(at));
+      const block = stays ? this.elements[at]! : this.blocks.block(line, rows, drawings, kept[at]);
       children.push(block);
       elements.push(...rows.map(() => block));
     }
