@@ -8,7 +8,7 @@ use crate::runtime::{Runtime, person::dosi::ForDosi};
 use crate::{
     Command, Error, Result,
     agents::{Agent, SessionFace},
-    canvas::{CanvasAnswer, view::question},
+    canvas::{CanvasAnswer, CanvasRequest, MOST_ERASED, view::question},
     ids::parse_id,
     protocol::{Reply, SessionKind},
     terminal::Board,
@@ -33,13 +33,13 @@ impl Runtime {
             session_id,
             expected_runtime_incarnation_id: run,
             key,
-            picture,
+            pictures,
             address,
             note,
             ..
         } = command
         else {
-            return Err(Error::Invalid("expected a marked picture".to_owned()));
+            return Err(Error::Invalid("expected marked pictures".to_owned()));
         };
         let id = parse_id(session_id)?;
         let dosi = || {
@@ -50,7 +50,7 @@ impl Runtime {
         (entry.incarnation_id == *run).ok_or(Error::Stale)?;
         let about = question(key, address.as_deref().unwrap_or_default(), "");
         let text = format!("{about}{}", note.trim());
-        let pictures = vec![picture.clone()];
+        let pictures = pictures.clone();
         if entry.dosi {
             let elsewhere = entry.kind == SessionKind::Remote;
             let message = ForDosi {
@@ -67,6 +67,36 @@ impl Runtime {
         match agent.filter(|_| chats) {
             Some(agent) => self.prompt_chat(command, agent, text, pictures),
             None => self.paste(command, text, pictures, &[]),
+        }
+    }
+
+    /// The agent has what was marked, so its strokes leave their sheet. What somebody drew meanwhile stays.
+    pub(in crate::runtime) fn erase_marks(&mut self, command: &Command) {
+        let Command::CanvasMark {
+            session_id,
+            key,
+            strokes,
+            sheet,
+            ..
+        } = command
+        else {
+            return;
+        };
+        let canvas = parse_id(session_id).and_then(|id| self.canvas_target(id));
+        let Ok(canvas) = canvas else {
+            return;
+        };
+        for strokes in strokes.chunks(MOST_ERASED) {
+            let erasing = canvas.ask(CanvasRequest::Erase {
+                key: key.clone(),
+                sheet: sheet.clone(),
+                strokes: strokes.to_vec(),
+            });
+            self.spawn(erasing, |_, erased, _| {
+                if let Err(error) = erased {
+                    tracing::warn!(%error, "strokes that an agent has stay on their sheet");
+                }
+            });
         }
     }
 

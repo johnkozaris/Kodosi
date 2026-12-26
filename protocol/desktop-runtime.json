@@ -82,9 +82,11 @@
         "expectedRuntimeIncarnationId": "string",
         "key": "string",
         "note?": "string",
-        "picture": "string",
+        "pictures": "[string]",
         "requestId": "string",
-        "sessionId": "string"
+        "sessionId": "string",
+        "sheet?": "string",
+        "strokes?": "[u64]"
       },
       "canvas.request": {"request":"CanvasRequest","requestId":"string","sessionId":"string"},
       "canvas.show": {
@@ -689,6 +691,7 @@
       "change?": "CanvasOpen | null",
       "home?": "string",
       "items?": "[CanvasItem]",
+      "marks?": "[CanvasMarks]",
       "open?": "CanvasOpen | null",
       "restored?": "u64 | null",
       "screen?": "CanvasScreen | null"
@@ -728,11 +731,13 @@
       "view?": "DocumentView | null"
     },
     "CanvasKind": "'page' | 'picture' | 'pdf' | 'document' | 'sheet' | 'presentation'",
+    "CanvasMarks": {"at":"u64","key":"string","open":"boolean"},
     "CanvasOpen": {"at":"u64","key":"string"},
     "CanvasRequest": {
       "by type": {
         "act": {"action":"BrowserAct"},
         "desktop": {"intent":"DesktopIntent"},
+        "erase": {"key":"string","sheet":"string","strokes":"[u64]"},
         "read": {"key":"string","offset":"u64","preview":"boolean","revision":"u64"},
         "remove": {"keys":"[string]"},
         "show": {"link":"string"},

@@ -36,7 +36,7 @@ impl CanvasOnly {
         let (host_requests, requests) = mpsc::channel(REQUESTS);
         let (output, _) = broadcast::channel(REQUESTS);
         let closed = CancellationToken::new();
-        let actor = Actor {
+        let task = Task {
             id,
             folder,
             shown: canvas.state(),
@@ -50,7 +50,7 @@ impl CanvasOnly {
             untold: false,
             closed: closed.clone(),
         };
-        tokio::spawn(actor.run());
+        tokio::spawn(task.run());
         Self {
             incarnation_id: Uuid::now_v7(),
             canvas,
@@ -70,7 +70,7 @@ impl CanvasOnly {
     }
 }
 
-struct Actor {
+struct Task {
     id: Uuid,
     folder: PathBuf,
     canvas: CanvasHandle,
@@ -85,7 +85,7 @@ struct Actor {
     closed: CancellationToken,
 }
 
-impl Actor {
+impl Task {
     async fn run(mut self) {
         let telling = self.changes.clone();
         loop {

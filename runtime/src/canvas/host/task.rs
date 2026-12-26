@@ -17,6 +17,7 @@ use super::{
     files::{self, Files, key_of},
     handle::{CanvasHandle, CanvasServices, SavedCanvas, Step, pictures},
     profiles,
+    sheets::Sheets,
 };
 use crate::shared_screen::ScreenState;
 use crate::{
@@ -60,6 +61,7 @@ pub(super) struct Task {
     pub(super) leaving: Option<CancellationToken>,
     pub(super) open: Option<CanvasOpen>,
     pub(super) change: Option<CanvasOpen>,
+    pub(super) sheets: Sheets,
     restored: Option<u64>,
     home: String,
 }
@@ -95,6 +97,7 @@ impl Task {
             leaving: None,
             open: None,
             change: None,
+            sheets: Sheets::default(),
             restored: None,
             home: home
                 .and_then(|home| home.into_os_string().into_string().ok())
@@ -141,7 +144,7 @@ impl Task {
         }
     }
 
-    pub(super) fn publish(&self) {
+    pub(super) fn publish(&mut self) {
         let (files, preferred) = self.files.saved();
         self.saved.send_replace(SavedCanvas {
             files,
@@ -149,11 +152,6 @@ impl Task {
             pages: self.browser.as_ref().map(|browser| browser.pages.clone()),
             screen: self.screen != ScreenMark::Off,
         });
-        let shows = |mark: &&CanvasOpen| match mark.key.as_str() {
-            BROWSER_PIPE => self.browser.is_some(),
-            SCREEN_PIPE => self.screen == ScreenMark::Shown,
-            key => self.files.contains(key),
-        };
         let canvas = Canvas {
             items: self.files.items(),
             browser: self
@@ -163,10 +161,17 @@ impl Task {
             screen: (self.screen == ScreenMark::Shown).then(|| CanvasScreen {
                 shared: self.services.screen.can_watch(),
             }),
-            open: self.open.as_ref().filter(shows).cloned(),
-            change: self.change.as_ref().filter(shows).cloned(),
             restored: self.restored,
             home: self.home.clone(),
+            ..Canvas::default()
+        };
+        let held = |mark: &&CanvasOpen| canvas.holds(&mark.key);
+        self.sheets.keep(|key| canvas.holds(key));
+        let canvas = Canvas {
+            open: self.open.as_ref().filter(held).cloned(),
+            change: self.change.as_ref().filter(held).cloned(),
+            marks: self.sheets.marks(),
+            ..canvas
         };
         self.published.send_if_modified(|current| {
             let news = *current != canvas;

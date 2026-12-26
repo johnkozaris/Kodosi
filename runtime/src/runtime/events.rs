@@ -105,7 +105,9 @@ impl Runtime {
         self.emit(failed(command, error));
     }
 
+    /// Answers a command that worked.
     pub(super) fn result(&mut self, command: &Command) {
+        self.erase_marks(command);
         self.emit(EventBody::done(command.request_id(), command.operation()));
     }
 

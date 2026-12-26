@@ -13,7 +13,12 @@ use crate::Result;
 pub(super) async fn run(action: FriendAction, cli: &mut Cli) -> Result<()> {
     let to = |kind: &str, username: String| json!({"type":kind,"username":username});
     let command = match action {
-        FriendAction::List => json!({"type":"friends.refresh"}),
+        FriendAction::List => {
+            listed(cli).await?;
+            let friends = cli.context.latest("friends.snapshot");
+            let words = account::unapproved(&cli.context).unwrap_or_else(|| shown(friends));
+            return cli.show(friends, &words);
+        }
         FriendAction::Invite => json!({"type":"friends.invite"}),
         FriendAction::Verify { username, invite } => {
             json!({"type":"friends.verify","username":username,"invite":invite})

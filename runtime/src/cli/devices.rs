@@ -25,7 +25,13 @@ const CODE_LIMIT: Duration = Duration::from_mins(11);
 
 pub(super) async fn run(action: DeviceAction, cli: &mut Cli) -> Result<()> {
     let command = match action {
-        DeviceAction::List => json!({"type":"devices.refresh"}),
+        DeviceAction::List => {
+            cli.request(json!({"type":"devices.refresh"})).await?;
+            // Which computers are online and stay awake stands in an event of its own. A script reads both here.
+            let mut devices = cli.context.latest("devices.list").clone();
+            devices["computers"] = cli.context.latest("power.state")["computers"].clone();
+            return cli.show(&devices, &listed(&cli.context));
+        }
         DeviceAction::Link { code } => return link(cli, code).await,
         DeviceAction::Add => return add(cli).await,
         DeviceAction::CancelLink => {

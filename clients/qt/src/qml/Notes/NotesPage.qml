@@ -15,7 +15,7 @@ EditorWebView {
     readonly property bool current: up && ready && notebook === Models.Notes.notebook
 
     hostScript: `
-        new QWebChannel(qt.webChannelTransport, ({ objects: { page } }) => {
+        new QWebChannel(qt.webChannelTransport, ({ objects: { page, app } }) => {
           // The app has one dialog, and reads the files after it closed. So the next one waits until they are here.
           let answer;
           let last = Promise.resolve();
@@ -41,6 +41,7 @@ EditorWebView {
           page.reopened.connect(host.reopen);
           page.lookChanged.connect(() => host.restyle(page.look));
           page.scaleChanged.connect(() => host.rescale(page.scale));
+          app.finishing.connect(() => host.save().then(() => app.finished()));
           page.started();
         });`
 

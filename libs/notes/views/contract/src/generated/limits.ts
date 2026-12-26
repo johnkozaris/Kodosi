@@ -7,3 +7,4 @@ export const MOST_FRAME_BYTES = 1572864;
 export const MOST_NAME_CHARS = 80;
 export const MOST_PAGES = 128;
 export const MOST_QUESTION_CHARS = 100000;
+export const MOST_SHEET_BYTES = 33554432;

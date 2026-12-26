@@ -78,7 +78,7 @@ fn remote_file_keys_obey_the_same_byte_limit_in_requests_and_snapshots() {
     }
 }
 
-fn canvas(folder: &std::path::Path) -> CanvasHandle {
+pub(super) fn canvas(folder: &std::path::Path) -> CanvasHandle {
     let services = super::CanvasServices::new(folder, true, tokio::sync::watch::channel(None).1);
     CanvasHandle::spawn(uuid::Uuid::now_v7(), folder, services)
 }
