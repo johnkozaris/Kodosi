@@ -18,6 +18,7 @@
 }
 
 .seg-track {
+  container: tabs / inline-size;
   position: relative;
   flex: 1;
   min-inline-size: 0;
@@ -56,7 +57,7 @@
   justify-content: center;
   gap: 0.375rem;
   block-size: 1.875rem;
-  padding: 0 0.5rem;
+  padding: 0 0.1875rem;
   border-radius: 99px;
   color: var(--ink-soft);
   font: 600 0.78125rem / 1 var(--sans);
@@ -435,9 +436,5 @@
 @container list (inline-size < 16rem) {
   .list-foot-left .list-count {
     display: none;
-  }
-
-  .list-tab {
-    padding-inline: 0.1875rem;
   }
 }
