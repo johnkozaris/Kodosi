@@ -386,6 +386,25 @@ async fn at_most_sixteen_questions_go_on_however_they_were_asked() {
     asking.runtime.notes.shutdown().await;
 }
 
+/// Its chat comes in the moment in which the person puts the question away.
+#[tokio::test]
+async fn words_that_the_person_took_back_first_do_not_go_out() {
+    let mut asking = Asking::new().await;
+    asking.ask("whale").await;
+    let chat = asking.chat().await;
+    chat.shows("first").await;
+    asking.page(json!({"type":"askDone","id":"whale"})).await;
+    asking.settle().await;
+    asking.after(30).await;
+    asking.settle().await;
+    while let Ok(request) = asking.requests.try_recv() {
+        let words = matches!(request, crate::network::TestRemoteRequest::PipeData { .. });
+        assert!(!words, "the chat hears nothing of it");
+    }
+    assert_eq!(asking.runtime.asks.due(), None);
+    asking.runtime.notes.shutdown().await;
+}
+
 #[tokio::test]
 async fn words_that_were_taken_back_without_a_connection_come_back_with_the_next_one() {
     let mut asking = Asking::new().await;

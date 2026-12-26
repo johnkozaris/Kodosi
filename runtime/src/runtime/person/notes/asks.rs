@@ -3,13 +3,7 @@
 
 mod steps;
 
-use std::{
-    sync::{
-        Arc, OnceLock,
-        atomic::{AtomicBool, Ordering},
-    },
-    time::Duration,
-};
+use std::time::Duration;
 
 use notes::{Asked, Outcome, Question, ToView};
 use tokio::time::Instant;
@@ -37,27 +31,23 @@ pub(in crate::runtime) struct Asks {
 struct Ask {
     question: Question,
     name: String,
-    words: Arc<Words>,
+    /// What the chat of an agent knows the words by. They go out again under this name and to the same conversation,
+    /// so they arrive once and nowhere else.
+    words: String,
+    /// That conversation, as soon as the words are on their way there.
+    conversation: Option<String>,
     step: Step,
     /// What the pages hear.
     outcome: Outcome,
     going: Option<Going>,
 }
 
-/// The words on their way to the chat of an agent. They go out again under the same name to the same conversation,
-/// so they arrive once and nowhere else.
-struct Words {
-    name: String,
-    /// The conversation that they are for, or none when the person took them back before they left. Whoever comes
-    /// first decides that.
-    conversation: OnceLock<Option<String>>,
-    arrived: AtomicBool,
-}
-
 /// What a question waits for.
 #[derive(Clone)]
 enum Step {
-    /// The agent gets the words and answers them.
+    /// The words have to get to the agent.
+    Words,
+    /// The agent has them. Its answer can take as long as it needs.
     Answer,
     /// Dosi answers in this turn.
     Turn(String),
@@ -107,8 +97,9 @@ impl Ask {
         Self {
             question,
             name: String::new(),
-            words: Words::new(),
-            step: Step::Answer,
+            words: Uuid::now_v7().to_string(),
+            conversation: None,
+            step: Step::Words,
             outcome: Outcome::Working,
             going: None,
         }
@@ -122,24 +113,9 @@ impl Ask {
 
     /// Whether it can go on or end now. The next try can wait, but the end cannot.
     fn is_due(&self, now: Instant) -> bool {
-        let late = |going: &Going| going.until <= now && !self.hears();
+        let late = |going: &Going| going.until <= now && !matches!(self.step, Step::Answer);
         let waiting = self.waiting();
         waiting.is_some_and(|going| going.from <= now || late(going))
-    }
-
-    /// The agent has the words. Its answer can take as long as it needs.
-    fn hears(&self) -> bool {
-        matches!(self.step, Step::Answer) && self.words.arrived.load(Ordering::Acquire)
-    }
-}
-
-impl Words {
-    fn new() -> Arc<Self> {
-        Arc::new(Self {
-            name: Uuid::now_v7().to_string(),
-            conversation: OnceLock::new(),
-            arrived: AtomicBool::new(false),
-        })
     }
 }
 
@@ -246,9 +222,11 @@ impl Runtime {
     /// Words that the agent does not have yet come back, and what it does for them alone stops.
     fn let_go(&mut self, mut ask: Ask) {
         match &ask.step {
+            // They did not leave yet.
+            Step::Words if ask.conversation.is_none() => {}
             // A chat can have them, and has to hear that. Another agent can get the question under its own name.
-            Step::Answer if ask.words.conversation.get_or_init(|| None).is_some() => {
-                ask.question.id.clone_from(&ask.words.name);
+            Step::Words | Step::Answer => {
+                ask.question.id.clone_from(&ask.words);
                 ask.step = Step::LetGo;
                 ask.going.get_or_insert_with(Going::begin).go_on(WAY);
                 self.asks.open.push(ask);
@@ -258,7 +236,7 @@ impl Runtime {
                     tracing::debug!(%error, "a question from a note was not taken back");
                 }
             }
-            _ => {}
+            Step::Drawing { .. } | Step::LetGo => {}
         }
     }
 
@@ -273,7 +251,8 @@ impl Runtime {
     /// The agent answered or refused the words, so another try needs new ones.
     fn ask_over(&mut self, id: &str, outcome: Outcome) {
         if let Some(ask) = self.asks.find(id) {
-            (ask.step, ask.words) = (Step::Answer, Words::new());
+            let words = Uuid::now_v7().to_string();
+            (ask.step, ask.words, ask.conversation) = (Step::Words, words, None);
         }
         self.stop_asking(id, outcome);
     }
