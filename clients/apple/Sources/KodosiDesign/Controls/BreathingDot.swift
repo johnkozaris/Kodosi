@@ -1,6 +1,7 @@
 import QuartzCore
 import SwiftUI
 
+/// A dot that moves when it comes. It can stay for hours, so it stands still after that.
 public struct BreathingDot: View {
     @Environment(\.theme) private var theme
     public let color: Color
@@ -46,6 +47,8 @@ struct Breath: Hashable {
         let group = CAAnimationGroup()
         group.animations = [grow, fade]
         group.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        ring.add(group.looping(period: 1.6), forKey: "breath")
+        group.duration = 1.6
+        group.repeatCount = 3
+        ring.add(group, forKey: "breath")
     }
 }
