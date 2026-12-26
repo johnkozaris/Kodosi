@@ -306,8 +306,8 @@ export class Editor {
 
   /** Whether the person sees where the last answer begins. */
   get answerShows(): boolean {
-    const { answer, scroller } = this;
-    if (!answer || !scroller) return false;
+    const { answer, scroller, writable } = this;
+    if (!answer || !scroller || !writable) return false;
     const view = scroller.getBoundingClientRect();
     const { top } = answer[0].getBoundingClientRect();
     const padding = Number.parseFloat(getComputedStyle(scroller).scrollPaddingBottom) || 0;
