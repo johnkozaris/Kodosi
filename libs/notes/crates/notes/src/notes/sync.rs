@@ -2,7 +2,7 @@ use std::{collections::BTreeSet, io, ops::Bound};
 
 use super::{Notes, files::is_whole};
 use crate::{
-    book::Unit,
+    book::{List, Unit},
     chunks,
     contract::{Reach, SyncState, ToView},
     store::Replica,
@@ -234,6 +234,8 @@ impl Notes {
             if !theirs.is_blank() || !self.references(unit) {
                 next.local.clone_from(&theirs);
             }
+        } else if theirs.is_blank() && self.unsent_words_need(unit, &next) {
+            // It stays, and goes out again.
         } else if !next.dirty {
             next.local.clone_from(&theirs);
         } else if !sent.contains(&theirs) {
@@ -249,6 +251,9 @@ impl Notes {
                 next.local = merged;
             }
         }
+        if let (Unit::Pages(was), Unit::Pages(list)) = (&before, &mut next.local) {
+            self.bring_back(was, list);
+        }
         next.version = version;
         next.dirty = next.local != theirs;
         next.base = next.dirty.then_some(theirs);
@@ -258,6 +263,31 @@ impl Notes {
         self.refused.remove(unit);
         self.changed(unit, before, after, out)?;
         self.retire(old)
+    }
+
+    /// Whether this is a page with words that no other device has yet, or an attachment of one.
+    fn unsent_words_need(&self, unit: &str, replica: &Replica) -> bool {
+        match unit.split_once(':') {
+            Some(("page", _)) => replica.dirty && !replica.local.is_blank(),
+            Some(("file", id)) => self.units.values().any(|page| {
+                let mut bodies = page.local.bodies();
+                page.dirty && bodies.any(|body| body.files.contains_key(id))
+            }),
+            _ => false,
+        }
+    }
+
+    /// A page that another device removed comes back when it has words that were not sent yet.
+    fn bring_back(&self, was: &List, list: &mut List) {
+        for (at, page) in was.pages.iter().enumerate() {
+            let name = format!("page:{}", page.id);
+            let unsent = self.units.get(&name);
+            if unsent.is_some_and(|replica| self.unsent_words_need(&name, replica))
+                && !list.pages.iter().any(|left| left.id == page.id)
+            {
+                list.pages.insert(at.min(list.pages.len()), page.clone());
+            }
+        }
     }
 
     /// Tells the views what another device changed.
