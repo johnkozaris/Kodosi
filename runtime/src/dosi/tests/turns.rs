@@ -205,6 +205,48 @@ async fn a_turn_on_another_computer_holds_new_messages_and_stops_from_here() {
     assert_eq!(laptop.heard("What needs me?"), 1);
 }
 
+/// The canvas knows what a command shows, whatever that looks like.
+#[tokio::test]
+async fn every_file_that_dosi_shows_comes_with_the_answer_on_every_device() {
+    let (_, mut studio, mut phone) = person();
+    let whale = "whale.ink.svg";
+    for (command, files) in [
+        (
+            "cd scratch && bun whale.ts && kodosi show whale.ink.svg",
+            &[whale][..],
+        ),
+        (
+            "kodosi show notes.md whale.ink.svg",
+            &["notes.md", whale][..],
+        ),
+    ] {
+        std::fs::write(studio.base.join("command"), command).unwrap();
+        phone.ask("run it", &studio);
+        studio.nudge();
+        let runs = |rig: &Rig| {
+            let last = rig.items().pop();
+            last.is_some_and(|item| matches!(item.body, DosiBody::Tool { .. }))
+        };
+        studio.until(runs).await;
+        let turn = studio.engine.turn().unwrap().to_owned();
+        let shown = files
+            .iter()
+            .map(|name| (format!("/work/{name}"), (*name).to_owned()));
+        let shown = shown.collect::<Vec<_>>();
+        studio.engine.showed("another turn", shown.clone());
+        studio.engine.showed(&turn, shown.clone());
+        studio.stop();
+        studio.idle().await;
+        phone.nudge();
+        let (_, mut keys) = phone.chat.said_in(&turn).unwrap();
+        keys.sort();
+        assert!(keys.iter().eq(shown.iter().map(|(key, _)| key)), "{keys:?}");
+        let steps = phone.items().into_iter().filter(|item| item.turn == turn);
+        let steps = steps.filter(|item| matches!(item.body, DosiBody::Tool { .. }));
+        assert_eq!(steps.count(), 2, "{command}");
+    }
+}
+
 #[tokio::test]
 async fn a_request_runs_once_on_the_computer_that_it_was_for() {
     let (net, mut studio, mut phone) = person();

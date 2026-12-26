@@ -326,7 +326,8 @@ answer in progress finishes first. Sleeping through several nights causes a sing
 
 The runtime lays the conversation out in lines for every app
 ([rows.rs](../runtime/src/dosi/rows.rs)): replies, work, files and unanswered questions. A line
-names its items by their ID, and says what of them is on Dosi's canvas now. Only the lines that
+names its items by their ID, and says what of them is on Dosi's canvas now. The canvas itself tells
+the engine which files a step shows, because no command says so for sure. Only the lines that
 change go out again, so an answer that grows sends none. Date labels, menus and other presentation
 stay native.
 

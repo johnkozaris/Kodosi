@@ -53,6 +53,8 @@ impl Runtime {
                     .local
                     .get(&id)
                     .map(|local| local.terminal.chat.clone());
+                let dosi = self.here.dosi_canvas.is(id);
+                let turn = self.dosi.turn().filter(|_| dosi).map(str::to_owned);
                 let show = Show {
                     paths: paths.iter().map(PathBuf::from).collect(),
                     address: address.clone(),
@@ -62,16 +64,22 @@ impl Runtime {
                     session,
                     agent,
                 };
-                self.canvas_job(command, async move {
+                let showing = async move {
                     let link = match &chat {
                         Some(chat) if !show.paths.is_empty() => chat.canvas_link().await,
                         _ => None,
                     };
                     let shown = canvas.show(show).await?;
                     if let (Some(chat), Some(link)) = (chat, link) {
-                        chat.canvas_files(link, shown.files).await;
+                        chat.canvas_files(link, shown.files.clone()).await;
                     }
-                    Ok(shown.answer)
+                    Ok(shown)
+                };
+                self.spawn_for(command, showing, move |runtime, command, shown| {
+                    if let Some(turn) = turn {
+                        runtime.dosi.showed(&turn, shown.files);
+                    }
+                    runtime.canvas_answered(command, shown.answer)
                 });
             }
             Command::CanvasBrowse {

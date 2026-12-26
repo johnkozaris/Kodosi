@@ -299,6 +299,11 @@ impl Engine {
         }
     }
 
+    /// The turn that runs here.
+    pub(crate) fn turn(&self) -> Option<&str> {
+        Some(self.turn.as_ref()?.writing.turn())
+    }
+
     fn unfinished(&self) -> Option<(&str, Vec<&DosiItem>)> {
         let writing = &self.turn.as_ref()?.writing;
         Some((
