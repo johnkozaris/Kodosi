@@ -2,7 +2,8 @@ import type { Asked, Target } from "@notes/contract";
 import { say } from "@notes/words";
 import { button, composingKey, isOpen, label, make, pickRow, popover, toolButton } from "../dom";
 import { glyph, icon, mark } from "../signs";
-import { MOST_TYPED, type Subject } from "./subject";
+import { AskLine } from "./askline";
+import type { Subject } from "./subject";
 
 interface Hooks {
   /** Sends a question. Says whether it is on its way. */
@@ -28,8 +29,6 @@ interface Row {
   /** The key that sends it once more. It waits while there is nobody for the question. */
   readonly again?: { readonly words: string; readonly target: string | undefined };
 }
-
-const TALLEST = 120;
 
 /** `agent` is the one that was asked, if it can still be asked, and `other` the one that stands on the bar. */
 function rowOf(ask: Asked, agent: Target | undefined, other: Target | undefined): Row {
@@ -64,10 +63,8 @@ export class Dock {
   );
   private readonly agentKey = button("dock-agent");
   private readonly agentName = make("span", "clip");
-  private readonly words = document.createElement("textarea");
+  private readonly line: AskLine;
   private readonly sketchKey = button("dock-sketch");
-  private readonly askKey = button("dock-ask");
-  private readonly askName = make("span", "");
   private readonly openKey = button("dock-k float");
   private readonly subject: Subject;
   private readonly hooks: Hooks;
@@ -83,7 +80,6 @@ export class Dock {
   /** What the rows were drawn from. */
   private drawn = "[]";
   private leaf = "";
-  private sending = false;
 
   constructor(subject: Subject, hooks: Hooks) {
     this.subject = subject;
@@ -95,15 +91,20 @@ export class Dock {
       if (!this.targets.length) this.start();
     });
     this.agents.addEventListener("click", () => this.agents.hidePopover());
-    this.words.className = "dock-words";
-    this.words.rows = 1;
-    this.words.maxLength = MOST_TYPED;
-    this.words.enterKeyHint = "send";
-    this.words.addEventListener("input", () => {
-      this.fit();
-      this.refresh();
+    this.line = new AskLine(this.root, {
+      hint: () => this.hint,
+      ready: (typed) => !!this.target && (typed || !subject.isEmpty),
+      send: (words) => hooks.ask(this.target!, words, this.sketch),
+      sent: () => subject.release(),
+      changed: () => hooks.changed(),
     });
-    this.words.addEventListener("keydown", (event) => this.key(event));
+    const { words, key } = this.line;
+    words.addEventListener("keydown", (event) => {
+      if (event.key !== "Escape" || composingKey(event)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      words.blur();
+    });
     this.sketchKey.append(glyph("sketch"), make("span", "", say("Sketch")));
     this.sketch = false;
     label(this.sketchKey, say("Answer with a sketch"));
@@ -111,8 +112,6 @@ export class Dock {
       this.sketch = !this.sketch;
       this.hooks.wished();
     });
-    this.askKey.append(this.askName, glyph("send"));
-    this.askKey.addEventListener("click", () => void this.send());
     const foldKey = toolButton("tool dock-fold", "fold", say("Put away"));
     foldKey.addEventListener("click", () => this.fold(true));
     this.openKey.append(mark());
@@ -121,14 +120,7 @@ export class Dock {
     this.openKey.addEventListener("click", () => this.fold(false));
 
     const bar = make("div", "dock-bar");
-    bar.append(
-      this.agentKey,
-      make("span", "sep"),
-      this.words,
-      this.sketchKey,
-      this.askKey,
-      foldKey,
-    );
+    bar.append(this.agentKey, make("span", "sep"), words, this.sketchKey, key, foldKey);
     this.card.append(this.list, this.long, bar);
     this.root.append(this.card, this.openKey);
     this.draw();
@@ -145,11 +137,11 @@ export class Dock {
 
   focus(): void {
     this.fold(false);
-    this.words.focus({ preventScroll: true });
+    this.line.focus();
   }
 
   get hasKeyboard(): boolean {
-    return document.activeElement === this.words;
+    return this.line.hasKeyboard;
   }
 
   /** Others can be asked now, or do something else. */
@@ -159,7 +151,7 @@ export class Dock {
     if (started) this.before = undefined;
     [this.targets, this.last] = [targets, last];
     // After a start the one asked last can come later than the others. Whom the person picked or writes to stays.
-    const late = this.picked || this.words.value ? undefined : this.find(last);
+    const late = this.picked || this.line.words.value ? undefined : this.find(last);
     this.picked ||= !!started;
     this.chosen = started ?? late ?? this.find(chosen?.id) ?? chosen ?? this.usual;
     if (isOpen(this.agents)) this.drawAgents();
@@ -228,67 +220,24 @@ export class Dock {
     this.refresh();
   }
 
-  /** Whether there is somebody to ask now, and something to ask about. */
-  private get ready(): boolean {
-    const { target, sending, words, subject } = this;
-    return !!target && !sending && (words.value.trim() !== "" || !subject.isEmpty);
+  private get hint(): string {
+    if (this.chosen && !this.target) return say("Choose another agent");
+    return this.subject.isPart ? say("Ask about this part") : say("Ask about this page");
   }
 
   /** What the question is about may be something else now, or there may be one. This runs for each letter. */
   refresh(): void {
     if (this.card.hidden) return;
-    const { target, chosen, subject, sending, words } = this;
-    const about = subject.isPart ? say("Ask about this part") : say("Ask about this page");
-    const hint = chosen && !target ? say("Choose another agent") : about;
-    if (words.placeholder !== hint) {
-      words.placeholder = hint;
-      words.setAttribute("aria-label", hint);
-    }
-    const ask = sending ? say("Sending…") : say("Ask");
-    if (this.askName.textContent !== ask) {
-      this.askName.textContent = ask;
-      label(this.askKey, ask);
-      this.askKey.toggleAttribute("data-sending", sending);
-    }
-    this.askKey.disabled = !this.ready;
-    this.long.hidden = !subject.isLong;
+    this.line.refresh();
+    this.long.hidden = !this.subject.isLong;
   }
 
-  private key(event: KeyboardEvent): void {
-    if (composingKey(event)) return;
-    if (event.key === "Enter" && !event.shiftKey) void this.send();
-    else if (event.key === "Escape") this.words.blur();
-    else return;
-    event.preventDefault();
-    event.stopPropagation();
+  send(): Promise<void> {
+    return this.line.send();
   }
 
-  async send(): Promise<void> {
-    const { target, words } = this;
-    if (!target || !this.ready) return;
-    this.sending = true;
-    this.refresh();
-    const sent = await this.hooks.ask(target, words.value.trim(), this.sketch);
-    this.sending = false;
-    if (sent) {
-      words.value = "";
-      words.blur();
-      this.subject.release();
-    }
-    this.fit();
-    this.refresh();
-  }
-
-  /** Gives the words the room that they need. When they need a second line, they stand above the keys. */
   fit(): void {
-    const { root, words } = this;
-    const { offsetHeight: before } = root;
-    if (!words.offsetHeight) return;
-    words.style.blockSize = "";
-    root.removeAttribute("data-wide");
-    root.toggleAttribute("data-wide", words.scrollHeight > words.clientHeight);
-    words.style.blockSize = `${Math.min(TALLEST, words.scrollHeight)}px`;
-    if (root.offsetHeight !== before) this.hooks.changed();
+    this.line.fit();
   }
 
   private start(): void {

@@ -19,7 +19,7 @@ import { boundsOf } from "./shapes";
 export interface HandHooks {
   /** What the person took. */
   inHand(): InHand;
-  erased(): void;
+  erased?(): void;
 }
 
 interface Gesture {
@@ -217,7 +217,7 @@ export class Hand {
   }
 
   private lifted({ id, ink }: Drawing, drawn: Ink | undefined, step: Step): void {
-    if (drawn && drawn.strokes.length < ink.strokes.length) this.hooks.erased();
+    if (drawn && drawn.strokes.length < ink.strokes.length) this.hooks.erased?.();
     if (drawn) step.put(id, drawn);
     step.over();
   }

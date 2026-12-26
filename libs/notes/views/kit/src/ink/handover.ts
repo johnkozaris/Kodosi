@@ -1,6 +1,6 @@
 import { make } from "../dom";
 import type { Hand } from "./hand";
-import { PAGE, reachOf, WIDE } from "./ink";
+import { reachOf, WIDE } from "./ink";
 import type { Pad } from "./pad";
 import type { InHand } from "./pens";
 
@@ -17,7 +17,7 @@ interface Parts {
   readonly scroll: HTMLElement;
   /** Where the pen does not draw: what floats over the paper, and what on it is for the keyboard. */
   apart(): Iterable<Element>;
-  covered(): boolean;
+  covered?(): boolean;
 }
 
 type Rect = readonly [number, number, number, number];
@@ -103,14 +103,14 @@ export class Handover {
     if (
       document.documentElement.dataset.shown === undefined ||
       !pad.takesInk ||
-      this.parts.covered() ||
+      this.parts.covered?.() ||
       scroll.closest("[inert]")
     ) {
       return { areas: [] };
     }
     const page = pad.layer.getBoundingClientRect();
     const unit = page.width / WIDE;
-    const reach = reachOf(PAGE, page.height);
+    const reach = reachOf(pad.layer.dataset.ink, page.height);
     const [left, top] = [page.left + reach.left * unit, page.top + reach.top * unit];
     const paper = new DOMRect(left, top, (reach.right - reach.left) * unit, page.bottom - top);
     const area = within(paper, scroll.getBoundingClientRect());

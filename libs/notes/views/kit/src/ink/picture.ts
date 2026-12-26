@@ -21,6 +21,11 @@ function lookIn(group: SVGGElement, path: SVGPathElement): Look {
   return { fill, stroke };
 }
 
+/** Leaves some paper around what is painted. */
+export function aired({ left, top, right, bottom }: Box): Box {
+  return { left: left - AIR, top: top - AIR, right: right + AIR, bottom: bottom + AIR };
+}
+
 /** Paints a part of a pad on a canvas, in the units of its ink. */
 export class Painter {
   protected readonly context: CanvasRenderingContext2D;
@@ -29,14 +34,8 @@ export class Painter {
   private readonly area: Box;
   private since = performance.now();
 
-  constructor(pad: Pad, paper: HTMLElement, around: Box, pixels: number) {
+  constructor(pad: Pad, paper: HTMLElement, area: Box, pixels: number) {
     this.pad = pad;
-    const area = {
-      left: around.left - AIR,
-      top: around.top - AIR,
-      right: around.right + AIR,
-      bottom: around.bottom + AIR,
-    };
     this.area = area;
     const [width, height] = [area.right - area.left, area.bottom - area.top];
     const scale = Math.min(
@@ -182,7 +181,7 @@ export async function inkPicture(
   const sheet = inkSheet(pad.layer);
   if (!area || !sheet) return undefined;
   return picture(
-    (pixels) => new Painter(pad, paper, area, pixels),
+    (pixels) => new Painter(pad, paper, aired(area), pixels),
     (painter) => painter.strokes(strokes, sheet),
     MOST_PIXELS_SAVED,
   );

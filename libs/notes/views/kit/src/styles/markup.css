@@ -1,0 +1,76 @@
+/* What people mark, held still: its pictures, the strokes on them, and one bar. It lies over the canvas, so
+   nothing of what it covers may move. */
+:root[data-markup] {
+  /* It stands out from light and dark alike, and everybody sees the same. */
+  --pen-red: #d63a24;
+}
+
+.markup {
+  position: fixed;
+  inset: 0;
+  overflow: clip;
+  background: var(--canvas);
+  container-type: size;
+}
+
+.markup > .scroll {
+  block-size: 100%;
+  scrollbar-gutter: auto;
+  outline: none;
+}
+
+.markup > .foot {
+  padding-block-end: calc(var(--off) + var(--kept-bottom));
+}
+
+/* A picture stands in the middle, as large as it fits. A page keeps its width and scrolls, and one from a small
+   screen gets no larger than one can read from here. A scroll bar lies over it, as it did on the canvas. */
+.ground {
+  --wide: min(100cqi, 100cqb * var(--width) / var(--whole));
+  position: relative;
+  flex: none;
+  background: var(--canvas);
+  aspect-ratio: var(--width) / var(--whole);
+  inline-size: var(--wide);
+  margin: auto calc((100cqi - var(--wide)) / 2);
+}
+
+.ground[data-scrolls] {
+  --wide: min(100cqi, 1.5px * var(--width));
+}
+
+/* What lies under the bar can come out from there. */
+.ground::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 100%;
+  inline-size: 1px;
+  block-size: var(--foot);
+  pointer-events: none;
+}
+
+.still {
+  position: absolute;
+  inset-block-start: calc(var(--line) / var(--whole) * 100%);
+  inline-size: 100%;
+  block-size: calc(var(--height) / var(--whole) * 100%);
+  pointer-events: none;
+}
+
+.ground > .page-ink {
+  inset: 0;
+}
+
+/* Whose pen just drew there. */
+.mate {
+  position: absolute;
+  inset: 0 auto auto 0;
+  max-inline-size: 10rem;
+  margin-block-start: 0.375rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: 99px;
+  background: var(--pen-red);
+  color: #fffefb;
+  font: 600 0.75rem / 1.2 var(--sans);
+  pointer-events: none;
+}
