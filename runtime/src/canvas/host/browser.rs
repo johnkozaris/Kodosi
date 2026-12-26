@@ -21,7 +21,7 @@ use super::{
 use crate::{
     canvas::{
         BrowserAction, BrowserHighlight, BrowserState, BrowserTab, CanvasBrowser, MOST_ID,
-        MOST_TABS, MOST_TITLE, MOST_URL,
+        MOST_TABS, MOST_TITLE, MOST_URL, opens,
     },
     pipe::{BROWSER_PIPE, Viewed},
     text::Text,
@@ -583,9 +583,7 @@ fn kept_pages(tabs: &[shared_browser::Tab]) -> Option<Pages> {
         if tab.active {
             pages.front = pages.addresses.len();
         }
-        let mut kinds = ["http://", "https://", "file://"].iter();
-        let opens = kinds.any(|kind| tab.address.starts_with(kind));
-        if opens && tab.address.len() <= MOST_KEPT_ADDRESS {
+        if opens(&tab.address) && tab.address.len() <= MOST_KEPT_ADDRESS {
             pages.addresses.push(tab.address.clone());
         }
     }

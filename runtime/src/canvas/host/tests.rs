@@ -4,8 +4,9 @@ use base64::Engine as _;
 use shared_browser::link::Pages;
 
 use super::{
-    CanvasHandle, browser_agent,
+    CanvasHandle,
     files::{Files, examine_all},
+    measure,
 };
 use crate::{
     canvas::{Canvas, CanvasAnswer, CanvasOpen, CanvasRequest},
@@ -271,7 +272,7 @@ fn the_browser_keeps_its_session_and_hides_what_an_agent_types() {
         "--cdp",
     ] {
         let joined = format!("{flag}=x");
-        let measured = browser_agent::box_arguments(&joined);
+        let measured = measure::box_arguments(&joined);
         assert!(BrowserCommand::parse(&measured).refused().is_none());
         assert_eq!(measured.last().unwrap().trim_start(), joined);
         for arguments in [

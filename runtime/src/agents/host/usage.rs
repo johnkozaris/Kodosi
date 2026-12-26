@@ -22,7 +22,6 @@ use crate::{
 pub(super) const PLAN_LIFE: Duration = Duration::from_mins(1);
 const READS_AT_ONCE: usize = 3;
 const MOST_SCOPE_CHARS: usize = 32;
-pub(super) const MOST_ACCOUNT_CHARS: usize = 256;
 const NEAR: u8 = 80;
 pub(super) const SESSION_MINUTES: u32 = 5 * 60;
 const DAY_MINUTES: u32 = 24 * 60;

@@ -120,6 +120,8 @@ private:
         std::uint32_t cellWidthPixels;
         std::uint32_t cellHeightPixels;
         bool operator==(const ViewGrid&) const = default;
+        /// As the runtime takes it.
+        [[nodiscard]] QJsonObject fields() const;
     };
     /// The terminal that the view shows, and what its runtime was told. All of it goes when the view lets the terminal go.
     struct Attachment {

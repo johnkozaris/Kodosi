@@ -14,6 +14,7 @@ fn start(program: &str) -> Start<'_> {
         cols: 80,
         environment: &[],
         prompt_marks: None,
+        known: |_| None,
     }
 }
 

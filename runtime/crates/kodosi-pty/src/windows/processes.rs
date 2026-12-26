@@ -26,7 +26,7 @@ use windows_sys::{
     },
 };
 
-use crate::{ProcessStart, program_identity};
+use crate::ProcessStart;
 
 /// Windows has no process groups.
 pub const fn process_group(_pid: u32) -> Option<u32> {
@@ -37,11 +37,11 @@ pub const fn open_files(_group: u32) -> Option<Vec<PathBuf>> {
     None
 }
 
-pub(super) fn image_identity(pid: u32) -> Option<&'static str> {
+/// The name of a program without its ending.
+pub(super) fn image_name(pid: u32) -> Option<String> {
     let process = open_process(pid, PROCESS_QUERY_LIMITED_INFORMATION)?;
     let path = image_path(&process)?;
-    let stem = path.file_stem()?.to_str()?.to_ascii_lowercase();
-    program_identity(&[stem])
+    Some(path.file_stem()?.to_str()?.to_ascii_lowercase())
 }
 
 fn open_process(pid: u32, access: u32) -> Option<OwnedHandle> {

@@ -115,9 +115,10 @@ fn refresh_retains_previous_refresh_token_when_server_omits_it() {
 
 #[test]
 fn only_a_rejected_grant_ends_the_sign_in() {
-    assert!(grant_ended(
+    let ends = |reply: &[u8]| error_in(reply) == "invalid_grant";
+    assert!(ends(
         br#"{"error":"invalid_grant","error_description":"Token is not active"}"#
     ));
-    assert!(!grant_ended(br#"{"error":"invalid_client"}"#));
-    assert!(!grant_ended(b"<html>Bad Gateway</html>"));
+    assert!(!ends(br#"{"error":"invalid_client"}"#));
+    assert!(!ends(b"<html>Bad Gateway</html>"));
 }

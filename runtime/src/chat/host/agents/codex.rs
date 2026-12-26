@@ -16,13 +16,13 @@ use std::collections::VecDeque;
 use serde_json::{Value, json};
 
 use super::{
-    Agent, Route,
+    Adapter, Route,
     bodies::{failed_note, own_words, tasks},
     calls::{Calls, outcome},
     items::Items,
 };
 use crate::{
-    agents::AgentSettings,
+    agents::{Agent, AgentSettings},
     chat::{
         facts::{ChatFacts, ChatNow},
         host::{
@@ -74,8 +74,6 @@ pub(super) struct Codex {
 }
 
 impl Codex {
-    pub(super) const NAME: &'static str = "codex";
-
     fn hello(&mut self, chat: &mut Chat) {
         *self = Self {
             loading_modes: true,
@@ -83,11 +81,7 @@ impl Codex {
             ..Self::default()
         };
         // Codex usually still has the same thread open. Another one brings its own key.
-        let facts = ChatFacts {
-            agent: Some(Self::NAME.to_owned()),
-            draft_key: crate::chat::facts::draft_key(Self::NAME, self.previous_thread.as_deref()),
-            ..ChatFacts::default()
-        };
+        let facts = ChatFacts::of(Agent::Codex, self.previous_thread.as_deref());
         chat.greeted(true, facts);
         offer_commands(chat);
         self.calls
@@ -192,9 +186,9 @@ impl Codex {
     }
 }
 
-impl Agent for Codex {
-    fn name(&self) -> &'static str {
-        Self::NAME
+impl Adapter for Codex {
+    fn kind(&self) -> Agent {
+        Agent::Codex
     }
 
     fn runs(&self, facts: &ChatFacts) -> AgentSettings {

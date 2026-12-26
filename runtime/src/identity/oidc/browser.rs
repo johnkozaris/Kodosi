@@ -3,8 +3,8 @@
 use reqwest::Url;
 use zeroize::Zeroizing;
 
-use super::{Oidc, Tokens, challenge, grant_ended, random_text, tokens};
-use crate::error::network::{Error, Result, invalid};
+use super::{Oidc, Tokens, challenge, error_in, random_text, refusal, tokens};
+use crate::error::network::{Result, invalid};
 
 pub(crate) const APP_REDIRECT: &str = "com.kodosi:/auth";
 
@@ -48,14 +48,8 @@ impl BrowserLogin {
         {
             return Err(invalid("The sign-in answer came from a different issuer."));
         }
-        match value("error").as_deref().map(String::as_str) {
-            None => {}
-            Some("access_denied") => return Err(Error::Text(text!("The sign-in was declined."))),
-            Some(_) => {
-                return Err(Error::Text(text!(
-                    "The sign-in server could not complete this request."
-                )));
-            }
+        if let Some(error) = value("error") {
+            return Err(refusal(&error));
         }
         value("code")
             .filter(|code| !code.is_empty() && code.len() <= 4096)
@@ -108,15 +102,8 @@ impl Oidc {
         if failure.is_none() {
             return tokens(&answer, None);
         }
-        if grant_ended(&answer) {
-            return Err(Error::Text(text!(
-                "The sign-in has expired. Sign in again."
-            )));
-        }
         self.clear_discovery();
-        Err(Error::Text(text!(
-            "The sign-in server could not complete this request."
-        )))
+        Err(refusal(&error_in(&answer)))
     }
 }
 

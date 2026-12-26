@@ -17,18 +17,6 @@ public struct AgentSettings: Decodable, Equatable, Sendable {
         self.fast = fast
     }
 
-    public func applying(_ pending: AgentSettings) -> AgentSettings {
-        let sameModel = pending.model == nil
-        return AgentSettings(
-            model: pending.model ?? model,
-            effort: pending.effort ?? (sameModel ? effort : nil),
-            context: pending.context ?? (sameModel ? context : nil),
-            permissions: pending.permissions ?? permissions,
-            output: pending.output ?? output,
-            fast: pending.fast ?? fast,
-        )
-    }
-
     public var json: JSONValue {
         [
             "model": model.map(JSONValue.string), "effort": effort.map(JSONValue.string), "context": context.map(JSONValue.string),

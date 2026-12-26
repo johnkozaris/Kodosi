@@ -8,15 +8,18 @@ use super::{
     helpers::refresh_children,
     history::HISTORY,
 };
-use crate::chat::{
-    facts::ChatFacts,
-    host::{
-        MOST_TARGET,
-        agents::items::Items,
-        json::{text, words},
-        state::Chat,
+use crate::{
+    agents::Agent,
+    chat::{
+        facts::{ChatFacts, draft_key},
+        host::{
+            MOST_TARGET,
+            agents::items::Items,
+            json::{text, words},
+            state::Chat,
+        },
+        items::ChatNote,
     },
-    items::ChatNote,
 };
 
 pub(super) const MOST_THREADS: usize = 64;
@@ -148,7 +151,7 @@ impl Codex {
                 self.calls
                     .ask("thread/unsubscribe", params, |_, _, _, _| {});
             }
-            let key = crate::chat::facts::draft_key(Self::NAME, Some(id));
+            let key = draft_key(Agent::Codex, Some(id));
             chat.change_facts(|facts| facts.draft_key = key);
             self.follows = Follows::No;
         }

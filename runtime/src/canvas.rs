@@ -384,13 +384,16 @@ impl Canvas {
     }
 }
 
-pub fn is_address(word: &str) -> bool {
-    let lower = word.get(..8).unwrap_or(word).to_ascii_lowercase();
+/// Whether the browser of a canvas opens an address that begins like this one.
+pub(crate) fn opens(address: &str) -> bool {
+    let start = address.get(..8).unwrap_or(address).to_ascii_lowercase();
     ["http://", "https://", "file://"]
         .iter()
-        .any(|scheme| lower.starts_with(scheme))
-        && word.len() <= MOST_URL
-        && !word.chars().any(char::is_control)
+        .any(|scheme| start.starts_with(scheme))
+}
+
+pub fn is_address(word: &str) -> bool {
+    opens(word) && word.len() <= MOST_URL && !word.chars().any(char::is_control)
 }
 
 pub fn view_of(path: &std::path::Path) -> Option<DocumentView> {

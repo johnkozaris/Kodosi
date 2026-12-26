@@ -21,14 +21,14 @@ use tokio::{
 use tokio_util::sync::DropGuard;
 
 use super::{
-    agents::{self, Agent},
+    agents::{self, Adapter},
     asks::Ask,
     mention::{Peer, Peers},
     pictures::Cache,
     state::{Chat, Doing},
 };
 use crate::{
-    agents::{PlanReading, SessionFace},
+    agents::{Agent, PlanReading, SessionFace},
     chat::{
         AgentRuns, ChatAgent,
         frames::{ChatFrame, ChatRequest},
@@ -61,7 +61,7 @@ const IN_TERMINAL: &str = "terminal";
 
 /// Asks the terminal to press a key for this agent.
 pub(crate) struct Press {
-    pub(crate) agent: crate::agents::Agent,
+    pub(crate) agent: Agent,
     pub(crate) key: Key,
     /// Hears whether it goes in.
     pub(crate) pressed: oneshot::Sender<bool>,
@@ -106,7 +106,7 @@ struct Room {
     linked: watch::Sender<Option<ChatAgent>>,
     plan: watch::Sender<Option<PlanReading>>,
     chat: Chat,
-    agent: Option<Box<dyn Agent>>,
+    agent: Option<Box<dyn Adapter>>,
     link: Option<Link>,
     retired: VecDeque<String>,
     process_session: Option<u32>,
@@ -115,7 +115,7 @@ struct Room {
     waits: Option<watch::Receiver<bool>>,
     /// Since when it waits for something that the chat does not know.
     waits_since: Option<Instant>,
-    opens: Option<&'static str>,
+    opens: Option<Agent>,
     shown: Option<String>,
     told: Instant,
     text_due: Option<Instant>,
@@ -186,7 +186,7 @@ impl Room {
         Some(link.gone.map_or(silent, |gone| silent.min(gone + GRACE)))
     }
 
-    fn linked_agent(&self) -> Option<&dyn Agent> {
+    fn linked_agent(&self) -> Option<&dyn Adapter> {
         self.agent.as_deref().filter(|_| self.chat.linked)
     }
 
@@ -235,12 +235,14 @@ impl Room {
     }
 
     fn follow(&mut self, link: String, greeting: &Value) {
-        let name = greeting["agent"].as_str().unwrap_or_default();
+        let Some(kind) = greeting["agent"].as_str().and_then(Agent::named) else {
+            return;
+        };
         let known = self
             .agent
             .as_ref()
-            .is_some_and(|agent| agent.name() == name);
-        let other = agents::named(name).filter(|_| !known);
+            .is_some_and(|agent| agent.kind() == kind);
+        let other = agents::adapter(kind).filter(|_| !known);
         if !known && other.is_none() {
             return;
         }
@@ -387,7 +389,7 @@ impl Room {
 
     /// Has the terminal press a key for the agent, and gives what hears whether it goes in.
     fn press(&self, key: Key) -> Option<oneshot::Receiver<bool>> {
-        let agent = crate::agents::Agent::named(self.linked_agent()?.name())?;
+        let agent = self.linked_agent()?.kind();
         let (pressed, hears) = oneshot::channel();
         let press = Press {
             agent,
@@ -497,7 +499,7 @@ impl Room {
             .linked_agent()
             .filter(|agent| agent.can_show_chat())
             .map(|agent| ChatAgent {
-                face: if self.opens == Some(agent.name()) {
+                face: if self.opens == Some(agent.kind()) {
                     SessionFace::Chat
                 } else {
                     agent.works_in()
@@ -565,11 +567,8 @@ async fn changed<T>(watched: Option<&mut watch::Receiver<T>>) -> bool {
     }
 }
 
-fn runs(agent: &dyn Agent, chat: &Chat) -> Option<AgentRuns> {
-    let runs = agent.runs(chat.facts());
-    let agent = crate::agents::Agent::named(agent.name())?;
-    Some(AgentRuns {
-        agent,
-        settings: agent.running(runs)?,
-    })
+fn runs(adapter: &dyn Adapter, chat: &Chat) -> Option<AgentRuns> {
+    let agent = adapter.kind();
+    let settings = agent.running(adapter.runs(chat.facts()))?;
+    Some(AgentRuns { agent, settings })
 }

@@ -10,6 +10,13 @@ pub(crate) fn is_absolute(path: &str) -> bool {
         || matches!(path.as_bytes(), [drive, b':', b'\\' | b'/', ..] if drive.is_ascii_alphabetic())
 }
 
+/// Begins like nothing but a path, as people and agents write one.
+pub(crate) fn begins_a_path(text: &str) -> bool {
+    ["/", "~/", "./", "../"]
+        .iter()
+        .any(|start| text.starts_with(start))
+}
+
 /// Takes no step up.
 pub(crate) fn is_straight(path: &str) -> bool {
     path.split(SIGNS).all(|name| name != "..")

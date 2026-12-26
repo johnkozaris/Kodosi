@@ -9,7 +9,7 @@ mod typed;
 
 use std::{
     io::{self, Write as _},
-    path::{Path, PathBuf},
+    path::PathBuf,
     process::Stdio,
     sync::Arc,
     time::Duration,
@@ -23,14 +23,16 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::antigravity::{Antigravity, FORM, SIGN_IN, can_reopen, cannot_reopen, is_signed_out};
-use crate::{chat::host::asks::ask_name, clock::now_ms, text::Text};
+use super::antigravity::{FORM, SIGN_IN, can_reopen, cannot_reopen, is_signed_out};
+use crate::{agents::Agent, chat::host::asks::ask_name, clock::now_ms, text::Text};
 
 use link::Link;
 use open::Open;
 use server::Server;
 use typed::Typed;
 
+/// The one whose server Kodosi runs this way.
+const AGENT: Agent = Agent::Antigravity;
 const END: Duration = Duration::from_secs(5);
 const MOST_LINE: usize = 8 * 1024 * 1024;
 const MOST_PICTURE: usize = 4 * 1024 * 1024;
@@ -57,11 +59,11 @@ pub(crate) async fn run(command: Vec<String>, choices: Choices) -> Result<u8, Te
             "Run it in a Kodosi session, whose chat shows the agent."
         ));
     };
-    let Some((agent, label)) = command.first().and_then(|program| agent_of(program)) else {
+    if Agent::started_by(&command) != Some(AGENT) {
         return Err(text!(
             "Kodosi runs only the server of Antigravity CLI this way: kodosi acp -- agy acp."
         ));
-    };
+    }
     let start = json!({
         "model": choices.model,
         "effort": choices.effort,
@@ -71,31 +73,26 @@ pub(crate) async fn run(command: Vec<String>, choices: Choices) -> Result<u8, Te
     });
     say(&text!(
         "{agent} runs in this session's chat. Write to it there, or here and press Return.",
-        agent = label
+        agent = AGENT.label()
     ));
     let mut typed = Typed::default();
     loop {
         let link = Link::new(socket.clone(), session.clone());
         let server = Server::start(&command).await?;
-        match relay(server, link, agent, &command[0], &start, &mut typed).await? {
+        match relay(server, link, &command[0], &start, &mut typed).await? {
             Ended::Code(code) => return Ok(code),
             Ended::SignIn => {
                 say(&text!(
                     "{agent} is not signed in. Sign in with its own steps below.",
-                    agent = label
+                    agent = AGENT.label()
                 ));
                 report("state=blocked:kind=auth");
                 if !sign_in(&command[0]).await {
-                    return Err(text!("{agent} is not signed in.", agent = label));
+                    return Err(text!("{agent} is not signed in.", agent = AGENT.label()));
                 }
             }
         }
     }
-}
-
-fn agent_of(program: &str) -> Option<(&'static str, &'static str)> {
-    let name = Path::new(program).file_name()?.to_str()?;
-    (name == "agy").then_some((Antigravity::NAME, "Antigravity CLI"))
 }
 
 fn say(text: &Text) {
@@ -104,7 +101,7 @@ fn say(text: &Text) {
 
 /// Tells the terminal how the agent is.
 fn report(state: &str) {
-    write_out(&format!("\x1b]7501;{state}:app=antigravity\x07"));
+    write_out(&format!("\x1b]7501;{state}:app={}\x07", AGENT.name()));
 }
 
 fn write_out(text: &str) {
@@ -132,7 +129,6 @@ enum Ended {
 async fn relay(
     mut server: Server,
     link: Link,
-    agent: &str,
     program: &str,
     start: &Value,
     typed: &mut Typed,
@@ -140,7 +136,7 @@ async fn relay(
     let greeting = json!({
         "k": "hello",
         "t": now_ms(),
-        "agent": agent,
+        "agent": AGENT.name(),
         "started": server.started.take(),
         "folder": std::env::current_dir().ok(),
         "start": start,

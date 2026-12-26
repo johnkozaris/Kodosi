@@ -104,6 +104,12 @@ QSizeF TerminalView::terminalCellSize() const
     return TerminalRasterizer::cellSize(m_font, m_settings.lineHeight, devicePixelRatio());
 }
 
+QJsonObject TerminalView::ViewGrid::fields() const
+{
+    return { { u"cols"_s, columns }, { u"rows"_s, rows }, { u"cellWidthPixels"_s, qint64 { cellWidthPixels } },
+        { u"cellHeightPixels"_s, qint64 { cellHeightPixels } } };
+}
+
 TerminalView::ViewGrid TerminalView::gridOfView(QSizeF view, QSizeF cell, qreal devicePixelRatio)
 {
     const auto count = [](qreal length, qreal size) {
@@ -119,9 +125,7 @@ QJsonObject TerminalView::startSize(QSizeF view, const TerminalSettings& setting
     const auto cell = TerminalRasterizer::cellSize(terminalFont(settings), settings.lineHeight, devicePixelRatio);
     if (view.isEmpty() || cell.isEmpty())
         return {};
-    const auto grid = gridOfView(view, cell, devicePixelRatio);
-    return { { u"cols"_s, grid.columns }, { u"rows"_s, grid.rows }, { u"cellWidthPixels"_s, qint64 { grid.cellWidthPixels } },
-        { u"cellHeightPixels"_s, qint64 { grid.cellHeightPixels } } };
+    return gridOfView(view, cell, devicePixelRatio).fields();
 }
 
 qreal TerminalView::viewportScale() const
@@ -479,8 +483,8 @@ void TerminalView::tellSize()
     if (m_terminal->grid == grid)
         return;
     const auto request = CommandSink::newId();
-    const QJsonObject fields { { u"requestId"_s, request }, { u"cols"_s, grid.columns }, { u"rows"_s, grid.rows },
-        { u"cellWidthPixels"_s, qint64 { grid.cellWidthPixels } }, { u"cellHeightPixels"_s, qint64 { grid.cellHeightPixels } } };
+    auto fields = grid.fields();
+    fields.insert("requestId"_L1, request);
     if (tell("session.resize"_L1, fields)) {
         m_terminal->grid = grid;
         m_terminal->sizeRequest = request;

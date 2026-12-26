@@ -21,9 +21,9 @@ public sealed partial class ProjectService
 
     internal static (byte[] Key, byte[] Signature) ValidProjectKey(Guid userId, string deviceId, byte[] signingKey, RecipientKeyWrite request)
     {
-        var key = Limits.Base64(request.PublicKey, "Project public key", ProjectPublicKeyLength);
+        var key = Limits.Exactly(request.PublicKey, "Project public key", ProjectPublicKeyLength);
         var signature = Limits.Base64(request.Signature, "Project public key signature", IdentityWireFormat.MlDsa65SignatureLength);
-        if (key.Length != ProjectPublicKeyLength || !SignatureVerifier.Verify(signingKey, Proofs.ProjectRecipient(userId, deviceId, key), signature))
+        if (!SignatureVerifier.Verify(signingKey, Proofs.ProjectRecipient(userId, deviceId, key), signature))
             throw ApiException.Invalid("Invalid project public key.");
         return (key, signature);
     }

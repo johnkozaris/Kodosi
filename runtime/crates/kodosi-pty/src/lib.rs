@@ -64,6 +64,9 @@ pub struct Foreground {
     pub arguments: Vec<String>,
 }
 
+/// Names a program by the words that started it, if it is one that somebody asks for.
+pub type Known = fn(&[String]) -> Option<&'static str>;
+
 /// The program of a new terminal.
 #[derive(Clone, Copy)]
 pub struct Start<'a> {
@@ -75,6 +78,7 @@ pub struct Start<'a> {
     pub environment: &'a [(&'a str, &'a str)],
     /// The folder for the scripts with which a shell marks its prompts.
     pub prompt_marks: Option<&'a Path>,
+    pub known: Known,
 }
 
 impl Start<'_> {
@@ -117,76 +121,4 @@ pub enum WaitOutcome {
 pub enum Transfer {
     Read(usize),
     Wrote(usize),
-}
-
-fn program_identity(arguments: &[String]) -> Option<&'static str> {
-    let executable = Path::new(arguments.first()?).file_name()?.to_str()?;
-    if executable == "kodosi" && arguments.get(1).is_some_and(|action| action == "acp") {
-        let agent = arguments.iter().position(|argument| argument == "--")?;
-        return program_identity(&arguments[agent + 1..]);
-    }
-    let candidate = if matches!(executable, "node" | "bun" | "deno") {
-        arguments
-            .iter()
-            .skip(1)
-            .find(|argument| !argument.starts_with('-'))?
-            .as_str()
-    } else {
-        arguments.first()?.as_str()
-    };
-    let basename = Path::new(candidate).file_name()?.to_str()?;
-    match basename {
-        "claude" => Some("claude"),
-        "copilot" => Some("copilot"),
-        "codex" | "codex.js" => Some("codex"),
-        "opencode" => Some("opencode"),
-        "agy" => Some("antigravity"),
-        "cursor-agent" | "agent" if basename == "cursor-agent" || candidate.contains("cursor") => {
-            Some("cursor")
-        }
-        _ if candidate.contains("@anthropic-ai/claude-code/") => Some("claude"),
-        _ if candidate.contains("@github/copilot/") => Some("copilot"),
-        _ if candidate.contains("@openai/codex/") => Some("codex"),
-        _ => None,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::program_identity;
-
-    #[test]
-    fn provider_identity_uses_executable_not_prompt_arguments() {
-        for (arguments, expected) in [
-            (vec!["/opt/bin/claude"], Some("claude")),
-            (vec!["claude"], Some("claude")),
-            (
-                vec!["node", "/lib/node_modules/@github/copilot/index.js"],
-                Some("copilot"),
-            ),
-            (
-                vec!["node", "/lib/node_modules/@openai/codex/bin/codex.js"],
-                Some("codex"),
-            ),
-            (vec!["/opt/bin/cursor-agent"], Some("cursor")),
-            (vec!["/home/ana/.local/bin/agy"], Some("antigravity")),
-            (
-                vec!["node", "/opt/lib/node_modules/opencode-ai/bin/opencode"],
-                Some("opencode"),
-            ),
-            (
-                vec!["kodosi", "acp", "--mode=", "--", "agy", "acp"],
-                Some("antigravity"),
-            ),
-            (vec!["kodosi", "acp", "--", "/bin/zsh"], None),
-            (vec!["/bin/zsh", "-c", "claude"], None),
-            (vec!["/usr/bin/printf", "claude"], None),
-            (vec!["node"], None),
-        ] {
-            assert_eq!(
-                program_identity(&arguments.into_iter().map(str::to_owned).collect::<Vec<_>>()),
-                expected
-            );
-        }
-    }
 }

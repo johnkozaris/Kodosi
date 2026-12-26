@@ -161,11 +161,6 @@ fn command_output(printed: &str) -> String {
     printed.replace("\r\n", "\n").trim_end().to_owned()
 }
 
-pub(super) fn content_text(update: &Value) -> Option<&str> {
-    let content = update.get("content")?;
-    (text(content, "type") == "text").then(|| text(content, "text"))
-}
-
 pub(super) fn pictures_of(update: &Value) -> (Option<Vec<ChatPicture>>, Vec<ChatPicture>) {
     if !update["content"].is_array() {
         return (None, Vec::new());

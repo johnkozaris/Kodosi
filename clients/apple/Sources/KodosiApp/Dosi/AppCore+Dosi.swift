@@ -55,3 +55,14 @@ public extension AppCore {
         }
     }
 }
+
+/// The one thing that a step of Dosi names by its ID, the end of its ID, or its name.
+private func referred<Item>(_ reference: String, in items: [Item], id: KeyPath<Item, String>, name: KeyPath<Item, String>) -> Item? {
+    guard !reference.isEmpty else { return nil }
+    let named = items.filter { item in
+        item[keyPath: id] == reference || (reference.count >= 4 && item[keyPath: id].hasSuffix(reference))
+            || item[keyPath: name].caseInsensitiveCompare(reference) == .orderedSame
+    }
+    let exact = named.filter { $0[keyPath: id] == reference || $0[keyPath: name] == reference }
+    return exact.count == 1 ? exact[0] : named.count == 1 ? named[0] : nil
+}

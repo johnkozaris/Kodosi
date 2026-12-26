@@ -14,13 +14,14 @@ use crate::{
     agents::Agent,
     chat::ChatAgent,
     terminal::{
-        BlockedKind, NO_AGENT, ProgramState, ProgramStatus, TERMINAL_TITLE_MAX_BYTES,
-        TerminalContext, agent_asks,
+        BlockedKind, ProgramState, ProgramStatus, TERMINAL_TITLE_MAX_BYTES, TerminalContext,
+        agent_asks,
         context::{Contexts, LocalMachine},
         status::ProgramStatusRecords,
     },
 };
 
+const NO_AGENT: &str = "No agent in this session reports its state, so it gets no messages. If it just started, send the message again in a moment. Otherwise type into it with kodosi session input.";
 const PROGRAM_STARTS: Duration = Duration::from_millis(200);
 /// The time between two looks at the program in front: while something is typed or printed, and the
 /// longest while nothing is.
@@ -203,7 +204,7 @@ impl Program {
             .live_program()
             .filter(|_| group.is_some() && self.reporter == group)
             .map(str::to_owned)
-            .or_else(|| pty.foreground_program())
+            .or_else(|| pty.foreground_program().map(str::to_owned))
     }
 
     /// The agent in front and its process group.

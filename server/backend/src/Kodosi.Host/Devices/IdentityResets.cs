@@ -12,17 +12,13 @@ public sealed partial class DeviceService
     public async Task<object?> RequestResetAsync(Guid userId, ResetRequest request, DateTimeOffset? authenticatedAt, CancellationToken ct)
     {
         var now = clock.GetUtcNow();
-        var deviceId = DeviceIdRules.Require(request.DeviceId);
-        var label = Limits.Text(request.DeviceLabel, "Device label", 128);
-        var signing = Limits.Base64(request.SigningPublicKey, "Signing key", IdentityWireFormat.MlDsa65PublicKeyLength);
-        if (signing.Length != IdentityWireFormat.MlDsa65PublicKeyLength) throw ApiException.Invalid("Device keys have invalid lengths.");
-        if (IsRecoveryId(deviceId)) throw ApiException.Invalid("This device identifier is for a recovery key.");
+        var signing = RequireNewDevice(request.DeviceId, request.DeviceLabel, request.SigningPublicKey);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.LockUserAsync(userId, ct);
         var reset = await db.IdentityResets.SingleOrDefaultAsync(x => x.UserId == userId, ct);
-        var waiting = reset is not null && reset.DeviceId == deviceId && reset.SigningPublicKey.AsSpan().SequenceEqual(signing);
+        var waiting = reset is not null && reset.DeviceId == request.DeviceId && reset.SigningPublicKey.AsSpan().SequenceEqual(signing);
         if (!waiting) CurrentUser.RequireRecentSignIn(authenticatedAt, now, "Sign in again to start fresh on this device.");
-        if (await db.Devices.AnyAsync(x => x.Id == deviceId, ct)) throw ApiException.Conflict("This device identity has already been used.");
+        if (await db.Devices.AnyAsync(x => x.Id == request.DeviceId, ct)) throw ApiException.Conflict("This device identity has already been used.");
         if (!await HasIdentityAsync(userId, ct))
         {
             if (reset is not null) db.IdentityResets.Remove(reset);
@@ -34,8 +30,8 @@ public sealed partial class DeviceService
         {
             reset ??= db.IdentityResets.Add(new IdentityReset { UserId = userId }).Entity;
             reset.Id = Guid.CreateVersion7();
-            reset.DeviceId = deviceId;
-            reset.DeviceLabel = label;
+            reset.DeviceId = request.DeviceId;
+            reset.DeviceLabel = request.DeviceLabel;
             reset.SigningPublicKey = signing;
             reset.ReadyAt = now + ResetWait;
             await db.SaveChangesAsync(ct);

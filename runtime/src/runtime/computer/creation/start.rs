@@ -136,7 +136,7 @@ impl Start {
 
         let opens_in = line.as_ref().and_then(|line| line.opens_in);
         if let Some(agent) = opens_in.or(restored.chat) {
-            its_chat.opens_in(Some(agent.name())).await;
+            its_chat.opens_in(Some(agent)).await;
             started.opens_chat = true;
         }
         if let Some(line) = line {

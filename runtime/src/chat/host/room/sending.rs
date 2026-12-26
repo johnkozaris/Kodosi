@@ -6,6 +6,7 @@ use super::{
     viewer::encoded,
 };
 use crate::{
+    agents::Agent,
     chat::{
         frames::{ChatFrame, ChatRequest},
         host::{MOST_QUEUED, agents::Route, mention::Message},
@@ -139,15 +140,10 @@ impl Room {
     }
 
     /// How the agent takes this text, unless it takes none now.
-    fn route(
-        &self,
-        text: &str,
-        literal: bool,
-        only: Option<crate::agents::Agent>,
-    ) -> Result<Route, Text> {
+    fn route(&self, text: &str, literal: bool, only: Option<Agent>) -> Result<Route, Text> {
         let agent = self
             .linked_agent()
-            .filter(|agent| only.is_none_or(|only| only.name() == agent.name()))
+            .filter(|agent| only.is_none_or(|only| only == agent.kind()))
             .ok_or_else(|| {
                 text!("The agent takes no messages now. Send it again once it is back.")
             })?;
@@ -165,7 +161,7 @@ impl Room {
         text: &str,
         attached: Attached,
         literal: bool,
-        only: Option<crate::agents::Agent>,
+        only: Option<Agent>,
     ) -> Result<Option<String>, Text> {
         let route = self.route(text, literal, only)?;
         if route != Route::Message && has_files(&attached) {

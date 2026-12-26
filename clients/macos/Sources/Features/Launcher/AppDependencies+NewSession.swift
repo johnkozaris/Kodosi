@@ -85,10 +85,7 @@ extension AppDependencies {
                   scale: scale, cell: cell, style: TerminalStyle(settings: settings.terminalSettings, look: look.terminals),
               )
         else { return nil }
-        return .object([
-            "cols": .int(Int64(grid.columns)), "rows": .int(Int64(grid.rows)),
-            "cellWidthPixels": .int(Int64(grid.cellWidthPixels)), "cellHeightPixels": .int(Int64(grid.cellHeightPixels)),
-        ])
+        return .object(grid.fields)
     }
 
     static func startGrid(

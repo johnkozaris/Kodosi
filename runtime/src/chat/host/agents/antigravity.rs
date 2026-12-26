@@ -12,13 +12,13 @@ use std::{collections::HashSet, sync::Arc};
 use serde_json::Value;
 
 use super::{
-    Agent, Route,
+    Adapter, Route,
     bodies::{failed_note, own_words, tasks},
     calls::{Calls, outcome},
     items::Items,
 };
 use crate::{
-    agents::{GroupedPlan, SessionFace},
+    agents::{Agent, GroupedPlan, SessionFace},
     chat::{
         facts::{ChatCommand, ChatContext, ChatNow},
         host::{
@@ -79,8 +79,6 @@ struct Offers {
 }
 
 impl Antigravity {
-    pub(super) const NAME: &'static str = "antigravity";
-
     fn clear_plan(&mut self, chat: &mut Chat) {
         if self.plan.take().is_some() {
             chat.change_facts(|facts| facts.limits.clear());
@@ -149,9 +147,9 @@ impl Antigravity {
     }
 }
 
-impl Agent for Antigravity {
-    fn name(&self) -> &'static str {
-        Self::NAME
+impl Adapter for Antigravity {
+    fn kind(&self) -> Agent {
+        Agent::Antigravity
     }
 
     fn apply(&mut self, chat: &mut Chat, event: &Value) {
