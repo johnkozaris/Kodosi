@@ -69,6 +69,7 @@ async fn converse(
                 Ok(attached) => attached,
                 Err(error) => return Heard::Failed(error.text()),
             },
+            waits: question.waits,
         };
         match give(&mut chat, &prompt).await {
             Ok(()) if question.waits => {}

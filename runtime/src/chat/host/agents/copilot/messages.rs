@@ -41,7 +41,8 @@ impl Copilot {
         {
             return None;
         }
-        let next = chat.queue.next()?;
+        let into_turn = self.turn.is_some();
+        let next = chat.queue.next(into_turn)?;
         let command = slash(&next.said).filter(|_| !next.literal);
         if let Some(turn) = &self.turn
             && (turn.stopped || turn.refuses_messages || command.is_some())
@@ -64,7 +65,6 @@ impl Copilot {
         if plan.is_some() {
             command["mode"] = "plan".into();
         }
-        let into_turn = self.turn.is_some();
         if into_turn {
             command["steer"] = true.into();
         }

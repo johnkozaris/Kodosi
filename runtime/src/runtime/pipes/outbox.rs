@@ -181,8 +181,15 @@ impl Runtime {
             let framing = tokio::task::spawn_blocking(move || {
                 let number = number(turn, &words, literal, &attached);
                 let id = number.clone();
-                let frame =
-                    ChatRequest::message_frame(destination, id, words, None, literal, &attached);
+                let frame = ChatRequest::message_frame(
+                    destination,
+                    id,
+                    words,
+                    None,
+                    false,
+                    literal,
+                    &attached,
+                );
                 (number, frame)
             });
             let unread = |error| Error::Other(format!("The message was not read: {error}"));

@@ -79,43 +79,57 @@ fn person(words: &str) -> ChatBody {
 }
 
 #[test]
-fn a_message_gets_its_own_answer_although_one_turn_reads_several() {
+fn a_question_gets_a_turn_of_its_own_and_only_a_person_writes_into_it() {
+    let answer = |words: &str| Some(Ok(words.to_owned()));
+    for name in AGENTS {
+        let mut play = Play::new(name);
+        let whale = play.asks("Draw a whale");
+        play.reads("Draw a whale");
+        let shark = play.asks("Draw a shark");
+        play.says("Make it blue");
+        assert_eq!(play.got("Make it blue"), 1, "{name}");
+        assert_eq!(
+            play.got("Draw a shark"),
+            0,
+            "{name}: this turn has a question"
+        );
+        play.reads("Make it blue");
+        play.says_back("A blue whale.");
+        assert_eq!(play.answer_to(&whale), None, "{name}: it can say more");
+        play.rests();
+        assert_eq!(play.got("Draw a shark"), 1, "{name}");
+        play.reads("Draw a shark");
+        play.says_back("A shark.");
+        play.rests();
+        assert_eq!(play.answer_to(&whale), answer("A blue whale."), "{name}");
+        assert_eq!(play.answer_to(&shark), answer("A shark."), "{name}");
+    }
+}
+
+#[test]
+fn an_answer_ends_where_the_agent_reads_another_message_after_its_words() {
     let step = || ChatBody::Tool {
         tool: Box::new(ChatTool::new("view", ToolKind::Read, ToolState::Done)),
     };
     let answer = |words: &str| Some(Ok(words.to_owned()));
-    let said_to = |chat: &Chat, message: &str| chat.said_to(message).map(|(said, _)| said);
+    let said_to = |chat: &Chat, message: &str| Some(chat.said_to(message)?.0);
     let mut chat = Chat::at_home(None);
     chat.linked = true;
-
-    let whale = chat.push(0, person("What is this?"));
-    chat.push(0, said("I look at it."));
-    chat.push(0, step());
-    chat.push(0, said("A whale."));
-    assert_eq!(said_to(&chat, &whale), None, "it can still say more");
-    let shark = chat.push(0, person("And that?"));
-    assert_eq!(said_to(&chat, &whale), answer("A whale."));
-    chat.push(0, said("A shark."));
-    chat.push(0, step());
-    chat.push(0, said("The tests pass."));
-    chat.push(
-        0,
-        ChatBody::Turn {
-            end: TurnEnd::Done,
-            ms: 1,
-        },
-    );
-    assert_eq!(said_to(&chat, &whale), answer("A whale."));
-    assert_eq!(
-        said_to(&chat, &shark),
-        answer("A shark.\n\nThe tests pass."),
-        "it can answer first and go on with its work"
-    );
 
     let end = || ChatBody::Turn {
         end: TurnEnd::Done,
         ms: 1,
     };
+    let whale = chat.push(0, person("What is this?"));
+    chat.push(0, said("I look at it."));
+    chat.push(0, step());
+    chat.push(0, said("A whale."));
+    assert_eq!(said_to(&chat, &whale), None, "it can still say more");
+    chat.push(0, person("And run the tests."));
+    chat.push(0, said("The tests pass."));
+    chat.push(0, end());
+    assert_eq!(said_to(&chat, &whale), answer("A whale."));
+
     let duck = chat.push(0, person("And this one?"));
     chat.push(0, step());
     chat.push(0, person("And the last one?"));

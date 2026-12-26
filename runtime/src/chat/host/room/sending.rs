@@ -53,6 +53,7 @@ impl Room {
             id,
             text,
             prompt_for,
+            waits,
             literal,
             ..
         } = request
@@ -83,7 +84,11 @@ impl Room {
             (_, Err(refusal), _) => Err(refusal),
             (_, Ok(attached), only) => {
                 let literal = literal || only.is_some();
-                self.message(Some(by), &text, attached, literal, only).await
+                let taken = self.message(Some(by), &text, attached, literal, only).await;
+                if let (true, Ok(Some(name))) = (waits, &taken) {
+                    self.chat.queue.goes_alone(name);
+                }
+                taken
             }
         };
         if let Ok(name) = &taken

@@ -54,12 +54,9 @@ impl Chat {
             ChatBody::Tool { .. } => Said::Step,
             _ => Said::Nothing,
         });
-        // Its last words can be about something else when it was at work before, or read more meanwhile.
-        let mixed = self.worked_at(read)
-            || part
-                .clone()
-                .any(|body| matches!(body, ChatBody::Person { .. }));
-        let text = if mixed {
+        // Its last words can be about something else when it read more meanwhile.
+        let read_more = |body| matches!(body, &ChatBody::Person { .. });
+        let text = if part.clone().any(read_more) {
             all_words(said)
         } else {
             last_words(said)
@@ -80,18 +77,6 @@ impl Chat {
         let shows = self.shows.iter();
         let shows = shows.filter(|(last, _)| part.iter().any(|item| item.id == *last));
         shows.map(|(_, key)| key.clone()).collect()
-    }
-
-    /// Whether the agent was at work when it read this item.
-    fn worked_at(&self, read: usize) -> bool {
-        let before = self.items[..read].iter().rev().map(|item| &item.body);
-        let mut turn = before.take_while(|body| !matches!(body, ChatBody::Turn { .. }));
-        turn.any(|body| {
-            matches!(
-                body,
-                ChatBody::Text { .. } | ChatBody::Reasoning { .. } | ChatBody::Tool { .. }
-            )
-        })
     }
 }
 

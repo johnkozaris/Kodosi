@@ -3,6 +3,7 @@
 use super::*;
 use crate::chat::{
     frames::{ChatChange, ChatSnapshot, ChatUpdate},
+    host::state::Doing,
     items::{ChatBody, ChatItem, ChatPerson, TurnEnd},
     questions::ChatAnswer,
     steps::{ChatTool, ToolDetail},
@@ -151,6 +152,95 @@ impl Play {
             .enqueue(words.to_owned().into(), Some(sam()), Vec::new(), literal);
         id.expect("room for a message");
         self.sends()
+    }
+
+    /// Somebody writes these words and waits for the answer. Gives what the chat calls them.
+    pub(super) fn asks(&mut self, words: &str) -> String {
+        let id = self
+            .chat
+            .enqueue(words.to_owned().into(), Some(sam()), Vec::new(), true)
+            .expect("room for a message");
+        self.chat.queue.goes_alone(&id);
+        self.sends();
+        id
+    }
+
+    /// What the agent said to a message, as soon as that is known.
+    pub(super) fn answer_to(&self, message: &str) -> Option<Result<String, String>> {
+        let (said, _) = self.chat.said_to(message)?;
+        Some(said.map_err(|why| why.to_string()))
+    }
+
+    /// How often the agent got these words.
+    pub(super) fn got(&self, words: &str) -> usize {
+        let sent = self.sent.iter().map(json_of);
+        sent.filter(|sent| sent.contains(words)).count()
+    }
+
+    /// The agent reads words that it got, in the turn that runs or as the first of a new one.
+    pub(super) fn reads(&mut self, words: &str) {
+        let works = matches!(self.agent.does(), Doing::Works(_));
+        let got = self.sent.iter().rfind(|sent| json_of(sent).contains(words));
+        let n = got.expect("the agent has them")["n"].clone();
+        match self.agent.name() {
+            "claude" => {
+                if !works {
+                    self.take(json!({"k":"turn"}));
+                }
+                self.take(json!({"k":"row","door":"prompt","n":n,"said":words}));
+            }
+            "copilot" => self.take(json!({"k":"event","id":words,"type":"user.message",
+                "data":{"content":words}})),
+            "codex" => {
+                if works {
+                    self.reply("turn/steer", json!({}));
+                } else {
+                    self.reply("turn/start", json!({}));
+                    self.note("turn/started", json!({"turn":{"id":words}}));
+                }
+                self.note(
+                    "item/completed",
+                    json!({"item":{"id":words,"type":"userMessage",
+                        "content":[{"type":"text","text":words}]}}),
+                );
+            }
+            // It has no word for it. What it says next tells that it read them.
+            _ => {}
+        }
+    }
+
+    pub(super) fn says_back(&mut self, words: &str) {
+        match self.agent.name() {
+            "claude" => self.take(json!({"k":"row","door":"response",
+                "content":[{"type":"text","text":words}]})),
+            "copilot" => self.take(json!({"k":"event","type":"assistant.message",
+                "data":{"messageId":words,"content":words}})),
+            "codex" => self.note(
+                "item/completed",
+                json!({"item":{"id":words,"type":"agentMessage","text":words}}),
+            ),
+            _ => self.note(
+                "session/update",
+                json!({"sessionId":"first","update":{"sessionUpdate":"agent_message_chunk",
+                    "content":{"type":"text","text":words}}}),
+            ),
+        }
+    }
+
+    /// The turn of the agent is over.
+    pub(super) fn rests(&mut self) {
+        match self.agent.name() {
+            "claude" => self.take(json!({"k":"turnEnd","reason":"answer"})),
+            "copilot" => self.take(json!({"k":"event","type":"session.idle","data":{}})),
+            "codex" => self.note("turn/completed", json!({"turn":{"status":"completed"}})),
+            _ => {
+                let prompts = self.open.iter();
+                let prompts = prompts.filter(|call| call["m"] == "session/prompt").count();
+                for _ in 0..prompts {
+                    self.reply("session/prompt", json!({"stopReason":"end_turn"}));
+                }
+            }
+        }
     }
 
     /// Answers the first question. Gives what the agent hears, or `None` when the question does

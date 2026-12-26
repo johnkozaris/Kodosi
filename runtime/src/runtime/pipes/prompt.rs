@@ -33,6 +33,8 @@ pub(in crate::runtime) struct Prompt {
     pub(in crate::runtime) agent: Agent,
     pub(in crate::runtime) text: String,
     pub(in crate::runtime) attached: Attached,
+    /// Somebody waits for the answer.
+    pub(in crate::runtime) waits: bool,
 }
 
 /// Why an agent does not have the words.
@@ -75,6 +77,7 @@ impl Runtime {
                 agent,
                 text,
                 attached: loading.await.map_err(Error::before_send)?,
+                waits: false,
             };
             Ok(give(&mut opening.await?, &prompt).await?)
         };
@@ -103,6 +106,7 @@ pub(in crate::runtime) async fn give(
         prompt.id.clone(),
         prompt.text.clone(),
         Some(prompt.agent),
+        prompt.waits,
         false,
         &prompt.attached,
     );

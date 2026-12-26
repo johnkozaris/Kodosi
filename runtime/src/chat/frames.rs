@@ -210,6 +210,9 @@ pub enum ChatRequest {
         text: String,
         #[serde(rename = "promptFor", default, skip_serializing_if = "Option::is_none")]
         prompt_for: Option<crate::agents::Agent>,
+        /// Its sender waits for the answer, so it gets a turn of its own.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        waits: bool,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         literal: bool,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -261,6 +264,7 @@ impl ChatRequest {
         id: String,
         text: String,
         prompt_for: Option<crate::agents::Agent>,
+        waits: bool,
         literal: bool,
         attached: &crate::files::Attached,
     ) -> Vec<u8> {
@@ -271,6 +275,7 @@ impl ChatRequest {
             id,
             text,
             prompt_for,
+            waits,
             literal,
             pictures: attached
                 .pictures
