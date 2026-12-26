@@ -98,13 +98,13 @@ QImage readPicture(const QString& file, const QSize& size, std::optional<qreal> 
     auto picture = reader.read();
     if (picture.isNull() || !corner || !framed)
         return picture;
-    const auto middle = size.scaled(picture.size(), Qt::KeepAspectRatio);
-    if (middle.isEmpty())
+    const auto part = size.scaled(picture.size(), Qt::KeepAspectRatio);
+    if (part.isEmpty())
         return picture;
-    if (middle != picture.size())
-        picture = picture.copy(QRect(QPoint((picture.width() - middle.width()) / 2, (picture.height() - middle.height()) / 2), middle));
+    if (part != picture.size())
+        picture = picture.copy(QRect(QPoint((picture.width() - part.width()) / 2, 0), part));
     if (*corner > 0)
-        roundCorners(picture, *corner * std::min(middle.width(), middle.height()));
+        roundCorners(picture, *corner * std::min(part.width(), part.height()));
     return picture;
 }
 

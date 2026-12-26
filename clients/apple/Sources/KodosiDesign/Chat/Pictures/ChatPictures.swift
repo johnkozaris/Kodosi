@@ -25,7 +25,9 @@ extension ChatPicture {
         }
         let own = CGSize(width: CGFloat(width) / scale, height: CGFloat(height) / scale)
         let fit = min(1, box.width / own.width, box.height / own.height)
-        return CGSize(width: max((own.width * fit).rounded(), Self.thinnest), height: max((own.height * fit).rounded(), Self.thinnest))
+        let (wide, tall) = ((own.width * fit).rounded(), (own.height * fit).rounded())
+        // A long note would be a strip here. Its upper part says more.
+        return CGSize(width: max(wide, tall / 2, Self.thinnest), height: max(tall, wide / 4, Self.thinnest))
     }
 
     func room(tall side: CGFloat) -> CGSize {
@@ -105,6 +107,7 @@ struct ChatPictureThumb: View {
             .overlay {
                 if let image {
                     Image(decorative: image, scale: 1).resizable().interpolation(.high).scaledToFill()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                         .transition(.opacity)
                 } else if sign {
                     ChatPictureSign(side: min(size.width, size.height)).transition(.opacity)

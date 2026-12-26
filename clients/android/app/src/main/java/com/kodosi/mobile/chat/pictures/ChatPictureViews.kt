@@ -267,6 +267,7 @@ private fun PictureThumbnail(picture: ChatPicture, frame: DpSize, shape: Shape, 
                 image,
                 null,
                 Modifier.fillMaxSize().graphicsLayer { alpha = appearing }.border(0.5.dp, colors.hairline, shape),
+                alignment = Alignment.TopCenter,
                 contentScale = ContentScale.Crop
             )
 
@@ -283,8 +284,9 @@ private fun ChatPicture.frame(box: DpSize, tile: Dp): DpSize {
     if (name.isEmpty()) return DpSize(tile, tile)
     if (width <= 0 || height <= 0) return minOf(box.width, box.height).let { DpSize(it, it) }
     val own = with(LocalDensity.current) { DpSize(width.toDp(), height.toDp()) }
-    val scale = minOf(1f, box.width / own.width, box.height / own.height)
-    return DpSize(maxOf(own.width * scale, Thinnest), maxOf(own.height * scale, Thinnest))
+    val fit = own * minOf(1f, box.width / own.width, box.height / own.height)
+    // A long note would be a strip here. Its upper part says more.
+    return DpSize(maxOf(fit.width, fit.height / 2, Thinnest), maxOf(fit.height, fit.width / 4, Thinnest))
 }
 
 internal data class PictureKey(
