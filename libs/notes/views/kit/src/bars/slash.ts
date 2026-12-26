@@ -3,6 +3,9 @@ import { atCaret, button, make } from "../dom";
 import { BLOCKS, type InsertAction } from "../page/formats";
 import { icon } from "../signs";
 
+/** Between the menu and the line, and between the menu and the edge of the page. */
+const OFF = 6;
+
 /** The menu that a slash at the start of a line opens. */
 export class SlashMenu {
   readonly root = make("div", "slash-menu");
@@ -30,16 +33,23 @@ export class SlashMenu {
     this.index = Math.min(this.index, this.items.length - 1);
     this.render();
     this.root.hidden = false;
-    const hostRect = container.getBoundingClientRect();
-    const left = Math.max(12, Math.min(hostRect.width - 230, anchor.left - hostRect.left));
-    const below = anchor.bottom - hostRect.top + 6;
-    const menuHeight = this.root.offsetHeight || 220;
-    const top =
-      below + menuHeight > hostRect.height - 12
-        ? Math.max(8, anchor.top - hostRect.top - menuHeight - 6)
-        : below;
-    this.root.style.left = `${left}px`;
-    this.root.style.top = `${top}px`;
+    this.place(anchor, container.getBoundingClientRect());
+    this.reveal();
+  }
+
+  /** Below the line, or above it where there is more room. */
+  private place(line: DOMRect, page: DOMRect): void {
+    const { style, scrollHeight, offsetWidth } = this.root;
+    const [above, below] = [line.top - page.top, page.bottom - line.bottom];
+    const under = below >= Math.min(above, scrollHeight + 3 * OFF);
+    style.setProperty("--room", `${(under ? below : above) - 2 * OFF}px`);
+    style.top = under ? `${page.height - below + OFF}px` : "auto";
+    style.bottom = under ? "auto" : `${page.height - above + OFF}px`;
+    style.left = `${Math.max(OFF, Math.min(page.width - offsetWidth - OFF, line.left - page.left))}px`;
+  }
+
+  private reveal(): void {
+    this.root.children[this.index]?.scrollIntoView({ block: "nearest" });
   }
 
   hide(): void {
@@ -53,6 +63,7 @@ export class SlashMenu {
     if (step) {
       this.index = (this.index + step) % this.items.length;
       this.render();
+      this.reveal();
     } else if (event.key === "Enter" || event.key === "Tab") this.pick(this.items[this.index]!);
     else if (event.key === "Escape") this.hide();
     else return false;

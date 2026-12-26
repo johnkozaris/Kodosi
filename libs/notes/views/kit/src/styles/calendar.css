@@ -13,9 +13,8 @@
   gap: 0.6875rem;
   inline-size: 100%;
   padding: 0.5rem 0.6875rem;
+  border: var(--hairline);
   border-radius: 0.75rem;
-  background: var(--raised);
-  box-shadow: var(--rim);
   text-align: start;
   transition:
     background-color 120ms ease,
@@ -27,8 +26,8 @@
 }
 
 .cal-today-banner.selected {
-  background: var(--lifted);
-  box-shadow: var(--rim), var(--shade-low);
+  background: var(--bar);
+  box-shadow: var(--float-low);
 }
 
 .cal-leaf {
@@ -40,9 +39,7 @@
   border-radius: 0.5rem;
   overflow: hidden;
   background: var(--lifted);
-  box-shadow:
-    0 0 0 1px var(--line),
-    0 1px 3px rgb(0 0 0 / 0.25);
+  box-shadow: 0 0 0 1px var(--line);
 }
 
 .cal-leaf-month {
@@ -50,7 +47,7 @@
   display: grid;
   place-items: center;
   block-size: 0.875rem;
-  background: var(--accent);
+  background: var(--copper);
   color: var(--on-accent);
   font: 700 0.5625rem / 1 var(--sans);
   letter-spacing: 0.06em;
@@ -86,7 +83,6 @@
   inline-size: 1.125rem;
   block-size: 1.1875rem;
   border-radius: 0.25rem;
-  box-shadow: 0 0 0 1px var(--line);
 }
 
 .tiny .cal-leaf-month {
@@ -126,9 +122,9 @@
 
 .cal-card {
   padding: 0.5rem;
+  border: var(--hairline);
   border-radius: 0.75rem;
-  background: var(--raised);
-  box-shadow: var(--rim);
+  background: var(--bar);
 }
 
 .cal-nav {
@@ -184,7 +180,7 @@
 }
 
 .cal-cell.is-selected {
-  background: var(--accent);
+  background: var(--copper);
   color: var(--on-accent);
   font-weight: 700;
 }
@@ -195,7 +191,7 @@
   inline-size: 0.25rem;
   block-size: 0.25rem;
   border-radius: 50%;
-  background: var(--accent);
+  background: var(--copper);
 }
 
 .cal-cell.is-selected .cal-cell-dot {

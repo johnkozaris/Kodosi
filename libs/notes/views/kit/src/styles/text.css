@@ -153,3 +153,12 @@
 .text > .ln {
   padding-block: 0;
 }
+
+/* A link is a key among the words, so it is only as tall as they are. */
+.md-link {
+  --least: 0;
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  text-underline-offset: 2px;
+}

@@ -55,9 +55,7 @@
 
 .copy:focus-visible,
 .copy[data-copied] {
-  background: var(--raised);
-  box-shadow:
-    inset 1px 1px 0 var(--glint),
-    0 0 0 0.5px var(--edge);
+  background: var(--bar);
+  box-shadow: 0 0 0 1px var(--edge);
   color: var(--ink);
 }

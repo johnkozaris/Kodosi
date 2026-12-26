@@ -1,17 +1,54 @@
 /* What a mouse finds: keys light up under it, and some keys show only then. */
 @media (hover: hover) and (pointer: fine) {
-  :is(.list-btn, .list-import-btn, .row-act, .head-cat, .code-btn):hover {
-    background: var(--raised);
-    color: var(--ink);
+  /* What is chosen keeps its own look, so these two rules weigh next to nothing. */
+  :where(
+    .tool,
+    .fmt-btn,
+    .choice,
+    .switch,
+    .pick-row,
+    .pick-other,
+    .dock-agent,
+    .dock-sketch,
+    .cat-menu-main,
+    .share-action,
+    .slash-row,
+    .pill,
+    .note-row,
+    .cal-cell,
+    .list-btn,
+    .list-foot-btn,
+    .list-import-btn,
+    .row-act,
+    .head-cat,
+    .code-btn,
+    .table-btn,
+    .file-btn,
+    .bubble-btn,
+    .copy,
+    .day,
+    .step,
+    .cal-nav-btn
+  ):where(:not(:disabled)):hover {
+    background: color-mix(in srgb, var(--ink) 6%, transparent);
   }
 
-  :is(.cal-nav-btn, .table-btn, .file-btn, .bubble-btn):hover {
-    background: var(--lifted);
-    color: var(--ink);
-  }
-
-  .day:hover,
-  .step:hover {
+  :where(
+    .cat-compact,
+    .list-btn,
+    .list-foot-btn,
+    .list-import-btn,
+    .row-act,
+    .head-cat,
+    .code-btn,
+    .table-btn,
+    .file-btn,
+    .bubble-btn,
+    .copy,
+    .day,
+    .step,
+    .cal-nav-btn
+  ):hover {
     color: var(--ink);
   }
 
@@ -28,38 +65,8 @@
     opacity: 0.8;
   }
 
-  .cat-compact:hover {
-    background: var(--lifted-plate);
-    color: var(--ink);
-  }
-
-  :is(.cat-menu-main, .share-action):not(.is-chosen):hover,
-  :is(.tool, .fmt-btn, .choice, .switch, .pick-row, .pick-other, .dock-agent, .dock-sketch):not(
-    :disabled,
-    [aria-pressed="true"],
-    [aria-checked="true"]:not(.switch)
-  ):hover {
-    background: color-mix(in srgb, var(--ink) 6%, transparent);
-  }
-
   :is(.dock-ask, .ask-key):not(:disabled):hover {
     filter: brightness(0.94);
-  }
-
-  .note-row:not(.selected):hover {
-    background: color-mix(in srgb, var(--raised) 70%, transparent);
-  }
-
-  .cal-cell:not(.is-selected):hover {
-    background: var(--lifted);
-  }
-
-  .copy:hover {
-    background: var(--raised);
-    box-shadow:
-      inset 1px 1px 0 var(--glint),
-      0 0 0 0.5px var(--edge);
-    color: var(--ink);
   }
 
   .row-more {
@@ -82,7 +89,6 @@
   }
 
   .cat-menu-del:hover {
-    background: var(--lifted);
     color: var(--danger);
   }
 
