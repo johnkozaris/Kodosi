@@ -79,7 +79,6 @@
 "Import issues from a computer.": "Issue はコンピュータから取り込んでください。",
 "Input delivery is unconfirmed. Check the terminal before sending again.": "入力の受信を確認できません。再送する前にターミナルを確認してください。",
 "Install Claude Code, Codex, or Copilot CLI, then choose it for Dosi in Settings.": "Claude Code、Codex、または Copilot CLI をインストールしてから、設定で Dosi 用に選んでください。",
-"Invalid device code.": "デバイスのコードが正しくありません。",
 "Invite": "招待",
 "Invite an accepted friend.": "承認済みのフレンドを招待してください。",
 "Invite {person} to {project}?": "{person} を {project} に招待しますか？",
