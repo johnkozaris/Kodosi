@@ -21,16 +21,11 @@ public sealed class AccountService(KodosiDbContext db, ConnectionDirectory conne
         if (token.FindFirstValue("preferred_username") is null || CurrentUser.IssuedAt(token) is not { } issued) return;
         if (user.NamedAt >= issued) return;
         var name = CurrentUser.NameOf(token, user.Handle);
-        // Remember the newest profile even when the name stayed the same. Another device may have updated it since sign-in.
-        var previous = await db.Database.SqlQuery<string>($"""
-            UPDATE users SET "DisplayName" = {name}, "NamedAt" = {issued}
-            WHERE "Id" = {user.Id} AND ("NamedAt" IS NULL OR "NamedAt" < {issued})
-            RETURNING old."DisplayName"
-            """).ToListAsync(ct);
-        if (previous.Count == 0) return;
-        user.NamedAt = issued;
+        // The time counts for the same name too. Otherwise a token from before it could bring an older name back.
+        var followed = await db.Users.Where(x => x.Id == user.Id && (x.NamedAt == null || x.NamedAt < issued))
+            .ExecuteUpdateAsync(set => set.SetProperty(x => x.DisplayName, name).SetProperty(x => x.NamedAt, issued), ct);
+        if (followed == 0 || name == user.DisplayName) return;
         user.DisplayName = name;
-        if (previous[0] == name) return;
         var friends = await FriendService.FriendsOf(db, user.Id).ToListAsync();
         connections.Notify(friends, "friends");
         connections.Notify(friends, "sessions");
