@@ -57,8 +57,8 @@ struct CanvasDocumentView: View {
         }
         .onChange(of: onScreen) { _, onScreen in page?.watch(onScreen) }
         #if os(iOS)
-            // The system may end the app while it is away.
-            .onChange(of: scenePhase) { _, phase in if phase == .background { page?.leave() } }
+            // When someone swipes the app away, background can come too late to commit a cell.
+            .onChange(of: scenePhase) { before, _ in if before == .active { page?.leave() } }
         #endif
             .onChange(of: look) { _, look in page?.restyle(look) }
             .onChange(of: viewers.preferences(for: view)) { _, preferences in page?.prefer(preferences) }

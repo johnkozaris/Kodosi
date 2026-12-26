@@ -135,7 +135,7 @@ impl Route {
         let (linked, link) = watch::channel(None);
         let (lateness, late) = watch::channel(false);
         tokio::spawn(
-            Actor {
+            Task {
                 relay,
                 queue: RelayQueue::default(),
                 lane: None,
@@ -234,7 +234,7 @@ impl Paths {
     }
 }
 
-struct Actor<R> {
+struct Task<R> {
     relay: R,
     queue: RelayQueue,
     lane: Option<Lane>,
@@ -257,7 +257,7 @@ struct Actor<R> {
     late: watch::Sender<bool>,
 }
 
-impl<R: Transport> Actor<R> {
+impl<R: Transport> Task<R> {
     async fn run(mut self) {
         if let Err(error) = self.serve().await {
             self.incoming.fail(error);

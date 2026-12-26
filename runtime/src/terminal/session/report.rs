@@ -5,14 +5,14 @@ use std::path::PathBuf;
 
 use ghostty_vt::ContextSignal;
 
-use super::LocalActor;
+use super::task::Task;
 use crate::{
     agents::{Agent, SessionFace},
     network::PublishedFrame,
     terminal::{SessionView, status::ProgramStatusRecords, title::titles_look_same},
 };
 
-impl LocalActor {
+impl Task {
     pub(super) fn at_prompt(&self, program: Option<&str>) -> bool {
         program.is_none() && self.pty.foreground_is_child()
     }

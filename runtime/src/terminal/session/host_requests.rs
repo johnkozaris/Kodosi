@@ -7,7 +7,7 @@ use tokio::sync::oneshot;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
-use super::{LocalActor, size::Controller, typing::Done};
+use super::{size::Controller, task::Task, typing::Done};
 use crate::{
     Error, Result,
     agents::Agent,
@@ -42,7 +42,7 @@ fn paste_key(folder: &Path, file: HostFile) -> Result<Value> {
     })
 }
 
-impl LocalActor {
+impl Task {
     pub(super) async fn host_request(&mut self, request: HostRequest) {
         match request {
             HostRequest::Bootstrap {

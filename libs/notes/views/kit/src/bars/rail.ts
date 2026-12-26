@@ -419,7 +419,7 @@ export class Rail {
       key.append(sample, make("span", "", paperName(paper)));
       return key;
     });
-    const rows = [pickerHeading(menu), choices("choices papers", say("Paper"), papers)];
+    const rows = [pickerHeading(menu), choices("choices", say("Paper"), papers)];
     const finger = hooks.finger();
     if (finger !== undefined)
       rows.push(onOff(say("Draw with finger"), finger, (on) => hooks.drawWithFinger(on)));

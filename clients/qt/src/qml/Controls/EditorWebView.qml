@@ -15,7 +15,7 @@ LocalWebView {
     url: entryPoint
     profile: Models.CanvasWeb.viewProfile
     webChannel: WebChannel {
-        registeredObjects: [root.pageBridge]
+        registeredObjects: [root.pageBridge, app]
     }
     userScripts.collection: [{
         name: "channel",
@@ -38,5 +38,26 @@ LocalWebView {
     onRenderProcessTerminated: {
         root.rendererLost();
         root.reload();
+    }
+
+    // The app quits when each page has said that it finished.
+    QtObject {
+        id: app
+
+        signal finishing()
+
+        function finished(): void {
+            --Models.ApplicationLifecycle.writing;
+        }
+
+        WebChannel.id: "app"
+    }
+    Connections {
+        function onFinishing(): void {
+            ++Models.ApplicationLifecycle.writing;
+            app.finishing();
+        }
+
+        target: Models.ApplicationLifecycle
     }
 }

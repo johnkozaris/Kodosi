@@ -5,7 +5,7 @@ use std::collections::VecDeque;
 use futures_util::future::BoxFuture;
 use tokio::time::Instant;
 
-use super::reconnecting;
+use super::task::reconnecting;
 use crate::{
     Error,
     files::{FileState, SentFile},

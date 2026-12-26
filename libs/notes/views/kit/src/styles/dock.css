@@ -28,7 +28,7 @@
 }
 
 .dock-bar .sep {
-  align-self: center;
+  margin-block-end: calc((var(--key) - 1.1875rem) / 2);
 }
 
 /* A longer question has the whole width, above the keys. */
@@ -324,11 +324,15 @@
     flex-wrap: wrap;
     justify-content: flex-end;
     row-gap: 0;
-    padding-block-start: 0.625rem;
+    padding-block-start: 0.375rem;
   }
 
   .dock-row:is([data-phase="failed"], [data-phase="answered"]) .dock-said {
-    flex-basis: calc(100% - 1.5rem);
+    flex-basis: calc(100% - 4.5rem);
+  }
+
+  .dock-row:is([data-phase="failed"], [data-phase="answered"]) .dock-act {
+    order: 1;
   }
 }
 
@@ -337,11 +341,6 @@
   padding: 0.5rem 1.25rem 0;
   color: var(--ink-soft);
   font: 400 0.8125rem / 1.35 var(--sans);
-}
-
-/* Android moves the page by the room at its edges for every letter that a person types into the bar over it. */
-.shell:has(.dock-words:focus) .scroll {
-  scroll-padding-block: 0;
 }
 
 /* While the person types on a phone, the keyboard has the room of the bar. */

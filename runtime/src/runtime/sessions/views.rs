@@ -272,7 +272,7 @@ impl Views {
 }
 
 // A view outlives a transport outage, but never a replacement terminal.
-// The runtime actor serializes transitions. A hidden surface still owns its
+// The runtime changes it, one change after the other. A hidden surface still owns its
 // last screen, while a standalone command only owns its outstanding work.
 #[derive(Default)]
 pub(in crate::runtime) struct View {

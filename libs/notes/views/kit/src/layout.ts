@@ -98,6 +98,8 @@ export class Layout {
   }
 
   private measured(): boolean {
+    // On its side a phone is wide, but so low that nothing has room beside the page.
+    if (this.touch.matches && Math.min(screen.width, screen.height) < 600) return true;
     const em = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
     return window.innerWidth < Math.max(680, (this.penPaper ? 33 : 37) * em);
   }

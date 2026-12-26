@@ -1,11 +1,12 @@
+use kodosi_pty::Transfer;
 use tokio::sync::oneshot;
 
 use super::super::{
-    CellPixels, ProgramState, ProgramStatus, Resize, SessionChange,
-    TERMINAL_REMOTE_IMAGE_DATA_MAX_BYTES, TERMINAL_REMOTE_IMAGE_DATA_MIN_BYTES, TerminalSize,
-    emulator::SessionTerminalHandle, mailbox::MOST_WAITING_INPUT,
+    CellPixels, ProgramState, ProgramStatus, Resize, Said, SessionChange,
+    TERMINAL_REMOTE_IMAGE_DATA_MAX_BYTES, TERMINAL_REMOTE_IMAGE_DATA_MIN_BYTES, TerminalLook,
+    TerminalSize, emulator::SessionTerminalHandle, mailbox::MOST_WAITING_INPUT,
 };
-use super::*;
+use super::{screen::Screen, *};
 use crate::network::TerminalControl;
 
 async fn shell(
@@ -221,13 +222,13 @@ async fn a_remote_bootstrap_holds_image_pixels_up_to_its_budget() {
 
 async fn real_terminal(
     changes: Option<mpsc::Sender<SessionChange>>,
-) -> (TerminalSession, LocalActor, tempfile::TempDir) {
+) -> (TerminalSession, Task, tempfile::TempDir) {
     let root = tempfile::tempdir().expect("cwd");
     let program = ["-c", "stty raw -echo; exec /bin/cat"];
     let (mut new, _) = NewSession::of("/bin/sh", &program, root.path());
     new.changes = changes.unwrap_or(new.changes);
-    let (session, actor) = LocalActor::open(new).await.expect("real shell");
-    (session, actor, root)
+    let (session, task) = Task::open(new).await.expect("real shell");
+    (session, task, root)
 }
 
 #[tokio::test]
@@ -238,14 +239,14 @@ async fn a_full_queue_does_not_forget_who_views_the_terminal() {
         said: Said::Bell,
     };
     assert!(changes.try_send(bell).is_ok());
-    let (_session, mut actor, _root) = real_terminal(Some(changes)).await;
+    let (_session, mut task, _root) = real_terminal(Some(changes)).await;
     let connected = HostRequest::Connected {
         connection_id: Uuid::now_v7(),
         user_id: "ana".to_owned(),
         device_id: "phone".to_owned(),
         lifetime: CancellationToken::new(),
     };
-    actor.host_request(connected).await;
+    task.host_request(connected).await;
     assert!(matches!(
         heard.recv().await,
         Some(SessionChange::Here {
@@ -253,7 +254,7 @@ async fn a_full_queue_does_not_forget_who_views_the_terminal() {
             ..
         })
     ));
-    actor.record.ring();
+    task.record.ring();
     assert!(matches!(
         heard.recv().await,
         Some(SessionChange::Here {
@@ -261,16 +262,16 @@ async fn a_full_queue_does_not_forget_who_views_the_terminal() {
             ..
         })
     ));
-    assert_eq!(actor.record.read().connected_users, ["ana"]);
-    actor.ending.cancellation.cancel();
+    assert_eq!(task.record.read().connected_users, ["ana"]);
+    task.ending.cancellation.cancel();
     drop(heard);
-    actor.run().await;
+    task.run().await;
 }
 
 #[tokio::test]
 async fn a_cancelled_connection_cannot_keep_the_owner_out_of_its_canvas() {
-    let (_session, mut actor, _root) = real_terminal(None).await;
-    let views = &mut actor.viewers;
+    let (_session, mut task, _root) = real_terminal(None).await;
+    let views = &mut task.viewers;
     views.reset(Some("owner".to_owned()));
     let lifetime = CancellationToken::new();
     for _ in 0..crate::limits::TERMINAL_VIEWERS_MOST {
@@ -289,42 +290,40 @@ async fn a_cancelled_connection_cannot_keep_the_owner_out_of_its_canvas() {
     lifetime.cancel();
     assert!(connect(views));
     assert!(views.owns(id));
-    actor.ending.cancellation.cancel();
-    actor.run().await;
+    task.ending.cancellation.cancel();
+    task.run().await;
 }
 
 #[tokio::test]
 async fn revoked_pending_input_is_discarded_before_a_real_pty_write() {
-    let (session, mut actor, _root) = real_terminal(None).await;
+    let (session, mut task, _root) = real_terminal(None).await;
     let authorization = CancellationToken::new();
-    actor
-        .typing
+    task.typing
         .add(
             Bytes::from_static(b"REVOKED\n"),
             Some(authorization.clone()),
         )
         .expect("queued input");
     authorization.cancel();
-    assert!(actor.typing.next(&actor.pty, false).is_none());
-    assert!(actor.typing.is_empty());
+    assert!(task.typing.next(&task.pty, false).is_none());
+    assert!(task.typing.is_empty());
     assert_eq!(session.input_budget.available_permits(), MOST_WAITING_INPUT);
-    actor
-        .typing
+    task.typing
         .add(Bytes::from_static(b"ALLOWED\n"), None)
         .expect("allowed input");
     let mut captured = Vec::new();
     let mut buffer = [0_u8; 4096];
     tokio::time::timeout(Duration::from_secs(2), async {
         while !captured.windows(7).any(|slice| slice == b"ALLOWED") {
-            let in_flight = actor.reader.write_in_flight();
-            let input = actor.typing.next(&actor.pty, in_flight);
-            match actor
+            let in_flight = task.reader.write_in_flight();
+            let input = task.typing.next(&task.pty, in_flight);
+            match task
                 .reader
                 .transfer(&mut buffer, input.as_deref())
                 .await
                 .expect("pty transfer")
             {
-                Transfer::Wrote(count) => actor.typing.wrote(count),
+                Transfer::Wrote(count) => task.typing.wrote(count),
                 Transfer::Read(count) => {
                     assert!(count > 0);
                     captured.extend_from_slice(&buffer[..count]);
@@ -335,8 +334,8 @@ async fn revoked_pending_input_is_discarded_before_a_real_pty_write() {
     .await
     .expect("allowed output");
     assert!(!captured.windows(7).any(|slice| slice == b"REVOKED"));
-    actor.ending.cancellation.cancel();
-    actor.run().await;
+    task.ending.cancellation.cancel();
+    task.run().await;
 }
 
 async fn connect_friend_and_owner(session: &TerminalSession) -> (Uuid, Uuid) {

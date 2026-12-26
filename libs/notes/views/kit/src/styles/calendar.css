@@ -96,7 +96,8 @@
   letter-spacing: normal;
 }
 
-@container list (inline-size < 16rem) {
+/* Beside the keys of the list there can be room for the word alone. */
+@container tabs (inline-size < 13rem) {
   .cal-leaf.tiny {
     display: none;
   }

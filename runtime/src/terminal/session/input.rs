@@ -9,8 +9,8 @@ use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
 
 use super::{
-    LocalActor,
     size::Controller,
+    task::Task,
     typing::{Done, Line, PendingWrite},
 };
 use crate::{
@@ -23,7 +23,7 @@ use crate::{
 const START_PATIENCE: Duration = Duration::from_secs(3);
 const START_LIMIT: Duration = Duration::from_secs(15);
 
-impl LocalActor {
+impl Task {
     /// Types the first line of a new shell once it waits at its prompt, or lets the line go when
     /// the shell does not come to it.
     pub(super) fn type_start_line(&mut self) {
