@@ -1,3 +1,5 @@
+import { shown } from "./inline";
+
 export type LineKind =
   | "text"
   | "h1"
@@ -390,17 +392,6 @@ export function blocks(lines: readonly Line[]): Block[] {
   return found;
 }
 
-export function stripInlineMarkdown(text: string): string {
-  return text
-    .replace(/\*\*(.+?)\*\*/g, "$1")
-    .replace(/__(.+?)__/g, "$1")
-    .replace(/\*(.+?)\*/g, "$1")
-    .replace(/~~(.+?)~~/g, "$1")
-    .replace(/`([^`]+)`/g, "$1")
-    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-    .trim();
-}
-
 export function parseImportedMarkdown(
   filename: string,
   rawText: string,
@@ -442,9 +433,10 @@ export function countWords(lines: readonly Line[]): { words: number; chars: numb
 
 const PLAIN_MARKS: Partial<Record<LineKind, string>> = { ul: "• ", open: "☐ ", done: "☑ " };
 
-/** The words with each file as `name` calls it. Its number says nothing outside of the notebook. */
+/** The words with each file as `name` calls it, and no drawings: their numbers say nothing outside of the notebook. */
 export function nameFiles(text: string, name: (id: string) => string | undefined): string {
   const lines = text.split("\n").flatMap((raw) => {
+    if (DRAWING.test(raw)) return [];
     const id = ATTACHMENT.exec(raw)?.[1];
     return id ? (name(id) ?? []) : raw;
   });
@@ -456,7 +448,7 @@ export function plainTextOf(text: string): string {
     .filter((line) => !isNonEditableBlock(line))
     .map(({ kind, ordinal = 1, text }) => {
       const mark = kind === "ol" ? `${ordinal}. ` : (PLAIN_MARKS[kind] ?? "");
-      return mark + stripInlineMarkdown(text);
+      return mark + shown(text).trim();
     })
     .join("\n")
     .trim();

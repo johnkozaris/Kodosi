@@ -164,12 +164,12 @@ export class Editor {
     return this.writable && this.future.length > 0;
   }
 
-  undo(focus = false): void {
-    this.step(this.past, this.future, focus);
+  undo(): void {
+    this.step(this.past, this.future);
   }
 
-  redo(focus = false): void {
-    this.step(this.future, this.past, focus);
+  redo(): void {
+    this.step(this.future, this.past);
   }
 
   setSearchQuery(query: string): void {
@@ -528,19 +528,20 @@ export class Editor {
     this.hooks.changed();
   }
 
-  private step(from: Moment[], to: Moment[], focus: boolean): void {
+  private step(from: Moment[], to: Moment[]): void {
     if (!this.writable) return;
     // A word that was composed and stayed as it was is no step.
     let moment = from.pop();
     while (moment && alike(moment.page, this.page)) moment = from.pop();
     if (!moment) return;
     const here = this.now();
+    const writes = this.root.contains(document.activeElement);
     to.push(here);
     this.page = moment.page;
     this.activeLine = moment.caret?.line ?? -1;
     this.render();
     const caret = moment.caret ?? here.caret;
-    if (focus && caret)
+    if (writes && caret)
       this.caret.put({ line: Math.min(caret.line, this.lines.length - 1), at: caret.at });
     this.hooks.changed();
   }

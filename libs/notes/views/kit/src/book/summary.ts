@@ -1,5 +1,6 @@
 import type { Body, LeafSummary } from "@notes/contract";
-import { isNonEditableBlock, parse, stripInlineMarkdown } from "../page/lines";
+import { shown } from "../page/inline";
+import { isNonEditableBlock, parse } from "../page/lines";
 
 /** The first two lines that have words, as they look, and the open tasks. */
 function read(text: string): Pick<LeafSummary, "title" | "preview" | "openTasks"> {
@@ -9,7 +10,7 @@ function read(text: string): Pick<LeafSummary, "title" | "preview" | "openTasks"
     if (line.kind === "open") openTasks += 1;
     if (said.length === 2 || isNonEditableBlock(line)) continue;
     const raw = line.kind === "table" ? line.text.replace(/[|-]+/g, " ") : line.text;
-    const words = stripInlineMarkdown(raw).replace(/\s+/g, " ").trim();
+    const words = shown(raw).replace(/\s+/g, " ").trim();
     if (words && words !== said[0]) said.push(words);
   }
   const [title = "", preview = ""] = said;
