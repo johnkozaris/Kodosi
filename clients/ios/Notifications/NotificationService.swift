@@ -16,7 +16,6 @@ final class NotificationService: UNNotificationServiceExtension {
             content.title = names.name
             content.subtitle = names.computer ?? ""
         }
-        content.body = alert.body(in: .app)
         content.threadIdentifier = names?.computerId ?? ""
         guard let pushed = KeptSessions(pushed: request.content.userInfo) else {
             contentHandler(content)
@@ -33,8 +32,4 @@ final class NotificationService: UNNotificationServiceExtension {
             center.getDeliveredNotifications { _ in deliver(content) }
         }
     }
-}
-
-private extension Bundle {
-    static let app = Bundle(url: Bundle.main.bundleURL.deletingLastPathComponent().deletingLastPathComponent()) ?? .main
 }

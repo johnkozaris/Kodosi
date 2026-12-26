@@ -90,9 +90,7 @@ internal sealed class Apns(ApnsSettings settings, IHttpClientFactory http, TimeP
         if (notice.Alert is { } alert)
         {
             json.WriteString("terminal", alert.SessionId);
-            json.WriteString("agent", alert.Status.Program);
             json.WriteString("state", alert.Status.State);
-            json.WriteString("kind", alert.Status.Kind);
         }
         json.WriteStartArray("pushed");
         foreach (var pushed in notice.Pushed) json.WriteStringValue(pushed.SessionId);

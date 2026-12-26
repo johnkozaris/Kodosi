@@ -109,6 +109,8 @@
       }
     },
     "%@ asks for permission" : {
+      "comment" : "The server names this text in a push, and iOS looks it up.",
+      "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -161,6 +163,8 @@
       }
     },
     "%@ asks you a question" : {
+      "comment" : "The server names this text in a push, and iOS looks it up.",
+      "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -317,6 +321,8 @@
       }
     },
     "%@ failed" : {
+      "comment" : "The server names this text in a push, and iOS looks it up.",
+      "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -369,6 +375,8 @@
       }
     },
     "%@ finished" : {
+      "comment" : "The server names this text in a push, and iOS looks it up.",
+      "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -785,6 +793,8 @@
       }
     },
     "%@ needs you to sign in" : {
+      "comment" : "The server names this text in a push, and iOS looks it up.",
+      "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -999,6 +1009,8 @@
       }
     },
     "%@ waits for you" : {
+      "comment" : "The server names this text in a push, and iOS looks it up.",
+      "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -5339,6 +5351,8 @@
       }
     },
     "An agent asks for permission" : {
+      "comment" : "The server names this text in a push, and iOS looks it up.",
+      "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -5391,6 +5405,8 @@
       }
     },
     "An agent asks you a question" : {
+      "comment" : "The server names this text in a push, and iOS looks it up.",
+      "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -5443,6 +5459,8 @@
       }
     },
     "An agent failed" : {
+      "comment" : "The server names this text in a push, and iOS looks it up.",
+      "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -5495,6 +5513,8 @@
       }
     },
     "An agent finished" : {
+      "comment" : "The server names this text in a push, and iOS looks it up.",
+      "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -5547,6 +5567,8 @@
       }
     },
     "An agent needs you to sign in" : {
+      "comment" : "The server names this text in a push, and iOS looks it up.",
+      "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -5599,6 +5621,8 @@
       }
     },
     "An agent waits for you" : {
+      "comment" : "The server names this text in a push, and iOS looks it up.",
+      "extractionState" : "manual",
       "localizations" : {
         "de" : {
           "stringUnit" : {
