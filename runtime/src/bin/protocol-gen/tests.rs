@@ -152,6 +152,7 @@ fn every_command_generated_input_shape_decodes_and_round_trips() {
             ("workingDirectory", json!(DIRECTORY)),
             ("path", json!(DIRECTORY)),
             ("paths", json!([DIRECTORY])),
+            ("picture", json!(DIRECTORY)),
             ("pictures", json!([DIRECTORY])),
             ("files", json!([DIRECTORY])),
             ("promptFor", Value::Null),
