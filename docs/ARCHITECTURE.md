@@ -264,8 +264,9 @@ Claude and Copilot load are in [links](../runtime/links). The host hears them, a
 [link](../runtime/src/chat/host/link.rs), and an adapter for each agent only translates
 ([agents](../runtime/src/chat/host/agents)). A question holds what the agent hears for each answer, so it is
 answered once and closes with its conversation. A message waits in one queue until the agent has read it. If
-the agent leaves in between, the message returns to its sender as unconfirmed and does not go out again. The
-host knows what the viewers have, and derives each update from that and from the chat as it is.
+the agent leaves in between, the message returns to its sender as unconfirmed and does not go out again. One
+that its sender took back goes nowhere, also when it comes later than the news of that. The host knows what
+the viewers have, and derives each update from that and from the chat as it is.
 
 The host turns an agent's history and its live events into one ordered view, and decides which items
 belong together, where each answer ends and which steps need attention. Dialogue and the previews of

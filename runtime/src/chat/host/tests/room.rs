@@ -421,6 +421,61 @@ async fn two_questions_at_once_get_their_own_answers_and_their_own_drawings() {
 }
 
 #[tokio::test]
+async fn a_question_that_was_taken_back_goes_nowhere_also_when_it_comes_later() {
+    let mut room = Room::of("copilot").await;
+    let destination = room.seen().await.destination;
+    let mut pat = room.chat.attach("pat".into(), "Pat".into()).await.unwrap();
+    let gone = async |pat: &mut PipeEnds, id: &str| {
+        send(pat, &ChatRequest::Unqueue { id: id.into() }).await;
+        send(pat, &ChatRequest::AwaitAnswer { id: id.into() }).await;
+        let (answered, text, _, failure) = answered(pat).await;
+        assert_eq!((answered.as_str(), text.as_str()), (id, ""));
+        assert!(failure.is_some(), "no answer comes");
+    };
+
+    // Its picture took longer than the way of the next connection.
+    gone(&mut pat, "late").await;
+    let late = question(&destination, "late", "What is this?");
+    assert_eq!(room.sends(&late).await, None);
+    assert!(room.seen().await.queued.is_empty());
+
+    assert_eq!(
+        room.sends(&question(&destination, "read", "And this?"))
+            .await,
+        None
+    );
+    assert_eq!(room.commands().await[0]["text"], "And this?");
+    room.hears(vec![copilot(
+        "user.message",
+        json!({"content":"And this?"}),
+    )])
+    .await;
+    gone(&mut pat, "read").await;
+    assert_eq!(
+        room.seen().await.items.len(),
+        1,
+        "the agent goes on with it"
+    );
+}
+
+#[tokio::test]
+async fn a_message_that_is_sent_once_more_after_many_others_arrives_once() {
+    let mut room = Room::of("copilot").await;
+    let destination = room.seen().await.destination;
+    let first = message(&destination, "first", "Say it once");
+    assert_eq!(room.sends(&first).await, None);
+    for n in 0..100 {
+        let id = room.seen().await.queued.remove(0).id;
+        send(&room.sam, &ChatRequest::Unqueue { id }).await;
+        room.says(&format!("Another {n}")).await;
+    }
+    assert_eq!(room.sends(&first).await, None);
+    let queued = room.seen().await.queued;
+    assert_eq!(queued.len(), 1);
+    assert_eq!(queued[0].text, "Another 99");
+}
+
+#[tokio::test]
 async fn delayed_controls_do_not_reach_a_new_conversation_or_interrupt_its_next_turn() {
     let peer = Peer::new(
         ChatPeer {

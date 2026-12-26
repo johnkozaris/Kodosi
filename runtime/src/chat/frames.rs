@@ -229,7 +229,7 @@ pub enum ChatRequest {
         terminal: String,
     },
     /// Takes back a message that the agent does not have. It goes by its name in the chat, or by the one
-    /// that its sender gave it.
+    /// that its sender gave it, and then it goes nowhere if it comes later.
     Unqueue {
         id: String,
     },

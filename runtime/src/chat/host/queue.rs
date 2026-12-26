@@ -94,6 +94,10 @@ impl Queue {
         next.filter(|_| !self.rests)
     }
 
+    pub(super) fn knows(&self, id: &str) -> bool {
+        self.messages.iter().any(|message| message.shown.id == id)
+    }
+
     pub(super) fn is_out(&self, id: &str) -> bool {
         let mut messages = self.messages.iter();
         messages.any(|message| message.out && message.shown.id == id)
