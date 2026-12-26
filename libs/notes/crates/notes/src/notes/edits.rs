@@ -1,12 +1,11 @@
 use std::io;
 
-use super::{Notes, search::summarize};
+use super::Notes;
 use crate::{
     body::Body,
     book,
     contract::{Edit, EditPart, MOST_EDIT_BYTES, MOST_EDIT_PARTS, ToNotes, ToView},
     edit::EditBase,
-    merge,
     store::Receipt,
 };
 
@@ -95,7 +94,7 @@ impl Notes {
             merged.tidy();
             merged
         } else {
-            merge::body(&base, &mine, &now)
+            self.merged(&leaf, &base, &mine, &now)
         };
         let lost = self.without_bytes(&merged, &now);
         merged.lose(&lost);
@@ -134,14 +133,10 @@ impl Notes {
         if merged == now {
             return Ok(());
         }
-        let is_day = leaf.starts_with("day:");
         if others {
-            out.push(ToView::Leaf(self.state(leaf)?));
+            out.push(ToView::Leaf(self.state(leaf.clone())?));
         }
-        if is_day && (merged.is_blank() != now.is_blank() || summarize(&merged) != summarize(&now))
-        {
-            out.push(ToView::Days { days: self.days() });
-        }
+        self.tell_days(&leaf, &now, &merged, out);
         Ok(())
     }
 

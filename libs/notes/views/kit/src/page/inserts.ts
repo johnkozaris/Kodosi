@@ -4,16 +4,8 @@ import { sameSketch } from "../ink/ink";
 import type { Sketch } from "../ink/pencil";
 import type { Editor } from "./editor";
 import type { InlineFormat, InsertAction } from "./formats";
-import { BLANK, insertBlock, isTextLine, type Line, parse, setLineKind } from "./lines";
+import { BLANK, insertBlock, isTextLine, type Line, setLineKind } from "./lines";
 import { printTable } from "./table";
-
-/** What an agent answered, with what it drew. */
-interface Section {
-  readonly by: string;
-  readonly text: string;
-  readonly sketch?: Sketch | undefined;
-  readonly file?: { readonly id: string; readonly meta: FileMeta } | undefined;
-}
 
 const MARKS: Readonly<Record<InlineFormat, string>> = {
   bold: "**",
@@ -179,29 +171,5 @@ export class Inserts {
     if (covered <= 0) return lines;
     const lineHeight = Number.parseFloat(getComputedStyle(root).lineHeight);
     return [...lines, ...Array<Line>(Math.ceil(covered / lineHeight)).fill(BLANK)];
-  }
-
-  /** Adds an answer below all that is on the page, also the handwriting. */
-  answer({ by, text, sketch, file }: Section): void {
-    const { editor } = this;
-    if (!editor.writable || editor.hand.busy) return;
-    const written =
-      editor.writing.bottomPx || editor.lines.some((line) => !isTextLine(line) || line.text.trim());
-    const lines: Line[] = written ? [...this.cleared(), BLANK, { kind: "hr", text: "" }] : [];
-    const start = lines.length;
-    lines.push({ kind: "h3", text: by }, ...(text ? parse(text, editor.tasks) : []));
-    let { inks, files } = editor;
-    if (sketch) {
-      const id = newId();
-      const height = Math.max(sketch.height, NEW_DRAWING);
-      lines.push({ kind: "ink", text: id });
-      inks = { ...inks, [id]: { height, strokes: [], sketch: sketch.paths } };
-    }
-    if (file) {
-      lines.push({ kind: "file", text: file.id });
-      files = { ...files, [file.id]: file.meta };
-    }
-    editor.apply({ lines: [...lines, BLANK], inks, files });
-    editor.lineAt(start)?.scrollIntoView({ block: "nearest" });
   }
 }

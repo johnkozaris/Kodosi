@@ -1,3 +1,4 @@
+mod answers;
 mod days;
 mod edits;
 mod files;
@@ -15,6 +16,8 @@ use std::{
     path::Path,
 };
 
+use answers::Landing;
+pub use answers::{Landed, Reply};
 use edits::Arriving;
 use past::Past;
 pub use sync::Push;
@@ -64,6 +67,7 @@ pub struct Notes {
     /// What each view sent last for a page, before anything was merged into it.
     submitted: VecDeque<(Receipt, Body)>,
     arriving: Option<Arriving>,
+    landed: Option<Landing>,
     reply_id: u32,
     sending: Option<(String, Unit)>,
     pushed_last: String,
@@ -86,6 +90,7 @@ impl Notes {
             views: BTreeSet::new(),
             submitted: VecDeque::new(),
             arriving: None,
+            landed: None,
             reply_id: 0,
             sending: None,
             pushed_last: String::new(),
@@ -190,6 +195,7 @@ impl Notes {
             ToNotes::Artwork(_) | ToNotes::Ask(_) => {}
             ToNotes::AskAgain { id, target } => outside = Some(Outside::AskAgain { id, target }),
             ToNotes::AskDone { id } => outside = Some(Outside::AskDone(id)),
+            ToNotes::TakeOff { leaf, rev } => self.take_off(&leaf, rev, &mut out)?,
             ToNotes::Search { view: to, query } => {
                 let leaves = self.search(&query);
                 out.push(ToView::SearchResult { to, query, leaves });

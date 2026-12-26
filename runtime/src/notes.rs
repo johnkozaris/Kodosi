@@ -10,11 +10,8 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use notes::{Answer, Notes, Reach, ToView};
-use tokio::{
-    sync::{mpsc, oneshot},
-    time::Instant,
-};
+use notes::{Answer, Landed, Notes, Reach, Reply, ToView};
+use tokio::sync::{mpsc, oneshot};
 use tokio_util::task::AbortOnDropHandle;
 use uuid::Uuid;
 
@@ -201,19 +198,31 @@ impl Notebook {
         };
         let (frame, desk) = (frame.to_owned(), Arc::clone(&open.desk));
         open.desk.give(move |notes| match notes.frame(&frame) {
-            Ok(answer) => {
-                if answer.changed {
-                    desk.unkept().worked();
-                    desk.ask(|asked| asked.edited(Instant::now()));
-                }
-                desk.voice.answer(answer);
-            }
+            Ok(answer) => desk.kept(answer),
             Err(error) => {
                 if desk.unkept().new_failure(&error) {
                     tracing::warn!(%error, "the notes did not keep what a view sent");
                 }
             }
         });
+    }
+
+    /// Writes what an agent answered on its page.
+    pub(crate) fn answer(
+        &self,
+        reply: Reply,
+    ) -> impl Future<Output = io::Result<Landed>> + Send + use<> {
+        let desk = self.open.as_ref().map(|open| Arc::clone(&open.desk));
+        async move {
+            let desk = desk.ok_or_else(|| io::Error::other("the notes closed"))?;
+            let own = Arc::clone(&desk);
+            let writing = desk.work(move |notes| {
+                let (landed, answer) = notes.answer(reply)?;
+                own.kept(answer);
+                Ok(landed)
+            });
+            writing.await
+        }
     }
 
     /// Tells the views of a notebook something that it does not know itself.

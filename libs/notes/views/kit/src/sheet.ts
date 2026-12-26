@@ -11,7 +11,7 @@ import { Said } from "./bars/said";
 import { SlashMenu } from "./bars/slash";
 import { TopBar } from "./bars/topbar";
 import { Week } from "./bars/week";
-import { Book } from "./book/book";
+import { type Answered, Book } from "./book/book";
 import { composingKey, dropZone, isOpen, keepCaret, leave, make } from "./dom";
 import { watchFingers } from "./fingers";
 import { Front } from "./front";
@@ -90,6 +90,10 @@ export class Sheet {
       fileLoaded: (id) => this.editor.refreshFile(id),
       targets: (targets, last) => this.dock.offer(targets, last),
       asked: (asks) => this.dock.take(asks),
+      answered: async (answer) => {
+        // The answer shows once the notebook has what the person writes at the moment, however long that is.
+        if (await this.book.drafts.saved(answer.leaf, Infinity)) this.answered(answer);
+      },
       tools: (tools) => {
         this.dock.sketch = tools.sketch;
         this.rail.lay(tools);
@@ -236,7 +240,7 @@ export class Sheet {
       },
       pictures: () => this.book.pictures(),
       picture: (id) => this.book.picture(id),
-      place: (surface, item, data) => this.incoming.fromCanvas(surface, item, data),
+      place: (surface, name, picture) => this.incoming.fromCanvas(surface, name, picture),
       remove: (surface) => this.editor.inserts.illustrate(surface, undefined),
     });
     this.subject = new Subject(this.editor, this.outgoing);
@@ -252,19 +256,7 @@ export class Sheet {
         return !!sent;
       },
       again: (id, target) => this.book.askAgentAgain(id, target),
-      done: (id) => this.book.forgetAnswer(id),
-      append: async (ask) => {
-        if (await this.incoming.answer(ask)) this.book.forgetAnswer(ask.id);
-        this.pen?.refresh();
-      },
-      answered: ({ name, leaf }) => {
-        const page = this.book.page(leaf);
-        const note = page ? page.name || say("New note") : say("Daily note");
-        this.said.tell(say("{name} answered in “{note}”", { name, note }), {
-          label: say("Show"),
-          run: () => this.front.select(leaf),
-        });
-      },
+      done: (id) => this.book.letGo(id),
       open: host.openChat && (({ session, name }) => void this.outgoing.openChat(session, name)),
       newSession: host.newSession,
       wished: () => this.keepTools(),
@@ -408,6 +400,28 @@ export class Sheet {
     this.shell.inert = true;
     delete document.documentElement.dataset.shown;
     this.overlayChanged();
+  }
+
+  /** Says whose answer stands on a page now. The person can look at it, and take it off from there. */
+  private answered(answer: Answered): void {
+    const { leaf, name } = answer;
+    const show = {
+      label: say("Show"),
+      run: () => {
+        this.front.select(leaf);
+        this.editor.showAnswer();
+        this.answered(answer);
+      },
+    };
+    if (leaf !== this.front.leaf) {
+      const page = this.book.page(leaf);
+      const note = page ? page.name || say("New note") : say("Daily note");
+      this.said.tell(say("{name} answered in “{note}”", { name, note }), show);
+      return;
+    }
+    const undo = { label: say("Undo"), run: () => this.book.takeOff(answer) };
+    const acts = this.editor.answerShows ? [undo] : [show, undo];
+    this.said.tell(say("{name} answered", { name }), ...acts);
   }
 
   private get openPicker(): HTMLElement | undefined {

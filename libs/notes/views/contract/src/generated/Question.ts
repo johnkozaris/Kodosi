@@ -11,8 +11,4 @@ id: string, leaf: string, target: string, text: string,
 /**
  * The handwriting that belongs to it, as a PNG in base64.
  */
-ink?: string, 
-/**
- * The sketch on the page that the answer can replace.
- */
-sketch?: string, };
+ink?: string, };

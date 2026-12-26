@@ -180,6 +180,41 @@ export class Writing {
     this.layout();
   }
 
+  /** Where the line of a row begins on the page. It stays true until something moves. */
+  private tops(): (row: number | undefined) => number {
+    const { top, width } = this.layer.getBoundingClientRect();
+    const known = new Map<number | undefined, number>([[undefined, 0]]);
+    return (row) => {
+      let at = known.get(row);
+      if (at === undefined) {
+        const line = rowElement(this.rows, this.elements, row!);
+        const begins = line ? line.getBoundingClientRect().top - top : 0;
+        at = Math.round((begins * WIDE) / width);
+        known.set(row, at);
+      }
+      return at;
+    };
+  }
+
+  /** Makes each space as many lines tall as the ink needs that hangs into it from the lines above. */
+  private makeSpaces(): void {
+    for (const [at, space] of this.elements.entries()) {
+      if (space.dataset.kind !== "space") continue;
+      const own = this.rows[at] ?? at;
+      const topOf = this.tops();
+      let low = 0;
+      for (const stroke of this.stored.strokes) {
+        const { row, width } = stroke;
+        if ((row ?? 0) < own)
+          low = Math.max(low, topOf(row) + (strokeBox(stroke)?.bottom ?? 0) + width);
+      }
+      const line = Number.parseFloat(getComputedStyle(this.text).lineHeight);
+      const hangs = ((low - topOf(own)) * this.layer.clientWidth) / WIDE;
+      const lines = Math.ceil(hangs / line);
+      space.style.blockSize = lines > 1 ? `${lines * line}px` : "";
+    }
+  }
+
   private layout(): void {
     if (!this.stored.strokes.length && !this.visible.strokes.length) {
       this.visible = this.stored;
@@ -187,19 +222,11 @@ export class Writing {
       this.lengthen();
       return;
     }
-    const box = this.layer.getBoundingClientRect();
-    if (!box.width) return;
-    const unit = WIDE / box.width;
-    const offsets = new Map<number, number>();
+    if (!this.layer.clientWidth) return;
+    this.makeSpaces();
+    const topOf = this.tops();
     const strokes = this.stored.strokes.map((stroke, at) => {
-      const row = stroke.row;
-      if (row === undefined) return stroke;
-      let top = offsets.get(row);
-      if (top === undefined) {
-        const line = rowElement(this.rows, this.elements, row);
-        top = line ? Math.round((line.getBoundingClientRect().top - box.top) * unit) : 0;
-        offsets.set(row, top);
-      }
+      const top = topOf(stroke.row);
       if (!top) return stroke;
       const known = this.visible.strokes[at];
       if (known?.id === stroke.id && firstY(known) === firstY(stroke) + top) return known;
@@ -238,6 +265,7 @@ export class Writing {
     this.stored = append
       ? { ...drawn, height: WIDE, strokes: [...this.stored.strokes, this.anchor(added)] }
       : this.save(drawn);
+    this.makeSpaces();
     this.paint({ ...drawn, height: WIDE }, append ? added : undefined);
     return this.stored;
   }

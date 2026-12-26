@@ -3,6 +3,7 @@ import type {
   Asked,
   Body,
   DayEntry,
+  File,
   LeafSummary,
   PageEntry,
   Question,
@@ -30,6 +31,7 @@ const LIST_PATIENCE = 8000;
 const PICTURE_PATIENCE = 60_000;
 
 type FromCanvas = Extract<ToView, { type: "gallery" | "artwork" }>;
+export type Answered = Extract<ToView, { type: "answered" }>;
 
 interface Hooks {
   /** The notebook opened, and may be another one than before. */
@@ -45,6 +47,8 @@ interface Hooks {
   /** Others can be asked now, or do something else. */
   targets(targets: readonly Target[], last: string | undefined): void;
   asked(asks: readonly Asked[]): void;
+  /** What an agent answered stands on its page now. */
+  answered(answer: Answered): void;
   /** How the person left the tools on this device. */
   tools(tools: Tools): void;
   searched(query: string, leaves: readonly string[]): void;
@@ -221,10 +225,10 @@ export class Book {
     return answer?.type === "gallery" ? answer.items : undefined;
   }
 
-  /** What one of them holds, in base64. */
-  async picture(id: string): Promise<string | undefined> {
+  /** One of them, as a note can have it. */
+  async picture(id: string): Promise<File | undefined> {
     const answer = await this.fromCanvas(id);
-    return answer?.type === "artwork" ? (answer.data ?? undefined) : undefined;
+    return answer?.type === "artwork" ? (answer.file ?? undefined) : undefined;
   }
 
   private fromCanvas(id?: string): Promise<FromCanvas | undefined> {
@@ -253,9 +257,15 @@ export class Book {
     this.post({ type: "askAgain", id, target });
   }
 
-  /** The page needs the question and its answer no more. */
-  forgetAnswer(id: string): void {
+  /** Nobody needs the question any more. */
+  letGo(id: string): void {
     this.post({ type: "askDone", id });
+  }
+
+  /** Takes an answer off its page again, at once if the person has that page in hand. */
+  takeOff({ leaf, rev }: Answered): void {
+    this.drafts.release();
+    this.post({ type: "takeOff", leaf, rev });
   }
 
   /** Takes what the person wrote on the page that shows. */
@@ -457,6 +467,9 @@ export class Book {
       case "asks":
         for (const { id } of message.asks) this.questions.tell(id, true);
         this.hooks.asked(message.asks);
+        break;
+      case "answered":
+        this.hooks.answered(message);
         break;
       case "searchResult":
         this.hooks.searched(message.query, message.leaves);

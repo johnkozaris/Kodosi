@@ -673,6 +673,8 @@
 "Restored": "Ripristinato",
 "The agent did not answer.": "L'agente non ha risposto.",
 "Kodosi could not reach {name}. Try again.": "Kodosi non è riuscito a raggiungere {name}. Riprova.",
+"{name} answered, but the note is gone.": "{name} ha risposto, ma la nota non c'è più.",
+"{name} answered, but the note has no room for it.": "{name} ha risposto, ma nella nota non c'è spazio per la risposta.",
 "This text is too long to keep for later. Send it now or make it shorter.": "Questo testo è troppo lungo per essere conservato per dopo. Invialo ora o accorcialo.",
 "The canvas cannot show {name}. It shows text, pages, pictures, documents, sheets, presentations and PDFs.": "Il canvas non può mostrare {name}. Mostra testo, pagine, immagini, documenti, fogli, presentazioni e PDF.",
 "There is no file {name}.": "Il file {name} non esiste.",

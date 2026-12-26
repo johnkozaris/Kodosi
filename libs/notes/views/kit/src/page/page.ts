@@ -1,6 +1,6 @@
 import type { FileMeta, Ink } from "@notes/contract";
 import { sameFiles } from "../book/changes";
-import { PAGE, sameInks, sameSketch } from "../ink/ink";
+import { PAGE, sameInk, sameInks, sameSketch } from "../ink/ink";
 import { BLANK, type Line } from "./lines";
 
 export type Inks = Readonly<Record<string, Ink>>;
@@ -29,6 +29,21 @@ export function alike(one: Page, other: Page): boolean {
     one.lines.every((line, at) => sameLine(line, other.lines[at])) &&
     sameInks(one.inks, other.inks) &&
     sameFiles(one.files, other.files)
+  );
+}
+
+/** Whether one of two pages is the other with an answer below it. */
+export function answered(one: Page, other: Page): boolean {
+  const [less, more] = one.lines.length < other.lines.length ? [one, other] : [other, one];
+  const same = ([id, ink]: [string, Ink]) => {
+    const there = more.inks[id];
+    return !!there && sameInk(ink, there);
+  };
+  return (
+    more.lines[less.lines.length]?.kind === "space" &&
+    less.lines.every((line, at) => sameLine(line, more.lines[at])) &&
+    Object.entries(less.inks).every(same) &&
+    Object.keys(less.files).every((id) => id in more.files)
   );
 }
 

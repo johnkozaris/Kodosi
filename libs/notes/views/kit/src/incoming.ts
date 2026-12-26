@@ -1,12 +1,11 @@
 import {
-  type Artwork,
   MOST_FILE_BYTES,
   MOST_NAME_CHARS,
   MOST_PAGES,
   type PageEntry,
+  type File as Shown,
 } from "@notes/contract";
 import { say } from "@notes/words";
-import type { Answered } from "./agents/dock";
 import {
   base64ToBytes,
   type PickedFile,
@@ -50,11 +49,6 @@ const MB = 1024 * 1024;
 const MOST_NOTE_BYTES = MB / 4;
 const MOST_PICTURE_BYTES = 25 * MB;
 const MOST_READ_BYTES = 30 * MB;
-
-function pictureType(name: string): string {
-  const kind = name.split(".").at(-1)?.toLowerCase();
-  return `image/${kind === "svg" ? "svg+xml" : kind === "jpg" ? "jpeg" : kind}`;
-}
 
 /** A field that asks for files. It has to be in the page while it does. */
 function chooser(accept: string, take: (files: File[]) => void): HTMLInputElement {
@@ -179,42 +173,16 @@ export class Incoming {
     if (picked) await this.put(leaf, await prepareAttachment(picked));
   }
 
-  fromCanvas(surface: string | undefined, { name }: Artwork, data: string | undefined): void {
-    const { writable, inks } = this.editor;
+  /** Puts what an agent showed on the page that shows, if it came. */
+  fromCanvas(surface: string | undefined, name: string, shown: Shown | undefined): void {
+    const { writable, inks, leaf } = this.editor;
     if (!writable || (surface && !inks[surface])) return;
-    try {
-      const bytes = base64ToBytes(data ?? "");
-      if (!bytes.length) throw new Error();
-      if (isSketch(name)) {
-        this.putSketch(name, bytes, surface);
-        return;
-      }
-      this.attach([new File([bytes], name, { type: pictureType(name) })], surface);
-    } catch {
-      // What came only in part must not replace what is on the page.
-      this.hooks.tell(say("Could not import {name}", { name }));
+    if (!shown) this.hooks.tell(say("Could not import {name}", { name }));
+    else if (isSketch(shown.name)) this.putSketch(name, base64ToBytes(shown.data), surface);
+    else {
+      const put = async () => this.put(leaf, await prepareAttachment(shown), surface);
+      void this.book.transfer(put());
     }
-  }
-
-  /** Adds an answer, with what the agent drew for it, below all that is on the page. Says whether it is there. */
-  async answer({ name: by, text, artwork }: Answered): Promise<boolean> {
-    const { leaf } = this.editor;
-    const data = artwork && (await this.book.picture(artwork.id));
-    const drawn = artwork && data ? { name: artwork.name, bytes: base64ToBytes(data) } : undefined;
-    const sketch =
-      drawn && isSketch(drawn.name) ? readSketch(new TextDecoder().decode(drawn.bytes)) : undefined;
-    let file: PreparedAttachment | undefined;
-    if (drawn && !sketch) {
-      const type = pictureType(drawn.name);
-      file = await prepareAttachment(new File([drawn.bytes], drawn.name, { type }));
-    }
-    if (this.editor.leaf !== leaf) return false;
-    if (artwork && !sketch && !file?.synced) {
-      file = undefined;
-      this.hooks.tell(say("Could not import {name}", { name: artwork.name }));
-    }
-    if (file) this.keep(file);
-    return this.place(leaf, () => this.editor.inserts.answer({ by, text, sketch, file }));
   }
 
   private keep({ id, meta, data }: PreparedAttachment): void {
@@ -257,19 +225,14 @@ export class Incoming {
     });
   }
 
-  /**
-   * Puts something on a page at once, and says whether it stays. What has no room there goes again,
-   * unless somebody wrote on.
-   */
-  private async place(leaf: string, put: () => void): Promise<boolean> {
+  /** Puts something on a page at once. What has no room there goes again, unless somebody wrote on. */
+  private async place(leaf: string, put: () => void): Promise<void> {
     const before = this.book.body(leaf);
     put();
     const after = this.book.body(leaf);
-    if (after === before) return false;
-    if ((await this.book.drafts.saved(leaf)) !== false) return true;
+    if (after === before || (await this.book.drafts.saved(leaf)) !== false) return;
     if (this.book.body(leaf) === after) this.book.write(leaf, before);
     this.hooks.tell(say("This page is full."));
-    return false;
   }
 
   private async notesFromApp(ask: NonNullable<Source["importMarkdown"]>): Promise<void> {

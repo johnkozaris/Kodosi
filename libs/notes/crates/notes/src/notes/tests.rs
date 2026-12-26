@@ -9,6 +9,7 @@ use crate::{
     ink::{Ink, PAGE as PAPER, Stroke},
 };
 
+mod answers;
 mod days;
 mod edits;
 mod files;

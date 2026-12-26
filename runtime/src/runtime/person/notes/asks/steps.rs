@@ -8,7 +8,7 @@ use std::{
 
 use base64::Engine as _;
 use bytes::Bytes;
-use notes::{Artwork, Outcome, Question};
+use notes::{File, Landed, Outcome, Question, Reply};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use uuid::Uuid;
@@ -25,6 +25,7 @@ use crate::{
     files::Attached,
     pipe::{BASE64, PipeEnds},
     terminal,
+    text::language,
 };
 
 /// How long the canvas of an agent has to come after an answer for which it showed something.
@@ -75,13 +76,6 @@ async fn converse(
     answer(&mut chat, &words.name).await
 }
 
-fn answered(text: String, artwork: Option<Artwork>) -> Outcome {
-    if text.is_empty() && artwork.is_none() {
-        return failed(&no_answer());
-    }
-    Outcome::Answered { text, artwork }
-}
-
 impl Runtime {
     /// Takes on every question that something can be done for now.
     pub(in crate::runtime) fn tend_asks(&mut self) {
@@ -118,8 +112,8 @@ impl Runtime {
     /// The time of a question is over.
     fn ask_late(&mut self, id: &str, step: Step) {
         match step {
-            Step::LetGo => self.asks.forget(id),
-            Step::Drawing { text, .. } => self.ask_over(id, answered(text, None)),
+            Step::LetGo => drop(self.asks.take(id)),
+            Step::Drawing { text, .. } => self.write_answer(id, text, None),
             // Nobody knows whether the agent has the words, so another try goes on with them.
             Step::Answer | Step::Turn(_) => {
                 let name = self.asks.find(id).map_or_default(|ask| ask.name.clone());
@@ -140,7 +134,7 @@ impl Runtime {
         let words = Arc::clone(&ask.words);
         if matches!(step, Step::LetGo) {
             let telling = async move { let_go(&mut opening.await.ok()?, &words.name).await };
-            return self.work_for(id, telling, |runtime, id, ()| runtime.asks.forget(id));
+            return self.work_for(id, telling, |runtime, id, ()| drop(runtime.asks.take(id)));
         }
         let talk = converse(opening, ask.question.clone(), words, agent, until);
         self.work_for(id, talk, |runtime, id, (said, shown)| {
@@ -253,29 +247,57 @@ impl Runtime {
                     going.go_on(CANVAS_WAIT);
                 }
             }
-            (Ok(text), _) => self.ask_over(id, answered(text, None)),
+            (Ok(text), _) => self.write_answer(id, text, None),
         }
     }
 
-    /// Takes in what the agent showed for its answer, once its canvas is in reach. Files that a note cannot take
-    /// stay there.
+    /// Takes in what the agent showed for its answer, once its canvas is in reach. What a note cannot take stays
+    /// there.
     fn bring_drawing(&mut self, id: &str, text: String, keys: &[String]) {
         let canvas = self.canvas_for(id);
         let Some(choice) = canvas.and_then(|canvas| self.picture_of(canvas, keys)) else {
             return;
         };
-        let artwork = choice.as_ref().map(|choice| choice.artwork.clone());
         // A canvas that just came back can still show an older one.
-        let reading = choice.and_then(|choice| self.read_picture(choice));
-        let (Some(artwork), Some(reading)) = (artwork, reading) else {
-            return self.ask_over(id, answered(text, None));
+        let Some(reading) = choice.and_then(|choice| self.read_picture(choice)) else {
+            return self.write_answer(id, text, None);
         };
-        self.work_for(id, reading, move |runtime, id, bytes| {
-            if let Some(ask) = runtime.asks.find(id) {
-                ask.picture = Some((artwork.id.clone(), bytes));
-            }
-            runtime.ask_over(id, answered(text, Some(artwork)));
+        self.work_for(id, reading, |runtime, id, file| {
+            runtime.write_answer(id, text, Some(file));
         });
+    }
+
+    /// Writes the answer on the page that asked. The question is over with that, so nothing brings it twice.
+    fn write_answer(&mut self, id: &str, words: String, shown: Option<File>) {
+        if words.is_empty() && shown.is_none() {
+            return self.ask_over(id, failed(&no_answer()));
+        }
+        let Some(mut ask) = self.asks.take(id) else {
+            return;
+        };
+        let writing = self.notes.answer(Reply {
+            leaf: ask.question.leaf.clone(),
+            name: ask.name.clone(),
+            words,
+            shown,
+        });
+        self.spawn_for_person(writing, move |runtime, landed| {
+            let name = &ask.name;
+            let why = match landed {
+                Ok(Landed::OnPage) => return,
+                Ok(Landed::Nowhere) => text!("{name} answered, but the note is gone.", name = name),
+                Ok(Landed::Full) => text!(
+                    "{name} answered, but the note has no room for it.",
+                    name = name
+                ),
+                Err(error) => Error::from(error).text(),
+            };
+            let why = why.in_language(language());
+            (ask.going, ask.outcome) = (None, Outcome::InChat { why });
+            runtime.asks.open.push(ask);
+            runtime.tell_asks();
+        });
+        self.tell_asks();
     }
 }
 
@@ -286,6 +308,56 @@ mod tests {
 
     use super::*;
     use crate::runtime::{person::notes::asks::Ask, pipes::WAY, tests::registry_fixture};
+
+    /// The page that asked is closed, and Dosi drew something for the answer on the canvas of this computer.
+    #[cfg(feature = "host")]
+    #[tokio::test]
+    async fn an_answer_lands_on_its_note_with_the_drawing_that_came_with_it() {
+        use crate::{
+            canvas::{CanvasAnswer, CanvasRequest},
+            runtime::{person::notes::asks::Going, tests::complete_next_job},
+        };
+
+        const SKETCH: &str = r##"<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="260" viewBox="0 0 1000 260" fill="none" stroke-linecap="round" stroke-linejoin="round">
+<path d="M10 10L20 20" stroke="#282523" stroke-width="1.5"/>
+</svg>"##;
+
+        let (mut runtime, root) = registry_fixture();
+        runtime.notes_account();
+        runtime.keep_dosi_canvas();
+        let sketch = root.path().join("whale.ink.svg");
+        std::fs::write(&sketch, SKETCH).unwrap();
+        let canvas = runtime.dosi_canvas_of(None).unwrap();
+        let link = sketch.to_str().unwrap().to_owned();
+        let board = runtime.canvas_target(canvas).unwrap();
+        let shown = board.ask(CanvasRequest::Show { link }).await.unwrap();
+        let CanvasAnswer::Shown { key } = shown else {
+            panic!("{shown:?}");
+        };
+        while runtime.pictures().is_empty() {
+            tokio::task::yield_now().await;
+        }
+
+        let question = json!({"view":"v","id":"whale","leaf":"day:2026-11-28","target":"dosi","text":"What is this?"});
+        let mut ask = Ask::new(serde_json::from_value(question).unwrap());
+        ask.going = Some(Going::begin());
+        runtime.asks.open.push(ask);
+        runtime.ask_answered("whale", Ok("A whale.".to_owned()), vec![key]);
+        while !runtime.asks.open.is_empty() || runtime.jobs.len() > 0 {
+            runtime.tend_asks();
+            complete_next_job(&mut runtime).await;
+        }
+
+        let open = json!({"type":"open","view":"v","today":"2026-11-28"});
+        runtime.notes_send(runtime.notes.state().unwrap(), &open.to_string());
+        let book = &runtime.notes.said().await.frames[0];
+        let book = serde_json::from_str::<serde_json::Value>(book).unwrap();
+        let page = &book["leaves"][0]["body"];
+        let text = page["text"].as_str().unwrap();
+        let id = text.strip_circumfix("> A whale.\n![](ink:", ")\n").unwrap();
+        assert_eq!(page["ink"][id]["sketch"][0]["d"], "M10 10L20 20");
+        runtime.stop(false).await;
+    }
 
     /// The picture of a question can be ready in the moment in which the person puts the question away.
     #[tokio::test]

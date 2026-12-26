@@ -673,6 +673,8 @@
 "Restored": "복원됨",
 "The agent did not answer.": "에이전트가 답하지 않았어요.",
 "Kodosi could not reach {name}. Try again.": "Kodosi가 {name}에 연결하지 못했어요. 다시 시도하세요.",
+"{name} answered, but the note is gone.": "{name}이(가) 답했지만 노트가 더 이상 없어요.",
+"{name} answered, but the note has no room for it.": "{name}이(가) 답했지만 노트에 답을 넣을 공간이 없어요.",
 "This text is too long to keep for later. Send it now or make it shorter.": "이 글은 너무 길어서 나중을 위해 보관할 수 없어요. 지금 보내거나 더 짧게 줄이세요.",
 "The canvas cannot show {name}. It shows text, pages, pictures, documents, sheets, presentations and PDFs.": "캔버스에서 {name}을(를) 표시할 수 없어요. 텍스트, 페이지, 이미지, 문서, 시트, 프레젠테이션, PDF를 표시할 수 있어요.",
 "There is no file {name}.": "{name} 파일이 없어요.",

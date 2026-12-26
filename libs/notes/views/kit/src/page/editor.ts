@@ -4,6 +4,7 @@ import { arrange, leave, make } from "../dom";
 import { Hand, type HandHooks } from "../ink/hand";
 import { PAGE, WIDE } from "../ink/ink";
 import { Lasso, type LassoHooks } from "../ink/lasso";
+import { Soon } from "../time";
 import { type BlockHooks, Blocks } from "./blocks";
 import { Caret, type Selected } from "./caret";
 import { renderInline } from "./inline";
@@ -22,7 +23,7 @@ import {
   words,
 } from "./lines";
 import { PagePad } from "./pad";
-import { alike, canonicalPage, type Inks, type Page, sameLine } from "./page";
+import { alike, answered, canonicalPage, type Inks, type Page, sameLine } from "./page";
 import { Typing, type TypingHooks, tidy } from "./typing";
 import { reanchor, Writing } from "./writing";
 
@@ -59,6 +60,8 @@ export interface Moment {
 }
 
 const MOST_UNDO = 200;
+/** How long a pen lies still when the person is done, and not only between two words. */
+const RESTS = 2000;
 const INLINE_SYNTAX = /(\*\*|~~|`|\*[^*\s]|https?:\/\/|\[[^\]]+\]\(http)/;
 
 /** One page of the notebook as the person sees and changes it. */
@@ -90,6 +93,9 @@ export class Editor {
   scroller: HTMLElement | undefined;
   private accepting: Input = "mixed";
   private penned = false;
+  private readonly resting = new Soon(() => {
+    if (!this.hand.busy && !this.typing.composes) this.hooks.held(false);
+  });
 
   constructor(hooks: Hooks) {
     this.hooks = hooks;
@@ -272,6 +278,15 @@ export class Editor {
     if (locks) this.lasso.drop();
     const caret = again ? this.caret.selected()?.to : undefined;
     const line = caret ? this.lines[caret.line] : undefined;
+    // Nothing above an answer moves when it comes or goes, so what the person does there goes on.
+    if (again && !locks && answered(clean, this.page) && (caret?.line ?? 0) < clean.lines.length) {
+      this.remember();
+      this.typing.pause();
+      const above = Math.min(clean.lines.length, this.lines.length);
+      this.page = clean;
+      this.render(above);
+      return;
+    }
     this.leaf = leaf;
     this.page = clean;
     [this.past, this.future] = [[], []];
@@ -284,6 +299,28 @@ export class Editor {
         ? near
         : Math.min(caret.line, clean.lines.length - 1);
     this.caret.put({ line: at, at: Math.min(caret.at, clean.lines[at]?.text.length ?? 0) });
+  }
+
+  /** What the last answer has on the page, from its first block to its last. */
+  private get answer(): readonly [Element, Element] | undefined {
+    const space = [...this.root.querySelectorAll(":scope > .space")].at(-1);
+    const first = space ? space.nextElementSibling : this.root.firstElementChild;
+    return first ? [first, this.root.lastElementChild!] : undefined;
+  }
+
+  /** Whether the person sees where the last answer begins. */
+  get answerShows(): boolean {
+    const { answer, scroller } = this;
+    if (!answer || !scroller) return false;
+    const view = scroller.getBoundingClientRect();
+    const { top } = answer[0].getBoundingClientRect();
+    const padding = Number.parseFloat(getComputedStyle(scroller).scrollPaddingBottom) || 0;
+    return top >= view.top && top < view.bottom - padding;
+  }
+
+  /** Brings the last answer into view, and its beginning if not all of it fits. */
+  showAnswer(): void {
+    for (const block of this.answer?.toReversed() ?? []) block.scrollIntoView({ block: "nearest" });
   }
 
   /** Ends what is under way, while the page that it is for still shows. */
@@ -301,11 +338,9 @@ export class Editor {
     this.hooks.held(true);
   }
 
-  /** What came from elsewhere can show once the work at hand is on the page. */
+  /** What came from elsewhere can show once the hand rests. An answer does not come between two words of ink. */
   free(): void {
-    queueMicrotask(() => {
-      if (!this.hand.busy && !this.typing.composes) this.hooks.held(false);
-    });
+    this.resting.in(RESTS, Infinity);
   }
 
   /** Goes on below everything, also the handwriting. */
@@ -412,9 +447,11 @@ export class Editor {
   private shows(element: HTMLElement | undefined, line: Line): boolean {
     const drawn = element && this.drawn.get(element);
     if (!drawn) return !isTextLine(line);
-    if (!sameLine(drawn, line)) return false;
+    if (element.dataset.preview === "true") return sameLine(drawn, line);
     return (
-      element.dataset.preview === "true" || (tidy(element) && element.textContent === line.text)
+      tidy(element) &&
+      element.textContent === line.text &&
+      sameLine({ ...drawn, text: line.text }, line)
     );
   }
 
@@ -433,7 +470,8 @@ export class Editor {
     return (at) => (at < head ? elements[at] : at >= tail ? elements[at + shift] : undefined);
   }
 
-  render(): void {
+  /** Draws the page. The blocks above a line stay as they are, if somebody says that they did not change. */
+  render(from = 0): void {
     this.hand.abandon();
     this.typing.disarm();
     const { lines } = this.page;
@@ -464,7 +502,8 @@ export class Editor {
       const rows = [line.text];
       while (line.kind === "table" && lines[elements.length + rows.length]?.kind === "table")
         rows.push(lines[elements.length + rows.length]!.text);
-      const block = this.blocks.block(line, rows, drawings);
+      const stays = at < from && line.kind !== "ink";
+      const block = stays ? this.elements[at]! : this.blocks.block(line, rows, drawings);
       children.push(block);
       elements.push(...rows.map(() => block));
     }
@@ -532,10 +571,17 @@ export class Editor {
     });
   }
 
+  /** The next line in one direction that the caret can be on. */
+  beside(line: number, by: -1 | 1): number {
+    const next = line + by;
+    return this.lines[next]?.kind === "space" ? next + by : next;
+  }
+
   leaveBlock(block: HTMLElement, by: -1 | 1): void {
     const from = this.lineOf(block);
     if (from < 0) return;
-    const line = by < 0 ? Math.max(0, from - 1) : this.elements.lastIndexOf(block) + 1;
+    const last = by < 0 ? from : this.elements.lastIndexOf(block);
+    const line = Math.max(0, this.beside(last, by));
     if (line < this.lines.length)
       this.caret.put({ line, at: by < 0 ? this.lines[line]!.text.length : 0 });
     else this.apply({ lines: [...this.lines, BLANK], caret: { line, at: 0 } });

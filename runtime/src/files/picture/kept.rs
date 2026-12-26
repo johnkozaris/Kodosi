@@ -8,8 +8,8 @@ use std::{
 
 use fast_image_resize::{FilterType, MulDiv, ResizeAlg, ResizeError, ResizeOptions, Resizer};
 use image::{
-    DynamicImage, ImageDecoder as _, ImageFormat, ImageReader, Limits, codecs::jpeg::JpegEncoder,
-    metadata::Orientation,
+    DynamicImage, ImageDecoder as _, ImageFormat, ImageReader, Limits, Rgba, RgbaImage,
+    codecs::jpeg::JpegEncoder, imageops::overlay, metadata::Orientation,
 };
 
 use super::{MOST_FILE_BYTES, PICTURE_QUALITY};
@@ -18,6 +18,9 @@ use crate::{Error, Result};
 const MOST_SESSION_BYTES: u64 = 128 * 1024 * 1024;
 const MOST_DECODED_BYTES: u64 = 192 * 1024 * 1024;
 const SMALL: &str = "small";
+/// The sides and the qualities of a copy that has to be small, the best first.
+const COPY_SIDES: [u32; 4] = [1080, 820, 600, 420];
+const COPY_QUALITIES: [u8; 3] = [78, 62, 45];
 
 static MAKING: [Mutex<()>; 2] = [const { Mutex::new(()) }; 2];
 
@@ -43,23 +46,7 @@ pub(crate) fn size_of(bytes: &[u8]) -> Option<(u32, u32)> {
 }
 
 pub(crate) fn small_copy(bytes: &[u8], side: u32) -> Result<Vec<u8>> {
-    let mut reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
-    let mut limits = Limits::default();
-    limits.max_alloc = Some(MOST_DECODED_BYTES);
-    reader.limits(limits);
-    let mut decoder = reader.into_decoder().map_err(|error| unreadable(&error))?;
-    let (width, height) = decoder.dimensions();
-    if u64::from(width) * u64::from(height) > MOST_DECODED_BYTES / 4 {
-        return Err(Error::Other(format!(
-            "The picture has more pixels than Kodosi decodes: {width} by {height}."
-        )));
-    }
-    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
-    let picture = DynamicImage::from_decoder(decoder).map_err(|error| unreadable(&error))?;
-    let mut picture = fit(picture, side)
-        .map_err(|error| Error::Other(format!("The picture could not be resized: {error}")))?;
-    picture.apply_orientation(orientation);
-
+    let picture = decoded(bytes, side)?;
     let mut copy = Cursor::new(Vec::new());
     if picture.color().has_alpha() {
         let rgba = picture.into_rgba8();
@@ -75,7 +62,57 @@ pub(crate) fn small_copy(bytes: &[u8], side: u32) -> Result<Vec<u8>> {
     Ok(copy.into_inner())
 }
 
-fn fit(mut picture: DynamicImage, side: u32) -> std::result::Result<DynamicImage, ResizeError> {
+/// The picture as it is, or its best copy that has at most so many bytes. That has a white ground.
+pub(crate) fn copy_within(bytes: &[u8], most: usize) -> Result<Vec<u8>> {
+    if bytes.len() <= most {
+        return Ok(bytes.to_vec());
+    }
+    let picture = decoded(bytes, COPY_SIDES[0])?.into_rgba8();
+    let mut paper = RgbaImage::from_pixel(picture.width(), picture.height(), Rgba([u8::MAX; 4]));
+    overlay(&mut paper, &picture, 0, 0);
+    let paper = DynamicImage::from(paper);
+    for side in COPY_SIDES {
+        let picture = fit(DynamicImage::from(paper.to_rgb8()), side)?;
+        for quality in COPY_QUALITIES {
+            let mut copy = Cursor::new(Vec::new());
+            let encoded = JpegEncoder::new_with_quality(&mut copy, quality).encode_image(&picture);
+            encoded.map_err(|error| unreadable(&error))?;
+            if copy.get_ref().len() <= most {
+                return Ok(copy.into_inner());
+            }
+        }
+    }
+    Err(Error::Other(format!(
+        "The picture has no copy with {most} bytes."
+    )))
+}
+
+/// The picture with at most so many pixels on a side, the right way up.
+fn decoded(bytes: &[u8], side: u32) -> Result<DynamicImage> {
+    let mut reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
+    let mut limits = Limits::default();
+    limits.max_alloc = Some(MOST_DECODED_BYTES);
+    reader.limits(limits);
+    let mut decoder = reader.into_decoder().map_err(|error| unreadable(&error))?;
+    let (width, height) = decoder.dimensions();
+    if u64::from(width) * u64::from(height) > MOST_DECODED_BYTES / 4 {
+        return Err(Error::Other(format!(
+            "The picture has more pixels than Kodosi decodes: {width} by {height}."
+        )));
+    }
+    let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    let picture = DynamicImage::from_decoder(decoder).map_err(|error| unreadable(&error))?;
+    let mut picture = fit(picture, side)?;
+    picture.apply_orientation(orientation);
+    Ok(picture)
+}
+
+fn fit(picture: DynamicImage, side: u32) -> Result<DynamicImage> {
+    resized(picture, side)
+        .map_err(|error| Error::Other(format!("The picture could not be resized: {error}")))
+}
+
+fn resized(mut picture: DynamicImage, side: u32) -> std::result::Result<DynamicImage, ResizeError> {
     let longest = picture.width().max(picture.height());
     if longest <= side {
         return Ok(picture);

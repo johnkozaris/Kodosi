@@ -146,6 +146,7 @@ export class Drafts {
 
   /** While something is under the person's hands, that page stays as they see it. */
   hold(leaf: string): void {
+    if (leaf !== this.inHand) this.release();
     this.inHand = leaf;
     this.open(leaf);
   }
@@ -227,11 +228,11 @@ export class Drafts {
   }
 
   /** Whether the notebook has a page now. Nobody knows as long as it does not answer. */
-  async saved(leaf: string): Promise<boolean | undefined> {
+  async saved(leaf: string, patience = SAVED_WITHIN): Promise<boolean | undefined> {
     this.flush(leaf);
     const draft = this.drafts.get(leaf);
     if (!draft || draft.full) return !draft;
-    return this.waits.for(leaf, SAVED_WITHIN);
+    return this.waits.for(leaf, patience);
   }
 
   take(answer: Extract<ToView, { type: "saved" | "refused" }>): void {

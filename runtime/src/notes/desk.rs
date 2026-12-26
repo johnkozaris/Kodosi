@@ -192,6 +192,15 @@ impl Desk {
         false
     }
 
+    /// What somebody wrote is on the disk. The views hear of it now, and the other devices soon.
+    pub(super) fn kept(&self, answer: Answer) {
+        if answer.changed {
+            self.unkept().worked();
+            self.ask(|asked| asked.edited(Instant::now()));
+        }
+        self.voice.answer(answer);
+    }
+
     /// Does a job whose news the views hear.
     pub(super) async fn tell(
         &self,

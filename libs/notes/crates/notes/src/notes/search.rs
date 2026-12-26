@@ -1,6 +1,6 @@
 use super::Notes;
 use crate::{
-    body::{Body, attachment, drawing},
+    body::{Body, SPACE, attachment, drawing},
     book::Unit,
     contract::LeafSummary,
 };
@@ -47,7 +47,8 @@ pub(super) fn summarize(body: &Body) -> LeafSummary {
         if task.as_ref().is_some_and(|task| !task.done) {
             open_tasks += 1;
         }
-        if said.len() == 2 || drawing(line).is_some() || attachment(line).is_some() {
+        let block = line == SPACE || drawing(line).is_some() || attachment(line).is_some();
+        if said.len() == 2 || block {
             continue;
         }
         let words = task.map_or_else(|| without_mark(line), |task| task.words.trim());

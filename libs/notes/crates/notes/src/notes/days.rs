@@ -30,6 +30,14 @@ impl Notes {
         entries
     }
 
+    /// Tells the views when the list of days says something else of this page now.
+    pub(super) fn tell_days(&self, leaf: &str, was: &Body, now: &Body, out: &mut Vec<ToView>) {
+        let same = || was.is_blank() == now.is_blank() && summarize(was) == summarize(now);
+        if leaf.starts_with("day:") && !same() {
+            out.push(ToView::Days { days: self.days() });
+        }
+    }
+
     /// Puts words from outside the notebook at the end of a day.
     pub(super) fn add(&mut self, day: &str, text: &str, out: &mut Vec<ToView>) -> io::Result<()> {
         let text = text.replace("\r\n", "\n").replace('\r', "\n");
