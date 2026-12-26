@@ -2,12 +2,21 @@
 //! start it again as it runs.
 
 use super::{known::ModelLine, shell_word};
-use crate::agents::{
-    Agent, Permissions, SessionFace,
-    live::{AgentSettings, is_value},
+use crate::{
+    agents::{
+        Agent, Permissions, SessionFace,
+        live::{AgentSettings, is_value},
+    },
+    paths,
 };
 
 pub(crate) const NO_RUNNING_AGENT: &str = "No agent runs in front in this session.";
+/// Where npm puts them, for a script that does not have the name of its agent.
+const PACKAGES: [(&str, Agent); 3] = [
+    ("@anthropic-ai/claude-code/", Agent::Claude),
+    ("@openai/codex/", Agent::Codex),
+    ("@github/copilot/", Agent::Copilot),
+];
 
 /// The first of these questions that stands on the screen, on a line of its own or in a frame.
 pub(crate) fn asks(questions: &[&'static str], screen: &str) -> Option<&'static str> {
@@ -34,6 +43,31 @@ pub(super) fn last_value<'a>(arguments: &'a [String], flag: &str, start: &str) -
 }
 
 impl Agent {
+    /// The agent that these words started, also through Node or as the server of a chat.
+    pub(crate) fn started_by(words: &[String]) -> Option<Self> {
+        let first = words.first()?;
+        let mut others = words.iter().skip(1);
+        let path = match paths::name(first) {
+            "kodosi" if others.next().is_some_and(|action| action == "acp") => {
+                let own = words.iter().position(|word| word == "--")?;
+                return Self::started_by(&words[own + 1..]);
+            }
+            "node" | "bun" | "deno" => others.find(|word| !word.starts_with('-'))?,
+            _ => first,
+        };
+        let program = paths::name(path);
+        let mut agents = Self::ALL.into_iter();
+        let named = agents.find(|agent| agent.program() == program);
+        named.or_else(|| {
+            if program == "agent" && path.contains("cursor") {
+                return Some(Self::Cursor);
+            }
+            let mut packages = PACKAGES.iter();
+            let package = packages.find(|(folder, _)| path.contains(folder));
+            package.map(|(_, agent)| *agent)
+        })
+    }
+
     pub(crate) fn started_with(self, arguments: &[String]) -> AgentSettings {
         if arguments.is_empty() {
             return AgentSettings::default();
@@ -255,5 +289,42 @@ impl Agent {
             ));
         }
         lines
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Agent;
+
+    #[test]
+    fn an_agent_goes_by_its_program_and_not_by_the_words_after_it() {
+        for (words, agent) in [
+            ("/opt/bin/claude", Some(Agent::Claude)),
+            ("claude", Some(Agent::Claude)),
+            (
+                "node /lib/node_modules/@github/copilot/index.js",
+                Some(Agent::Copilot),
+            ),
+            (
+                "node /lib/node_modules/@openai/codex/bin/codex.js",
+                Some(Agent::Codex),
+            ),
+            (
+                "node /opt/lib/node_modules/opencode-ai/bin/opencode",
+                Some(Agent::Opencode),
+            ),
+            ("/opt/bin/cursor-agent", Some(Agent::Cursor)),
+            ("/home/ana/.cursor/bin/agent", Some(Agent::Cursor)),
+            ("/home/ana/.local/bin/agy", Some(Agent::Antigravity)),
+            ("kodosi acp --mode= -- agy acp", Some(Agent::Antigravity)),
+            ("kodosi acp -- /bin/zsh", None),
+            ("/bin/zsh -c claude", None),
+            ("/usr/bin/printf claude", None),
+            ("/opt/bin/agent", None),
+            ("node", None),
+        ] {
+            let started = words.split(' ').map(str::to_owned).collect::<Vec<_>>();
+            assert_eq!(Agent::started_by(&started), agent, "{words}");
+        }
     }
 }

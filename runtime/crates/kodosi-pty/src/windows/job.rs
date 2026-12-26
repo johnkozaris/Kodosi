@@ -15,7 +15,8 @@ use windows_sys::Win32::{
     },
 };
 
-use super::processes::image_identity;
+use super::processes::image_name;
+use crate::Known;
 
 const MOST_PROCESSES: usize = 4096;
 
@@ -81,25 +82,25 @@ fn done(result: i32) -> io::Result<()> {
 /// The programs that ran in a terminal so far.
 #[derive(Debug, Default)]
 pub(super) struct Programs {
-    identities: HashMap<u32, Option<&'static str>>,
+    names: HashMap<u32, Option<&'static str>>,
     busy: bool,
     times: u32,
 }
 
 /// Who runs in a terminal now.
 pub(super) struct Running {
-    pub(super) agent: Option<(u32, &'static str)>,
+    pub(super) known: Option<(u32, &'static str)>,
     /// How often other programs came to the first one. None while it is alone.
     pub(super) others: Option<u32>,
 }
 
 impl Programs {
-    pub(super) fn look(&mut self, first: u32, processes: &[u32]) -> Running {
-        self.identities.retain(|pid, _| processes.contains(pid));
+    pub(super) fn look(&mut self, first: u32, processes: &[u32], known: Known) -> Running {
+        self.names.retain(|pid, _| processes.contains(pid));
         let (own, others): (Vec<u32>, Vec<u32>) = processes.iter().partition(|pid| **pid == first);
-        let agent = own.iter().chain(&others).find_map(|pid| {
-            let identity = self.identities.entry(*pid);
-            let name = *identity.or_insert_with(|| image_identity(*pid));
+        let known = own.iter().chain(&others).find_map(|pid| {
+            let name = self.names.entry(*pid);
+            let name = *name.or_insert_with(|| known(&[image_name(*pid)?]));
             name.map(|name| (*pid, name))
         });
         let busy = !others.is_empty();
@@ -108,7 +109,7 @@ impl Programs {
         }
         self.busy = busy;
         Running {
-            agent,
+            known,
             others: busy.then_some(self.times),
         }
     }

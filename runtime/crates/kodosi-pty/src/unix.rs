@@ -20,7 +20,7 @@ use rustix::{
 };
 use tokio::process::Child;
 
-use super::{Foreground, KodosiError, Result, ShutdownStage, Start, WaitOutcome, program_identity};
+use super::{Foreground, Known, KodosiError, Result, ShutdownStage, Start, WaitOutcome};
 
 mod processes;
 mod program;
@@ -40,6 +40,7 @@ pub struct KodosiPty {
     master: OwnedFd,
     child_pid: u32,
     child: Option<Child>,
+    known: Known,
 }
 
 impl KodosiPty {
@@ -70,6 +71,7 @@ impl KodosiPty {
                 master: terminal.master,
                 child_pid,
                 child: Some(child),
+                known: start.known,
             },
             reader,
         ))
@@ -97,10 +99,10 @@ impl KodosiPty {
             .is_ok_and(|attributes| !attributes.local_modes.contains(LocalModes::ICANON))
     }
 
-    pub fn foreground_program(&self) -> Option<String> {
+    /// The known program in front.
+    pub fn foreground_program(&self) -> Option<&'static str> {
         let pid = foreground_process_group(&self.master)?;
-        let arguments = process_arguments(pid)?;
-        program_identity(&arguments).map(str::to_owned)
+        (self.known)(&process_arguments(pid)?)
     }
 
     pub fn foreground(&self, name: &str) -> Foreground {

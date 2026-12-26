@@ -204,7 +204,7 @@ impl Program {
             .live_program()
             .filter(|_| group.is_some() && self.reporter == group)
             .map(str::to_owned)
-            .or_else(|| pty.foreground_program())
+            .or_else(|| pty.foreground_program().map(str::to_owned))
     }
 
     /// The agent in front and its process group.

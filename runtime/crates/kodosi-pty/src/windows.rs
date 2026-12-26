@@ -14,7 +14,7 @@ use std::{
 
 use windows_sys::Win32::{Foundation::WAIT_OBJECT_0, System::Threading::WaitForSingleObject};
 
-use super::{Foreground, Result, ShutdownStage, Start, WaitOutcome};
+use super::{Foreground, Known, Result, ShutdownStage, Start, WaitOutcome};
 
 mod conpty;
 mod create;
@@ -46,6 +46,7 @@ pub struct KodosiPty {
     input: Input,
     opaque: bool,
     programs: Mutex<Programs>,
+    known: Known,
 }
 
 impl KodosiPty {
@@ -82,6 +83,7 @@ impl KodosiPty {
             input,
             opaque: hides_its_programs(&program),
             programs: Mutex::default(),
+            known: start.known,
         };
         Ok((pty, reader))
     }
@@ -91,7 +93,7 @@ impl KodosiPty {
     }
 
     /// Windows has no process groups. A number stands for who is in front: the first program while it
-    /// is alone, an agent, or one of its own for each time that other programs come.
+    /// is alone, a known one, or one of its own for each time that other programs come.
     pub fn foreground_process_group(&self) -> Option<u32> {
         if self.opaque {
             return Some(self.child_pid);
@@ -100,7 +102,7 @@ impl KodosiPty {
         let Some(times) = running.others else {
             return Some(self.child_pid);
         };
-        Some(running.agent.map_or(u32::MAX - times, |(pid, _)| pid))
+        Some(running.known.map_or(u32::MAX - times, |(pid, _)| pid))
     }
 
     pub fn foreground_is_child(&self) -> bool {
@@ -111,11 +113,12 @@ impl KodosiPty {
         false
     }
 
-    pub fn foreground_program(&self) -> Option<String> {
+    /// The known program in front.
+    pub fn foreground_program(&self) -> Option<&'static str> {
         if self.opaque {
             return None;
         }
-        self.running().agent.map(|(_, name)| name.to_owned())
+        self.running().known.map(|(_, name)| name)
     }
 
     pub fn foreground(&self, _name: &str) -> Foreground {
@@ -127,7 +130,7 @@ impl KodosiPty {
 
     fn running(&self) -> Running {
         let mut programs = self.programs.lock().unwrap_or_else(PoisonError::into_inner);
-        programs.look(self.child_pid, &self.job.processes())
+        programs.look(self.child_pid, &self.job.processes(), self.known)
     }
 
     pub fn resize(

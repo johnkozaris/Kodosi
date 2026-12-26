@@ -103,6 +103,7 @@ mod tests {
             cols: 80,
             environment,
             prompt_marks: Some(folder),
+            known: |_| None,
         })
         .unwrap();
         let mut output = Vec::new();

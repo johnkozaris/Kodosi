@@ -24,6 +24,7 @@ use super::{
 };
 use crate::{
     Error, Result,
+    agents::Agent,
     canvas::CanvasHandle,
     chat::SessionChat,
     terminal::{
@@ -134,6 +135,7 @@ impl Task {
                 cols: size.cols(),
                 environment: &environment,
                 prompt_marks: prompt_marks.as_deref(),
+                known: |words| Agent::started_by(words).map(Agent::name),
             })?;
             if let (Some(width), Some(height)) = cell.pty_pixels(size) {
                 pty.resize(size.rows(), size.cols(), Some(width), Some(height))?;
