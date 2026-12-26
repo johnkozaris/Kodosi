@@ -25,9 +25,8 @@ extension EnvironmentValues {
 struct ChatRelayMessage: View {
     @Environment(\.theme) private var theme
     @Environment(\.chatSessionOpener) private var opener
-    let said: ChatSaid
+    let said: PersonSaid
     let relay: ChatRelay
-    let targets: [MentionTarget]
     let peers: [ChatPeer]
     let time: Date?
 
@@ -55,12 +54,6 @@ struct ChatRelayMessage: View {
             VStack(alignment: .trailing, spacing: 5) {
                 eyebrow
                 card
-                if !said.pictures.isEmpty {
-                    MessagePictures(pictures: said.pictures)
-                }
-                if !said.files.isEmpty {
-                    MessageFiles(files: said.files.map(\.name))
-                }
             }
         }
         .accessibilityElement(children: .contain)
@@ -144,66 +137,17 @@ struct ChatRelayMessage: View {
                 if !relay.person.isEmpty {
                     Text(verbatim: relay.person).appTextStyle(.footnote).foregroundStyle(theme.colors.inkMuted)
                 }
-            } else if !said.text.isEmpty {
-                MessageText(text: said.text, targets: targets)
-                    .appTextStyle(.body).lineSpacing(2).foregroundStyle(theme.colors.ink).messageTextSelection()
             }
+            said
         }
-        .padding(.leading, 12).padding(.trailing, 15).padding(.vertical, 8)
-        .background { RaisedBackground(shape: BubbleShape(), fill: theme.colors.raised, elevation: .resting) }
+        .padding(.trailing, 3)
+        .bubble(ofOthers: true)
         .overlay(alignment: .trailing) {
             RoundedRectangle(cornerRadius: 1.5, style: .continuous)
                 .fill(stripeColor)
                 .frame(width: 3)
                 .padding(.vertical, 8)
                 .padding(.trailing, 4)
-        }
-    }
-}
-
-struct ChatOtherPerson: View {
-    @Environment(\.theme) private var theme
-    let said: ChatSaid
-    let fromNote: FromNoteLine?
-    let targets: [MentionTarget]
-    let person: ChatPerson
-    let time: Date?
-
-    var body: some View {
-        HStack(spacing: 0) {
-            Spacer(minLength: 48)
-            VStack(alignment: .trailing, spacing: 5) {
-                HStack(spacing: 5) {
-                    Text("Sent by", bundle: .module).appTextStyle(.caption).foregroundStyle(theme.colors.inkFaint)
-                    PersonAvatar(name: person.name, key: person.id, size: 15).accessibilityHidden(true)
-                    Text(verbatim: person.name).appTextStyle(.caption).fontWeight(.semibold)
-                        .foregroundStyle(theme.colors.inkMuted).lineLimit(1)
-                    if let time {
-                        MessageTime(date: time)
-                    }
-                }
-                if !said.pictures.isEmpty {
-                    MessagePictures(pictures: said.pictures)
-                }
-                if let handoff = said.handoff {
-                    ChatHandOffLine(handoff: handoff)
-                        .padding(.horizontal, 12).padding(.vertical, 8)
-                        .background { RaisedBackground(shape: BubbleShape(), fill: theme.colors.raised, elevation: .resting) }
-                } else if !said.text.isEmpty || fromNote != nil {
-                    VStack(alignment: .leading, spacing: 6) {
-                        if !said.text.isEmpty {
-                            MessageText(text: said.text, targets: targets)
-                                .appTextStyle(.body).lineSpacing(2).foregroundStyle(theme.colors.ink).messageTextSelection()
-                        }
-                        fromNote
-                    }
-                    .padding(.horizontal, 12).padding(.vertical, 8)
-                    .background { RaisedBackground(shape: BubbleShape(), fill: theme.colors.raised, elevation: .resting) }
-                }
-                if !said.files.isEmpty {
-                    MessageFiles(files: said.files.map(\.name))
-                }
-            }
         }
     }
 }
