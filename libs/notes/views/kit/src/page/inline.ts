@@ -50,9 +50,16 @@ function pieces(text: string): Piece[] {
   return found;
 }
 
+/** What a written line shows: its words, without marks and addresses. */
+export function shown(text: string): string {
+  return pieces(text)
+    .map(({ shows }) => shows)
+    .join("");
+}
+
 /** Where a letter that shows stands in the written line. At the edge of marked words, that is outside of their marks. */
-export function written(text: string, shown: number): number {
-  let left = shown;
+export function written(text: string, letter: number): number {
+  let left = letter;
   for (const { from, to, shows, inner } of pieces(text)) {
     if (left < shows.length) return left ? inner + left : from;
     left -= shows.length;
@@ -63,8 +70,7 @@ export function written(text: string, shown: number): number {
 
 /** The written line after somebody typed into what shows of it. Marks stay around the words that are left between them. */
 export function retyped(text: string, now: string): string {
-  const all = pieces(text);
-  const before = all.map(({ shows }) => shows).join("");
+  const before = shown(text);
   const most = Math.min(before.length, now.length);
   let head = 0;
   while (head < most && before[head] === now[head]) head++;
@@ -74,7 +80,7 @@ export function retyped(text: string, now: string): string {
   let added = now.slice(head, now.length - tail);
   let at = 0;
   let line = "";
-  for (const { from, to, shows, inner } of all) {
+  for (const { from, to, shows, inner } of pieces(text)) {
     const kept = [shows.slice(0, Math.max(0, head - at)), shows.slice(Math.max(0, until - at))];
     at += shows.length;
     const words = kept.join(head < at ? added : "");
