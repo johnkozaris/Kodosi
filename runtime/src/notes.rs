@@ -17,13 +17,17 @@ use uuid::Uuid;
 
 use self::{
     desk::{Desk, Said, Voice},
-    trade::{Trade, heard_file},
+    trade::Trade,
 };
 use crate::{diagnostics::Repeats, network::BackendClient};
 
 const FOLDER: &str = "notes";
 const LOCAL: &str = "local";
 const CURRENT: &str = "current";
+/// How far this device has read the notes of a person on the server.
+const HEARD: &str = "heard";
+/// What the person asked agents from the notes.
+const ASKS: &str = "asks";
 const SAID: usize = 64;
 
 struct Open {
@@ -46,6 +50,11 @@ pub(crate) struct Notebook {
 
 fn named(name: &str) -> bool {
     name == LOCAL || Uuid::parse_str(name).is_ok()
+}
+
+/// What only this device keeps of a notebook.
+fn beside(root: &Path, notebook: &str, what: &str) -> PathBuf {
+    root.join(format!("{notebook}.{what}.json"))
 }
 
 fn kept(folder: &Path) -> Option<String> {
@@ -82,7 +91,9 @@ impl Place {
             && self.root.join(joins).is_dir()
         {
             Notes::take_in(&folder, &self.root.join(joins))?;
-            drop(std::fs::remove_file(heard_file(&self.root, joins)));
+            for what in [HEARD, ASKS] {
+                drop(std::fs::remove_file(beside(&self.root, joins, what)));
+            }
         }
         kodosi_os::fs::write_private(&self.root.join(CURRENT), self.name.as_bytes())?;
         Ok(folder)
@@ -190,6 +201,11 @@ impl Notebook {
 
     pub(crate) fn state(&self) -> Option<u64> {
         self.open.as_ref().map(|_| self.generation)
+    }
+
+    pub(crate) fn asks_file(&self) -> Option<PathBuf> {
+        let open = self.open.as_ref()?;
+        Some(beside(&self.folder, &open.name, ASKS))
     }
 
     pub(crate) fn frame(&self, notebook: u64, frame: &str) {
