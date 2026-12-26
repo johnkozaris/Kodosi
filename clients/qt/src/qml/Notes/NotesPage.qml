@@ -24,7 +24,7 @@ EditorWebView {
             {
               theme: page.look, language: page.language, scale: page.scale,
               ready: () => page.ready(), copy: (text) => page.copy(text),
-              openChat: (session, draft) => new Promise((resolve) => page.openChat(session ?? "", draft?.text ?? "", draft?.ink ?? "", resolve)),
+              openChat: (session) => new Promise((resolve) => page.openChat(session ?? "", resolve)),
               newSession: () => page.newSession(),
               pickFile: (most) => pick(false, most),
               importMarkdown: (most) => pick(true, most),
@@ -46,31 +46,16 @@ EditorWebView {
 
     entryPoint: "kodosi-notes://view/index.html"
 
-    /// Shows Dosi's conversation. Words that come along begin a message there, and nothing is sent.
-    function openDosi(words: string, ink: string): bool {
-        if (words.length === 0) {
+    /// Shows the chat of a session, or of Dosi without one. It says whether there is such a chat.
+    function openChat(id: string): bool {
+        if (id.length === 0) {
             Models.Dosi.openConversation();
             return true;
         }
-        if (!Models.Dosi.status.takesMessages || (ink.length > 0 && !Models.Dosi.attachments.addInk(ink)))
-            return false;
-        Models.Dosi.ask(words);
-        return true;
-    }
-    /// The same for the chat of a session. Nothing moves unless it shows a chat that has room for the picture.
-    function openSession(id: string, words: string, ink: string): bool {
         const session = Identity.session(id);
-        if (!session || (words.length > 0 && !(session.face && session.shownFace === "chat")))
+        if (!session)
             return false;
-        const chat = Models.Chats.chat(id);
-        if (ink.length > 0 && !chat.attachments.canAddInk(ink))
-            return false;
-        const shown = session.projectId ? Models.SessionOpener.activateInProject(id, session.projectId) : Models.SessionOpener.activate(id);
-        if (!shown || (ink.length > 0 && !chat.attachments.addInk(ink)))
-            return false;
-        if (words.length > 0)
-            chat.begin(words);
-        return true;
+        return session.projectId ? Models.SessionOpener.activateInProject(id, session.projectId) : Models.SessionOpener.activate(id);
     }
 
     Component.onCompleted: root.notebook = Models.Notes.notebook
@@ -109,9 +94,8 @@ EditorWebView {
         function copy(text: string): void {
             Models.DesktopFiles.copyText(text);
         }
-        /// Without a session it is Dosi's chat.
-        function openChat(session: string, words: string, ink: string): bool {
-            const opened = root.current && (session.length > 0 ? root.openSession(session, words, ink) : root.openDosi(words, ink));
+        function openChat(session: string): bool {
+            const opened = root.current && root.openChat(session);
             if (opened)
                 Models.Windows.bringToFront();
             return opened;

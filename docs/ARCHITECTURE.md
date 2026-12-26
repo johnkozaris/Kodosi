@@ -283,8 +283,8 @@ runtime also has the rules: how dictated words join the ones that are there, wha
 when a slash is no command. A client says that a message has the words of a box, and the runtime lets them
 go when the agent, the project or Dosi has it. A message for a project leaves the box at once, so until it
 is there the runtime keeps the next words below it. The device keeps up to 32 drafts with 160,000 letters
-in total. One draft has up to 100,000 with its quote, as many as a note hands over. A longer one leaves
-the last copy that fits, and the person hears that once.
+in total. One draft has up to 100,000 with its quote. A longer one leaves the last copy that fits, and the
+person hears that once.
 
 A message on its way waits in the runtime until the chat says that it has it. If the connection falls, the
 message goes out again over the next one. Its number comes from its words, its files and the turn in which

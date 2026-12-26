@@ -6,7 +6,7 @@ import WebKit
 #endif
 
 struct NotesActions {
-    let openChat: @MainActor (String?, NotesDraft?) -> Bool
+    let openChat: @MainActor (String?) -> Bool
     let newSession: (@MainActor () -> Void)?
     let share: @MainActor (String) -> Void
     let openUrl: @MainActor (URL) -> Void
@@ -27,10 +27,10 @@ public struct NotesView: View {
     @State private var page: NotesPage?
     @State private var slow = false
 
-    /// `openChat` shows the chat of a session, or of Dosi, and begins a message in it if there is one.
+    /// `openChat` shows the chat of a session, or of Dosi without one. It says whether there is such a chat.
     public init(
         notes: MyNotes,
-        openChat: @escaping @MainActor (_ session: String?, NotesDraft?) -> Bool,
+        openChat: @escaping @MainActor (_ session: String?) -> Bool,
         onNewSession: (@MainActor () -> Void)?,
         onShare: @escaping @MainActor (String) -> Void,
         onOpenUrl: @escaping @MainActor (URL) -> Void,
