@@ -181,6 +181,11 @@ impl Launcher {
         Ok(())
     }
 
+    /// The program of an agent, as the person's shell finds it.
+    pub(crate) async fn program(&self, agent: Agent) -> Option<PathBuf> {
+        shell::executable(&self.shell, agent.program()).await
+    }
+
     /// The folder of the account that an agent has in the person's shell.
     pub(crate) async fn shell_account(&self, agent: Agent) -> Option<PathBuf> {
         let (_, variable) = agent.known().home?;

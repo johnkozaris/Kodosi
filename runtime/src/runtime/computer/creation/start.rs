@@ -93,7 +93,7 @@ impl Start {
         // The agent's line and the terminal both take their time, and neither needs the other.
         let line = async {
             match &resume {
-                Some(saved) => resumed(&config, &launcher, &folder, saved).await.map(Some),
+                Some(saved) => resumed(&launcher, &folder, saved).await.map(Some),
                 None => first_line(&launcher, like, agent, line, &name, prompt.as_deref()).await,
             }
         };
@@ -175,14 +175,12 @@ async fn first_line(
 
 /// The agent of a saved conversation, which goes on with it in the folder of the conversation.
 async fn resumed(
-    config: &Config,
     launcher: &Launcher,
     folder: &Path,
     saved: &ConversationIdentity,
 ) -> Result<Launch> {
     let (provider, id) = (saved.provider, &saved.native_conversation_id);
-    let root = provider::state_root(&config.home, provider)?;
-    provider::validate_resume(&root, provider, &folder.to_string_lossy(), id).await?;
+    provider::validate_resume(launcher, provider, folder, id).await?;
     launcher.line_on(provider.agent(), id).await
 }
 

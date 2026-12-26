@@ -50,7 +50,7 @@ nonisolated struct ConversationEntry: Decodable, Equatable, Sendable {
 
 nonisolated struct ConversationEntries: Decodable, Sendable {
     let entries: [ConversationEntry]
-    let nextBeforeByte: UInt64?
-    let sourceFileBytes: UInt64
+    let nextBefore: String?
+    let sourceFileBytes: UInt64?
     let degradedReason: String?
 }

@@ -1,20 +1,18 @@
 //! What a person reads of a saved conversation.
 
-use std::collections::HashSet;
+use std::{collections::HashSet, slice};
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::{claude, storage::unknown};
 use crate::{
     Result,
-    chat::in_words,
-    check::invalid,
-    provider::{ConversationEntry, Provider},
+    chat::{codex_command, in_words},
+    provider::ConversationEntry,
 };
 
-const MAX_PREVIEW_BYTES: usize = 1024 * 1024 - 1024;
 /// The first of these that a tool was given says what it did.
-const TOLD: [&str; 7] = [
+const TOLD: [&str; 8] = [
     "command",
     "filePath",
     "file_path",
@@ -22,70 +20,106 @@ const TOLD: [&str; 7] = [
     "description",
     "query",
     "intent",
+    "prompt",
 ];
 
 #[derive(Default)]
-struct Preview {
+pub(super) struct Preview {
     entries: Vec<ConversationEntry>,
-    encoded_bytes: usize,
     tools: HashSet<String>,
 }
 
-pub(super) fn conversation(provider: Provider, raw: &str) -> Result<Vec<ConversationEntry>> {
+/// How a provider writes one record of its file.
+pub(super) type Record = fn(&mut Preview, &Value);
+
+pub(super) fn records(raw: &str, read: Record) -> Result<Vec<ConversationEntry>> {
     let mut preview = Preview::default();
     for line in raw.lines().filter(|line| !line.trim().is_empty()) {
         let record: Value = serde_json::from_str(line).map_err(unknown)?;
         if !record.is_object() {
             return Err(unknown("a record is no object"));
         }
-        match provider {
-            Provider::Claude => preview.claude(&record)?,
-            Provider::Copilot => preview.copilot(&record)?,
-        }
+        read(&mut preview, &record);
     }
     Ok(preview.entries)
 }
 
+/// What Codex tells of a conversation, the newest first: its items, or whole turns of them.
+pub(super) fn codex(told: &Value) -> Vec<ConversationEntry> {
+    let mut preview = Preview::default();
+    for part in told.as_array().into_iter().flatten().rev() {
+        let turn = part["items"].as_array();
+        for item in turn.map_or(slice::from_ref(&part["item"]), Vec::as_slice) {
+            preview.codex(item);
+        }
+    }
+    preview.entries
+}
+
 impl Preview {
-    fn claude(&mut self, record: &Value) -> Result<()> {
+    pub(super) fn claude(&mut self, record: &Value) {
         if let Some(text) = claude::said(record) {
             return self.push("user", text, None);
         }
         // Claude Code itself writes some lines in the place of the model.
         if record["type"] != "assistant" || record["message"]["model"] == "<synthetic>" {
-            return Ok(());
+            return;
         }
         for block in each(&record["message"]["content"]) {
             match block["type"].as_str() {
-                Some("text") => self.push("assistant", text_content(&block["text"]), None)?,
-                Some("tool_use") => self.tool(&block["name"], &block["input"])?,
+                Some("text") => self.push("assistant", text_content(&block["text"]), None),
+                Some("tool_use") => self.tool(&block["name"], &block["input"]),
                 _ => {}
             }
         }
-        Ok(())
     }
 
-    fn copilot(&mut self, record: &Value) -> Result<()> {
+    pub(super) fn copilot(&mut self, record: &Value) {
         let data = &record["data"];
         match record["type"].as_str() {
             Some("user.message") => {
-                self.push("user", in_words(&text_content(&data["content"])), None)?;
+                self.push("user", in_words(&text_content(&data["content"])), None);
             }
             Some("assistant.message") => {
-                self.push("assistant", text_content(&data["content"]), None)?;
+                self.push("assistant", text_content(&data["content"]), None);
                 for request in each(&data["toolRequests"]) {
                     self.is_new(&request["toolCallId"]);
-                    self.tool(&request["name"], &request["arguments"])?;
+                    self.tool(&request["name"], &request["arguments"]);
                 }
             }
             Some("tool.execution_start") => {
                 if self.is_new(&data["toolCallId"]) {
-                    self.tool(&data["toolName"], &data["arguments"])?;
+                    self.tool(&data["toolName"], &data["arguments"]);
                 }
             }
             _ => {}
         }
-        Ok(())
+    }
+
+    fn codex(&mut self, item: &Value) {
+        match item["type"].as_str() {
+            Some("userMessage") => {
+                self.push("user", in_words(&text_content(&item["content"])), None);
+            }
+            Some("agentMessage" | "plan") => {
+                self.push("assistant", text_content(&item["text"]), None);
+            }
+            Some("commandExecution") => {
+                let command = codex_command(item["command"].as_str().unwrap_or_default());
+                self.tool(&"shell".into(), &json!({"command": command}));
+            }
+            Some("fileChange") => {
+                for change in each(&item["changes"]) {
+                    self.tool(&"apply_patch".into(), change);
+                }
+            }
+            Some("mcpToolCall" | "dynamicToolCall") => {
+                self.tool(&item["tool"], &item["arguments"]);
+            }
+            Some("collabAgentToolCall") => self.tool(&item["tool"], item),
+            Some("webSearch" | "imageView") => self.tool(&item["type"], item),
+            _ => {}
+        }
     }
 
     /// A tool that was asked for and then started counts once.
@@ -94,7 +128,7 @@ impl Preview {
         id.is_none_or(|id| self.tools.insert(id))
     }
 
-    fn tool(&mut self, name: &Value, arguments: &Value) -> Result<()> {
+    fn tool(&mut self, name: &Value, arguments: &Value) {
         let mut told = TOLD.iter().filter_map(|key| arguments[*key].as_str());
         let summary = told.find(|text| !text.is_empty());
         let mut summary = redact(summary.unwrap_or_default());
@@ -103,30 +137,22 @@ impl Preview {
             summary.push('…');
         }
         let name = name.as_str().unwrap_or("tool");
-        self.push("tool_use", summary, Some(name.to_owned()))
+        self.push("tool_use", summary, Some(name.to_owned()));
     }
 
-    fn push(&mut self, role: &str, content: String, tool_name: Option<String>) -> Result<()> {
+    fn push(&mut self, role: &str, content: String, tool_name: Option<String>) {
         if content.is_empty() && tool_name.is_none() {
-            return Ok(());
+            return;
         }
-        let entry = ConversationEntry {
+        self.entries.push(ConversationEntry {
             role: role.to_owned(),
             content,
             tool_name,
-        };
-        self.encoded_bytes += serde_json::to_vec(&entry)?.len() + 1;
-        if self.encoded_bytes > MAX_PREVIEW_BYTES {
-            return invalid(
-                "Decoded conversation exceeds the preview byte limit; request fewer records",
-            );
-        }
-        self.entries.push(entry);
-        Ok(())
+        });
     }
 }
 
-fn each(list: &Value) -> impl Iterator<Item = &Value> {
+pub(super) fn each(list: &Value) -> impl Iterator<Item = &Value> {
     list.as_array().into_iter().flatten()
 }
 

@@ -19,6 +19,8 @@ use crate::{files::is_picture_name, terminal::TERMINAL_INPUT_MAX_BYTES};
 use serde::{Deserialize, Deserializer, Serialize};
 
 const DEVICE_CODE_BYTES: usize = 256;
+/// A place in the list or in a conversation is a word of the provider.
+const PLACE_BYTES: usize = 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
@@ -703,14 +705,8 @@ pub enum Command {
         #[check(directory)]
         working_directory: Option<String>,
         #[serde(default)]
-        #[check(text(128))]
+        #[check(text(PLACE_BYTES))]
         cursor: Option<String>,
-        #[serde(default)]
-        #[check(between(100))]
-        limit: Option<usize>,
-        #[serde(default)]
-        #[check(between(512 * 1024))]
-        max_bytes: Option<usize>,
     },
     #[serde(rename = "provider.readConversation")]
     ReadConversation {
@@ -721,13 +717,8 @@ pub enum Command {
         #[check(id)]
         native_conversation_id: String,
         #[serde(default)]
-        before_byte: Option<u64>,
-        #[serde(default)]
-        #[check(between(500))]
-        limit: Option<usize>,
-        #[serde(default)]
-        #[check(between(1024 * 1024))]
-        max_bytes: Option<usize>,
+        #[check(text(PLACE_BYTES))]
+        before: Option<String>,
     },
     #[serde(rename = "provider.inspect")]
     InspectProvider {

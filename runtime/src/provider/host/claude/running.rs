@@ -23,6 +23,7 @@ const TAIL_BYTES: u64 = 1024 * 1024;
 
 /// Refuses a conversation that is open, or that works in another folder.
 pub(in super::super) fn closed(state_root: &Path, directory: &Path, id: &str) -> Result<()> {
+    file(state_root, directory, id)?;
     for record in records(state_root)? {
         let record = record?;
         if conversation(&record) != Some(id) {

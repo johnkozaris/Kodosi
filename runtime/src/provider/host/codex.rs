@@ -1,119 +1,117 @@
-//! Which conversation a running Codex shows, by the files that it holds.
+//! What Codex tells of its conversations. Its own server answers, because the form of its files
+//! changes with its versions.
+
+mod running;
 
 use std::{
-    collections::HashSet,
-    io::{BufRead as _, BufReader, Read as _},
-    path::{Path, PathBuf},
-    time::SystemTime,
+    path::Path,
+    time::{Duration, SystemTime},
 };
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
-use super::storage;
+use super::{
+    decode::{self, each},
+    page::{Page, label},
+    storage, unreadable,
+};
+use crate::{
+    Result,
+    agents::Launcher,
+    chat::in_words,
+    check::invalid,
+    provider::{ConversationListPage, ConversationPage, ConversationRef, Provider},
+};
 
-const SESSIONS: &str = "sessions";
-const WRITER_LOCKS: &str = "thread-writer-locks";
-const MAX_RECORD_BYTES: u64 = 1024 * 1024;
+pub(crate) use running::{keeps, shown};
 
-struct Thread {
-    id: String,
-    cwd: Option<String>,
-    written: SystemTime,
+async fn ask(launcher: &Launcher, method: &str, params: Value) -> Result<Value> {
+    let answer = launcher.ask_codex(method, params).await;
+    answer.map_err(unreadable)
 }
 
-pub(crate) fn shown(root: &Path, group: u32, folder: Option<&Path>) -> Option<String> {
-    let root = kodosi_os::fs::canonicalize(root).ok()?;
-    let (sessions, locks) = (root.join(SESSIONS), root.join(WRITER_LOCKS));
-    let mut held = kodosi_pty::open_files(group).unwrap_or_default();
-    held.retain(|file| file.starts_with(&sessions) || file.starts_with(&locks));
-    if held.is_empty() {
-        return live_conversation(&root, folder?);
-    }
-    let threads = held.iter().filter_map(|file| thread(file));
-    let newest = threads.max_by_key(|thread| thread.written)?;
-    Some(newest.id)
-}
-
-/// The conversation in this folder that some Codex writes, when there is only one.
-fn live_conversation(root: &Path, folder: &Path) -> Option<String> {
-    let folder = kodosi_os::fs::canonicalize(folder).ok()?;
-    let live = storage::listed(&root.join(WRITER_LOCKS)).filter_map(|lock| {
-        storage::conversation_id(lock.file_name().to_str()?.strip_suffix(".lock")?).ok()
+/// The conversations of a person. Codex leaves out those of its helpers and of `codex exec` by itself.
+pub(super) async fn list(
+    launcher: &Launcher,
+    directory: Option<&Path>,
+    cursor: Option<&str>,
+    limit: usize,
+) -> Result<ConversationListPage> {
+    let asked = json!({
+        "cwd": directory.map(Path::to_string_lossy),
+        "cursor": cursor,
+        "limit": limit,
+        "sortKey": "updated_at",
+        // Of every model provider, not only of the one that is set now.
+        "modelProviders": [],
     });
-    let is_here = |thread: &Thread| {
-        let cwd = thread.cwd.as_deref().map(Path::new);
-        let cwd = cwd.and_then(|cwd| kodosi_os::fs::canonicalize(cwd).ok());
-        cwd.is_some_and(|cwd| cwd == folder)
+    let found = ask(launcher, "thread/list", asked).await?;
+    let mut page = Page::default();
+    for item in each(&found["data"]).filter_map(described) {
+        page.add(item);
+    }
+    Ok(ConversationListPage {
+        items: page.items,
+        next_cursor: found["nextCursor"].as_str().map(str::to_owned),
+    })
+}
+
+fn described(thread: &Value) -> Option<ConversationRef> {
+    let at = |key: &str| {
+        let since = Duration::from_secs(thread[key].as_u64()?);
+        storage::timestamp(SystemTime::UNIX_EPOCH + since)
     };
-    let files = rollouts(&root.join(SESSIONS), live.collect());
-    let threads = files.iter().filter_map(|file| thread(file)).filter(is_here);
-    let ids: HashSet<_> = threads.map(|thread| thread.id).collect();
-    let mut ids = ids.into_iter();
-    let id = ids.next()?;
-    ids.next().is_none().then_some(id)
+    let name = thread["name"].as_str().and_then(label);
+    let first_words = || label(&in_words(thread["preview"].as_str()?));
+    Some(ConversationRef {
+        provider: Provider::Codex,
+        native_conversation_id: storage::conversation_id(thread["id"].as_str()?).ok()?,
+        working_directory: thread["cwd"].as_str()?.to_owned(),
+        title: name.or_else(first_words),
+        title_names: false,
+        created_at: at("createdAt"),
+        updated_at: at("updatedAt"),
+    })
 }
 
-/// Whether Codex wrote this conversation down.
-pub(crate) fn keeps(root: &Path, id: &str) -> bool {
-    !rollouts(&root.join(SESSIONS), HashSet::from([id.to_owned()])).is_empty()
-}
-
-fn rollouts(sessions: &Path, mut ids: HashSet<String>) -> Vec<PathBuf> {
-    let days = folders(sessions)
-        .into_iter()
-        .flat_map(|year| folders(&year))
-        .flat_map(|month| folders(&month));
-    let mut found = Vec::new();
-    for day in days {
-        if ids.is_empty() {
-            break;
-        }
-        let files = storage::listed(&day).map(|entry| entry.path());
-        let of_those =
-            |path: &PathBuf| rollout_thread(path).is_some_and(|thread| ids.contains(thread));
-        let rollouts: Vec<_> = files.filter(of_those).collect();
-        for id in rollouts.iter().filter_map(|path| rollout_thread(path)) {
-            ids.remove(id);
-        }
-        found.extend(rollouts);
+/// The conversation, which has to belong to this folder.
+pub(super) async fn conversation(launcher: &Launcher, directory: &Path, id: &str) -> Result<Value> {
+    let mut read = ask(launcher, "thread/read", json!({"threadId": id})).await?;
+    let thread = read["thread"].take();
+    let folder = thread["cwd"].as_str().map(storage::canonical_directory);
+    if folder.transpose()?.as_deref() != Some(directory) {
+        return invalid("Codex conversation does not belong to this working directory");
     }
-    found
+    Ok(thread)
 }
 
-fn folders(parent: &Path) -> Vec<PathBuf> {
-    let folders = storage::listed(parent)
-        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
-        .map(|entry| entry.path());
-    let mut folders: Vec<_> = folders.collect();
-    folders.sort_unstable_by(|left, right| right.cmp(left));
-    folders
-}
-
-fn rollout_thread(path: &Path) -> Option<&str> {
-    let name = path.file_name()?.to_str()?;
-    let name = name.strip_circumfix("rollout-", ".jsonl")?;
-    let ids = name.get(19..)?.strip_prefix('-')?;
-    Some(ids.split_once('_').map_or(ids, |(thread, _)| thread))
-}
-
-fn thread(path: &Path) -> Option<Thread> {
-    rollout_thread(path)?;
-    let folder = kodosi_os::fs::open_dir(path.parent()?).ok()?;
-    let file = storage::open_file(&folder, path.file_name()?.to_str()?).ok()?;
-    let written = file.metadata().ok()?.modified().ok()?;
-    let mut first = Vec::new();
-    BufReader::new(file.take(MAX_RECORD_BYTES))
-        .read_until(b'\n', &mut first)
-        .ok()?;
-    let record = storage::record(&first).filter(|record| record["type"] == "session_meta")?;
-    let meta = &record["payload"];
-    // A thread that another one started names it, or has a source of its own form.
-    if !meta["parent_thread_id"].is_null() || !meta.get("source").is_none_or(Value::is_string) {
-        return None;
-    }
-    Some(Thread {
-        id: storage::conversation_id(meta["id"].as_str()?).ok()?,
-        cwd: meta["cwd"].as_str().map(str::to_owned),
-        written,
+/// What was said before this place, or last.
+pub(super) async fn page(
+    launcher: &Launcher,
+    directory: &Path,
+    id: &str,
+    before: Option<&str>,
+) -> Result<ConversationPage> {
+    let thread = conversation(launcher, directory, id).await?;
+    // Codex refuses the items of its older conversations, and tells only their turns.
+    let (method, limit) = if thread["historyMode"] == "paginated" {
+        ("thread/items/list", 100)
+    } else {
+        ("thread/turns/list", 20)
+    };
+    let asked = json!({
+        "threadId": id,
+        "cursor": before,
+        "limit": limit,
+        "sortDirection": "desc",
+        "itemsView": "full",
+    });
+    let found = ask(launcher, method, asked).await?;
+    let file = tokio::fs::metadata(thread["path"].as_str().unwrap_or_default()).await;
+    Ok(ConversationPage {
+        entries: decode::codex(&found["data"]),
+        next_before: found["nextCursor"].as_str().map(str::to_owned),
+        source_file_bytes: file.ok().map(|file| file.len()),
+        degraded_reason: None,
     })
 }
