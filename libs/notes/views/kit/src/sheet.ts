@@ -422,7 +422,7 @@ export class Sheet {
     const undo = {
       label: say("Undo"),
       run: () => {
-        this.editor.endWord();
+        this.editor.letGo();
         this.book.takeOff(answer);
       },
     };
