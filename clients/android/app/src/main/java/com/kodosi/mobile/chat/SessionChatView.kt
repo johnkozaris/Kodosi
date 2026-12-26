@@ -220,7 +220,7 @@ private fun rememberSessionChat(model: AppModel, user: String?, session: Runtime
 /** A page or a file that is on the canvas already opens there. */
 @Composable
 private fun rememberChatLinks(model: AppModel, session: RuntimeSession, openCanvas: (String) -> Unit): LinkOpener {
-    val links = rememberSessionLinks(model, session, openCanvas)
+    val links = rememberSessionLinks(model, session, open = openCanvas)
     val canvas by rememberUpdatedState(session.canvas)
     val showing by rememberUpdatedState(openCanvas)
     return remember(links) {

@@ -165,8 +165,9 @@ QVariantList DosiModel::rows() const
             rows.append(QVariantMap { { u"id"_s, u"divider."_s + idOf(m_items.at(index)) }, { u"kind"_s, u"divider"_s }, { u"label"_s, day } });
     };
     for (const auto& line : m_lines) {
+        const auto kind = text(line, "kind");
         // This app keeps the actions of a message in its menu, so it needs no footer.
-        if (text(line, "kind") == "footer"_L1)
+        if (kind == "footer"_L1)
             continue;
         // The thread can begin in the middle of what the runtime has. Its earlier lines come with their items.
         QList<QJsonObject> held;
@@ -179,12 +180,10 @@ QVariantList DosiModel::rows() const
         const auto start = text(line, "start");
         if (const auto item = known.constFind(start); item != known.cend())
             divide(*item);
-        if (text(line, "kind") == "work"_L1) {
-            rows.append(workRow(held, line["work"_L1].toObject(), !start.isEmpty()));
-            continue;
-        }
-        const bool file = text(line, "kind") == "file"_L1;
-        auto entry = row(held.first(), !start.isEmpty(), file ? place(idOf(held.first())) : QVariantMap {});
+        const bool file = kind == "file"_L1;
+        auto entry = kind == "work"_L1 ? workRow(held, line["work"_L1].toObject(), !start.isEmpty())
+                                       : row(held.first(), !start.isEmpty(), file ? place(idOf(held.first())) : QVariantMap {});
+        entry.insert(u"canvas"_s, text(line, "canvas"));
         if (file) {
             QStringList outputs;
             for (const auto& shown : std::as_const(held))

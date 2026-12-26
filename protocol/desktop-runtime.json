@@ -1106,6 +1106,7 @@
     "DosiPlace": {"item":"string","key":"string","name?":"string | null","session":"string"},
     "DosiQueued": {"attachments?":"[DosiAttachment]","id":"string","text":"string","voice?":"DosiVoice | null"},
     "DosiRow": {
+      "canvas?": "string | null",
       "items": "[string]",
       "kind": "DosiRowKind",
       "places?": "[DosiPlace]",

@@ -13,14 +13,18 @@ import com.kodosi.mobile.ui.LocalLinkOpener
 
 /**
  * Follows the links of a session, wherever a person presses them: in its terminal, in its chat or on its canvas. They
- * belong to the session's computer. A file of that computer goes on the canvas, and [open] opens the canvas there.
+ * belong to its [computer]. A file of that computer goes on the canvas, and [open] opens the canvas there.
  */
 @Composable
-internal fun rememberSessionLinks(model: AppModel, session: RuntimeSession?, open: (String) -> Unit = {}): LinkOpener {
+internal fun rememberSessionLinks(
+    model: AppModel,
+    session: RuntimeSession?,
+    computer: String? = session?.hostName,
+    open: (String) -> Unit = {}
+): LinkOpener {
     val links = LocalLinkOpener.current
     val opening by rememberUpdatedState(open)
     val id = session?.id
-    val computer = session?.hostName
     return remember(links, model, id, computer) {
         LinkOpener { address, _ ->
             val review = LinkPolicy.review(address, computer)

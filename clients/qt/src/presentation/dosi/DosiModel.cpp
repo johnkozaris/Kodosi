@@ -371,10 +371,8 @@ void DosiModel::show(const QString& itemId, const QString& sessionId, const QStr
     const auto place = this->place(itemId);
     if (place.isEmpty() || place.value(u"canvasId"_s) != sessionId || place.value(u"key"_s) != key)
         return;
-    m_workbench.setDosiCanvasComputer(place.value(u"computerId"_s).toString());
     m_canvas.reveal(sessionId, key);
-    m_workbench.openDosi();
-    m_workbench.setDosiCanvasShown(true);
+    m_workbench.showDosiCanvas(place.value(u"computerId"_s).toString());
 }
 
 QString DosiModel::moodLabel(const QString& name)
