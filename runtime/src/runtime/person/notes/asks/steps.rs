@@ -20,7 +20,8 @@ use crate::{
     Error, Result,
     agents::{Agent, Spoken, no_answer},
     chat::FromNote,
-    files::Attached,
+    dosi::MAX_MESSAGE_BYTES,
+    files::{Attached, SentFile, titled},
     pipe::{BASE64, PipeEnds},
     text::language,
 };
@@ -45,6 +46,20 @@ async fn attached(ink: Option<String>) -> Result<Attached> {
     });
     let unread = |error| Error::Other(format!("The ink was not read: {error}"));
     reading.await.map_err(unread)?
+}
+
+/// The files that go to Dosi with a question. They have the name of its note.
+async fn named_files(note: String, ink: Option<String>, words: Option<String>) -> Result<Attached> {
+    let ink = attached(ink).await?.pictures.into_iter();
+    let ink = ink.map(|ink| SentFile {
+        name: titled(&note, ink.format.extension()),
+        ..ink.into_file()
+    });
+    let words = words.map(|words| SentFile::new(words.into(), titled(&note, "md")));
+    Ok(Attached {
+        files: ink.map(Ok).chain(words).collect::<Result<_>>()?,
+        ..Attached::default()
+    })
 }
 
 impl Runtime {
@@ -223,19 +238,23 @@ impl Runtime {
         let Some(ask) = self.asks.find(id) else {
             return;
         };
-        let ink = ask.question.ink.clone();
+        let mut question = ask.question.clone();
+        // A message to Dosi has no room for more. Longer words go along as a file, as the ink does.
+        let long = asked(&question).len() > MAX_MESSAGE_BYTES;
+        let words = long.then(|| std::mem::take(&mut question.words));
         let message = ForDosi {
-            text: asked(&ask.question),
+            text: asked(&question),
             context: None,
             device,
             drafted: false,
         };
-        if ink.is_none() {
+        if question.ink.is_none() && words.is_none() {
             let turn = self.send_to_dosi(&message, None);
             return self.dosi_asked(id, turn);
         }
+        let files = named_files(question.note, question.ink, words);
         // Without a connection it goes on waiting.
-        let Ok(bringing) = self.bring_to_dosi(message.device.as_deref(), attached(ink)) else {
+        let Ok(bringing) = self.bring_to_dosi(message.device.as_deref(), files) else {
             return;
         };
         let bringing = async move {

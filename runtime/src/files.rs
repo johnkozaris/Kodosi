@@ -224,6 +224,12 @@ pub(crate) fn name_of(path: &Path) -> String {
     }
 }
 
+/// What a file with this title is called. Letters that no file can have are left out.
+pub(crate) fn titled(title: &str, extension: &str) -> String {
+    let title = title.replace(NOT_IN_NAMES, "");
+    name_of(Path::new(&format!("{}.{extension}", title.trim())))
+}
+
 #[cfg(feature = "host")]
 pub(crate) fn numbered(name: &str, number: u32) -> String {
     match name.rsplit_once('.') {
