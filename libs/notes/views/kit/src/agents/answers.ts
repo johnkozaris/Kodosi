@@ -102,9 +102,9 @@ export class Answers {
       if (open) this.key(keys, "", say("Open chat"), () => open(ask.session, ask.name));
       if (ask.state === "working") this.key(keys, "", say("Cancel"), () => this.hooks.done(ask.id));
       else {
-        const close = iconButton("tool", "close", say("Dismiss"));
+        const close = iconButton("tool answer-close", "close", say("Dismiss"));
         close.addEventListener("click", () => this.hooks.done(ask.id));
-        keys.append(close);
+        head.append(close);
       }
     }
     this.hooks.changed();

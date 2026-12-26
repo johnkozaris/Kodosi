@@ -75,6 +75,8 @@
   --sans: var(--system);
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
 
+  scrollbar-color: color-mix(in srgb, var(--ink) 24%, transparent) transparent;
+
   --scale: 1;
   font-size: calc(16px * var(--scale));
 

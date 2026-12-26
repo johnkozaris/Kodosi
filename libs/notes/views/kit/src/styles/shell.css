@@ -81,6 +81,7 @@
   min-block-size: 0;
   overflow: hidden auto;
   scrollbar-gutter: stable;
+  scrollbar-width: thin;
   overscroll-behavior: contain;
   scroll-padding-block: 1.75rem;
 }

@@ -227,10 +227,12 @@
     transform-origin: top left;
   }
 
+  /* Not every web view moves a wide one that stands in the middle of its key back into the window. */
+  .agents,
   .share-popover,
   .more-popover {
     position-area: block-end span-inline-start;
-    position-try-fallbacks: flip-inline, flip-block;
+    position-try-fallbacks: flip-inline, flip-block, block-end;
     margin-inline: 0;
     transform-origin: top right;
   }

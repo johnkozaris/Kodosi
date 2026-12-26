@@ -19,9 +19,20 @@
   gap: 0.375rem;
 }
 
-/* The keys get a line of their own before the name gets shorter. */
+/* The keys get a line of their own before the name gets shorter. The cross stays in the corner. */
 .answer-keys {
   margin-inline-start: auto;
+}
+
+.answer-head:has(> .answer-close) {
+  position: relative;
+  padding-inline-end: 2.375rem;
+}
+
+.answer-close {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-end: 0;
 }
 
 .answer-by {
