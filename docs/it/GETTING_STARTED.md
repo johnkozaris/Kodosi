@@ -334,13 +334,13 @@ Quando il canvas contiene qualcosa, nell'intestazione della sessione compaiono i
 - Evidenzia del testo in una pagina o in un documento e fai clic su **Fai una domanda su questo**
   per inviare subito nel terminale, o nel tuo prossimo messaggio nella vista Chat, il nome del
   file e il testo selezionato, così da scrivere la tua domanda.
-- Per mostrare a un agente che cosa intendi, fai clic su **Annota** in alto nel canvas (una matita
-  su un telefono) e disegna sulla pagina, sul documento, sull'immagine o sul browser condiviso che
-  hai davanti. Chi guarda la stessa cosa vede i tuoi tratti rossi e può disegnare a sua volta.
-  Aggiungi qualche parola, se vuoi, e fai clic su **Chiedi**: l'agente riceve immagini di ciò che
-  hai segnato. Su un telefono o un tablet un dito disegna e due spostano la pagina. Fai di nuovo
-  clic su **Annota**, o premi Esc, per nascondere le annotazioni solo sul tuo dispositivo. Un
-  pallino sul pulsante significa che lì ci sono annotazioni in attesa.
+- Per mostrare a un agente che cosa intendi, fai clic su **Annota** (la matita) in alto nel canvas e
+  disegna sulla pagina, sul documento, sull'immagine o sul browser condiviso che hai davanti. Chi
+  guarda la stessa cosa vede i tuoi tratti rossi e può disegnare a sua volta. Aggiungi qualche
+  parola, se vuoi, e fai clic su **Chiedi**: l'agente riceve immagini di ciò che hai segnato. Su un
+  telefono o un tablet un dito disegna e due spostano la pagina. Fai di nuovo clic su **Annota**, o
+  premi Esc, per nascondere le annotazioni solo sul tuo dispositivo. Un pallino sul pulsante
+  significa che lì ci sono annotazioni in attesa.
 - Fai clic destro sulla scheda di un file (o tieni premuto su dispositivo mobile) per salvare una
   copia, rimuovere quel file o tutti i file dal canvas, oppure spostare il file nel Cestino del
   computer host.
@@ -349,13 +349,13 @@ Quando il canvas contiene qualcosa, nell'intestazione della sessione compaiono i
 
 In qualsiasi sessione di un agente in esecuzione sul Mac, prova a dire: «Registra questa chiamata
 Zoom e prendi appunti. Tutti sanno che la chiamata viene trascritta». Puoi anche fare clic su
-**Registra riunione** nella barra dei messaggi della chat della sessione o accanto al microfono di
-Dosi, oppure scegliere **Sessione › Registra riunione…** nella barra dei menu. Scegli
-l’app della chiamata, **Tutto l’audio di questo Mac** o **Persone in questa stanza** e conferma
-che tutti lo sanno. Se usi Soniox, avvia la registrazione nell’app per Mac e conferma che tutti
-accettano di inviare l’audio a Soniox, oppure scegli di elaborare la voce sul dispositivo per
-questa riunione. Per l’elaborazione locale, Kodosi scarica i modelli vocali la prima volta che
-apri il menu. Se usi un hotspot o la modalità «Consumo limitato di dati», aspetta che inizi la
+**Registra riunione** (la forma d’onda) nella barra dei messaggi della chat della sessione o accanto
+al microfono di Dosi, oppure scegliere **Sessione › Registra riunione…** nella barra dei menu.
+Scegli l’app della chiamata, **Tutto l’audio di questo Mac** o **Persone in questa stanza** e
+conferma che tutti lo sanno. Se usi Soniox, avvia la registrazione nell’app per Mac e conferma che
+tutti accettano di inviare l’audio a Soniox, oppure scegli di elaborare la voce sul dispositivo per
+questa riunione. Per l’elaborazione locale, Kodosi scarica i modelli vocali la prima volta che apri
+il menu. Se usi un hotspot o la modalità «Consumo limitato di dati», aspetta che inizi la
 registrazione.
 
 Segui la trascrizione sul canvas. Nelle chiamate, **Tu** indica il tuo microfono. In una stanza,
@@ -455,9 +455,10 @@ i controlli. Se ci sono più risultati, usa `kodosi desktop windows --find "Edit
 
 ## 5. Chiedi a Dosi
 
-Dosi è il tuo agente per coordinare tutti gli altri agenti. Fai clic sul volto di Dosi in fondo
-alla barra laterale (o premi ⌘J). Dosi si appoggia a Claude Code, Codex o Copilot CLI, che puoi configurare
-insieme a account, modello e livello di ragionamento in **Impostazioni › Dosi**.
+Dosi è il tuo agente per coordinare tutti gli altri agenti. Attiva **Usa Dosi** in **Impostazioni › Dosi**,
+poi fai clic sul volto di Dosi in fondo alla barra laterale (o premi ⌘J). Dosi si appoggia a Claude Code,
+Codex o Copilot CLI, che puoi configurare insieme a account, modello e livello di ragionamento in
+**Impostazioni › Dosi**.
 
 <p align="center">
   <picture>

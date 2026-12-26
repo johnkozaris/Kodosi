@@ -347,30 +347,30 @@ Dès que le canvas contient un élément, l'en-tête de la session ajoute les bo
 - Sélectionnez du texte sur une page ou dans un document, puis cliquez sur **Poser une question**
   pour envoyer directement le nom du fichier et l'extrait sélectionné dans le terminal, ou dans
   votre prochain message en vue Chat, afin d'y taper votre question.
-- Pour montrer à un agent ce que vous voulez dire, cliquez sur **Annoter** en haut du canvas (un
-  crayon sur un téléphone) et dessinez sur la page, le document, l'image ou le navigateur partagé
-  que vous avez sous les yeux. Les personnes qui regardent la même chose voient vos traits rouges et
-  peuvent dessiner aussi. Ajoutez quelques mots si vous le souhaitez, puis cliquez sur
-  **Demander** : l'agent reçoit des images de ce que vous avez marqué. Sur un téléphone ou une
-  tablette, un doigt dessine et deux déplacent la page. Cliquez de nouveau sur **Annoter**, ou
-  appuyez sur Échap, pour masquer les annotations sur votre appareil seulement. Un point sur le
-  bouton signifie que des annotations y attendent.
+- Pour montrer à un agent ce que vous voulez dire, cliquez sur **Annoter** (le crayon) en haut du
+  canvas et dessinez sur la page, le document, l'image ou le navigateur partagé que vous avez sous
+  les yeux. Les personnes qui regardent la même chose voient vos traits rouges et peuvent dessiner
+  aussi. Ajoutez quelques mots si vous le souhaitez, puis cliquez sur **Demander** : l'agent reçoit
+  des images de ce que vous avez marqué. Sur un téléphone ou une tablette, un doigt dessine et deux
+  déplacent la page. Cliquez de nouveau sur **Annoter**, ou appuyez sur Échap, pour masquer les
+  annotations sur votre appareil seulement. Un point sur le bouton signifie que des annotations y
+  attendent.
 - Faites un clic droit sur l'onglet d'un fichier (ou un appui long sur mobile) pour enregistrer une
   copie, retirer ce fichier ou tous les fichiers du canvas, ou déplacer le fichier vers la corbeille
   de l'ordinateur hôte.
 
 ### Enregistrer une réunion sur Mac
 
-Dans n’importe quelle session d’agent sur votre Mac, essayez de dire : « Enregistre cet appel
-Zoom et prends des notes. Tout le monde est au courant de la transcription. » Vous pouvez aussi
-cliquer sur **Enregistrer la réunion** dans la barre de message du chat de la session ou à côté du
-micro de Dosi, ou choisir **Session › Enregistrer la réunion…** dans la barre des menus.
+Dans n’importe quelle session d’agent sur votre Mac, essayez de dire : « Enregistre cet appel Zoom
+et prends des notes. Tout le monde est au courant de la transcription. » Vous pouvez aussi cliquer
+sur **Enregistrer la réunion** (la forme d’onde) dans la barre de message du chat de la session ou à
+côté du micro de Dosi, ou choisir **Session › Enregistrer la réunion…** dans la barre des menus.
 Choisissez l’app de l’appel, **Tout le son de ce Mac** ou **Personnes dans cette pièce**, puis
-confirmez que tout le monde est au courant. Si Soniox est activé, lancez l’enregistrement dans
-l’app Mac et confirmez que tout le monde accepte l’envoi du son à Soniox, ou choisissez de
-traiter la voix sur l’appareil pour cette réunion. Pour le traitement local, Kodosi télécharge
-les modèles vocaux à la première ouverture du menu. En partage de connexion ou en mode Faibles
-données, il attend le début de l’enregistrement.
+confirmez que tout le monde est au courant. Si Soniox est activé, lancez l’enregistrement dans l’app
+Mac et confirmez que tout le monde accepte l’envoi du son à Soniox, ou choisissez de traiter la voix
+sur l’appareil pour cette réunion. Pour le traitement local, Kodosi télécharge les modèles vocaux à
+la première ouverture du menu. En partage de connexion ou en mode Faibles données, il attend le
+début de l’enregistrement.
 
 Suivez la transcription sur le canvas. Lors d’un appel, **Vous** désigne votre micro. Dans une
 pièce, chaque voix reçoit un numéro. Cliquez sur **Arrêter** dans la barre d’enregistrement ou
@@ -475,9 +475,10 @@ puis `kodosi desktop use @REF` avec la bonne référence. `kodosi skill desktop`
 
 ## 5. Demander à Dosi
 
-Dosi est l'agent chargé de coordonner vos autres agents. Cliquez sur le visage de Dosi en bas de la
-barre latérale (ou appuyez sur ⌘J). Dosi s'appuie sur Claude Code, Codex ou Copilot CLI, que vous pouvez
-configurer avec son compte, son modèle et son niveau d'effort dans **Réglages › Dosi**.
+Dosi est l'agent chargé de coordonner vos autres agents. Activez **Utiliser Dosi** dans **Réglages ›
+Dosi**, puis cliquez sur le visage de Dosi en bas de la barre latérale (ou appuyez sur ⌘J). Dosi
+s'appuie sur Claude Code, Codex ou Copilot CLI, que vous pouvez configurer avec son compte, son modèle
+et son niveau d'effort dans **Réglages › Dosi**.
 
 <p align="center">
   <picture>

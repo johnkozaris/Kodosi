@@ -302,25 +302,24 @@ copper dot whenever something is new:
 - Highlight text on a page or in a document and click **Ask about this** to send the file name and
   selected text straight into the terminal, or into your next message in chat view, so you can type
   your question.
-- To show an agent what you mean, click **Mark up** at the top of the canvas (a pencil on a phone)
-  and draw on the page, document, picture or shared browser in front of you. Everyone who looks at
-  the same thing sees your red marks and can draw too. Add a few words if you like and click
-  **Ask**: the agent gets pictures of what you marked. On a phone or tablet, one finger draws and
-  two move the page. Click **Mark up** again, or press Escape, to put the marks away on your device
-  only. A dot on the button means that marks are waiting there.
+- To show an agent what you mean, click **Mark up** (the pencil) at the top of the canvas and draw
+  on the page, document, picture or shared browser in front of you. Everyone who looks at the same
+  thing sees your red marks and can draw too. Add a few words if you like and click **Ask**: the
+  agent gets pictures of what you marked. On a phone or tablet, one finger draws and two move the
+  page. Click **Mark up** again, or press Escape, to put the marks away on your device only. A dot
+  on the button means that marks are waiting there.
 - Right-click a file tab (or long-press on mobile) to save a copy, remove that file or all files
   from the canvas, or move the file to the host computer's Trash.
 
 ### Record a meeting on a Mac
 
-In any agent session running on your Mac, try “Record this Zoom call and take notes. Everyone
-knows we're making a transcript.” Or click **Record meeting** in the message bar of the session's
-chat or beside Dosi's mic, or choose **Session › Record Meeting…** in the menu bar. Choose the call
-app, **All sound of this Mac**, or **People in this room** and confirm everyone knows. With Soniox
-on, start in the Mac app and confirm everyone agrees to send audio to Soniox, or choose on-device
-speech for this meeting. For local speech, Kodosi downloads the speech models the first time you
-open the picker.
-On a hotspot or in Low Data Mode, it waits until you start.
+In any agent session running on your Mac, try “Record this Zoom call and take notes. Everyone knows
+we're making a transcript.” Or click **Record meeting** (the waveform) in the message bar of the
+session's chat or beside Dosi's mic, or choose **Session › Record Meeting…** in the menu bar. Choose
+the call app, **All sound of this Mac**, or **People in this room** and confirm everyone knows. With
+Soniox on, start in the Mac app and confirm everyone agrees to send audio to Soniox, or choose
+on-device speech for this meeting. For local speech, Kodosi downloads the speech models the first
+time you open the picker. On a hotspot or in Low Data Mode, it waits until you start.
 
 Follow the transcript on the canvas. On calls, **You** marks your microphone. In a room, every
 voice gets a number. Click **Stop** in the recording bar or ask the agent to stop. Sleep and
@@ -410,9 +409,9 @@ For multiple matches, use `kodosi desktop windows --find "Editor"`, then
 
 ## 5. Ask Dosi
 
-Dosi is your agent for coordinating your other agents. Click Dosi's face at the bottom of the
-sidebar (or press ⌘J). Dosi runs on Claude Code, Codex, or Copilot CLI, configured along with its account,
-model, and effort in **Settings › Dosi**.
+Dosi is your agent for coordinating your other agents. Turn on **Use Dosi** in **Settings › Dosi**, then
+click Dosi's face at the bottom of the sidebar (or press ⌘J). Dosi runs on Claude Code, Codex, or Copilot
+CLI, configured along with its account, model, and effort in **Settings › Dosi**.
 
 <p align="center">
   <picture>

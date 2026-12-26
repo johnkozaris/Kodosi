@@ -335,13 +335,13 @@ En cuanto el lienzo tiene contenido, la cabecera de la sesión añade los botone
 - Selecciona texto en una página o un documento y haz clic en **Preguntar sobre esto** para enviar
   el nombre del archivo y el texto seleccionado directamente al terminal, o a tu próximo mensaje en
   la vista de chat, y escribir allí tu pregunta.
-- Para mostrar a un agente lo que quieres decir, haz clic en **Anotar** en la parte superior del
-  lienzo (un lápiz en un teléfono) y dibuja sobre la página, el documento, la imagen o el navegador
-  compartido que tienes delante. Quienes miran lo mismo ven tus trazos rojos y también pueden
-  dibujar. Añade unas palabras si quieres y haz clic en **Preguntar**: el agente recibe imágenes de
-  lo que has marcado. En un teléfono o una tableta, un dedo dibuja y dos mueven la página. Haz clic
-  otra vez en **Anotar**, o pulsa Escape, para ocultar las marcas solo en tu dispositivo. Un punto
-  en el botón significa que ahí hay marcas esperando.
+- Para mostrar a un agente lo que quieres decir, haz clic en **Anotar** (el lápiz) en la parte
+  superior del lienzo y dibuja sobre la página, el documento, la imagen o el navegador compartido
+  que tienes delante. Quienes miran lo mismo ven tus trazos rojos y también pueden dibujar. Añade
+  unas palabras si quieres y haz clic en **Preguntar**: el agente recibe imágenes de lo que has
+  marcado. En un teléfono o una tableta, un dedo dibuja y dos mueven la página. Haz clic otra vez en
+  **Anotar**, o pulsa Escape, para ocultar las marcas solo en tu dispositivo. Un punto en el botón
+  significa que ahí hay marcas esperando.
 - Haz clic derecho en la pestaña de un archivo (o mantenla pulsada en el móvil) para guardar una
   copia, quitar ese archivo o todos los archivos del lienzo, o mover el archivo a la papelera del
   ordenador anfitrión.
@@ -350,13 +350,13 @@ En cuanto el lienzo tiene contenido, la cabecera de la sesión añade los botone
 
 En cualquier sesión de agente que se ejecute en tu Mac, prueba a decirle: «Graba esta llamada de
 Zoom y toma notas. Todos saben que se está transcribiendo». También puedes hacer clic en **Grabar
-reunión** en la barra de mensajes del chat de la sesión o junto al micrófono de Dosi, o elegir
-**Sesión › Grabar reunión…** en la barra de menús. Elige la app de la llamada,
-**Todo el sonido de este Mac** o **Personas en esta sala** y confirma que todos lo saben. Si usas
-Soniox, inicia la grabación en la app para Mac y confirma que todos aceptan enviar el audio a
-Soniox, o elige procesar la voz en el dispositivo para esta reunión. Para el procesamiento local,
-Kodosi descarga los modelos de voz la primera vez que abres el selector. Si usas un punto de
-acceso personal o el modo de datos reducidos, espera a que inicies la grabación.
+reunión** (la forma de onda) en la barra de mensajes del chat de la sesión o junto al micrófono de
+Dosi, o elegir **Sesión › Grabar reunión…** en la barra de menús. Elige la app de la llamada, **Todo
+el sonido de este Mac** o **Personas en esta sala** y confirma que todos lo saben. Si usas Soniox,
+inicia la grabación en la app para Mac y confirma que todos aceptan enviar el audio a Soniox, o
+elige procesar la voz en el dispositivo para esta reunión. Para el procesamiento local, Kodosi
+descarga los modelos de voz la primera vez que abres el selector. Si usas un punto de acceso
+personal o el modo de datos reducidos, espera a que inicies la grabación.
 
 Sigue la transcripción en el lienzo. En las llamadas, **Tú** identifica tu micrófono. En una
 sala, cada voz recibe un número. Haz clic en **Detener** en la barra de grabación o pídele al
@@ -456,9 +456,10 @@ controles. Si hay varias coincidencias, usa `kodosi desktop windows --find "Edit
 
 ## 5. Pregúntale a Dosi
 
-Dosi es tu agente para coordinar a tus otros agentes. Haz clic en la cara de Dosi, en la parte
-inferior de la barra lateral (o pulsa ⌘J). Dosi funciona con Claude Code, Codex o Copilot CLI, que puedes
-configurar junto con su cuenta, modelo y esfuerzo en **Ajustes › Dosi**.
+Dosi es tu agente para coordinar a tus otros agentes. Activa **Usar Dosi** en **Ajustes › Dosi** y haz
+clic en la cara de Dosi, en la parte inferior de la barra lateral (o pulsa ⌘J). Dosi funciona con Claude
+Code, Codex o Copilot CLI, que puedes configurar junto con su cuenta, modelo y esfuerzo en **Ajustes ›
+Dosi**.
 
 <p align="center">
   <picture>

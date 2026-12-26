@@ -343,12 +343,12 @@ und **Browser**, jeweils mit einem kupferfarbenen Punkt bei neuen Inhalten:
 - Markiere Text auf einer Seite oder in einem Dokument und klicke auf **Dazu fragen**, um Dateiname
   und Auswahl direkt in das Terminal zu übernehmen, in der Chat-Ansicht in deine nächste Nachricht,
   damit du deine Frage stellen kannst.
-- Um einem Agent zu zeigen, was du meinst, klicke oben im Canvas auf **Markieren** (auf einem
-  Smartphone ein Stift) und zeichne auf die Seite, das Dokument, das Bild oder den geteilten Browser
-  vor dir. Alle, die dasselbe ansehen, sehen deine roten Striche und können mitzeichnen. Schreib ein
-  paar Worte dazu, wenn du möchtest, und klicke auf **Fragen**: Der Agent bekommt Bilder von dem,
-  was du markiert hast. Auf Smartphone und Tablet zeichnet ein Finger, und zwei bewegen die Seite.
-  Klicke noch einmal auf **Markieren** oder drücke Escape, um die Markierungen nur auf deinem Gerät
+- Um einem Agent zu zeigen, was du meinst, klicke oben im Canvas auf **Markieren** (den Stift) und
+  zeichne auf die Seite, das Dokument, das Bild oder den geteilten Browser vor dir. Alle, die
+  dasselbe ansehen, sehen deine roten Striche und können mitzeichnen. Schreib ein paar Worte dazu,
+  wenn du möchtest, und klicke auf **Fragen**: Der Agent bekommt Bilder von dem, was du markiert
+  hast. Auf Smartphone und Tablet zeichnet ein Finger, und zwei bewegen die Seite. Klicke noch
+  einmal auf **Markieren** oder drücke Escape, um die Markierungen nur auf deinem Gerät
   auszublenden. Ein Punkt auf dem Button heißt, dass dort Markierungen warten.
 - Klicke mit der rechten Maustaste auf einen Datei-Tab (oder halte ihn auf Mobilgeräten gedrückt),
   um eine Kopie zu speichern, diese oder alle Dateien vom Canvas zu entfernen oder die Datei in den
@@ -358,13 +358,13 @@ und **Browser**, jeweils mit einem kupferfarbenen Punkt bei neuen Inhalten:
 
 Sag einem Agenten in einer Session auf deinem Mac: „Nimm diesen Zoom-Anruf auf und mach Notizen.
 Alle wissen, dass mitgeschrieben wird.“ Oder klicke in der Nachrichtenleiste des Chats der Session
-oder neben Dosis Mikrofon auf **Besprechung aufnehmen**, oder wähle in der Menüleiste
-**Session › Besprechung aufnehmen…**. Wähle die App des Anrufs, **Der gesamte Ton dieses Mac** oder
-**Personen in diesem Raum** und bestätige, dass alle Bescheid wissen. Wenn Soniox aktiviert ist,
-starte die Aufnahme in der Mac-App und bestätige, dass alle mit der Übertragung des Tons an
-Soniox einverstanden sind. Du kannst für diese Besprechung auch die Verarbeitung auf dem Gerät
-wählen. Für die lokale Verarbeitung lädt Kodosi die Sprachmodelle beim ersten Öffnen der Auswahl
-herunter. Bei einem Hotspot oder im Datensparmodus wartet es bis zum Start.
+oder neben Dosis Mikrofon auf **Besprechung aufnehmen** (die Wellenform), oder wähle in der
+Menüleiste **Session › Besprechung aufnehmen…**. Wähle die App des Anrufs, **Der gesamte Ton dieses
+Mac** oder **Personen in diesem Raum** und bestätige, dass alle Bescheid wissen. Wenn Soniox
+aktiviert ist, starte die Aufnahme in der Mac-App und bestätige, dass alle mit der Übertragung des
+Tons an Soniox einverstanden sind. Du kannst für diese Besprechung auch die Verarbeitung auf dem
+Gerät wählen. Für die lokale Verarbeitung lädt Kodosi die Sprachmodelle beim ersten Öffnen der
+Auswahl herunter. Bei einem Hotspot oder im Datensparmodus wartet es bis zum Start.
 
 Auf dem Canvas kannst du die Mitschrift mitlesen. Bei Anrufen steht **Du** für dein Mikrofon. Im
 Raum bekommt jede Stimme eine Nummer. Klicke in der Aufnahmeleiste auf **Stopp** oder bitte den
@@ -469,9 +469,10 @@ Bedienelemente. Bei mehreren Treffern nutze `kodosi desktop windows --find "Edit
 
 ## 5. Dosi fragen
 
-Dosi ist dein Agent zum Koordinieren deiner anderen Agents. Klicke unten in der Seitenleiste auf
-Dosis Gesicht (oder drücke ⌘J). Dosi läuft über Claude Code, Codex oder Copilot CLI; den Anbieter sowie Konto,
-Modell und Denkaufwand legst du unter **Einstellungen › Dosi** fest.
+Dosi ist dein Agent zum Koordinieren deiner anderen Agents. Schalte unter **Einstellungen › Dosi** die Option
+**Dosi verwenden** ein und klicke dann unten in der Seitenleiste auf Dosis Gesicht (oder drücke ⌘J). Dosi
+läuft über Claude Code, Codex oder Copilot CLI; den Anbieter sowie Konto, Modell und Denkaufwand legst du
+unter **Einstellungen › Dosi** fest.
 
 <p align="center">
   <picture>
