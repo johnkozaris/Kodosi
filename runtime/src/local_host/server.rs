@@ -10,10 +10,7 @@ use std::{
 };
 
 use bytes::Bytes;
-use futures_util::{
-    StreamExt as _,
-    stream::{FuturesOrdered, FuturesUnordered},
-};
+use futures_util::{StreamExt as _, stream::FuturesOrdered};
 use kodosi_os::ipc::Stream;
 use serde_json::Value;
 use tokio::{
@@ -454,8 +451,8 @@ async fn serve_terminal(
     .await?;
     let incarnation = subscription.incarnation_id;
     let connection = subscription.connection_id;
-    // An input that waits for its session does not hold up the answers to the ones after it.
-    let mut inputs = FuturesUnordered::new();
+    // Writes run together. The app releases their byte counts in send order.
+    let mut inputs = FuturesOrdered::new();
     let mut controls = FuturesOrdered::new();
     loop {
         tokio::select! {
@@ -474,7 +471,7 @@ async fn serve_terminal(
                 let bytes = Bytes::from(frame?);
                 let handle = runtime.clone();
                 match *bytes {
-                    [INPUT, ..] => inputs.push(async move {
+                    [INPUT, ..] => inputs.push_back(async move {
                         handle.write_input(session, incarnation, connection, bytes.slice(1..)).await
                     }),
                     [CONTROL, ref command @ ..] => {
