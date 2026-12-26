@@ -371,8 +371,11 @@ export class Sheet {
     this.book.take(message);
   }
 
-  afterSaves(done: () => void): void {
-    this.book.afterSaves(done);
+  /** Is over once the notebook has all that was written, also what is under the person's hands. */
+  save(): Promise<void> {
+    this.editor.finish();
+    this.book.flush();
+    return new Promise((done) => this.book.afterSaves(done));
   }
 
   show(): void {

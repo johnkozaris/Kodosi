@@ -131,6 +131,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
             }
             terminating = true
             Task {
+                await dependencies.saveWriting()
                 // Keep the app connected until the host commits. A refusal must
                 // leave windows, drafts, subscriptions and the updater usable.
                 guard dependencies.updater.canRestartQuietly,
@@ -178,7 +179,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         desktopPointer.stop()
         Task { [weak self] in
             guard let self else { return }
-            await dependencies.finishWriting()
+            await dependencies.saveWriting()
             if let session = dependencies.sessions.usingApp {
                 await dependencies.canvas.desktop(session).endBeforeQuit()
             }

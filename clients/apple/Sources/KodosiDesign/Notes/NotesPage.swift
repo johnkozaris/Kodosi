@@ -121,11 +121,16 @@ final class NotesPage: HostedPage {
         call("rescale(scale)", ["scale": scale])
     }
 
+    /// The notebook has all that was written once this is over.
+    func save() async {
+        await wait(for: "notesHost.save()")
+    }
+
     /// Nobody writes here any more. The notebook has all of it once this is over.
     func finish() async {
         super.watch(false)
         isFinishing = true
-        await finish("finish()")
+        await wait(for: "(notesHost.hide(), notesHost.save())")
     }
 
     private func save(_ bytes: Data, as name: String) {

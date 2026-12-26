@@ -109,9 +109,14 @@ export class Book {
     this.post({ type: "open", view: this.view, today });
   }
 
-  close(): void {
+  /** Sends all that the notebook does not have. */
+  flush(): void {
     this.sendList(true);
     this.drafts.flushAll();
+  }
+
+  close(): void {
+    this.flush();
     this.post({ type: "close", view: this.view });
   }
 
