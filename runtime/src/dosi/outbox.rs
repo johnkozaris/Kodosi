@@ -158,10 +158,6 @@ impl Outbox {
         self.writing
     }
 
-    pub(super) fn sending_answer(&self) -> bool {
-        self.pending().any(|outgoing| outgoing.review.is_some())
-    }
-
     pub(super) fn stopping(&self, turn: &str) -> bool {
         self.pending().any(|outgoing| outgoing.stops(turn))
     }

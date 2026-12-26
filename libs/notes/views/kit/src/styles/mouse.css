@@ -1,6 +1,6 @@
 /* What a mouse finds: keys light up under it, and some keys show only then. */
 @media (hover: hover) and (pointer: fine) {
-  :is(.stamp-btn, .rail-btn, .rail-import-btn, .row-act, .head-cat, .code-btn):hover,
+  :is(.stamp-btn, .list-btn, .list-import-btn, .row-act, .head-cat, .code-btn):hover,
   .bar-btn:not([aria-pressed="true"]):hover {
     background: var(--raised);
     color: var(--ink);
@@ -12,15 +12,13 @@
     color: var(--ink);
   }
 
-  .bar-btn.share-btn:hover,
-  .target-now:hover {
+  .bar-btn.share-btn:hover {
     background: var(--lifted);
     color: var(--accent);
   }
 
   .day:hover,
-  .step:hover,
-  .tool:not(:disabled, [aria-pressed="true"]):hover {
+  .step:hover {
     color: var(--ink);
   }
 
@@ -43,9 +41,16 @@
   }
 
   :is(.cat-menu-main, .share-action):not(.is-chosen):hover,
-  .target-main:not(:disabled):hover,
-  .sketch-replace:hover {
-    background: color-mix(in srgb, var(--lifted) 65%, transparent);
+  :is(.tool, .choice, .switch, .pick-row, .pick-other, .dock-agent, .dock-sketch):not(
+    :disabled,
+    [aria-pressed="true"],
+    [aria-checked="true"]:not(.switch)
+  ):hover {
+    background: color-mix(in srgb, var(--ink) 6%, transparent);
+  }
+
+  :is(.dock-ask, .ask-key):not(:disabled):hover {
+    filter: brightness(0.94);
   }
 
   .note-row:not(.selected):hover {
@@ -62,10 +67,6 @@
       inset 1px 1px 0 var(--glint),
       0 0 0 0.5px var(--edge);
     color: var(--ink);
-  }
-
-  .paper-choice:hover .paper-sample {
-    border-color: var(--accent);
   }
 
   .row-more {

@@ -57,11 +57,8 @@ Kurzbefehle** anpassen:
   Modell auf die aktuelle Berechtigungsstufe, unter Linux und Windows auf **Mehr**. Wähle
   **Fragen**, damit der Agent vorher um Erlaubnis fragt. Mit **Auto** genehmigt die eigene
   Sicherheitsprüfung des Agents, was sicher ist, und fragt dich bei allem anderen.
-- Im selben Menü legst du die Ausführlichkeit der Ausgabe für Claude Code, Codex, Copilot
-  CLI und Antigravity CLI im Terminal fest (standardmäßig **Knapp**). Da Copilot CLI die
-  Ausführlichkeit nur aus seinen gespeicherten Einstellungen liest, passt Kodosi die Konfiguration
-  von Copilot vorübergehend an, solange Copilot CLI im Modus **Knapp** läuft, und stellt sie danach
-  wieder her.
+- Im selben Menü legst du die Ausführlichkeit der Ausgabe für Claude Code, Codex und Antigravity
+  CLI im Terminal fest (standardmäßig **Knapp**).
 - Claude Code und Codex bieten einen Schnellmodus (schnellere Antworten zu höheren Kosten), der
   neben der Auswahl für Modell und Denkaufwand umgeschaltet wird. Der Schnellmodus gilt nur für
   diesen einen Start und ist beim nächsten Mal wieder ausgeschaltet.
@@ -89,8 +86,9 @@ Halte ⌘ gedrückt und klicke auf einen Link (Strg-Klick unter Linux und Window
 Standardbrowser des Geräts zu öffnen, das du gerade nutzt; halte zusätzlich die Umschalttaste
 gedrückt, wenn das laufende Programm die Maus abfängt. Auf dem iPhone tippst du auf einen Link
 (deaktiviert, solange ein Programm die Maus abfängt). Kodosi fragt nach, bevor ein Link an eine
-andere App übergeben wird, und blockiert sowohl das Öffnen ausführbarer Dateien als auch lokale
-Dateipfade und `localhost`-URLs von entfernten Computern.
+andere App übergeben wird, und blockiert `localhost`-URLs von entfernten Computern. Eine Datei, die
+beim Öffnen etwas ausführen könnte oder auf einem anderen Computer liegt, erscheint stattdessen auf
+dem Canvas der Session.
 
 Um einem Agent einen Screenshot oder ein Bild zu zeigen, füge es mit ⌘V ein (Strg+Umschalt+V unter
 Linux und Windows oder **Einsetzen** auf dem iPhone). Kodosi speichert die Datei auf dem Computer,

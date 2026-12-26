@@ -26,7 +26,7 @@ public sealed partial class DeviceService
         db.ProjectRecipientKeys.Add(new ProjectRecipientKey { DeviceId = added.Id, UserId = userId, PublicKey = projectKey, Signature = projectKeySignature });
         await db.SaveChangesAsync(ct);
         connections.Notify([userId], "devices");
-        await ProjectMembership.NotifyProjectsOfAsync(db, connections, userId, ct);
+        await ProjectMembership.NotifyProjectsOfAsync(db, connections, userId);
     }
 
     public async Task<object> RecoveryBoxAsync(Guid userId, CancellationToken ct)

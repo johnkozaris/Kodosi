@@ -258,11 +258,15 @@ void CanvasModel::trash(const QString& sessionId, const QString& key)
 bool CanvasModel::attach(const QString& sessionId, const QUrl& file)
 {
     return attach(sessionId, file, false, [this, sessionId](const QString& key) {
-        if (key.isEmpty())
-            return;
-        m_canvases[sessionId].chosen.clear();
-        reveal(sessionId, key);
+        if (!key.isEmpty())
+            bring(sessionId, key);
     });
+}
+
+void CanvasModel::bring(const QString& sessionId, const QString& key)
+{
+    m_canvases[sessionId].chosen.clear();
+    reveal(sessionId, key);
 }
 
 void CanvasModel::giveFiles(const QString& sessionId, const QString& chooser, const QList<QUrl>& files)
@@ -324,10 +328,24 @@ QString CanvasModel::shownAt(const QString& sessionId, const QString& link) cons
     });
 }
 
-void CanvasModel::follow(const QString& sessionId, const QUrl& link)
+void CanvasModel::follow(const QString& sessionId, const QString& link, bool onCanvas)
 {
     const auto* session = m_sessions.session(sessionId);
-    m_links.follow(link.toString(QUrl::FullyEncoded), session && !session->local() ? session->hostLabel : QString {}, true);
+    const auto decision = decideLink(link, session && !session->local() ? session->hostLabel : QString {});
+    if (!session || decision.action != LinkDecision::Action::Show) {
+        m_links.follow(decision, onCanvas);
+        return;
+    }
+    const QJsonObject request { { u"type"_s, u"show"_s }, { u"link"_s, link } };
+    m_commands.ask("canvas.request"_L1, { { u"sessionId"_s, sessionId }, { u"request"_s, request } }, this,
+        [this, sessionId](const CommandSink::Answer& answer) {
+            if (!answer) {
+                m_commands.report(answer.error());
+                return;
+            }
+            bring(sessionId, answer->value("answer"_L1)["key"_L1].toString());
+            emit fileShown(sessionId);
+        });
 }
 
 QString CanvasModel::address(const QString& sessionId, const QString& key) const

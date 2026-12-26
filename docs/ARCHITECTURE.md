@@ -245,9 +245,6 @@ at hand, and each later one when something is new. Meanwhile the computer reads 
 when somebody starts to look also what is old. The app keeps one such question open while a page shows
 agents, and draws the last answer. A choice shows at once and stands until that computer has it.
 
-Copilot's quiet settings belong to the line that starts it. The task of the terminal keeps them until
-that agent ends, and the last one that lets go restores them.
-
 The chat is a second view of a session. Each supported agent reports structured events through its native
 interface (a plugin, an extension, an app server, or the Agent Client Protocol), and messages, answers, and
 stops go back the same way. Kodosi never reads the terminal screen for the chat and keeps no copy of a
@@ -283,8 +280,11 @@ What a person wrote for somebody else and has not sent has one owner, the runtim
 the words for each conversation, each project, Dosi, the first prompt of a new session and the message box
 that a phone has under a terminal. A client shows them in a text field and hands over every change. The
 runtime also has the rules: how dictated words join the ones that are there, what stays after a send, and
-when a slash is no command. The device keeps up to 32 drafts and 128 KiB of text and quotes in total. An
-edit above 64 KiB leaves the previous saved copy in place.
+when a slash is no command. A client says that a message has the words of a box, and the runtime lets them
+go when the agent, the project or Dosi has it. A message for a project leaves the box at once, so until it
+is there the runtime keeps the next words below it. The device keeps up to 32 drafts with 160,000 letters
+in total. One draft has up to 100,000 with its quote, as many as a note hands over. A longer one leaves
+the last copy that fits, and the person hears that once.
 
 A message on its way waits in the runtime until the chat says that it has it. If the connection falls, the
 message goes out again over the next one. Its number comes from its words, its files and the turn in which

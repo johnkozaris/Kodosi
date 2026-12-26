@@ -37,6 +37,17 @@ impl UnreadMarks {
         self.asked.retain(|id, _| self.marked.contains(id));
     }
 
+    pub(in crate::runtime) fn set(&mut self, id: &str, unread: bool, looked: bool) -> bool {
+        if !unread {
+            return self.taken_back(id);
+        }
+        if !self.marked.insert(id.to_owned()) {
+            return false;
+        }
+        self.marking(id, looked);
+        true
+    }
+
     pub(in crate::runtime) fn marking(&mut self, id: &str, looked: bool) {
         self.asked.remove(id);
         if looked {

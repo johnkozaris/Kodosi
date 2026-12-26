@@ -54,7 +54,7 @@ FocusScope {
         else if (shown.length > 0)
             root.reveal(shown)
         else
-            Models.Links.follow(link, Identity.otherComputer(root.session))
+            Models.Canvas.follow(root.sessionId, link)
     }
     function reveal(file: string): void {
         Models.Canvas.reveal(root.sessionId, file)

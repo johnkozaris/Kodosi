@@ -45,7 +45,10 @@ pub enum Outside {
     Opened,
     Artwork(ArtworkRequest),
     Ask(Question),
-    AskAgain(String),
+    AskAgain {
+        id: String,
+        target: String,
+    },
     AskDone(String),
 }
 
@@ -131,6 +134,7 @@ impl Notes {
                 source.store.forget(name)?;
             }
         }
+        target.store.inherit_tools(&source.store);
         drop(std::fs::remove_dir(from));
         Ok(())
     }
@@ -184,12 +188,14 @@ impl Notes {
                 outside = Some(Outside::Ask(question));
             }
             ToNotes::Artwork(_) | ToNotes::Ask(_) => {}
-            ToNotes::AskAgain { id } => outside = Some(Outside::AskAgain(id)),
+            ToNotes::AskAgain { id, target } => outside = Some(Outside::AskAgain { id, target }),
             ToNotes::AskDone { id } => outside = Some(Outside::AskDone(id)),
             ToNotes::Search { view: to, query } => {
                 let leaves = self.search(&query);
                 out.push(ToView::SearchResult { to, query, leaves });
             }
+            // The pens still write as they are now when there is no room on the disk for them.
+            ToNotes::Tools(tools) => drop(self.store.keep_tools(&tools)),
             ToNotes::Close { view } => {
                 self.views.remove(&view);
                 self.arriving.take_if(|arriving| arriving.view == view);

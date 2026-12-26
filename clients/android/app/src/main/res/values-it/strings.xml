@@ -119,7 +119,6 @@
     <string name="copy_link">Copia link</string>
     <string name="rename">Rinomina</string>
     <string name="working">Al lavoro</string>
-    <string name="refresh">Aggiorna</string>
     <string name="more">Altro</string>
     <string name="create">Crea</string>
     <string name="tasks">Attività</string>
@@ -308,7 +307,7 @@
     <string name="delete_account_title">Eliminare il tuo account Kodosi?</string>
     <string name="delete_account_message">Kodosi elimina i tuoi dispositivi, gli amici e le condivisioni. Ciò che hai scritto nei progetti di altri resta lì, con il tuo nome.</string>
     <string name="delete_account_projects">Questi progetti si chiudono per tutti i loro membri: %1$s.</string>
-    <string name="delete_account_notes">Le tue note restano su questo dispositivo.</string>
+    <string name="delete_account_notes">Le tue note restano sui tuoi dispositivi. Kodosi elimina la copia sul suo server.</string>
     <string name="delete_account_sessions">Le sessioni sui tuoi computer restano attive. Non puoi annullare questa azione.</string>
     <string name="confirm_account_deletion">Conferma l\'eliminazione nella pagina dell\'account.</string>
     <string name="open_page">Apri pagina</string>

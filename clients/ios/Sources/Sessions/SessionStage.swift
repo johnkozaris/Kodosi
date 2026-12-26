@@ -1,5 +1,7 @@
+import KodosiApp
 import KodosiBridge
 import KodosiDesign
+import KodosiLinks
 import KodosiTerminal
 import KodosiTerminalSessions
 import SwiftUI
@@ -65,7 +67,7 @@ struct SessionStage: View {
         } else {
             let chat = model.sessions.chats.chat(session.id)
             SessionChatView(
-                chat: chat, agent: session.agent, me: model.account.userId, otherComputer: session.otherComputer,
+                chat: chat, agent: session.agent, me: model.account.userId, links: links(of: session),
                 canvas: session.canvas, openCanvas: { controller.openCanvas(on: $0) },
                 names: [session.name, session.projectName, session.folderName].compactMap(\.self),
                 keys: wantsKeys && session.canControl && controller.typeAhead.session == nil ? 0 : nil,
@@ -95,7 +97,7 @@ struct SessionStage: View {
                 allowsFocus: free,
                 allowsInput: controller.canType,
                 asksBeforeClipboardRead: !session.isOwner,
-                otherComputer: session.otherComputer,
+                links: links(of: session),
                 isSurfaceVisible: controller.watching && terminal.state == .rendered,
                 onFocusChange: { focused in
                     controller.keyboard.terminalFocused(focused, allowed: free)
@@ -107,6 +109,10 @@ struct SessionStage: View {
         .onDisappear { controller.keyboard.terminalGone() }
         .padding(5)
         .id(terminal.connection.view)
+    }
+
+    private func links(of session: RuntimeSession) -> SessionLinks {
+        model.links(of: session) { controller.canvasOpen = true }
     }
 
     private func notes(on session: RuntimeSession?) -> some View {

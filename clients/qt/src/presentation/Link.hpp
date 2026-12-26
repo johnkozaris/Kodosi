@@ -10,6 +10,8 @@ struct LinkDecision {
     enum class Action {
         Open,
         Ask,
+        /// A file that does not open here, because it could run or lies on another computer. A canvas can show it.
+        Show,
         Refuse,
     };
 
@@ -29,7 +31,8 @@ public:
     using QObject::QObject;
 
     /// The other computer is the one that the link comes from, when that is not this one.
-    Q_INVOKABLE void follow(const QString& link, const QString& otherComputer = {}, bool onCanvas = false);
+    Q_INVOKABLE void follow(const QString& link, const QString& otherComputer = {}) { follow(decideLink(link, otherComputer), false); }
+    void follow(const LinkDecision& decision, bool onCanvas);
 
 signals:
     void asked(const QUrl& link, const QString& shown, bool onCanvas);

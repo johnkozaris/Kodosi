@@ -318,13 +318,13 @@ private slots:
         };
         const auto decide = [](const QString& path) { return kodosi::decideLink(QUrl::fromLocalFile(path).toString()); };
         QCOMPARE(decide(made(u"notes.txt"_s, "notes")).action, Action::Open);
-        QCOMPARE(decide(made(u"setup.desktop"_s, "[Desktop Entry]\nExec=true\n")).action, Action::Refuse);
+        QCOMPARE(decide(made(u"setup.desktop"_s, "[Desktop Entry]\nExec=true\n")).action, Action::Show);
 #ifndef Q_OS_WIN
         const auto script = made(u"build"_s, "#!/bin/sh\necho hi\n");
         QVERIFY(QFile::setPermissions(script, QFileDevice::ReadOwner | QFileDevice::ExeOwner));
         QVERIFY(QFile::link(script, dir.filePath(u"readme.txt"_s)));
         const auto disguised = decide(dir.filePath(u"readme.txt"_s));
-        QCOMPARE(disguised.action, Action::Refuse);
+        QCOMPARE(disguised.action, Action::Show);
         QCOMPARE(disguised.shown, script);
 #endif
         Terminal t;

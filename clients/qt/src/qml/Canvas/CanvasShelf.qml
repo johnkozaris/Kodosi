@@ -75,7 +75,7 @@ KScrollView {
                             tint: card.modelData.missing === true ? KodosiTheme.inkFaint : KodosiTheme.tileAmber
                             size: 28
                         }
-                        BreathingDot { x: parent.width - 4; y: -3; size: 7; color: KodosiTheme.glowOrange; visible: card.fresh }
+                        NewDot { x: parent.width - 4; y: -3; size: 7; color: KodosiTheme.glowOrange; visible: card.fresh }
                     }
                     Footnote {
                         width: card.width

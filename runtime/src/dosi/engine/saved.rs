@@ -5,10 +5,7 @@ use uuid::Uuid;
 
 use crate::{
     agents::{Agent, AgentChoice},
-    dosi::{
-        DosiFile,
-        store::{Book, Store},
-    },
+    dosi::{DosiFile, store::Store},
 };
 
 const STATE: &str = "state.json";
@@ -112,17 +109,10 @@ impl Default for Saved {
 
 impl Store {
     pub(in crate::dosi) fn load(&self) -> Saved {
-        let saved = std::fs::read(self.root.join(STATE))
-            .ok()
-            .and_then(|bytes| serde_json::from_slice::<Saved>(&bytes).ok())
-            .unwrap_or_default();
-        // All accounts of a computer had one file of instructions. It is the last account's.
-        let book = saved.mirrored_user.map_or(Book::Local, Book::Shared);
-        drop(std::fs::rename(
-            self.root.join("instructions.md"),
-            self.text_path(book, DosiFile::Instructions),
-        ));
+        let saved = std::fs::read(self.root.join(STATE)).ok();
         saved
+            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            .unwrap_or_default()
     }
 
     pub(in crate::dosi) fn save(&self, saved: &Saved) {

@@ -14,28 +14,19 @@
   --accent-soft: light-dark(#f4dec8, #3e281c);
   --on-accent: light-dark(#fffaf3, #160e0a);
 
-  /* Pictures and sketches lie on light paper in every look, and so does the ink on them. The apps set the
-     colors above for the look that they have. */
+  /* Pictures and sketches lie on light paper in every look. The apps set the colors above for the look that
+     they have. */
   --sheet: #fefbf5;
-  --sheet-ink: #25160e;
 
   --done: light-dark(#2f7d54, #7dbb99);
   --danger: light-dark(#b23a32, #e77a75);
   --glow-orange: #f08a4b;
+  /* What copper fills. The accent of an app can be stronger, because it colors words. */
+  --copper: light-dark(#b05320, #db8a62);
 
-  --pen-blue: light-dark(#1f5fbf, #7aa7ff);
-  --pen-red: light-dark(#c4362b, #ff8a7f);
-  --pen-green: light-dark(#2e7d4f, #74cf96);
-  --pen-orange: light-dark(#bf5a12, #f5a45c);
-  --pen-purple: light-dark(#7a3fb5, #c49cf4);
-  --pen-yellow: light-dark(#9a7a00, #f2d14b);
-  --mark-yellow: light-dark(#ffd400, #e6c200);
-  --mark-green: light-dark(#4cd07d, #3fb46b);
-  --mark-blue: light-dark(#59a8ff, #4a90e2);
-  --mark-orange: light-dark(#ff9f40, #e98a2f);
-  --mark-purple: light-dark(#c28cff, #a874e8);
-  --mark-red: light-dark(#ff6b6b, #e05a5a);
   --marks: 0.4;
+  /* How far what floats stands off the edges of the page. */
+  --off: 1rem;
 
   --edge: light-dark(
     color-mix(in srgb, var(--line) 80%, transparent),
@@ -69,6 +60,16 @@
   --rim: inset 0 0 0 1px var(--edge), inset 0 1px 0 var(--glint);
   --float: 0 0 0 0.5px var(--edge), var(--shade-high);
 
+  /* What floats over the paper is lighter than the paper, with a hairline and a soft shadow. */
+  --bar: light-dark(var(--lifted), var(--raised));
+  --hairline: 1px solid light-dark(color-mix(in srgb, var(--line) 82%, var(--lifted)), var(--line));
+  --float-low:
+    0 2px 4px light-dark(rgb(65 39 7 / 0.024), rgb(0 0 0 / 0.14)),
+    0 5px 20px light-dark(rgb(65 39 7 / 0.05), rgb(0 0 0 / 0.2));
+  --float-high:
+    0 2px 5px light-dark(rgb(65 39 7 / 0.032), rgb(0 0 0 / 0.18)),
+    0 10px 32px light-dark(rgb(65 39 7 / 0.085), rgb(0 0 0 / 0.32));
+
   --lit: color 120ms ease, background-color 120ms ease;
   --out: cubic-bezier(0.23, 1, 0.32, 1);
   --system: system-ui, -apple-system, "Segoe UI", "Inter", sans-serif;
@@ -87,12 +88,13 @@
   --caption: 0.78125rem;
   --box: 1.375rem;
   --icon: 1rem;
+  --glyph: 1.1875rem;
   --tap: 48px;
   --key: 1.875rem;
   --row: 2.125rem;
   --margin: 2.125rem;
   --gap: 0.5rem;
-  --rail-width: 17.5rem;
+  --list-width: 17.5rem;
 
   --kept-top: env(safe-area-inset-top, 0px);
   --kept-right: env(safe-area-inset-right, 0px);
@@ -121,9 +123,10 @@
     --caption: 0.8125rem;
     --box: max(28px, 1.5rem);
     --icon: clamp(20px, 1.25rem, 26px);
+    --glyph: 1.375rem;
     --key: max(var(--tap), 2.75rem);
     --row: var(--key);
-    --rail-width: max(18rem, 360px);
+    --list-width: max(18rem, 360px);
     --margin: max(var(--tap), 2.5rem);
   }
 }
@@ -188,12 +191,41 @@ svg {
   fill: currentColor;
 }
 
-[data-icon="redo"] {
-  scale: -1 1;
+[data-glyph] {
+  flex: none;
+  inline-size: var(--glyph);
+  block-size: var(--glyph);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
-[data-icon="toolsBottom"] {
-  scale: 1 -1;
+/* The K. */
+.mark {
+  flex: none;
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  background: url("./kodosi.webp") center / contain no-repeat;
+  fill: none;
+}
+
+/* Everything that is not the page floats over it. Its keys have sizes of their own, also under a finger. */
+.float {
+  --least: 0;
+  border: var(--hairline);
+  border-radius: 1.3125rem;
+  background: var(--bar);
+  box-shadow: var(--float-low);
+}
+
+.sep {
+  flex: none;
+  inline-size: 1px;
+  block-size: 1.1875rem;
+  margin-inline: 0.1875rem;
+  background: var(--line);
 }
 
 /* One line that ends in dots. */
@@ -227,8 +259,8 @@ svg {
 
 /* A bar that comes and goes. */
 .format-bar,
-.tools,
-.rail-search-row {
+.rail,
+.list-search-row {
   transition:
     opacity 140ms var(--out),
     transform 140ms var(--out);

@@ -322,6 +322,7 @@ open class AppCore {
         case "devices": try account.receiveDevices(event)
         case "connection": try account.receiveConnection(event)
         case "power": try power.receive(event)
+        case "session" where event.type == "session.notice": event.string("message").map(show)
         case "sessions", "session", "pipe": try sessions.receive(event)
         case "friends": try people.receive(event)
         case "project", "projects": try projects.receive(event)

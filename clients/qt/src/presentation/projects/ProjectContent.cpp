@@ -25,7 +25,6 @@ ProjectPage& ProjectsModel::pageOf(const QString& id)
     auto*& page = m_pages[id];
     if (!page) {
         page = new ProjectPage(m_commands, this);
-        connect(page, &ProjectPage::sectionChanged, this, &ProjectsModel::seeSection);
         connect(page, &ProjectPage::sectionChanged, this, &ProjectsModel::placeChanged);
         connect(page, &ProjectPage::sessionChanged, this, &ProjectsModel::placeChanged);
         connect(page, &ProjectPage::readingChanged, this, &ProjectsModel::followReading);
@@ -114,16 +113,20 @@ void ProjectsModel::post()
     if (m_selectedId.isEmpty() || page()->message()->blank() || page()->posting())
         return;
     page()->setFailure({});
-    const auto text = page()->message()->lend().trimmed();
-    const auto id = askAct({ { u"type"_s, u"post"_s }, { u"text"_s, text } },
-        [this, projectId = m_selectedId](const CommandSink::Answer& answer) {
+    const auto message = page()->message()->words();
+    const auto text = message.text.trimmed();
+    const auto id = askAct({ { u"type"_s, u"post"_s }, { u"text"_s, text }, { u"drafted"_s, true } },
+        [this, message, projectId = m_selectedId](const CommandSink::Answer& answer) {
             auto& page = pageOf(projectId);
-            page.endPost(answer.has_value());
-            if (!answer)
+            page.endPost();
+            if (!answer) {
+                page.message()->returned(message);
                 page.setFailure(answer.error().message);
+            }
             if (projectId == m_selectedId)
                 refreshMessages();
         });
+    page()->message()->sent(message);
     if (id.isEmpty())
         return;
     page()->beginPost({ { u"id"_s, id }, { u"authorId"_s, m_account.userId() }, { u"authorName"_s, m_account.displayName() },
@@ -171,16 +174,8 @@ void ProjectsModel::take(const QVariantMap& news)
     if (projectId.isEmpty() || (m_listed && !m_memberships.contains(projectId)))
         return;
     auto& membership = m_memberships[projectId];
-    const auto previous = std::exchange(membership.content, with(membership.content, news));
-    const auto& next = membership.content;
+    membership.content = with(membership.content, news);
     auto& page = pageOf(projectId);
-    const auto tell = [&](ProjectPage::Section section, const QString& field) {
-        const bool shown = projectId == m_selectedId && onScreen() && page.section() == section;
-        if (!previous.isEmpty() && previous.value(field) != next.value(field) && !shown)
-            page.tell(section);
-    };
-    tell(ProjectPage::Tasks, u"tasks"_s);
-    tell(ProjectPage::Repositories, u"repositories"_s);
     if (page.posting()) {
         const auto pending = idOf(page.post());
         const auto posted = std::ranges::any_of(news.value(u"messages"_s).toList(), [&](const QVariant& value) {
@@ -190,7 +185,7 @@ void ProjectsModel::take(const QVariantMap& news)
         });
         // The message is there, so its answer says nothing more.
         if (posted) {
-            page.endPost(true);
+            page.endPost();
             m_commands.forget(this, [&pending](const QString&, const QJsonObject& fields) { return fields["requestId"_L1] == pending; });
         }
     }
@@ -210,12 +205,5 @@ void ProjectsModel::followReading()
     const auto now = onScreen() && page()->showsLatest() ? m_selectedId : QString {};
     if (std::exchange(m_reading, now) != now)
         emit readingChanged();
-    seeSection();
-}
-
-void ProjectsModel::seeSection()
-{
-    if (onScreen())
-        page()->see();
 }
 }

@@ -151,7 +151,7 @@ Item {
                     Models.Workbench.dosiCanvasShown = !shown
                 }
 
-                BreathingDot {
+                NewDot {
                     x: parent.width - 7
                     y: 1
                     size: 6

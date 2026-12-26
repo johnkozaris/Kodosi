@@ -67,6 +67,8 @@ jobs:
         run: |
           bun=$(python3 scripts/dev/bun.py)
           export PATH="${bun%/*}:$PATH"
+          # A test of the text engine asks the editor of the views for its answers.
+          echo "${bun%/*}" >> "$GITHUB_PATH"
           cd libs/${{ matrix.library }}/views
           bun ci && bun run build && bun run format:check && bun run test
       - run: |

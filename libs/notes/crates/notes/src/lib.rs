@@ -12,7 +12,7 @@ mod notes;
 mod store;
 
 pub use contract::{
-    Artwork, ArtworkRequest, Asked, Doing, MOST_FRAME_BYTES, Outcome, Question, Reach, Target,
-    ToView,
+    Artwork, ArtworkRequest, Asked, Doing, MOST_FRAME_BYTES, MOST_QUESTION_CHARS, Outcome,
+    Question, Reach, Target, ToView,
 };
 pub use notes::{Answer, Notes, Outside, Push};

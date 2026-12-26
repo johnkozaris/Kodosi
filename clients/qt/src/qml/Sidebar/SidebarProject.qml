@@ -56,7 +56,7 @@ KKey {
             visible: !root.unread && root.asks
             session: root.approvalSign
         }
-        BreathingDot {
+        NewDot {
             Layout.rightMargin: 13
             visible: !root.unread && !root.asks && root.sessions.some(session => session.working === true)
             size: 6

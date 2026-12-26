@@ -1,5 +1,7 @@
 import AppKit
+import KodosiApp
 import KodosiBridge
+import KodosiLinks
 
 extension AppDependencies {
     /// The canvas beside the sessions of the stage.
@@ -62,6 +64,10 @@ extension AppDependencies {
     func openCanvas(_ shown: CanvasShown, of session: RuntimeSession) {
         canvas.open(shown, in: session)
         showCanvas(session.id)
+    }
+
+    func stageLinks(of session: RuntimeSession) -> SessionLinks {
+        links(of: session) { [self] in showCanvas(session.id) }
     }
 
     // MARK: Files

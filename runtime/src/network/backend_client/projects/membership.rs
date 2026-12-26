@@ -11,7 +11,7 @@ use crate::{
     Command, EventBody,
     network::{
         Error, NetworkEvent, Result,
-        backend_client::{BackendClient, Marked, named, unsupported},
+        backend_client::{BackendClient, named, unsupported},
         http::Credentials,
     },
     protocol::ProjectEntry,
@@ -79,12 +79,6 @@ impl BackendClient {
                 device.tell(Method::DELETE, &project, Value::Null).await?;
                 credentials.forget_project(named(project_id)?).await;
                 Ok(())
-            }
-            Command::MarkProject {
-                project_id, unread, ..
-            } => {
-                self.mark(Marked::Project(named(project_id)?), *unread)
-                    .await
             }
             Command::InviteProject {
                 request_id,

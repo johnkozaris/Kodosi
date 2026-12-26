@@ -57,11 +57,8 @@ Le scorciatoie riprendono quelle predefinite di Ghostty e si possono personalizz
   **Altro**. Seleziona **Chiedi** per far sì che l'agente chieda prima l'autorizzazione.
   Con **Auto**, il controllo di sicurezza dell'agente approva ciò
   che è sicuro e ti chiede conferma per il resto.
-- Nello stesso menu puoi regolare la verbosità dell'output per Claude Code, Codex, Copilot CLI e
-  Antigravity CLI nel suo terminale (il valore predefinito è **Essenziale**). Poiché Copilot CLI
-  legge la verbosità solo dalle proprie impostazioni salvate, Kodosi aggiorna temporaneamente la
-  configurazione di Copilot mentre Copilot CLI è in esecuzione in modalità Essenziale e la
-  ripristina al termine.
+- Nello stesso menu puoi regolare la verbosità dell'output per Claude Code, Codex e Antigravity CLI
+  nel suo terminale (il valore predefinito è **Essenziale**).
 - Claude Code e Codex supportano una modalità veloce (risposte più rapide a un costo maggiore),
   attivabile accanto ai selettori di modello e livello di ragionamento. Vale solo per quel singolo
   avvio e si disattiva di nuovo al lancio successivo.
@@ -88,9 +85,9 @@ Le scorciatoie riprendono quelle predefinite di Ghostty e si possono personalizz
 Tieni premuto ⌘ e fai clic su un link (Ctrl-clic su Linux e Windows) per aprirlo nel browser
 predefinito del dispositivo che stai usando; tieni premuto anche Maiusc se il programma in
 esecuzione cattura il mouse. Su iPhone, tocca il link (funzione disabilitata mentre un programma
-cattura il mouse). Kodosi chiede conferma prima di passare un link a un'altra app e blocca
-l'apertura di file eseguibili, nonché di percorsi di file locali o URL `localhost` provenienti da
-computer remoti.
+cattura il mouse). Kodosi chiede conferma prima di passare un link a un'altra app e blocca gli URL
+`localhost` provenienti da computer remoti. Un file che potrebbe essere eseguito all'apertura, o
+che si trova su un altro computer, viene invece mostrato sul canvas della sessione.
 
 Per condividere uno screenshot o un'immagine con un agente, incollala con ⌘V (Ctrl+Maiusc+V su
 Linux e Windows, oppure Incolla su iPhone). Kodosi la salva sul computer host della sessione e

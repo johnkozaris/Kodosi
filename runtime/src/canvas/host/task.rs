@@ -142,14 +142,11 @@ impl Task {
     }
 
     pub(super) fn publish(&self) {
-        let (paths, preferred) = self.files.saved();
+        let (files, preferred) = self.files.saved();
         self.saved.send_replace(SavedCanvas {
-            paths,
+            files,
             preferred,
-            browser: self
-                .browser
-                .as_ref()
-                .and_then(|browser| browser.address.clone()),
+            pages: self.browser.as_ref().map(|browser| browser.pages.clone()),
             screen: self.screen != ScreenMark::Off,
         });
         let shows = |mark: &&CanvasOpen| match mark.key.as_str() {
@@ -264,12 +261,12 @@ impl Task {
         Ok(CanvasAnswer::Done)
     }
 
-    pub(super) async fn show_attached(&mut self, path: PathBuf) -> Result<String, Text> {
-        let key = key_of(&path);
+    /// Puts one file on the canvas for the person who asked for it. Nobody else's canvas opens.
+    pub(super) async fn put(&mut self, path: PathBuf) -> Result<String, Text> {
         let files = files::examine_all(vec![path]).await?;
-        self.files.show(files).await;
+        let mut showing = self.files.show(files).await;
         self.publish();
-        Ok(key)
+        Ok(showing.shown.pop().map_or_default(|file| file.key))
     }
 
     pub(super) fn edited(&mut self, file: PathBuf) {
@@ -281,7 +278,7 @@ impl Task {
     }
 
     pub(super) async fn restore(&mut self, saved: SavedCanvas, from: Uuid) {
-        self.files.restore(saved.paths, saved.preferred).await;
+        self.files.restore(saved.files, saved.preferred).await;
         if saved.screen {
             self.screen = ScreenMark::ComesBack;
             self.bring_back_screen();
@@ -289,8 +286,8 @@ impl Task {
         let (data_root, own) = (self.services.data_root.clone(), self.id);
         let moved = tokio::task::spawn_blocking(move || profiles::hand_over(&data_root, from, own));
         drop(moved.await);
-        if saved.browser.is_some() {
-            self.browser().address = saved.browser;
+        if let Some(pages) = saved.pages {
+            self.browser().pages = pages;
         }
         self.restored = Some(self.files.stamp.now());
         self.publish();

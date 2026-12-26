@@ -225,13 +225,19 @@ private slots:
         f.commands.list({ test::session(1, true, { { u"hostLabel"_s, u"studio"_s } }) });
         QSignalSpy refused(&f.links, &kodosi::Links::refused);
         QSignalSpy asked(&f.links, &kodosi::Links::asked);
-        for (const auto& address : { u"http://localhost:3000/"_s, u"file:///home/ana/plan.md"_s }) {
-            f.canvas.follow(test::id(1), QUrl(address));
-            QVERIFY(refused.takeFirst().at(1).toString().contains(u"studio"_s));
-        }
-        f.canvas.follow(test::id(1), QUrl(u"vscode://file/home/ana/main.rs"_s));
+        f.canvas.followPage(test::id(1), QUrl(u"http://localhost:3000/"_s));
+        QVERIFY(refused.takeFirst().at(1).toString().contains(u"studio"_s));
+        f.canvas.followPage(test::id(1), QUrl(u"vscode://file/home/ana/main.rs"_s));
         QCOMPARE(asked.size(), 1);
         QVERIFY(f.commands.values.isEmpty());
+
+        QSignalSpy shown(&f.canvas, &kodosi::CanvasModel::fileShown);
+        f.canvas.followPage(test::id(1), QUrl(u"file:///home/ana/plan.md"_s));
+        const auto asks = f.commands.last(u"canvas.request"_s);
+        QCOMPARE(asks["request"_L1]["link"_L1].toString(), u"file:///home/ana/plan.md"_s);
+        f.commands.answer(asks, { { u"answer"_s, QJsonObject { { u"answer"_s, u"shown"_s }, { u"key"_s, u"/home/ana/plan.md"_s } } } });
+        QCOMPARE(shown.size(), 1);
+        QVERIFY(refused.isEmpty());
     }
 
     void aDocumentHearsAndSpeaksThroughItsNewestConnectionOnly()

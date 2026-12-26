@@ -20,21 +20,31 @@ fn devices_that_wrote_while_apart_keep_all_of_it_and_have_the_same_after_a_resta
 }
 
 #[test]
-fn a_page_removed_on_another_device_leaves_no_words_here() {
+fn unsent_words_bring_back_a_page_that_another_device_removed() {
     let (mut mac, mut phone, mut server) = (Device::new(), Device::new(), Server::default());
-    mac.list("v", 1, &["ideas"]);
-    mac.write("page:ideas", "words");
+    mac.list("v", 1, &["shop", "ideas"]);
+    mac.write("page:shop", "Bread");
+    let mut edit = mac.edit("v", "page:ideas", &whole("", "words\n![](file:duck)"));
+    edit["change"]["files"] = json!({"duck": {"name": "duck.png", "mime": "image/png", "size": 3}});
+    edit["bytes"] = json!({"duck": "AAAA"});
+    mac.send(&edit);
     server.trade(&mut mac, &mut phone);
-    phone.write("page:ideas", "words\nmore words");
+
+    let more = "words\nmore words\n![](file:duck)";
+    phone.write("page:ideas", more);
     let base = mac.notes.past.rev(PAGES);
     mac.list("v", base, &[]);
     server.trade(&mut mac, &mut phone);
     server.trade(&mut phone, &mut mac);
-    assert_eq!(phone.listed(), [""; 0]);
-    assert_eq!(
-        (phone.text("page:ideas"), mac.text("page:ideas")),
-        (String::new(), String::new())
-    );
+    let picture = json!({"type": "getFile", "view": "v", "id": "duck"});
+    for device in [&mut mac, &mut phone] {
+        assert_eq!(device.listed(), ["ideas"]);
+        assert_eq!(
+            (device.text("page:ideas"), device.text("page:shop")),
+            (more.to_owned(), String::new())
+        );
+        assert_eq!(device.send(&picture)[0]["data"], "AAAA");
+    }
 }
 
 #[test]
@@ -136,6 +146,12 @@ fn a_notebook_taken_into_another_adds_its_writing_once_and_reaches_the_other_dev
     list(&mut alone, "o");
     alone.write("page:o0", "A boat");
     alone.write(DAY, &format!("[ ] Buy milk\n{longer}"));
+    let pen = |color| json!({"tip": "pen", "color": color, "width": "thin"});
+    let mut tools = json!({
+        "type": "tools", "pens": [pen("red"), pen("blue"), pen("green")], "held": 1,
+        "eraser": "large", "once": true, "side": "right", "sketch": false
+    });
+    alone.send(&tools);
     std::fs::create_dir(&copy).unwrap();
     for file in std::fs::read_dir(alone.folder.path()).unwrap() {
         let file = file.unwrap();
@@ -146,6 +162,8 @@ fn a_notebook_taken_into_another_adds_its_writing_once_and_reaches_the_other_dev
         assert!(!from.exists());
     }
     mine.restart();
+    tools.as_object_mut().unwrap().remove("type");
+    assert_eq!(mine.open("v", TODAY)["tools"], tools);
     server.trade(&mut mine, &mut phone);
     // A day and a list that are longer than an edit may make them arrive whole all the same.
     let week = &mine.notes.units["week:2026-11-23"].local;

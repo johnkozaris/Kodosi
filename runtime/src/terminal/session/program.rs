@@ -11,7 +11,7 @@ use tokio::{sync::watch, time::Instant};
 
 use crate::{
     Error, Result,
-    agents::{Agent, QuietHold},
+    agents::Agent,
     chat::ChatAgent,
     terminal::{
         BlockedKind, NO_AGENT, ProgramState, ProgramStatus, TERMINAL_TITLE_MAX_BYTES,
@@ -21,23 +21,11 @@ use crate::{
     },
 };
 
-const LINE_STARTS_WITHIN: Duration = if kodosi_pty::CONSOLE_HOST {
-    Duration::from_secs(15)
-} else {
-    Duration::from_secs(2)
-};
 const PROGRAM_STARTS: Duration = Duration::from_millis(200);
 /// The time between two looks at the program in front: while something is typed or printed, and the
 /// longest while nothing is.
 const PROGRAM_CHECK: Duration = Duration::from_secs(1);
 const RESTING_CHECK: Duration = Duration::from_secs(8);
-
-/// An agent that a typed line starts, with settings that stay quiet until it ends.
-struct QuietAgent {
-    hold: QuietHold,
-    typed_at: Instant,
-    shell_waited: bool,
-}
 
 pub(super) struct Program {
     status: ProgramStatusRecords,
@@ -53,7 +41,6 @@ pub(super) struct Program {
     /// The folder that the system named last. It counts only when it changes, because the shell
     /// may name another one.
     folder: Option<PathBuf>,
-    quiet: Option<QuietAgent>,
     /// When the session looked at the program in front, and how long it waits until it looks again.
     looked: Instant,
     pause: Duration,
@@ -70,7 +57,6 @@ impl Program {
             contexts: Contexts::default(),
             title: None,
             folder: None,
-            quiet: None,
             looked: Instant::now(),
             pause: PROGRAM_CHECK,
         }
@@ -209,32 +195,6 @@ impl Program {
             && self
                 .state()
                 .is_some_and(|state| state.waiting(false).is_some())
-    }
-
-    pub(super) fn quiet_settings(&self) -> Option<PathBuf> {
-        self.quiet.as_ref().map(|quiet| quiet.hold.settings.clone())
-    }
-
-    /// The line that is typed now starts an agent whose settings stay quiet until it ends.
-    pub(super) fn keep_quiet(&mut self, hold: QuietHold) {
-        self.quiet = Some(QuietAgent {
-            hold,
-            typed_at: Instant::now(),
-            shell_waited: false,
-        });
-    }
-
-    /// The agent ended, and its settings are let go.
-    pub(super) fn agent_ended(&mut self) {
-        self.quiet = None;
-    }
-
-    /// Lets the settings go when the shell waited twice since the line had time to start its agent.
-    pub(super) fn end_quiet(&mut self, shell_waits: bool) {
-        self.quiet.take_if(|agent| {
-            let waited = std::mem::replace(&mut agent.shell_waited, shell_waits);
-            shell_waits && waited && agent.typed_at.elapsed() >= LINE_STARTS_WITHIN
-        });
     }
 
     /// The name of the program in this process group. An agent's own word counts first.

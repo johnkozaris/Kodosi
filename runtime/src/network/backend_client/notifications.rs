@@ -23,6 +23,7 @@ pub(super) enum Scope {
 pub(super) struct Waiting {
     surfaces: BTreeSet<&'static str>,
     projects: Option<Scope>,
+    marks: BTreeMap<Uuid, bool>,
     content: BTreeMap<Uuid, Option<u64>>,
     terminals: BTreeMap<Uuid, TerminalNotice>,
     hosts: Option<Vec<String>>,
@@ -72,6 +73,14 @@ impl Waiting {
                 }
                 true
             }
+            "projectRead" | "projectUnread" => {
+                let project = change
+                    .project
+                    .ok_or_else(|| invalid("The mark has no project."))?;
+                self.marks
+                    .insert(project, change.surface == "projectUnread");
+                true
+            }
             "projectContent" => {
                 let project = change
                     .project
@@ -90,6 +99,7 @@ impl Waiting {
     fn is_empty(&self) -> bool {
         self.surfaces.is_empty()
             && self.projects.is_none()
+            && self.marks.is_empty()
             && self.content.is_empty()
             && self.terminals.is_empty()
             && self.hosts.is_none()
@@ -97,6 +107,9 @@ impl Waiting {
     }
 
     fn told_at_once(&mut self, network: &BackendClient, admitted: &Credentials) {
+        for (project, unread) in std::mem::take(&mut self.marks) {
+            network.emit_as(admitted, NetworkEvent::ProjectMark { project, unread });
+        }
         if let Some(hosts) = self.hosts.take() {
             network.emit_hosts(admitted, Some(hosts));
         }

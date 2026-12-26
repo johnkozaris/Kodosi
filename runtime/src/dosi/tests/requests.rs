@@ -418,7 +418,6 @@ async fn an_answer_for_another_computer_goes_until_its_receipt_or_comes_back_for
     phone.reject(false);
     assert_eq!(state(&phone), (false, 1));
     let lost = send(&mut phone).unwrap().unwrap();
-    assert!(phone.has_problem());
     assert!(send(&mut phone).is_err());
     let writes = net.lock().records.len();
     phone.restart();

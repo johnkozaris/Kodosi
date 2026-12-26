@@ -42,8 +42,6 @@ extension AppDependencies {
             guard let id = event.string("projectId") else { return true }
             showAsked()
             openProject(id: id)
-        case "session.notice":
-            event.string("message").map(show)
         case "term.bell":
             if let id = event.string("sessionId"), sessions.live[id] != nil { NSSound.beep() }
         case "term.attention", "term.notification":

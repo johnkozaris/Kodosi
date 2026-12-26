@@ -196,7 +196,6 @@ public final class ProjectStore {
             if let state = views[project] {
                 state.loading = false
                 state.readFailure = nil
-                state.fresh = []
                 state.readingMessage = nil
                 state.repositoryFilter = nil
                 state.issues = [:]
@@ -220,14 +219,10 @@ public final class ProjectStore {
             return
         }
         snapshots[projectId] = previous.with(news)
-        if previous.tasks.map(\.version) != news.tasks.map(\.version), !state.shown.contains(.tasks) {
-            state.fresh.insert(.tasks)
-        }
         if previous.repositories.map(\.id) != news.repositories.map(\.id) {
             let current = Set(news.repositories.map(\.id))
             state.issues = state.issues.filter { current.contains($0.key) }
             if let filter = state.repositoryFilter, !current.contains(filter) { state.repositoryFilter = nil }
-            if !state.shown.contains(.repositories) { state.fresh.insert(.repositories) }
         }
     }
 }

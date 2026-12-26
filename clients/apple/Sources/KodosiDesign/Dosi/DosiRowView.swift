@@ -1,5 +1,4 @@
 import KodosiBridge
-import KodosiLinks
 import SwiftUI
 
 struct DosiRowView: View, Equatable {
@@ -18,7 +17,8 @@ struct DosiRowView: View, Equatable {
 
     var body: some View {
         content.environment(\.openURL, OpenURLAction { url in
-            ClickedLink(url.written, otherComputer: row.computer).openFromMessage()
+            place.follow(url, in: row)
+            return .handled
         })
     }
 

@@ -29,6 +29,7 @@ struct DosiHome: View {
                 model.sessions.canvas.open(item, in: session)
                 model.visits.openDosiCanvas = session.id
             },
+            links: { canvas in model.links(of: canvas) { model.visits.openDosiCanvas = canvas.id } },
             send: { model.sendToDosi($0) },
             canSend: { model.dosi.status.takesMessages && model.dosiComputer != nil },
         )

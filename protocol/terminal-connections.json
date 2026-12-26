@@ -39,7 +39,7 @@
       "relay": "pipe: ask for the UDP relay between the two devices of the pipe, only when ready named a relay; both ends then hear relayed"
     },
     "serverMessages": {
-      "changed": "surface (devices, friends, sessions, projects, projectContent): the device reads that list again",
+      "changed": "The device reads the list named by surface (devices, friends, sessions, projects, projectContent). For projectRead and projectUnread, the device updates only the unread mark on projectId.",
       "terminal": "sessionId, incarnationId, online, status: to the devices of the people who can use the terminal, but not to the hosting device, after its host connects, disconnects or changes the status",
       "viewer": "pipe, sessionId, userId, deviceId: to the host, when the server admitted a viewer",
       "caller": "pipe, userId, deviceId: to a hosting device, when another device of its person calls it",

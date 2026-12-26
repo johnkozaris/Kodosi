@@ -75,10 +75,8 @@ RowLayout {
         currentValue: root.page.section
         options: [
             { value: Models.ProjectPage.Sessions, label: qsTr("Sessions"), icon: "terminal", count: root.sessionIds.length },
-            { value: Models.ProjectPage.Tasks, label: qsTr("Tasks"), count: root.tasks.length - root.doneTasks, progress: root.tasks.length > 0 ? root.doneTasks / root.tasks.length : 0,
-                fresh: root.page.news.includes(Models.ProjectPage.Tasks) },
-            { value: Models.ProjectPage.Repositories, label: qsTr("Repositories"), icon: "repository", count: (root.content.repositories || []).length,
-                fresh: root.page.news.includes(Models.ProjectPage.Repositories) }
+            { value: Models.ProjectPage.Tasks, label: qsTr("Tasks"), count: root.tasks.length - root.doneTasks, progress: root.tasks.length > 0 ? root.doneTasks / root.tasks.length : 0 },
+            { value: Models.ProjectPage.Repositories, label: qsTr("Repositories"), icon: "repository", count: (root.content.repositories || []).length }
         ]
         onActivated: value => {
             root.page.section = value;

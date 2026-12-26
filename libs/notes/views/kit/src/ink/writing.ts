@@ -112,7 +112,6 @@ export class Writing {
     this.rest = rest;
     this.background.setAttribute("aria-hidden", "true");
     this.layer.dataset.ink = PAGE;
-    this.layer.tabIndex = -1;
     this.layer.setAttribute("role", "group");
     this.layer.setAttribute("aria-label", say("Ink"));
     this.layer.append(this.svg);
@@ -168,13 +167,12 @@ export class Writing {
     this.rest.style.minBlockSize = `${extra + tail + this.runway}px`;
   }
 
-  template(paper: Paper | undefined, day: string): void {
+  template(paper: Paper, day: string): void {
     const column = this.text.parentElement;
     if (!column || (paper === column.dataset.template && this.day === day)) return;
     this.day = day;
-    if (paper) column.dataset.template = paper;
-    else delete column.dataset.template;
-    this.background.dataset.template = paper ?? "blank";
+    column.dataset.template = paper;
+    this.background.dataset.template = paper;
     this.background.replaceChildren();
     if (paper === "calendar") this.background.append(calendar(day));
   }

@@ -1,5 +1,6 @@
 import CoreGraphics
 import KodosiBridge
+import KodosiLinks
 import SwiftUI
 
 public struct CanvasItemView: View {
@@ -9,6 +10,7 @@ public struct CanvasItemView: View {
     let store: CanvasStore
     let frames: CanvasFrames
     let pages: CanvasDocumentPages
+    let links: SessionLinks
     var typing = false
     var ask: CanvasAsk?
 
@@ -19,13 +21,14 @@ public struct CanvasItemView: View {
     }
 
     public init(session: RuntimeSession, shown: CanvasShown, store: CanvasStore, frames: CanvasFrames, pages: CanvasDocumentPages,
-                typing: Bool = false, ask: CanvasAsk? = nil)
+                links: SessionLinks, typing: Bool = false, ask: CanvasAsk? = nil)
     {
         self.session = session
         self.shown = shown
         self.store = store
         self.frames = frames
         self.pages = pages
+        self.links = links
         self.typing = typing
         self.ask = ask
     }
@@ -43,10 +46,9 @@ public struct CanvasItemView: View {
         case let .item(item):
             Group {
                 if let view = item.view, !item.missing, viewers.shows(view) {
-                    CanvasDocumentView(session: session.id, item: item, view: view, store: store, pages: pages,
-                                       otherComputer: session.otherComputer)
+                    CanvasDocumentView(session: session.id, item: item, view: view, store: store, pages: pages, links: links)
                 } else {
-                    CanvasFileItem(session: session, item: item, store: store, frames: frames, ask: ask)
+                    CanvasFileItem(session: session, item: item, store: store, frames: frames, links: links, ask: ask)
                 }
             }
             .id(File(store: ObjectIdentifier(store), session: session.id, key: item.key))
@@ -60,6 +62,7 @@ private struct CanvasFileItem: View {
     let item: CanvasItem
     let store: CanvasStore
     let frames: CanvasFrames
+    let links: SessionLinks
     let ask: CanvasAsk?
     @State private var content: Content?
     @State private var failure: String?
@@ -78,8 +81,7 @@ private struct CanvasFileItem: View {
                 CanvasFailure(message: failure) { Task { await load() } }
             } else if item.isPage {
                 let page = held
-                CanvasPageView(key: item.key, frames: frames, content: page?.data, revision: item.revision,
-                               otherComputer: session.otherComputer, ask: ask)
+                CanvasPageView(key: item.key, frames: frames, content: page?.data, revision: item.revision, links: links, ask: ask)
             } else if let content = held {
                 #if os(macOS)
                     if let picture = content.picture {

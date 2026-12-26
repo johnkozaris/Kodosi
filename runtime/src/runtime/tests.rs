@@ -14,6 +14,7 @@ use crate::{
 
 pub(in crate::runtime) mod approvals;
 mod chat;
+mod drafts;
 mod remote;
 mod video;
 

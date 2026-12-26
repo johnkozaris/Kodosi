@@ -32,7 +32,7 @@ use crate::{
     engine::Engine,
     host::Blocker,
     input,
-    link::{EngineTab, ToEngine},
+    link::{EngineTab, Pages, ToEngine},
     message::{Motion, State, ToWindow, Viewer},
 };
 
@@ -183,7 +183,7 @@ impl Pipe {
 
 pub(crate) fn open(
     engine: Arc<Engine>,
-    address: &str,
+    pages: Pages,
     folder: PathBuf,
     blocker: Arc<Blocker>,
 ) -> Result<Window, Error> {
@@ -192,13 +192,13 @@ pub(crate) fn open(
     let mut privacy = blocker.watch();
     let choice = privacy.borrow_and_update().clone();
     engine.command(choice.command());
-    let id = engine.open_window(address, FIRST_SIZE, live.clone());
     let (published, state) = watch::channel(State {
         width: FIRST_SIZE.width,
         height: FIRST_SIZE.height,
-        adblock: choice.state_for(Some(address)),
+        adblock: choice.state_for(pages.in_front()),
         ..State::default()
     });
+    let id = engine.open_window(pages, FIRST_SIZE, live.clone());
     let (end, ended) = watch::channel(None);
     let (used_in, used) = watch::channel(None);
     let (watched_in, watched) = watch::channel(false);

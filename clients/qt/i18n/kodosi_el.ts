@@ -99,8 +99,8 @@
         <translation>Αυτά τα έργα κλείνουν για όλους όσους είναι μέσα: %1.</translation>
     </message>
     <message>
-        <source>Your notes stay on this device.</source>
-        <translation>Οι σημειώσεις σας μένουν σε αυτή τη συσκευή.</translation>
+        <source>Your notes stay on your devices. Kodosi deletes the copy on its server.</source>
+        <translation>Οι σημειώσεις σας μένουν στις συσκευές σας. Το Kodosi διαγράφει το αντίγραφο στον διακομιστή του.</translation>
     </message>
     <message>
         <source>The sessions on this computer keep running. You cannot undo this.</source>

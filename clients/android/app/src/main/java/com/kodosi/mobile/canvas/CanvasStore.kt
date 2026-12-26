@@ -193,6 +193,10 @@ class CanvasStore(private val commands: CommandSink, private val words: Words, p
         fields("sessionId" to session, "path" to path, "page" to page)
     ).value<JsonObject>("answer").string("key")
 
+    /** Puts a file of the session's computer on the canvas, in front, as a link names it. Gives its key there. */
+    suspend fun showFile(session: String, link: String): String? =
+        ask(session, fields("type" to "show", "link" to link)).string("key")?.also { reveal(session, it) }
+
     suspend fun remove(session: String, key: String) {
         ask(session, fields("type" to "remove", "keys" to listOf(key)))
         files.forget(session, key)

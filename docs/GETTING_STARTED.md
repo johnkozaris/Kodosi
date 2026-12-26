@@ -52,10 +52,8 @@ Shortcuts match Ghostty defaults and can be customized in **Settings › Shortcu
   irreversible actions. On Mac, click the current permission mode next to the model. On Linux
   and Windows, click **More**. Choose **Ask** if you want to approve actions first.
   **Auto** lets the agent's own safety check approve what's safe and ask you about the rest.
-- In the same menu, you can set the output verbosity for Claude Code, Codex, Copilot CLI, and
-  Antigravity CLI in its terminal (they default to **Quiet**). Because Copilot CLI only reads
-  verbosity from its saved settings, Kodosi temporarily updates Copilot's config while Copilot CLI
-  runs in Quiet mode and restores it afterward.
+- In the same menu, you can set the output verbosity for Claude Code, Codex, and Antigravity CLI in
+  its terminal (they default to **Quiet**).
 - Claude Code and Codex support a fast mode (faster responses at higher cost), toggled alongside
   the model and effort pickers. Fast mode applies only to that launch and resets to off next time.
 - For Copilot CLI models that offer a longer context window, pick it when you start a session. A
@@ -78,8 +76,8 @@ Shortcuts match Ghostty defaults and can be customized in **Settings › Shortcu
 Hold ⌘ and click a link (Ctrl-click on Linux and Windows) to open it in your default browser on the
 device you're using; hold Shift as well if the running program captures the mouse. On iPhone, tap a
 link (disabled while a program captures the mouse). Kodosi asks before handing a link to another
-app, and blocks opening executable files as well as local file paths or `localhost` URLs from
-remote computers.
+app and blocks `localhost` URLs from remote computers. A file that could run when opened, or that
+is on another computer, shows on the session's canvas instead.
 
 To share a screenshot or image with an agent, paste it with ⌘V (Ctrl+Shift+V on Linux and Windows,
 or Paste on iPhone). Kodosi saves it on the session's host machine and pastes its file path so the

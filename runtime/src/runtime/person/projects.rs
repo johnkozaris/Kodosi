@@ -125,6 +125,14 @@ impl Runtime {
         self.projects.marks.listed(marked, &looked);
     }
 
+    pub(in crate::runtime) fn project_mark(&mut self, project: Uuid, unread: bool) {
+        let id = project.to_string();
+        let looked = unread && self.looked_projects().contains(&id);
+        if self.projects.marks.set(&id, unread, looked) {
+            self.tell_project_news();
+        }
+    }
+
     /// Tells the apps what is new in the projects, as far as that changed.
     pub(in crate::runtime) fn tell_project_news(&mut self) {
         let mut news = Vec::new();

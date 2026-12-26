@@ -1,9 +1,9 @@
 import { MOST_PAGES, type PageEntry } from "@notes/contract";
 import { say } from "@notes/words";
 import type { Head } from "./bars/head";
+import type { Rail } from "./bars/rail";
 import type { Said } from "./bars/said";
 import type { EditorChrome } from "./bars/toolbar";
-import type { Toolbox } from "./bars/toolbox";
 import type { Week } from "./bars/week";
 import type { Book } from "./book/book";
 import { blankPage } from "./book/list";
@@ -13,7 +13,7 @@ import type { Layout } from "./layout";
 import type { Editor } from "./page/editor";
 import { countWords } from "./page/lines";
 import type { Margin } from "./page/margin";
-import type { RailMode, Sidebar } from "./sidebar/sidebar";
+import type { ListMode, Sidebar } from "./sidebar/sidebar";
 import { Soon } from "./time";
 
 interface Parts {
@@ -25,7 +25,7 @@ interface Parts {
   readonly sidebar: Sidebar;
   readonly chrome: EditorChrome;
   readonly week: Week;
-  readonly toolbox: Toolbox;
+  readonly rail: Rail;
   readonly layout: Layout;
   readonly paper: HTMLElement;
   readonly scroll: HTMLElement;
@@ -47,7 +47,7 @@ const TURN: KeyframeAnimationOptions = {
 /** The page in front: which one it is, how another one takes its place, and all that says something about it. */
 export class Front {
   private today = dayOf(new Date());
-  private mode: RailMode = "notes";
+  private mode: ListMode = "notes";
   private lastNote = "";
   private lastDay = `day:${this.today}`;
   private openedOnce = false;
@@ -125,8 +125,8 @@ export class Front {
     if (typing) {
       this.dress();
       this.updateMeta();
-      this.parts.changed();
     }
+    this.parts.changed();
     this.settled();
     this.around.in(AROUND_WITHIN);
   }
@@ -137,7 +137,7 @@ export class Front {
     this.drawSidebar();
   }
 
-  showList(next: RailMode): void {
+  showList(next: ListMode): void {
     if (next === this.mode) return;
     this.mode = next;
     const { book, layout } = this.parts;
@@ -387,9 +387,9 @@ export class Front {
   }
 
   private settled(): void {
-    const { editor, toolbox } = this.parts;
-    toolbox.setPaper(editor.activePaper());
-    toolbox.history(editor.canUndo, editor.canRedo);
+    const { chrome, editor, rail } = this.parts;
+    rail.setPaper(editor.paper);
+    chrome.steps(editor.canUndo, editor.canRedo);
   }
 
   private focus(): void {

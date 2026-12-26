@@ -25,10 +25,10 @@ internal static class ProjectMembership
     public static IQueryable<Guid> PeopleOf(KodosiDbContext db, Guid projectId, bool invited = false) =>
         People(db, invited).Where(x => x.ProjectId == projectId).Select(x => x.UserId);
 
-    public static async Task NotifyProjectsOfAsync(KodosiDbContext db, ConnectionDirectory connections, Guid userId, CancellationToken ct)
+    public static async Task NotifyProjectsOfAsync(KodosiDbContext db, ConnectionDirectory connections, Guid userId)
     {
         var projects = ProjectsOf(db, userId);
-        var people = await People(db).Where(x => projects.Contains(x.ProjectId)).Select(x => new { x.ProjectId, x.UserId }).Distinct().ToListAsync(ct);
+        var people = await People(db).Where(x => projects.Contains(x.ProjectId)).Select(x => new { x.ProjectId, x.UserId }).Distinct().ToListAsync();
         foreach (var project in people.GroupBy(x => x.ProjectId)) connections.Notify(project.Select(x => x.UserId), "projects", project.Key);
     }
 }

@@ -23,7 +23,7 @@ import org.json.JSONObject
 sealed interface LinkReview {
     data class Open(val address: String, val asks: Boolean) : LinkReview
 
-    data class OnComputer(val name: String) : LinkReview
+    data class OnComputer(val name: String, val file: Boolean) : LinkReview
 
     data object Invalid : LinkReview
 }
@@ -52,8 +52,10 @@ object LinkPolicy {
 
             "ask" -> LinkReview.Open(target, asks = true)
 
-            else -> when (decision.optString("refusal")) {
-                "fileElsewhere", "addressElsewhere" -> LinkReview.OnComputer(decision.optString("place"))
+            else -> when (val refusal = decision.optString("refusal")) {
+                "fileElsewhere", "addressElsewhere" ->
+                    LinkReview.OnComputer(decision.optString("place"), file = refusal == "fileElsewhere")
+
                 else -> LinkReview.Invalid
             }
         }

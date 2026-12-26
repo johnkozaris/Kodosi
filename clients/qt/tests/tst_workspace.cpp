@@ -243,20 +243,19 @@ private slots:
         QCOMPARE(message.text(), u"Kept"_s);
         const auto first = post(u"First"_s);
         QVERIFY(message.text().isEmpty());
-        QCOMPARE(kept(), u"First"_s);
         QCOMPARE(projects.messages().size(), 1);
         message.setText(u"Second"_s);
+        QCOMPARE(kept(), u"Second"_s);
         const QJsonObject posted { { u"id"_s, first["requestId"_L1] }, { u"position"_s, 1 }, { u"authorId"_s, ana }, { u"text"_s, u"First"_s } };
         f.commands.say(
             u"project.snapshot"_s, { { u"content"_s, QJsonObject { { u"projectId"_s, project }, { u"messages"_s, QJsonArray { posted } } } } });
         f.commands.refuse(first, u"Late"_s);
         QCOMPARE(projects.messages(), QVariantList { posted.toVariantMap() });
         QCOMPARE(message.text(), u"Second"_s);
-        QCOMPARE(kept(), u"Second"_s);
 
         const auto third = post(u"  Third\nline"_s);
         message.setText(u"Next"_s);
-        QCOMPARE(kept(), u"  Third\nline"_s);
+        QCOMPARE(kept(), u"Next"_s);
         f.commands.refuse(third, u"Unknown"_s);
         QCOMPARE(projects.messages().size(), 1);
         QCOMPARE(message.text(), u"  Third\nline\nNext"_s);
@@ -332,7 +331,7 @@ private slots:
             { { u"from"_s, 0 }, { u"rows"_s, QJsonArray { QJsonObject { { u"kind"_s, u"item"_s }, { u"items"_s, QJsonArray { u"elsewhere"_s } } } } } });
         const auto computer = value(f.workspace.dosi().thread()->values().last(), u"computer"_s);
         const auto decision = kodosi::decideLink(u"/home/ana/plan.md"_s, computer);
-        QCOMPARE(decision.action, kodosi::LinkDecision::Action::Refuse);
+        QCOMPARE(decision.action, kodosi::LinkDecision::Action::Show);
         QVERIFY(decision.reason.contains(u"studio"_s));
     }
 

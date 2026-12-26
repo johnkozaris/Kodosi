@@ -3,7 +3,6 @@ package com.kodosi.mobile.machines
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material3.Text
@@ -31,6 +30,7 @@ import com.kodosi.mobile.ui.ListButton
 import com.kodosi.mobile.ui.ListGroup
 import com.kodosi.mobile.ui.ListLine
 import com.kodosi.mobile.ui.PageHeader
+import com.kodosi.mobile.ui.PullToLoad
 import com.kodosi.mobile.ui.RowArrow
 import com.kodosi.mobile.ui.TileTint
 import com.kodosi.mobile.ui.computerSymbol
@@ -55,15 +55,17 @@ fun MachinesScreen(model: AppModel, back: (() -> Unit)?, terminal: (String) -> U
             )
             return@Column
         }
-        LazyColumn(
-            Modifier.weight(1f).widthIn(max = 760.dp).fillMaxWidth(),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)
-        ) {
-            item {
-                ListGroup {
-                    machines.forEach { machine ->
-                        MachineRow(machine, { open(machine.deviceId) }) {
-                            wakeGate { model.account.wakeComputer(machine.deviceId) }
+        PullToLoad(model.account::refreshDevices, Modifier.weight(1f).widthIn(max = 760.dp)) {
+            LazyColumn(
+                Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp)
+            ) {
+                item {
+                    ListGroup {
+                        machines.forEach { machine ->
+                            MachineRow(machine, { open(machine.deviceId) }) {
+                                wakeGate { model.account.wakeComputer(machine.deviceId) }
+                            }
                         }
                     }
                 }

@@ -1,4 +1,5 @@
 import type { Body, Kind, Paper } from "@notes/contract";
+import { isImageMime } from "../book/attachments";
 import { arrange, leave, make } from "../dom";
 import { Hand, type HandHooks } from "../ink/hand";
 import { PAGE, WIDE } from "../ink/ink";
@@ -84,6 +85,7 @@ export class Editor {
   activeLine = -1;
   scroller: HTMLElement | undefined;
   private accepting: Input = "mixed";
+  private penned = false;
 
   constructor(hooks: Hooks) {
     this.hooks = hooks;
@@ -126,6 +128,15 @@ export class Editor {
     return this.page.files;
   }
 
+  /** Whether the page shows more than words: handwriting, sketches or pictures. */
+  get pictured(): boolean {
+    const { inks, files } = this.page;
+    return (
+      Object.values(inks).some(({ strokes, sketch }) => strokes.length > 0 || sketch) ||
+      Object.values(files).some(({ mime, name }) => isImageMime(mime, name))
+    );
+  }
+
   get writable(): boolean {
     return this.look.writable;
   }
@@ -164,12 +175,12 @@ export class Editor {
     return this.writable && this.future.length > 0;
   }
 
-  undo(focus = false): void {
-    this.step(this.past, this.future, focus);
+  undo(): void {
+    this.step(this.past, this.future);
   }
 
-  redo(focus = false): void {
-    this.step(this.future, this.past, focus);
+  redo(): void {
+    this.step(this.future, this.past);
   }
 
   setSearchQuery(query: string): void {
@@ -195,24 +206,32 @@ export class Editor {
     return line === undefined ? undefined : this.lines[line]?.kind;
   }
 
-  setPaper(paper: Paper | undefined): void {
-    if (!this.writable || this.activePaper() === paper) return;
+  /** A page for a pen has dots until the person picks another paper. */
+  get paper(): Paper {
+    const ink = this.inks[PAGE];
+    return ink?.paper ?? (this.penned || ink?.strokes.length ? "dots" : "blank");
+  }
+
+  set paper(paper: Paper) {
+    if (!this.writable || this.inks[PAGE]?.paper === paper) return;
     this.remember();
     const strokes = this.inks[PAGE]?.strokes ?? [];
-    const inks = { ...this.inks };
-    if (strokes.length || paper) inks[PAGE] = { height: WIDE, strokes, ...(paper && { paper }) };
-    else delete inks[PAGE];
-    this.page = { ...this.page, inks };
+    this.page = {
+      ...this.page,
+      inks: { ...this.inks, [PAGE]: { height: WIDE, strokes, paper } },
+    };
     this.layoutWriting();
     this.hooks.changed();
   }
 
-  activePaper(): Paper | undefined {
-    return this.inks[PAGE]?.paper;
+  /** Whether pens lie beside the page. */
+  set pens(out: boolean) {
+    this.penned = out;
+    this.writing.template(this.paper, this.look.day);
   }
 
   layoutWriting(): void {
-    this.writing.template(this.activePaper(), this.look.day);
+    this.writing.template(this.paper, this.look.day);
     this.writing.show(this.inks[PAGE], this.lines, this.elements);
   }
 
@@ -275,6 +294,13 @@ export class Editor {
     queueMicrotask(() => {
       if (!this.hand.busy && !this.typing.composes) this.hooks.held(false);
     });
+  }
+
+  /** Goes on below everything, also the handwriting. */
+  writeBelow(): void {
+    const lines = this.inserts.cleared();
+    if (lines === this.lines) this.focusEnd();
+    else this.apply({ lines: [...lines, BLANK], caret: { line: lines.length, at: 0 } });
   }
 
   focusEnd(): void {
@@ -528,19 +554,20 @@ export class Editor {
     this.hooks.changed();
   }
 
-  private step(from: Moment[], to: Moment[], focus: boolean): void {
+  private step(from: Moment[], to: Moment[]): void {
     if (!this.writable) return;
     // A word that was composed and stayed as it was is no step.
     let moment = from.pop();
     while (moment && alike(moment.page, this.page)) moment = from.pop();
     if (!moment) return;
     const here = this.now();
+    const writes = this.root.contains(document.activeElement);
     to.push(here);
     this.page = moment.page;
     this.activeLine = moment.caret?.line ?? -1;
     this.render();
     const caret = moment.caret ?? here.caret;
-    if (focus && caret)
+    if (writes && caret)
       this.caret.put({ line: Math.min(caret.line, this.lines.length - 1), at: caret.at });
     this.hooks.changed();
   }

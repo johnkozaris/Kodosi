@@ -52,10 +52,13 @@ struct KodosiMobileApp: App {
                 .onOpenURL { url in
                     if url.scheme == "com.kodosi" {
                         model.account.finishSignIn(with: url)
-                    } else if let invite = PeopleStore.invite(in: url.absoluteString) {
-                        model.asked = .invite(invite)
-                    } else if let code = DeviceCode.scanned(in: url.absoluteString, for: .join) {
-                        model.asked = .join(code)
+                        return
+                    }
+                    let text = url.absoluteString
+                    switch ScannedCode(text) {
+                    case .invite: model.asked = .invite(text)
+                    case .join: model.asked = .join(text)
+                    case .approve, nil: break
                     }
                 }
         }

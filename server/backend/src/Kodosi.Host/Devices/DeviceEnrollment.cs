@@ -25,17 +25,14 @@ public sealed partial class DeviceService
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var user = await db.LockUserAsync(userId, ct);
         var resetting = await HasIdentityAsync(userId, ct);
-        var replaced = resetting ? await ReplaceIdentityAsync(userId, request.DeviceId, signingKey, ct) : null;
+        var removed = resetting ? await ReplaceIdentityAsync(userId, request.DeviceId, signingKey, ct) : [];
         // Dosi's old conversation can outlive the device list. Only an explicit reset clears notes and speech.
         await db.Projects.Where(x => x.OwnerUserId == userId && (x.Dosi || resetting && (x.Notes || x.Speech)))
             .ExecuteDeleteAsync(ct);
         db.Devices.Add(ToDevice(userId, cert, signedCert));
         db.DeviceLists.Add(ToList(userId, list, signedList));
         user.IdentityIncarnationId = Guid.CreateVersion7();
-        await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
-        if (replaced is not null) await PublishReplacedAsync(userId, replaced, ct);
-        connections.Notify([userId], "devices");
+        await CommitDeviceChangesAsync(userId, removed, ct);
     }
 
     private async Task<Device> StageDeviceAsync(Guid userId, ApprovedDevice signer, string deviceId, byte[] signingKey,

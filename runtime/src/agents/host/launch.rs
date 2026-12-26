@@ -16,9 +16,7 @@ use super::{
     accounts::{self, AgentCatalog},
     kept::{Kept, KeptBy, News, lock},
     manage::{Current, Program, major_of},
-    models,
-    quiet::QuietSettings,
-    shell,
+    models, shell,
     start::settle,
 };
 use crate::{
@@ -54,7 +52,6 @@ pub struct Launcher {
     pub(super) answers: KeptBy<(Agent, &'static str), (Program, Option<String>)>,
     /// The version that comes after the installed one.
     pub(super) newest: KeptBy<Agent, (Current, Option<String>)>,
-    pub(super) quiet: Arc<QuietSettings>,
     codex_servers: OnceLock<String>,
 }
 
@@ -94,7 +91,6 @@ impl Launcher {
             news,
             answers: KeptBy::default(),
             newest: KeptBy::default(),
-            quiet: QuietSettings::load(data_root),
             codex_servers: OnceLock::new(),
         }
     }

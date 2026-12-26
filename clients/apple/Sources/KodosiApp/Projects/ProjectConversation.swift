@@ -35,7 +35,8 @@ public struct ProjectConversation: View {
                 transcript.safeAreaInset(edge: .bottom) { composer }
             #endif
         }
-        .showsProjectPart(.conversation, of: state)
+        .onAppear { state.showConversation() }
+        .onDisappear { state.hideConversation() }
     }
 }
 

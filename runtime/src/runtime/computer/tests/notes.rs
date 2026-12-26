@@ -137,7 +137,7 @@ async fn a_question_from_a_note_reaches_its_agent_once_and_the_answer_comes_afte
     let target = hear(&mut runtime, "targets").await;
     assert_eq!(target["session"], remote.id.to_string());
 
-    let ask = |id: &str, target: &str| json!({"type":"ask","view":"v","id":id,"leaf":"page:ideas","target":target,"text":"What is this?","waits":true});
+    let ask = |id: &str, target: &str| json!({"type":"ask","view":"v","id":id,"leaf":"page:ideas","target":target,"text":"What is this?"});
     let elsewhere = format!("{}:{}:copilot", remote.id, Uuid::now_v7());
     tell(&runtime, ask("other", &elsewhere));
     assert_eq!(
@@ -268,7 +268,7 @@ async fn a_question_that_cannot_go_out_ends_and_never_goes_out_later() {
             runtime.notes_answer(answer);
         }
     };
-    let ask = json!({"type":"ask","view":"v","id":"whale","leaf":"page:ideas","target":target,"text":"What is this?","waits":true});
+    let ask = json!({"type":"ask","view":"v","id":"whale","leaf":"page:ideas","target":target,"text":"What is this?"});
     let ask = serde_json::from_value(ask).unwrap();
     runtime.notes_answer(::notes::Answer {
         outside: Some(::notes::Outside::Ask(ask)),
@@ -303,7 +303,10 @@ async fn a_question_that_cannot_go_out_ends_and_never_goes_out_later() {
 
     for _ in 0..2 {
         runtime.notes_answer(::notes::Answer {
-            outside: Some(::notes::Outside::AskAgain("whale".to_owned())),
+            outside: Some(::notes::Outside::AskAgain {
+                id: "whale".to_owned(),
+                target: target.clone(),
+            }),
             ..::notes::Answer::default()
         });
         runtime.tend_asks();

@@ -21,7 +21,11 @@ public extension ClickedLink {
 
     @MainActor
     public extension ClickedLink {
-        func review(in window: NSWindow?, from origin: Origin) {
+        typealias Window = NSWindow
+
+        /// Asks before the link opens another app, or says why Kodosi does not open it. Without a window, the key window says it.
+        func review(from origin: Origin, in window: Window? = nil) {
+            let window = window ?? NSApp.keyWindow
             switch decision {
             case .open:
                 return
@@ -39,7 +43,7 @@ public extension ClickedLink {
                         ExternalOpen.open(url)
                     }
                 }
-            case let .refuse(refusal):
+            case let .refuse(refusal), let .show(refusal):
                 guard let window, window.attachedSheet == nil else { return }
                 refuse(because: refusal.message, in: window)
             }
@@ -92,8 +96,12 @@ public extension ClickedLink {
 
     @MainActor
     public extension ClickedLink {
-        func review(from root: UIViewController?, origin: Origin) {
-            guard var presenter = root else { return }
+        typealias Window = UIWindow
+
+        /// Asks before the link opens another app, or says why Kodosi does not open it. Without a window, the key window says it.
+        func review(from origin: Origin, in window: Window? = nil) {
+            let key = UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
+            guard var presenter = (window ?? key)?.rootViewController else { return }
             while let presented = presenter.presentedViewController {
                 presenter = presented
             }
@@ -112,7 +120,7 @@ public extension ClickedLink {
                 alert.addAction(UIAlertAction(title: String(localized: "Open", bundle: .module), style: .default) { _ in
                     UIApplication.shared.open(url)
                 })
-            case let .refuse(refusal):
+            case let .refuse(refusal), let .show(refusal):
                 alert = UIAlertController(
                     title: String(localized: "Kodosi does not open this link", bundle: .module),
                     message: "\(refusal.message)\n\n\(shown)",
@@ -128,15 +136,3 @@ public extension ClickedLink {
         }
     }
 #endif
-
-@MainActor
-public extension ClickedLink {
-    func reviewInKeyWindow(from origin: Origin) {
-        #if os(macOS)
-            review(in: NSApp.keyWindow, from: origin)
-        #elseif os(iOS)
-            let window = UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first
-            review(from: window?.rootViewController, origin: origin)
-        #endif
-    }
-}

@@ -1,5 +1,6 @@
 #if os(iOS)
     import GhosttyTerminal
+    import KodosiLinks
     import SwiftUI
     import UIKit
 
@@ -14,14 +15,14 @@
         private let allowsFocus: Bool
         private let allowsInput: Bool
         private let asksBeforeClipboardRead: Bool
-        private let otherComputer: String?
+        private let links: SessionLinks
         private let isSurfaceVisible: Bool
         private let onFocusChange: (Bool) -> Void
         private let onTap: () -> Void
 
         public init(
             session: TerminalRendererSession, viewportHeight: CGFloat, sessionName: String, accessibilityIdentifier: String,
-            shouldFocus: Bool, allowsFocus: Bool, allowsInput: Bool, asksBeforeClipboardRead: Bool, otherComputer: String?,
+            shouldFocus: Bool, allowsFocus: Bool, allowsInput: Bool, asksBeforeClipboardRead: Bool, links: SessionLinks,
             isSurfaceVisible: Bool, onFocusChange: @escaping (Bool) -> Void, onTap: @escaping () -> Void,
         ) {
             self.session = session
@@ -33,7 +34,7 @@
             self.allowsFocus = allowsFocus
             self.allowsInput = allowsInput
             self.asksBeforeClipboardRead = asksBeforeClipboardRead
-            self.otherComputer = otherComputer
+            self.links = links
             self.isSurfaceVisible = isSurfaceVisible
             self.onFocusChange = onFocusChange
             self.onTap = onTap
@@ -59,7 +60,7 @@
 
         private func configure(_ view: TerminalRendererHostedView) {
             view.sessionName = sessionName
-            view.otherComputer = otherComputer
+            view.links = links
             view.allowsFocus = allowsFocus
             view.asksBeforeClipboardRead = asksBeforeClipboardRead
             view.viewportHeight = viewportHeight

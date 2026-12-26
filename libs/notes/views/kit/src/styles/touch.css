@@ -4,8 +4,8 @@
   .head .name,
   .search-well,
   .hr-block {
-    min-block-size: var(--tap);
-    min-inline-size: var(--tap);
+    min-block-size: var(--least, var(--tap));
+    min-inline-size: var(--least, var(--tap));
   }
 
   .sheet-inner .head .name {
@@ -74,39 +74,12 @@
 }
 
 @media (pointer: coarse) {
-  @container (inline-size < 810px) or (inline-size < 47rem) {
-    .tools-body {
-      display: grid;
-      grid-template-columns: repeat(7, minmax(var(--tap), var(--key)));
-      gap: 0;
-    }
-
-    .tools .tools-body .sep {
-      display: none;
-    }
-
-    .tools .tools-body > button {
-      inline-size: 100%;
-    }
-
-    .tools:not(.is-collapsed) {
-      border-radius: 1.25rem;
-      max-inline-size: calc(100% - 8px);
-    }
-  }
-
   @container (inline-size < 900px) or (inline-size < 47rem) {
     .format-bar {
       max-inline-size: calc(100% - 8px);
       margin-inline: 4px;
       padding-inline: 2px;
       gap: 0;
-    }
-  }
-
-  @container (inline-size < 356px) {
-    .tools-body {
-      grid-template-columns: repeat(5, var(--tap));
     }
   }
 }
@@ -127,7 +100,7 @@
 }
 
 @media (pointer: coarse) and (height < 640px) {
-  .rail-pane {
+  .list-pane {
     overflow-y: auto;
   }
 
@@ -148,7 +121,7 @@
   }
 
   .shell[data-narrow="true"] .paper:has(.scroll [contenteditable]:focus) .topbar,
-  .sidebar:has(.rail-search-row:not([hidden])) .group-label {
+  .sidebar:has(.list-search-row:not([hidden])) .group-label {
     display: none;
   }
 
@@ -164,7 +137,7 @@
     margin-block-end: 0.5rem;
   }
 
-  .paper:has(.tools:not([hidden], .is-collapsed), .format-bar:not([hidden])) .week {
+  .paper:has(.format-bar:not([hidden])) .week {
     display: none;
   }
 }
@@ -172,8 +145,8 @@
 @media (pointer: coarse) and (height < 240px) {
   .shell:has(.scroll [contenteditable]:focus) .sidebar,
   .shell:has(.scroll [contenteditable]:focus, .search-input:focus)
-    :is(.topbar, .format-bar, .tools, .week, .mobile-dock),
-  .sidebar:has(.search-input:focus) :is(.rail-head, .rail-action-row, .active-chips, .rail-foot) {
+    :is(.topbar, .format-bar, .rail, .week, .mobile-dock),
+  .sidebar:has(.search-input:focus) :is(.list-head, .list-action-row, .active-chips, .list-foot) {
     display: none;
   }
 
@@ -184,7 +157,7 @@
     margin: auto;
   }
 
-  .rail-search-row,
+  .list-search-row,
   .sidebar .note-row-main,
   .list-empty {
     padding-block: 0;

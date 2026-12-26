@@ -11,6 +11,7 @@ use crate::runtime::Runtime;
 use crate::{
     Command, CommandEnvelope, Error, Result,
     files::{MOST_PASTED_FILES, Picture},
+    protocol::SessionStatus,
     terminal::{Answer, CellPixels, ViewSize},
 };
 
@@ -132,27 +133,24 @@ impl Runtime {
         old != Some(unconfirmed)
     }
 
-    fn admit_input(&self, session: Uuid) -> Result<()> {
-        let remote = !self.here.hosts(&session);
-        let admitted = self.job_capacity().and_then(|()| {
-            if remote
-                && self
-                    .inputs
-                    .waiting
-                    .get(&session)
-                    .is_some_and(|waiting| *waiting >= MAX_TYPING)
-            {
-                Err(Error::Busy)
-            } else {
-                self.reachable(session)
-            }
-        });
+    fn admit_input(&self, session: Uuid, bytes: &[u8]) -> Result<()> {
+        let Some(remote) = self.views.session(session) else {
+            return self.job_capacity();
+        };
+        // While the connection is away for a moment, what a person types waits on its line, also when
+        // the server says already that the computer is offline.
+        let status = self.remote_status(session, self.remotes.is_online(session));
+        let waiting = self.inputs.waiting.get(&session).copied();
+        let admitted = if status != SessionStatus::Running {
+            Err(self.remotes.offline(session))
+        } else if waiting.is_some_and(|count| count >= MAX_TYPING) {
+            Err(Error::Busy)
+        } else {
+            self.job_capacity()
+        };
         admitted.map_err(|error| {
-            if remote {
-                error.before_send().of_input()
-            } else {
-                error
-            }
+            remote.lose_input(bytes);
+            error.before_send().of_input()
         })
     }
 
@@ -168,7 +166,7 @@ impl Runtime {
         let target = self
             .check_incarnation(session, incarnation)
             .and_then(|()| self.target(session))
-            .and_then(|target| self.admit_input(session).map(|()| target));
+            .and_then(|target| self.admit_input(session, &bytes).map(|()| target));
         match target {
             Ok(target) => {
                 self.inputs.sent += 1;

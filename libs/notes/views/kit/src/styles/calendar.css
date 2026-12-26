@@ -100,7 +100,7 @@
   letter-spacing: normal;
 }
 
-@container rail (inline-size < 16rem) {
+@container list (inline-size < 16rem) {
   .cal-leaf.tiny {
     display: none;
   }

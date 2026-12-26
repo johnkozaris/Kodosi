@@ -10,6 +10,7 @@ import type {
   SyncState,
   Target,
   ToNotes,
+  Tools,
   ToView,
 } from "@notes/contract";
 import { mondayOf } from "../dates";
@@ -44,6 +45,8 @@ interface Hooks {
   /** Others can be asked now, or do something else. */
   targets(targets: readonly Target[], last: string | undefined): void;
   asked(asks: readonly Asked[]): void;
+  /** How the person left the tools on this device. */
+  tools(tools: Tools): void;
   searched(query: string, leaves: readonly string[]): void;
 }
 
@@ -76,9 +79,12 @@ export class Book {
   private readonly asked = new Map<string, ToNotes>();
   private readonly reads = new Waits();
   private readonly canvases = new Waits<FromCanvas>();
+  private readonly questions = new Waits();
   private requests = 0;
   private readonly answer = new Answer();
   private thisWeek = "";
+  /** The tools as the notebook has them. */
+  private tools = "";
   private transfers = 0;
   private onSettled: (() => void) | undefined;
   private readonly post: (message: ToNotes) => void;
@@ -223,12 +229,23 @@ export class Book {
     return answer;
   }
 
-  askAgent(question: Omit<Question, "view" | "id">): void {
-    this.post({ type: "ask", view: this.view, id: crypto.randomUUID(), ...question });
+  /** Asks an agent about a page. Says whether the question is on its way. */
+  async askAgent(question: Omit<Question, "view" | "id">): Promise<boolean> {
+    const id = crypto.randomUUID();
+    if (!this.ready) return false;
+    this.post({ type: "ask", view: this.view, id, ...question });
+    return (await this.questions.for(id, PATIENCE)) === true;
   }
 
-  askAgentAgain(id: string): void {
-    this.post({ type: "askAgain", id });
+  keepTools(tools: Tools): void {
+    const now = JSON.stringify(tools);
+    if (now === this.tools) return;
+    this.tools = now;
+    this.post({ type: "tools", ...tools });
+  }
+
+  askAgentAgain(id: string, target: string): void {
+    this.post({ type: "askAgain", id, target });
   }
 
   /** The page needs the question and its answer no more. */
@@ -374,6 +391,10 @@ export class Book {
         this.week(this.thisWeek);
         this.full = message.full;
         this.sync(message);
+        if (message.tools) {
+          this.tools = JSON.stringify(message.tools);
+          this.hooks.tools(message.tools);
+        }
         this.hooks.opened(replaced);
         break;
       }
@@ -429,6 +450,7 @@ export class Book {
         this.hooks.targets(message.targets, message.last);
         break;
       case "asks":
+        for (const { id } of message.asks) this.questions.tell(id, true);
         this.hooks.asked(message.asks);
         break;
       case "searchResult":

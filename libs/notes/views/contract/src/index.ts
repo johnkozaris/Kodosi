@@ -6,6 +6,7 @@ export type { Color } from "./generated/Color";
 export type { DayEntry } from "./generated/DayEntry";
 export type { Edit } from "./generated/Edit";
 export type { EditBase } from "./generated/EditBase";
+export type { Eraser } from "./generated/Eraser";
 export type { FileMeta } from "./generated/FileMeta";
 export type { Ink } from "./generated/Ink";
 export type { InkChange } from "./generated/InkChange";
@@ -19,15 +20,21 @@ export {
   MOST_FRAME_BYTES,
   MOST_NAME_CHARS,
   MOST_PAGES,
+  MOST_QUESTION_CHARS,
 } from "./generated/limits";
 export type { PageEntry } from "./generated/PageEntry";
 export type { Paper } from "./generated/Paper";
+export type { Pen } from "./generated/Pen";
 export type { Question } from "./generated/Question";
 export type { Reach } from "./generated/Reach";
+export type { Side } from "./generated/Side";
 export type { SketchPath } from "./generated/SketchPath";
 export type { Stroke } from "./generated/Stroke";
 export type { SyncState } from "./generated/SyncState";
 export type { Target } from "./generated/Target";
+export type { Tip } from "./generated/Tip";
 export type { ToNotes } from "./generated/ToNotes";
 export type { Tool } from "./generated/Tool";
+export type { Tools } from "./generated/Tools";
 export type { ToView } from "./generated/ToView";
+export type { Width } from "./generated/Width";

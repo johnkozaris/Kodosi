@@ -333,6 +333,25 @@ async fn an_attachment_waiting_for_reconnection_expires_even_without_other_input
 }
 
 #[tokio::test(start_paused = true)]
+async fn losing_the_start_before_the_mailbox_also_stops_the_rest_of_a_command() {
+    let typing = Arc::default();
+    let (terminal, view, _requests, _updates, _changes) = start_typing_on(&typing).await;
+    let type_keys =
+        |keys| terminal.write_input(view.connection_id, Bytes::from_static(keys), false);
+    let room = Arc::clone(&terminal.input_budget)
+        .try_acquire_many_owned(u32::try_from(MOST_WAITING_INPUT).unwrap())
+        .unwrap();
+    assert!(type_keys(b"echo ").await.is_err());
+    drop(room);
+    assert!(type_keys(b"hello\r").await.is_err());
+    assert!(!typing.is_unconfirmed());
+    tokio::time::advance(Duration::from_secs(1)).await;
+    type_keys(b"fresh").await.unwrap();
+    assert_eq!(typing.waits(), b"fresh");
+    terminal.disconnect();
+}
+
+#[tokio::test(start_paused = true)]
 async fn work_that_waits_too_long_for_the_link_is_refused_and_never_sent() {
     let typing = Arc::default();
     let (terminal, view, _requests, updates, mut changes) = start_typing_on(&typing).await;

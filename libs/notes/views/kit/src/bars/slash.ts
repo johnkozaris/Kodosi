@@ -1,6 +1,7 @@
 import { say } from "@notes/words";
-import { atCaret, button, icon, make } from "../dom";
+import { atCaret, button, make } from "../dom";
 import { BLOCKS, type InsertAction } from "../page/formats";
+import { icon } from "../signs";
 
 /** The menu that a slash at the start of a line opens. */
 export class SlashMenu {
