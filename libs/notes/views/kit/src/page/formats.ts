@@ -1,5 +1,5 @@
 import { say } from "@notes/words";
-import { atCaret, button, iconButton, label } from "../dom";
+import { button, iconButton, label } from "../dom";
 import type { IconName } from "../signs";
 
 export type InlineFormat = "bold" | "italic" | "strike" | "code";
@@ -59,7 +59,8 @@ export function blockKey(
   const key = /^h\d$/.test(action)
     ? letterKey(className, action.toUpperCase(), title())
     : iconButton(className, icon, title());
-  return atCaret(key, () => run(action));
+  key.addEventListener("click", () => run(action));
+  return key;
 }
 
 export function inlineKeys(
@@ -70,6 +71,7 @@ export function inlineKeys(
     const key = letter
       ? letterKey(`${className} fmt-${format}`, letter, title())
       : iconButton(className, "code", title());
-    return atCaret(key, () => run(format));
+    key.addEventListener("click", () => run(format));
+    return key;
   });
 }

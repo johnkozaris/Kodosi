@@ -138,10 +138,6 @@ export class Dock {
       this.askKey,
       foldKey,
     );
-    // What is selected on the page stays when a key is pressed. Only the field takes the keyboard.
-    this.root.addEventListener("mousedown", (event) => {
-      if (event.target !== this.words) event.preventDefault();
-    });
     this.card.append(this.list, this.long, bar);
     this.root.append(this.card, this.openKey);
     this.draw();

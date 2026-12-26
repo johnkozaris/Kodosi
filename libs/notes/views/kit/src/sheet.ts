@@ -12,7 +12,7 @@ import { SlashMenu } from "./bars/slash";
 import { TopBar } from "./bars/topbar";
 import { Week } from "./bars/week";
 import { Book } from "./book/book";
-import { composingKey, dropZone, isOpen, leave, make } from "./dom";
+import { composingKey, dropZone, isOpen, keepCaret, leave, make } from "./dom";
 import { watchFingers } from "./fingers";
 import { Front } from "./front";
 import { Incoming, type Source } from "./incoming";
@@ -467,6 +467,10 @@ export class Sheet {
 
     for (const popover of this.popovers)
       popover.addEventListener("toggle", () => this.overlayChanged());
+    // Whoever takes a pen wants the caret gone. Everything else that floats leaves it on the page.
+    const { topbar, foot, bubble, slash, noteMenu, popovers } = this;
+    for (const over of [topbar.root, foot, bubble.root, slash.root, noteMenu.root, ...popovers])
+      keepCaret(over);
     document.body.append(this.shell, ...this.incoming.fields, ...this.popovers, this.noteMenu.root);
 
     this.scroll.addEventListener("scroll", () => this.noteMenu.hide(), { passive: true });

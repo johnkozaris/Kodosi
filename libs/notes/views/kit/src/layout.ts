@@ -221,7 +221,7 @@ export class Layout {
     if (on) this.focused = false;
     if (on && this.takeTurns) {
       this.formatOpen = false;
-      leave(this.parts.editor.root);
+      leave(document.body);
     }
     this.sync();
   }

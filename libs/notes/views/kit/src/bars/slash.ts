@@ -1,5 +1,5 @@
 import { say } from "@notes/words";
-import { atCaret, button, make } from "../dom";
+import { button, make } from "../dom";
 import { BLOCKS, type InsertAction } from "../page/formats";
 import { icon } from "../signs";
 
@@ -79,7 +79,8 @@ export class SlashMenu {
   private render(): void {
     this.root.replaceChildren(
       ...this.items.map((action, at) => {
-        const row = atCaret(button("slash-row"), () => this.pick(action));
+        const row = button("slash-row");
+        row.addEventListener("click", () => this.pick(action));
         row.setAttribute("role", "option");
         row.setAttribute("aria-selected", String(at === this.index));
         row.classList.toggle("active", at === this.index);
