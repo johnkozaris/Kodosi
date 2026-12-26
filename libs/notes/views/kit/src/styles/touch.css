@@ -70,6 +70,17 @@
   .search-input {
     block-size: 100%;
   }
+
+  /* The keys beside them take more room under a finger. */
+  .list-tab {
+    padding-inline: 0.1875rem;
+  }
+
+  @container list (inline-size < 20rem) {
+    .list-tab .cal-leaf {
+      display: none;
+    }
+  }
 }
 
 @media (pointer: coarse) and (height < 640px) {
@@ -103,8 +114,16 @@
 @media (pointer: coarse) and (height < 240px) {
   .shell:has(.scroll [contenteditable]:focus) .sidebar,
   .shell:has(.scroll [contenteditable]:focus, .search-input:focus) :is(.topbar, .foot, .rail),
+  .shell:has(.dock-words:focus) :is(.topbar, .rail, .dock-asks),
   .sidebar:has(.search-input:focus) :is(.list-head, .list-action-row, .active-chips, .list-foot) {
     display: none;
+  }
+
+  /* Its key can be out of view. */
+  .popover {
+    position-area: none;
+    inset: 0;
+    margin: auto;
   }
 
   .list-search-row,
