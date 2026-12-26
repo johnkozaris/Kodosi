@@ -307,8 +307,8 @@ Item {
                     attachments: root.chat.answering ? null : root.chat.attachments
                     placeholderText: root.inTerminal ? "" : root.chat.answering ? qsTr("Or say what to do instead") : qsTr("Message %1").arg(root.agent)
                     look: root.look
-                    topPadding: 7
-                    bottomPadding: 12
+                    topPadding: 10
+                    bottomPadding: 16
                     leftPadding: 10
                     enabled: root.chat.canCompose && !root.inTerminal
                     onActiveFocusChanged: root.giveTypedKeys()

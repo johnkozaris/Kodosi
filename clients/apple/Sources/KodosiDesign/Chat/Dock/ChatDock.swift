@@ -269,7 +269,7 @@ struct ChatDock<ModelKey: View, BarKey: View>: View {
                 if reply == chat.replyTarget { focus.take() }
             }
         #endif
-            .padding(.horizontal, 10).padding(.top, 7).padding(.bottom, inline ? 4 : 12)
+            .padding(.horizontal, 10).padding(.top, inline ? 7 : 10).padding(.bottom, inline ? 4 : 16)
     }
 
     private var keys: some View {

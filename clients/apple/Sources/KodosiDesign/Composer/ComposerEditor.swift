@@ -313,7 +313,8 @@
         override public func draw(_ dirtyRect: NSRect) {
             super.draw(dirtyRect)
             if string.isEmpty, !placeholder.isEmpty {
-                let origin = textContainerOrigin
+                // Beside the caret, which would cover the first letter.
+                let origin = NSPoint(x: textContainerOrigin.x + 2, y: textContainerOrigin.y)
                 let font = fittedFont ?? font ?? NSFont.systemFont(ofSize: 14)
                 (placeholder as NSString).draw(at: origin, withAttributes: [.font: font, .foregroundColor: placeholderColor])
             }

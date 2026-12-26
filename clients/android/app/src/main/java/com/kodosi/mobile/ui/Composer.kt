@@ -113,7 +113,7 @@ fun MessageComposer(
             val padding = when {
                 compact -> PaddingValues(horizontal = 8.dp)
                 oneRow -> PaddingValues(horizontal = 8.dp, vertical = 11.dp)
-                else -> PaddingValues(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 10.dp)
+                else -> PaddingValues(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 14.dp)
             }
             BasicTextField(
                 draft,
