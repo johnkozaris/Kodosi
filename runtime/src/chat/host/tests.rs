@@ -107,12 +107,25 @@ fn a_question_gets_a_turn_of_its_own_and_only_a_person_writes_into_it() {
 }
 
 #[test]
+fn an_answer_does_not_end_where_a_message_comes_in_between_two_words_of_it() {
+    let mut play = Play::new("antigravity");
+    let whale = play.asks("What is this?");
+    play.says_back("A whale is a");
+    play.says("In short");
+    play.says_back(" large animal.");
+    assert_eq!(play.answer_to(&whale), None);
+    play.rests();
+    let whole = "A whale is a\n\nlarge animal.";
+    assert_eq!(play.answer_to(&whale), Some(Ok(whole.to_owned())));
+}
+
+#[test]
 fn an_answer_ends_where_the_agent_reads_another_message_after_its_words() {
     let step = || ChatBody::Tool {
         tool: Box::new(ChatTool::new("view", ToolKind::Read, ToolState::Done)),
     };
     let answer = |words: &str| Some(Ok(words.to_owned()));
-    let said_to = |chat: &Chat, message: &str| Some(chat.said_to(message)?.0);
+    let said_to = |chat: &Chat, message: &str| Some(chat.said_to(message, true)?.0);
     let mut chat = Chat::at_home(None);
     chat.linked = true;
 
@@ -175,7 +188,7 @@ fn an_answer_names_the_files_that_were_shown_for_it() {
     chat.push(0, end());
     show(&mut chat, "later.png");
     for message in [&whale, &again] {
-        let (_, shown) = chat.said_to(message).unwrap();
+        let (_, shown) = chat.said_to(message, true).unwrap();
         assert_eq!(shown, ["/whale.ink.svg"], "one row, but shown twice");
     }
 }

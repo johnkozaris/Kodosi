@@ -167,7 +167,8 @@ impl Play {
 
     /// What the agent said to a message, as soon as that is known.
     pub(super) fn answer_to(&self, message: &str) -> Option<Result<String, String>> {
-        let (said, _) = self.chat.said_to(message)?;
+        let says = self.agent.says_when_it_reads();
+        let (said, _) = self.chat.said_to(message, says)?;
         Some(said.map_err(|why| why.to_string()))
     }
 

@@ -26,8 +26,12 @@ impl Chat {
     }
 
     /// Its answer to this message, once it is there, or why there is none. With it come the keys of the
-    /// files that it showed for that.
-    pub(in crate::chat::host) fn said_to(&self, message: &str) -> Option<(Spoken, Vec<String>)> {
+    /// files that it showed for that. `says_when_it_reads` says whether another message can end the answer.
+    pub(in crate::chat::host) fn said_to(
+        &self,
+        message: &str,
+        says_when_it_reads: bool,
+    ) -> Option<(Spoken, Vec<String>)> {
         let Some(read) = self.items.iter().rposition(|item| item.id == message) else {
             let refusal = self.queue.refusal_of(message)?;
             return Some((Err(refusal), Vec::new()));
@@ -39,7 +43,7 @@ impl Chat {
             .find_map(|(at, item)| match &item.body {
                 ChatBody::Turn { end, .. } => Some((at, *end)),
                 // It reads the next message in the same turn. What it said until then was for this one.
-                ChatBody::Person { .. } if ends_with_words(&after[..at]) => {
+                ChatBody::Person { .. } if says_when_it_reads && ends_with_words(&after[..at]) => {
                     Some((at, TurnEnd::Done))
                 }
                 _ => None,
