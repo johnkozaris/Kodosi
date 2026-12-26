@@ -5,8 +5,13 @@ use std::{
     sync::Arc,
 };
 
-use super::{Launcher, Notes, account_command, as_shell_word, start::server_mode};
-use crate::agents::{Agent, live::AgentSettings};
+use super::{
+    Launch, Launcher, Notes, account_command, as_shell_word, shell::facts, start::server_mode,
+};
+use crate::{
+    Error,
+    agents::{Agent, live::AgentSettings},
+};
 
 /// An agent in front of a terminal: what the system shows of it, and what its chat says.
 #[derive(Default)]
@@ -99,19 +104,19 @@ impl Launcher {
         Some((line, conversation.is_some()))
     }
 
-    /// The words with which its program, started without a shell, goes on with a conversation.
-    pub(crate) async fn words_back(
-        self: &Arc<Self>,
-        agent: Agent,
-        account: PathBuf,
-        folder: PathBuf,
-        conversation: &str,
-    ) -> Option<Vec<String>> {
-        let back = agent.words_to(Some(conversation))?;
-        let launcher = Arc::clone(self);
-        let preparing = move || launcher.prepare_here(agent, Some(&account), Some(&folder));
-        drop(tokio::task::spawn_blocking(preparing).await);
-        Some([(agent.known().note_words)(&self.notes()), back].concat())
+    /// The line with which an agent goes on with a conversation that it saved.
+    pub(crate) async fn line_on(&self, agent: Agent, conversation: &str) -> crate::Result<Launch> {
+        if !facts(&self.shell, false).await.has(agent.program()) {
+            return Err(Error::Refused(agent.not_installed()));
+        }
+        let line = agent.line_to(Some(conversation), agent.program(), &self.notes());
+        let line =
+            line.ok_or_else(|| Error::Invalid("This agent continues no conversation.".to_owned()))?;
+        Ok(Launch {
+            line,
+            opens_in: self.chosen().choice.pick(agent).chat.then_some(agent),
+            agent: Some((agent, self.shell_account(agent).await)),
+        })
     }
 }
 

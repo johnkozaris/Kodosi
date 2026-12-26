@@ -181,6 +181,13 @@ impl Launcher {
         Ok(())
     }
 
+    /// The folder of the account that an agent has in the person's shell.
+    pub(crate) async fn shell_account(&self, agent: Agent) -> Option<PathBuf> {
+        let (_, variable) = agent.known().home?;
+        let facts = shell::facts(&self.shell, false).await;
+        agent.account_folder(&self.home, facts.variable(variable).map(str::to_owned))
+    }
+
     /// The place of the account with this folder in the list of the agent's accounts.
     pub(crate) async fn account_of(self: &Arc<Self>, agent: Agent, folder: &Path) -> Option<u8> {
         let mut place = None;

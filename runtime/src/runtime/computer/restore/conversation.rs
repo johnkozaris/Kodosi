@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use tokio::time::Instant;
 
-use crate::agents::AgentLine;
+use crate::{agents::AgentLine, provider::ConversationIdentity};
 
 const ENDED_GRACE: Duration = Duration::from_secs(10);
 
@@ -14,6 +14,8 @@ const ASK_AGAIN_KNOWN: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Default)]
 pub(in crate::runtime::computer) struct Conversation {
+    /// The saved one that the session was made for, until its agent ends.
+    pub(in crate::runtime::computer) saved: Option<ConversationIdentity>,
     /// The last line that named a conversation, also for a moment after its agent ended.
     line: Option<AgentLine>,
     listing: Option<AgentLine>,
@@ -60,6 +62,9 @@ impl Conversation {
     pub(in crate::runtime) fn program_changed(&mut self, ended: bool, now: Instant) {
         self.asked = None;
         self.listing = None;
+        if ended {
+            self.saved = None;
+        }
         if ended && self.line.is_some() {
             self.ended.get_or_insert(now);
         } else {
