@@ -38,6 +38,32 @@ extension PersonSaid {
     }
 }
 
+private extension ChatSaid {
+    func targets(in peers: [ChatPeer]) -> [MentionTarget] {
+        mentions.map { mention in
+            MentionTarget(
+                id: peers.peer(named: mention.name)?.terminal ?? "", name: mention.name,
+                kind: .terminal(AgentKind(program: mention.agent)),
+            )
+        }
+    }
+}
+
+struct ChatHandOffLine: View {
+    @Environment(\.theme) private var theme
+    let handoff: ChatMention
+    var style: AppTextStyle = .body
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 7) {
+            AgentMark(kind: AgentKind(program: handoff.agent), size: style == .body ? 18 : 15).accessibilityHidden(true)
+            Text("Hand-off from \(Text(verbatim: handoff.name).fontWeight(.semibold))", bundle: .module)
+                .appTextStyle(style).foregroundStyle(theme.colors.ink).lineLimit(2)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 /// A message of a person in its bubble. Over the words of somebody else stands who sent them.
 struct PersonBubble: View {
     @Environment(\.theme) private var theme
