@@ -228,7 +228,7 @@ Item {
                         PlainLabel { id: newTerminalTitle; Layout.fillWidth: true; text: qsTr("New"); color: KodosiTheme.accentInk; font.weight: Font.DemiBold }
                         Caption {
                             Layout.rightMargin: 10
-                            visible: 12 + KodosiTheme.scaled(13) + 2 * newTerminalRow.spacing + newTerminalTitle.implicitWidth + implicitWidth + 10 <= newTerminalRow.width
+                            visible: 12 + KodosiTheme.scaled(13) + 2 * newTerminalRow.spacing + Math.ceil(newTerminalTitle.implicitWidth) + Math.ceil(implicitWidth) + 10 <= newTerminalRow.width
                             text: Models.Shortcuts.hints.newTerminal
                             color: KodosiTheme.alpha(KodosiTheme.accentInk, 0.6)
                             opacity: newTerminal.hovered ? 1 : 0
