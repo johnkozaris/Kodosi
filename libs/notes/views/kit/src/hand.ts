@@ -12,6 +12,7 @@ import {
 } from "./drawing";
 import type { Editor, Moment } from "./editor";
 import {
+  bleedOf,
   inDrawing,
   inkSheet,
   type Nib,
@@ -373,9 +374,9 @@ export class Hand {
     const selected = this.selectedStrokes();
     const box = boundsOf(selected);
     if (!ink || !box) return;
-    const offset = (start: number, end: number, limit: number) =>
-      end + 24 <= limit ? 24 : -Math.min(24, Math.max(0, start));
-    const dx = offset(box.left, box.right, WIDE);
+    const offset = (start: number, end: number, limit: number, bleed = 0) =>
+      end + 24 <= limit + bleed ? 24 : -Math.min(24, Math.max(0, start + bleed));
+    const dx = offset(box.left, box.right, WIDE, bleedOf(chosen.id));
     const dy = offset(box.top, box.bottom, this.bottom(chosen.id, ink));
     const copies = selected.map((stroke) => shifted(stroke, dx, dy, strokeId()));
     this.edit(chosen.id, [...ink.strokes, ...copies], copies);
@@ -386,9 +387,9 @@ export class Hand {
     const ink = chosen && this.visibleInk(chosen.id);
     const box = boundsOf(this.selectedStrokes());
     if (!ink || !box) return;
-    const within = (by: number, start: number, end: number, limit: number) =>
-      Math.min(Math.max(by, Math.min(0, -start)), Math.max(0, limit - end));
-    const x = within(dx, box.left, box.right, WIDE);
+    const within = (by: number, start: number, end: number, limit: number, bleed = 0) =>
+      Math.min(Math.max(by, Math.min(0, -bleed - start)), Math.max(0, limit + bleed - end));
+    const x = within(dx, box.left, box.right, WIDE, bleedOf(chosen.id));
     const y = within(dy, box.top, box.bottom, this.bottom(chosen.id, ink));
     if (Math.round(x) || Math.round(y)) this.remake((stroke) => shifted(stroke, x, y, strokeId()));
     else this.mark();

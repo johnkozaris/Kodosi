@@ -1,6 +1,8 @@
 import type { Color, Ink, SketchPath, Stroke, Tool } from "@notes/contract";
 
 export const WIDE = 1000;
+/** How far ink on the page can run past the words, on each side. */
+export const BLEED = 150;
 export const PAGE = "page:";
 
 export interface Point {
@@ -317,19 +319,26 @@ export function layer(svg: SVGSVGElement, tool: Tool | undefined): SVGGElement {
   return svg.querySelector(tool === "marker" ? ":scope > .marks" : ":scope > .pens") as SVGGElement;
 }
 
+/** How far ink can run past its drawing at the sides. A picture and a sketch end at theirs. */
+export function bleedOf(id: string | undefined): number {
+  return id === PAGE ? BLEED : 0;
+}
+
+/** Where a drawing lies on the screen, and how far a line on it can go. */
 export function scaleOf(svg: SVGSVGElement) {
   const box = svg.getBoundingClientRect();
-  const limit = svg.parentElement?.dataset.kind === "file" ? svg.viewBox.baseVal.height : Infinity;
-  return { box, scale: box.width ? WIDE / box.width : 0, limit };
+  const { ink, kind } = svg.parentElement?.dataset ?? {};
+  const limit = kind === "file" ? svg.viewBox.baseVal.height : Infinity;
+  return { box, scale: box.width ? WIDE / box.width : 0, bleed: bleedOf(ink), limit };
 }
 
 export function inDrawing(
-  { box, scale, limit }: ReturnType<typeof scaleOf>,
+  { box, scale, bleed, limit }: ReturnType<typeof scaleOf>,
   x: number,
   y: number,
   p: number,
 ): Point {
-  const clampedX = Math.min(WIDE, Math.max(0, (x - box.left) * scale));
+  const clampedX = Math.min(WIDE + bleed, Math.max(-bleed, (x - box.left) * scale));
   const clampedY = Math.min(limit, Math.max(0, (y - box.top) * scale));
   return { x: clampedX, y: clampedY, p };
 }

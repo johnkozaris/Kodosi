@@ -1,7 +1,7 @@
 .gutter {
   position: absolute;
   inset-block: 0;
-  inset-inline-start: 0;
+  inset-inline-start: max(0px, var(--inset) - var(--margin) - var(--gap));
   inline-size: var(--margin);
   pointer-events: none;
 }

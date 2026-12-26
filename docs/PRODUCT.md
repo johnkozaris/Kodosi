@@ -128,31 +128,32 @@ before anyone signs in, a device keeps its notebook open with no connection and 
 and the notes that it wrote with no account join the account that signs in. It is never shared with
 anyone.
 
-A pen writes across typed lines and empty space edge to edge on the same page. Scrolling down
-grows the paper automatically below existing text and handwriting. Collapsing the pen toolbox in
-handwriting or draw mode tucks the top chrome away into a compact corner pill so the page stays
-clear. A finger scrolls or places the cursor, and Draw mode lets a mouse, trackpad or finger draw.
-The collapsible pen toolbox holds Pen, Fineliner, Marker, Shapes (line, arrow, rectangle, circle,
-triangle and diamond), Eraser, Lasso, paper, artwork from the canvas, and undo and redo.
-Pens and markers have separate color and width presets. The eraser has three sizes and can return
-to the last tool after one erase. Paper belongs to
-the page: blank, ruled, thin, narrow, wide or dotted lines, dots, two sizes of squares, Cornell,
-music staves, or a calendar for the page's month. A scribble over strokes erases them, a line held
-still at its end straightens, the lasso moves, duplicates, recolors, or removes the strokes it
-surrounds, and a tap of two fingers undoes, of three redoes. The page's ink or a lasso selection
-can be saved as a PNG without the typed text or paper template.
+A pen writes across typed lines, the margins and empty space on the same page, and the words stay
+where they are when the pen comes out. Scrolling down grows the paper automatically below existing
+text and handwriting. Collapsing the pen toolbox in handwriting or draw mode tucks the top chrome
+away into a compact corner pill so the page stays clear. A finger scrolls or places the cursor,
+and Draw mode lets a mouse, trackpad or finger draw. The collapsible pen toolbox holds Pen,
+Fineliner, Marker, Shapes (line, arrow, rectangle, circle, triangle and diamond), Eraser, Lasso,
+paper, artwork from the canvas, and undo and redo. Pens and markers have separate color and width
+presets. The eraser has three sizes and can return to the last tool after one erase. Paper belongs
+to the page: blank, ruled, thin, narrow, wide or dotted lines, dots, two sizes of squares,
+Cornell, music staves, or a calendar for the page's month. A scribble over strokes erases them, a
+line held still at its end straightens, the lasso moves, duplicates, recolors, or removes the
+strokes it surrounds, and a tap of two fingers undoes, of three redoes. The page's ink or a lasso
+selection can be saved as a PNG without the typed text or paper template.
 
-**AI agents** opens a one-step Ask popover that previews and includes the page's or selection's ink
-by default, remembers your last target (Dosi or a running agent chat), and sends in place without
-leaving Notes while keeping **Draft in chat** as an option. An inline bar tracks status, retry, and
-the reply strictly for that originating request and note so you can keep writing in place and never
-mix replies across chats or notes. **Append below** adds the answer (text and any `.ink.svg` sketch
-or picture) as a new section below all existing handwriting in one undoable edit without covering
-ink. An agent that waits for you shows **Needs your answer** there. When the agent you picked goes
-away, the question waits for your next pick instead of going to another one. **New session…** opens
-the launcher without passing it the draft; the new chat becomes a choice, not an automatic
-recipient. Picking a sketch or picture from the canvas inserts a separate block, and **Replace
-sketch** changes only the selected sketch's paths, never your ink.
+**AI agents** opens a one-step Ask popover that previews and includes the page's or selection's
+ink by default, remembers your last target (Dosi or a running agent chat), and sends in place
+without leaving Notes while keeping **Draft in chat** as an option. An inline bar tracks status,
+retry, and the reply strictly for that originating request and note so you can keep writing in
+place and never mix replies across chats or notes. **Append below** adds the answer (text and any
+`.ink.svg` sketch or picture) as a new section below all existing handwriting in one undoable edit
+without covering ink. An agent that waits for you shows **Needs your answer** there. **Cancel**
+takes back what the agent did not read yet. When the agent you picked goes away, the question
+waits for your next pick instead of going to another one. **New session…** opens the launcher
+without passing it the draft; the new chat becomes a choice, not an automatic recipient. Picking a
+sketch or picture from the canvas inserts a separate block, and **Replace sketch** changes only
+the selected sketch's paths, never your ink.
 
 ### Dosi
 Dosi is your independent personal assistant in Kodosi. It runs on one of your computers with full

@@ -2,9 +2,9 @@ import type { Ink, Paper, Stroke } from "@notes/contract";
 import { say } from "@notes/words";
 import { dateOf, monthGrid, monthLabel, weekdayLetters } from "./dates";
 import { make } from "./dom";
-import { firstY, PAGE, redraw, sheet, WIDE } from "./ink";
+import { BLEED, firstY, PAGE, redraw, sheet, WIDE } from "./ink";
 import { type Line, print } from "./lines";
-import { lowest, shifted, strokeBox } from "./shapes";
+import { boundsOf, lowest, shifted, strokeBox } from "./shapes";
 
 const EMPTY: Ink = { height: WIDE, strokes: [] };
 const MOST_RUNWAY = 24_000;
@@ -259,7 +259,17 @@ export class Writing {
       this.viewport();
     }
     this.text.toggleAttribute("data-written", ink.strokes.length > 0);
+    this.makeRoom(ink);
     this.sizeRest();
+  }
+
+  /** Tells the page how far its ink ran past the words. */
+  private makeRoom({ strokes }: Ink): void {
+    const style = this.text.closest<HTMLElement>(".sheet-inner")?.style;
+    const bounds = boundsOf(strokes);
+    const far = (by = 0) => String(Math.min(BLEED, Math.max(0, Math.ceil(by))) / WIDE);
+    style?.setProperty("--bleed-left", far(bounds && -bounds.left));
+    style?.setProperty("--bleed-right", far(bounds && bounds.right - WIDE));
   }
 
   private viewport(): void {

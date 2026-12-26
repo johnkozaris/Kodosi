@@ -11,7 +11,7 @@
 
 .page-ink {
   outline: none;
-  contain: layout paint;
+  contain: layout;
 }
 
 .page-ink > .ink-sheet {
@@ -26,7 +26,7 @@
 
 .ln[data-kind="ink"] {
   padding: 0;
-  margin-inline-start: var(--inset);
+  margin-inline: var(--inset) var(--inset-end);
   overflow: hidden;
   touch-action: pan-y;
 }
@@ -51,21 +51,33 @@
   contain: paint;
 }
 
-/* While a pen writes, the paper goes from edge to edge. */
+/* While a pen writes, the page begins right below the tools. Its words stay where they are, or the ink
+   over them would stand over others afterwards. */
 :is(:root[data-draw] .shell, .shell[data-handwriting], .shell[data-pen-tablet]) {
+  .sheet-inner {
+    padding-block: 0.25rem 0;
+  }
+
+  .stationery:is(
+    [data-template="dots"],
+    [data-template="grid"],
+    [data-template="graph"],
+    [data-template="music"]
+  ) {
+    background-clip: border-box;
+  }
+}
+
+/* On a tablet for a pen the words take nearly the whole paper. */
+.shell[data-pen-tablet] {
   .scroll {
     scrollbar-gutter: auto;
   }
 
   .sheet-inner {
-    --inset: clamp(0.75rem, 2.5cqi, 1.5rem);
-    --inset-end: var(--inset);
-    max-inline-size: none;
-    padding: 0.25rem 0 0;
-  }
-
-  :is(.stationery, .page-ink) {
-    inset: 0;
+    --from: clamp(0.75rem, 2.5cqi, 1.5rem);
+    --to: var(--from);
+    --most: 100cqi;
   }
 }
 
