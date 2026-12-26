@@ -210,7 +210,7 @@ public struct CanvasContent: View {
             if session.isDosi {
                 app.dosi.ask(about: question)
             } else if session.chats {
-                app.chats.chat(session.id).write(question)
+                app.chats.chat(session.id).begin(question)
             } else {
                 try await app.sessions.mutate("session.input", session: session, fields: ["text": .string(question)])
             }

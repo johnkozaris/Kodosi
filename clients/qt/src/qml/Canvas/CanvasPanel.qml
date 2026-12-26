@@ -63,7 +63,7 @@ Item {
         if (root.dosi)
             Models.Dosi.ask(question);
         else if (root.chats)
-            Models.Chats.chat(root.sessionId).write(question);
+            Models.Chats.chat(root.sessionId).begin(question);
         else if (!Models.SessionActions.input(root.sessionId, question))
             return;
         root.asked();

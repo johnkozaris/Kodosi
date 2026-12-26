@@ -225,7 +225,7 @@ private suspend fun AppModel.askAbout(session: RuntimeSession, key: String?, sel
     if (session.dosi) {
         dosi.ask(question)
     } else if (session.chats) {
-        chats.chat(session.id).write(question)
+        chats.chat(session.id).begin(question)
     } else {
         sessions.act("session.input", session, fields("text" to question))
     }
