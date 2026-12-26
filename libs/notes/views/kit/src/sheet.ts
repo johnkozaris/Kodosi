@@ -84,6 +84,7 @@ export class Sheet {
           this.openPicker?.hidePopover();
           this.said.quiet();
         }
+        this.shell.dataset.ready = "";
         this.front.opened();
       },
       listed: () => this.front.listed(),

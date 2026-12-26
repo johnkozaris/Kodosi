@@ -138,6 +138,11 @@
   pointer-events: auto;
 }
 
+/* Until the notebook has come, nobody knows which page is in front, or whether there are notes. */
+.shell:not([data-ready]) :is(.head, .sheet-inner, .list-empty, .list-count, .foot > :not(.said)) {
+  visibility: hidden;
+}
+
 .scroll {
   flex: 1;
   display: flex;
