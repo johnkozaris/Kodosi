@@ -67,13 +67,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         Logger.app.info("App launched. Runtime running: \(isRunning)")
 
         let stopped = storageBootstrap.defaults.double(forKey: Self.reopensQuietly)
-        let quietly = stopped > 0 && abs(Date().timeIntervalSince1970 - stopped) < Self.quietReopenWithin
         storageBootstrap.defaults.removeObject(forKey: Self.reopensQuietly)
+        if abs(Date().timeIntervalSince1970 - stopped) < Self.quietReopenWithin {
+            NSApp.hide(nil)
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.windowChromeSettle) {
             self.ensureWindowOnAvailableScreen()
-            if quietly {
-                NSApp.hide(nil)
-            }
         }
     }
 
@@ -111,7 +110,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCent
         )
         guard corrected != window.frame else { return }
         window.setFrame(corrected, display: true, animate: false)
-        window.makeKeyAndOrderFront(nil)
     }
 
     func applicationShouldTerminate(_ application: NSApplication) -> NSApplication.TerminateReply {
