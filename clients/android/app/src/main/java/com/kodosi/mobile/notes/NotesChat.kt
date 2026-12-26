@@ -54,6 +54,7 @@ private suspend fun inkPicture(ink: String, context: Context, side: Int): DraftP
 
 private fun AppModel.put(text: String, picture: DraftPicture?, session: String?): Boolean {
     if (session == null) {
+        if (!dosi.state.value.status.takesMessages) return false
         if (picture != null && !dosi.draft.attachments.add(picture)) return false
         dosi.ask(text)
         return true
