@@ -53,6 +53,9 @@ internal fun sealedWeb(context: Context): WebView = WebView(context).apply {
     settings.domStorageEnabled = false
     settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
     settings.setSupportMultipleWindows(false)
+    // A page says how small its letters are. Android would draw none under 8 pixels.
+    settings.minimumFontSize = 1
+    settings.minimumLogicalFontSize = 1
 }
 
 /** The words that [script] gives, if any. A page that is gone never answers: the question ends with its [lifetime]. */
