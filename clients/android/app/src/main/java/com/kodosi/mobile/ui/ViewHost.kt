@@ -5,6 +5,8 @@ import android.content.Context
 import android.content.MutableContextWrapper
 import android.content.res.AssetManager
 import android.graphics.Bitmap
+import android.graphics.Rect
+import android.view.PixelCopy
 import android.view.ViewGroup
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
@@ -32,13 +34,20 @@ import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.runtime.number
 import java.io.ByteArrayInputStream
 import java.io.IOException
+import kotlin.coroutines.resume
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 internal fun interface ViewReply {
     fun send(json: String)
@@ -60,22 +69,55 @@ internal fun sealedWeb(context: Context): WebView = WebView(context).apply {
     settings.minimumLogicalFontSize = 1
 }
 
-/** The words that [script] gives, if any. A page that is gone never answers: the question ends with its [lifetime]. */
-internal suspend fun WebView.words(script: String, lifetime: Job): String? {
-    val words = CompletableDeferred<String?>(lifetime)
+/** What [script] gives. A page that is gone never answers: the question ends with its [lifetime]. */
+internal suspend fun WebView.answer(script: String, lifetime: Job): JsonElement {
+    val said = CompletableDeferred<JsonElement>(lifetime)
     evaluateJavascript(script) { answer ->
-        val said = runCatching { RuntimeJson.decodeFromString<String?>(answer) }.getOrNull()
-        words.complete(said?.takeIf { it.isNotBlank() })
+        said.complete(runCatching { RuntimeJson.parseToJsonElement(answer) }.getOrDefault(JsonNull))
     }
     try {
-        return words.await()
+        return said.await()
     } finally {
-        words.cancel()
+        said.cancel()
     }
 }
 
-/** The page as the person has it before them now. */
-internal fun WebView.picture(): Bitmap? = runCatching { drawToBitmap() }.getOrNull()
+/** The words that [script] gives, if any. */
+internal suspend fun WebView.words(script: String, lifetime: Job): String? =
+    (answer(script, lifetime) as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }
+
+/** Waits until all that the page did so far is on the screen. A page that is out of sight does not draw. */
+internal suspend fun WebView.settle() = withTimeoutOrNull(1.seconds) {
+    suspendCancellableCoroutine { drawn ->
+        val ready = object : WebView.VisualStateCallback() {
+            override fun onComplete(requestId: Long) {
+                viewTreeObserver.registerFrameCommitCallback { drawn.resume(Unit) }
+                invalidate()
+            }
+        }
+        postVisualStateCallback(0, ready)
+    }
+}
+
+/** What the person sees of the page below its first [from] pixels. Nothing of the app may lie over it. */
+internal suspend fun WebView.seen(from: Int = 0): Bitmap? {
+    settle()
+    val (left, top) = IntArray(2).also(::getLocationInWindow)
+    val area = Rect(left, top + from, left + width, top + height)
+    if (!isAttachedToWindow || area.isEmpty) return null
+    val request = PixelCopy.Request.Builder.ofWindow(this).setSourceRect(area).build()
+    return suspendCancellableCoroutine { taken ->
+        PixelCopy.request(request, Runnable::run) { copy ->
+            taken.resume(if (copy.status == PixelCopy.SUCCESS) copy.bitmap else null)
+        }
+    }
+}
+
+/** What the page shows under something else. What it paints on a canvas of its own can be missing. */
+internal suspend fun WebView.covered(): Bitmap? {
+    settle()
+    return if (isLaidOut) drawToBitmap() else null
+}
 
 internal abstract class ViewHost(
     context: Context,

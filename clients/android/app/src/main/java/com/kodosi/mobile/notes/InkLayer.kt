@@ -26,7 +26,7 @@ import androidx.input.motionprediction.MotionEventPredictor
  */
 @SuppressLint("ViewConstructor")
 @OptIn(ExperimentalCustomShapeWorkflowApi::class)
-internal class InkLayer(context: Context, private val web: WebView, private val page: NotesPage) :
+internal class InkLayer(context: Context, private val web: WebView, private val page: InkPage) :
     FrameLayout(context) {
     private sealed interface Gesture
 

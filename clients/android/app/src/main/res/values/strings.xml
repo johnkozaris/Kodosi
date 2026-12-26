@@ -759,13 +759,6 @@
         <item quantity="one">%d file</item>
         <item quantity="other">%d files</item>
     </plurals>
-    <string name="markup">Markup</string>
-    <string name="markup_note_hint">Add a note about your markup…</string>
-    <string name="send_to_chat">Send to chat</string>
-    <string name="undo">Undo</string>
-    <string name="clear">Clear</string>
-    <string name="pen_red">Red</string>
-    <string name="pen_blue">Blue</string>
-    <string name="pen_ink">Ink</string>
-    <string name="pen_highlight">Highlight</string>
+    <string name="markup">Mark up</string>
+    <string name="marks_wait">There are marks on this</string>
 </resources>

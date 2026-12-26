@@ -34,6 +34,9 @@ internal object DraftPlace {
 
     /** The message box under the terminal of a session. */
     fun terminal(session: String) = fields("in" to "terminal", "sessionId" to session)
+
+    /** The words beside the marks on a thing of a session's canvas. */
+    fun marks(session: String, key: String) = fields("in" to "marks", "sessionId" to session, "key" to key)
 }
 
 /** What a person wrote for a message. Literal words are no command, although they begin with a slash. */

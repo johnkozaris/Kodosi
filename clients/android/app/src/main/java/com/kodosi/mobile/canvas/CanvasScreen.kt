@@ -30,14 +30,15 @@ import com.kodosi.mobile.canvas.files.CanvasItemView
 import com.kodosi.mobile.canvas.files.CanvasShelf
 import com.kodosi.mobile.canvas.files.FileView
 import com.kodosi.mobile.canvas.files.rememberFileActions
-import com.kodosi.mobile.canvas.markup.CanvasMarking
-import com.kodosi.mobile.canvas.markup.CanvasMarkup
+import com.kodosi.mobile.canvas.marks.Marked
+import com.kodosi.mobile.canvas.marks.MarkedThing
+import com.kodosi.mobile.canvas.marks.MarksKey
+import com.kodosi.mobile.canvas.marks.PictureCamera
 import com.kodosi.mobile.canvas.screen.ScreenView
 import com.kodosi.mobile.runtime.NativeRuntime
 import com.kodosi.mobile.runtime.RuntimeFailure
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.sessions.RuntimeSession
-import com.kodosi.mobile.ui.ActionIcon
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.DockItem
 import com.kodosi.mobile.ui.EmptyState
@@ -49,6 +50,8 @@ import com.kodosi.mobile.ui.PageHeader
 import com.kodosi.mobile.ui.ProgressCaption
 import com.kodosi.mobile.ui.SectionDock
 import com.kodosi.mobile.ui.Unfolding
+import com.kodosi.mobile.ui.agentLabel
+import com.kodosi.mobile.ui.rememberHideKeyboard
 
 @Composable
 fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -> Unit, initialKey: String?) {
@@ -62,7 +65,11 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
     val part = if (drawn.emptyFiles) CanvasPart.FILES else drawn.current?.let(CanvasPart::of)
     val shownFile = canvas?.items?.firstOrNull { it.key == drawn.current }
     val shelf = shownFile != null && drawn.shelf
-    val item = shownFile?.takeIf { !shelf }
+    val marks = model.marks
+    val open = marks.page != null
+    // A file that people draw on waits with its next version.
+    val held = marks.page?.thing?.item?.takeIf { it.key == shownFile?.key }
+    val item = (held ?: shownFile).takeIf { !shelf }
     var opening by rememberSaveable(sessionId) { mutableStateOf(true) }
     var menu by remember(sessionId, session?.incarnationId) { mutableStateOf<CanvasMenu?>(null) }
     val menuItem = menu?.item ?: item
@@ -73,7 +80,8 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
     var view by remember(item?.key) { mutableStateOf(FileView()) }
     // Only the file in front has a view.
     val menuView = if (menuItem == item) view else FileView()
-    var marking by remember(sessionId) { mutableStateOf<CanvasMarking?>(null) }
+    val preferences by model.preferences.state.collectAsStateWithLifecycle()
+    val hideKeyboard = rememberHideKeyboard()
 
     fun askAbout(key: String?, words: suspend () -> String?) {
         val current = session ?: return
@@ -101,10 +109,20 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
     val parts = canvasParts(session, drawn, part)
     val browser = canvas?.browser?.takeIf { part == CanvasPart.BROWSER }
     val asks = session?.canAsk == true && (menuItem != null || browser != null)
-    val takesMarks = if (item != null) item.takesMarks else browser?.takesMarks == true
-    val mark = { marking = session?.let { CanvasMarking(it, item) } }.takeIf { session?.canAsk == true && takesMarks }
-    // On a small phone the parts of the canvas need the header, and More has Markup too.
-    val roomToMark = LocalWindowInfo.current.containerDpSize.width >= 390.dp
+    val takesMarks = session?.canAsk == true &&
+        (item?.takesMarks(preferences.disabledViewers) ?: (browser?.takesMarks == true))
+    val thing = if (takesMarks) markedThing(model, session, item, view, ask) else null
+    val waiting = canvas?.marks?.firstOrNull { it.key == drawn.current }
+    // Marks that are open can always be put away, also without a connection.
+    val mark = {
+        hideKeyboard()
+        marks.press(thing)
+    }.takeIf { takesMarks || open }
+    val marked: @Composable (@Composable () -> Unit) -> Unit = {
+        Marked(marks, front = sessionId to drawn.current, thing, waiting, it)
+    }
+    // On a small phone the parts of the canvas need the header, and More has the marks too. Marks that wait still show there.
+    val showsMarks = open || waiting != null || LocalWindowInfo.current.containerDpSize.width >= 390.dp
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().background(KodosiTheme.colors.sheet)) {
             PageHeader(stringResource(R.string.canvas), back, titleContent = {
@@ -116,7 +134,7 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
                     }
                 }
             }, actions = {
-                if (mark != null && roomToMark) ActionIcon(AppSymbol.PENCIL, R.string.markup, mark)
+                if (mark != null && showsMarks) MarksKey(open, waits = !open && waiting != null, mark)
                 if (menuItem != null || asks) {
                     CanvasMenuKey(
                         model,
@@ -151,7 +169,7 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
                     when {
                         shelf -> CanvasShelf(canvas.items, model.canvas, sessionId, choose, actions)
 
-                        item != null -> CanvasItemView(model, sessionId, item) { view = it }
+                        item != null -> marked { CanvasItemView(model, sessionId, item) { view = it } }
 
                         browser != null -> BrowserScreen(
                             model,
@@ -160,7 +178,8 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
                             session.hostLabel,
                             session.hostOffline,
                             profile = session.hostDeviceId?.takeUnless { browser.ownSignIns } ?: sessionId,
-                            ask = if (session.canAsk) ({ words -> askAbout(null) { words } }) else null
+                            ask = if (session.canAsk) ({ words -> askAbout(null) { words } }) else null,
+                            marked = marked
                         )
 
                         part == CanvasPart.SCREEN && canvas?.screen != null ->
@@ -171,8 +190,28 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
                 }
             }
         }
-        marking?.let { CanvasMarkup(model, it, view, close = { marking = null }, ask) }
     }
+}
+
+/** What is in front, for those who draw on it, once it can make pictures of itself. */
+@Composable
+private fun markedThing(
+    model: AppModel,
+    session: RuntimeSession,
+    item: CanvasItem?,
+    view: FileView,
+    ask: () -> Unit
+): MarkedThing? {
+    val files = model.canvas.files
+    val camera = when {
+        item == null -> PictureCamera { files.browser(session.id) }
+        item.kind == CanvasItem.Kind.PICTURE && !item.isPage -> PictureCamera { files.content(session.id, item) }
+        else -> view.camera ?: return null
+    }
+    val title = item?.name ?: session.canvas?.browser?.title ?: stringResource(R.string.browser)
+    val agent = if (session.dosi) stringResource(R.string.dosi) else agentLabel(session.agent)
+    // The words stand in the terminal then, and the person sends them there.
+    return MarkedThing(session, item, title, agent, camera) { if (!session.dosi && !session.chats) ask() }
 }
 
 /** The canvas counts as looked at while it shows, and so does what is on it. */

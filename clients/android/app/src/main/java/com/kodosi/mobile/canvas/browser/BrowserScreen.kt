@@ -1,5 +1,6 @@
 package com.kodosi.mobile.canvas.browser
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
@@ -26,7 +27,10 @@ import com.kodosi.mobile.runtime.quietly
 import com.kodosi.mobile.ui.ProgressCaption
 import com.kodosi.mobile.ui.rememberHideKeyboard
 
-/** [profile] is whose sign-ins and visited pages the browser has: those of a computer, or of a shared session alone. */
+/**
+ * [profile] is whose sign-ins and visited pages the browser has: those of a computer, or of a shared session alone.
+ * [marked] lays what people drew on the page over its picture.
+ */
 @Composable
 fun BrowserScreen(
     model: AppModel,
@@ -35,7 +39,8 @@ fun BrowserScreen(
     computer: String,
     offline: Boolean,
     profile: String,
-    ask: ((String?) -> Unit)? = null
+    ask: ((String?) -> Unit)? = null,
+    marked: @Composable (content: @Composable () -> Unit) -> Unit = { it() }
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val hideKeyboard = rememberHideKeyboard()
@@ -99,18 +104,22 @@ fun BrowserScreen(
         )
         BrowserAddressRow(model, feed, profile, address, addressFocus, tab, view, awake, connected, open)
         window?.downloads?.firstOrNull { !it.done }?.let { ProgressCaption(it.name) }
-        BrowserPicture(
-            model,
-            session,
-            feed,
-            browser,
-            tab,
-            offline = stringResource(R.string.computer_offline, computer).takeIf { offline },
-            awake,
-            connected,
-            pasteTooLarge,
-            Modifier.weight(1f)
-        ) { view = it }
+        Box(Modifier.weight(1f)) {
+            marked {
+                BrowserPicture(
+                    model,
+                    session,
+                    feed,
+                    browser,
+                    tab,
+                    offline = stringResource(R.string.computer_offline, computer).takeIf { offline },
+                    awake,
+                    connected,
+                    pasteTooLarge,
+                    Modifier.fillMaxSize()
+                ) { view = it }
+            }
+        }
     }
     BrowserQuestions(model, session, feed, browser.ownSignIns, help, { help = null }, pasteTooLarge, ask)
 }

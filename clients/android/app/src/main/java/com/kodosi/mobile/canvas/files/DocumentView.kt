@@ -1,7 +1,6 @@
 package com.kodosi.mobile.canvas.files
 
 import android.content.Context
-import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -22,6 +21,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
 import com.kodosi.mobile.canvas.CanvasItem
+import com.kodosi.mobile.canvas.marks.MarksCamera
+import com.kodosi.mobile.canvas.marks.sight
 import com.kodosi.mobile.runtime.PipeLink
 import com.kodosi.mobile.runtime.PipeLinks
 import com.kodosi.mobile.runtime.fields
@@ -32,9 +33,12 @@ import com.kodosi.mobile.ui.KodosiTextButton
 import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.LocalLinkOpener
 import com.kodosi.mobile.ui.ViewHost
-import com.kodosi.mobile.ui.picture
+import com.kodosi.mobile.ui.answer
+import com.kodosi.mobile.ui.seen
 import com.kodosi.mobile.ui.words
+import java.io.IOException
 import java.util.Base64
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -46,6 +50,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
 
 @Composable
 internal fun DocumentView(
@@ -63,7 +69,7 @@ internal fun DocumentView(
         model.documents.acquire(context, session, item, links::open)
     }
     DisposableEffect(page) {
-        shown(FileView(page::selected, page::picture))
+        shown(FileView(page::selected, page))
         onDispose {
             model.documents.release(page)
             shown(FileView())
@@ -172,7 +178,8 @@ internal class DocumentPage(
     private val link: PipeLink,
     private val kind: CanvasItem.View,
     private val failure: (String) -> Unit
-) : ViewHost(context, scope, name = "document", bundle = "documents", sealed = true) {
+) : ViewHost(context, scope, name = "document", bundle = "documents", sealed = true),
+    MarksCamera {
     private var openLink: (String) -> Unit = {}
     var openFailed by mutableStateOf(false)
         private set
@@ -185,6 +192,9 @@ internal class DocumentPage(
     // A large file takes long to encode. The page gets what comes after it in the same order.
     private val scripts = Channel<suspend () -> String>(Channel.UNLIMITED)
     private val writing = scope.launch { for (script in scripts) call(script()) }
+
+    /** The file is there to see. */
+    private var shown = CompletableDeferred<Unit>(writing)
 
     init {
         link.onFrame = { frame ->
@@ -210,9 +220,11 @@ internal class DocumentPage(
         scripts.trySend { script }
     }
 
-    override fun options() = "kind: '${kind.name.lowercase()}', preferences: $preferences, left: () => tell('left')"
+    override fun options() = "kind: '${kind.name.lowercase()}', preferences: $preferences, " +
+        "ready: () => tell('ready'), left: () => tell('left')"
 
     override fun receive(message: JsonObject) {
+        if (message.string("type") == "ready") shown.complete(Unit)
         if (message.string("type") == "left") left.complete(Unit)
         if (message.string("type") != "frame") return
         message.string("data")?.takeIf { it.length <= 90_000_000 }?.let {
@@ -223,6 +235,7 @@ internal class DocumentPage(
     override fun booted() = join()
 
     override fun unloaded() {
+        shown = CompletableDeferred(writing)
         joining?.cancel()
         link.detach()
     }
@@ -265,15 +278,19 @@ internal class DocumentPage(
         if (closed || !live) return
         live = false
         joining?.cancel()
-        left = CompletableDeferred()
-        inOrder("leave()")
         leaving = scope.launch {
-            // What was typed last is still on its way to the file.
-            if (ready) withTimeoutOrNull(LEAVING_MILLIS) { left.await() }
+            save()
             link.detach()
             inOrder("detach()")
             if (!stopped) web.onPause()
         }
+    }
+
+    /** What was typed last is still on its way to the file. */
+    private suspend fun save() {
+        left = CompletableDeferred()
+        inOrder("leave()")
+        if (ready) withTimeoutOrNull(LEAVING_MILLIS) { left.await() }
     }
 
     private fun join() {
@@ -293,7 +310,21 @@ internal class DocumentPage(
 
     suspend fun selected(): String? = if (ready && !closed) web.words("documentHost.selection()", writing) else null
 
-    fun picture(): Bitmap? = if (ready && !closed) web.picture() else null
+    override suspend fun top(): Int {
+        shown.await()
+        return (number("documentHost.top()") * number("devicePixelRatio")).roundToInt()
+    }
+
+    override suspend fun see(): JsonObject? {
+        val top = top()
+        // What the person typed last is in the picture, and no caret.
+        save()
+        web.answer("document.activeElement?.blur()", writing)
+        return web.seen(from = top)?.sight(number("devicePixelRatio"))
+    }
+
+    private suspend fun number(script: String) =
+        (web.answer(script, writing) as? JsonPrimitive)?.doubleOrNull ?: throw IOException("the page is gone")
 
     override fun close() {
         if (closed) return

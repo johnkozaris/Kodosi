@@ -1,7 +1,6 @@
 package com.kodosi.mobile.canvas.files
 
 import android.graphics.Bitmap
-import android.graphics.ImageDecoder
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -29,8 +28,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
-import com.kodosi.mobile.bitmap
 import com.kodosi.mobile.canvas.CanvasItem
+import com.kodosi.mobile.canvas.marks.MarksCamera
+import com.kodosi.mobile.canvas.marks.picture
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.EmptyState
 import com.kodosi.mobile.ui.ErrorNote
@@ -38,12 +38,11 @@ import com.kodosi.mobile.ui.KodosiTextButton
 import com.kodosi.mobile.ui.ProgressCaption
 import com.kodosi.mobile.ui.fade
 import com.kodosi.mobile.ui.rememberLoading
-import java.nio.ByteBuffer
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** What the view of a file says about it now: the words that a person selected there, and how its page looks. */
-internal class FileView(val words: suspend () -> String? = { null }, val picture: () -> Bitmap? = { null })
+/** What the view of a file says about it now: the words that a person selected there, and what makes pictures of it. */
+internal class FileView(val words: suspend () -> String? = { null }, val camera: MarksCamera? = null)
 
 /** One file of the canvas: its live document, or the file as it is. */
 @Composable
@@ -88,16 +87,13 @@ private fun CanvasFile(
     }
 }
 
-/** A picture in all the detail that a screen of any size can show. */
-internal fun wholePicture(bytes: ByteArray): Bitmap = ImageDecoder.createSource(ByteBuffer.wrap(bytes)).bitmap(4096)
-
 @Composable
 private fun Picture(bytes: ByteArray, name: String, modifier: Modifier) {
     var decoded by remember { mutableStateOf<Result<Bitmap>?>(null) }
     var zoom by rememberSaveable { mutableFloatStateOf(1f) }
     var pan by remember { mutableStateOf(Offset.Zero) }
     LaunchedEffect(bytes) {
-        decoded = withContext(Dispatchers.Default) { runCatching { wholePicture(bytes) } }
+        decoded = withContext(Dispatchers.Default) { runCatching { bytes.picture() } }
     }
     Crossfade(decoded, modifier, fade(), label = "picture") { result ->
         val picture = result?.getOrNull()
