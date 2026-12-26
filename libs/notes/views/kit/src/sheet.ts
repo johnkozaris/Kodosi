@@ -1,5 +1,6 @@
 import type { ToNotes, ToView } from "@notes/contract";
 import { say } from "@notes/words";
+import { Answers } from "./agents/answers";
 import { Dock } from "./agents/dock";
 import { Gallery } from "./agents/gallery";
 import { Subject } from "./agents/subject";
@@ -11,7 +12,7 @@ import { Said } from "./bars/said";
 import { SlashMenu } from "./bars/slash";
 import { TopBar } from "./bars/topbar";
 import { Week } from "./bars/week";
-import { type Answered, Book } from "./book/book";
+import { Book } from "./book/book";
 import { composingKey, dropZone, isOpen, keepCaret, leave, make } from "./dom";
 import { watchFingers } from "./fingers";
 import { Front } from "./front";
@@ -48,14 +49,13 @@ export class Sheet {
   private readonly sharePopover: SharePopover;
   private readonly subject: Subject;
   private readonly dock: Dock;
+  private readonly answers: Answers;
   private readonly gallery: Gallery;
   private readonly noteMenu: NoteMenu;
   private readonly layout: Layout;
   private readonly front: Front;
   private readonly popovers: readonly HTMLElement[];
   private covered = false;
-  /** The answers that nobody has seen yet, by the page that they stand on. */
-  private readonly unseen = new Map<string, Answered>();
   private readonly week: Week;
   private readonly rail: Rail;
   readonly pen: Handover | undefined;
@@ -79,7 +79,7 @@ export class Sheet {
     this.book = new Book(post, {
       opened: (replaced) => {
         if (replaced) {
-          this.unseen.clear();
+          this.answers.forget();
           this.noteMenu.hide(false);
           this.openPicker?.hidePopover();
           this.said.quiet();
@@ -94,13 +94,7 @@ export class Sheet {
       fileLoaded: (id) => this.editor.refreshFile(id),
       targets: (targets, last) => this.dock.offer(targets, last),
       asked: (asks) => this.dock.take(asks),
-      answered: async (answer) => {
-        // The answer shows once the notebook has what the person writes at the moment, however long that is.
-        if (!(await this.book.drafts.saved(answer.leaf, Infinity))) return;
-        this.unseen.set(answer.leaf, answer);
-        this.sawAnswer();
-        this.said.rest();
-      },
+      answered: (answer) => void this.answers.take(answer),
       tools: (tools) => {
         this.dock.sketch = tools.sketch;
         this.rail.lay(tools);
@@ -109,7 +103,7 @@ export class Sheet {
     });
     this.said = new Said(this.book, {
       leaf: () => this.front.leaf,
-      news: () => this.news,
+      news: () => this.answers.news,
       copy: () => void this.outgoing.toClipboard(this.outgoing.note().text),
       changed: () => this.pen?.update(),
     });
@@ -345,8 +339,16 @@ export class Sheet {
       changed: () => {
         this.dock.refresh();
         this.pen?.update();
-        this.sawAnswer();
+        this.answers.look();
       },
+    });
+    this.answers = new Answers({
+      book: this.book,
+      editor: this.editor,
+      outgoing: this.outgoing,
+      said: this.said,
+      front: this.front,
+      uncovered: () => !this.covered && !this.shell.inert,
     });
     this.build();
     this.pen = host.ink
@@ -411,36 +413,6 @@ export class Sheet {
     this.overlayChanged();
   }
 
-  /** The last answer that nobody has seen, as the line below the page says it. */
-  private get news() {
-    const answer = [...this.unseen.values()].findLast(
-      ({ leaf }) => leaf.startsWith("day:") || this.book.page(leaf),
-    );
-    if (!answer) return undefined;
-    const { leaf, name } = answer;
-    const run = () => {
-      this.front.select(leaf);
-      this.editor.showAnswer();
-    };
-    const words =
-      leaf === this.front.leaf
-        ? say("{name} answered", { name })
-        : say("{name} answered in “{note}”", { name, note: this.outgoing.title(leaf) });
-    return { words, show: { label: say("Show"), run } };
-  }
-
-  /** An answer that the person has before them is no news any more. For a moment they can take it off again. */
-  private sawAnswer(): void {
-    const answer = this.unseen.get(this.front.leaf);
-    if (!answer || this.covered || this.shell.inert || !this.editor.answerShows) return;
-    this.unseen.delete(answer.leaf);
-    const run = () => {
-      this.editor.letGo();
-      this.book.takeOff(answer);
-    };
-    this.said.tell(say("{name} answered", { name: answer.name }), { label: say("Undo"), run });
-  }
-
   private get openPicker(): HTMLElement | undefined {
     return this.popovers.find(isOpen);
   }
@@ -457,7 +429,7 @@ export class Sheet {
       this.host.overlay?.(covered);
     }
     this.pen?.update();
-    this.sawAnswer();
+    this.answers.look();
   }
 
   dismiss(): void {
@@ -515,7 +487,7 @@ export class Sheet {
     document.body.append(this.shell, ...this.incoming.fields, ...this.popovers, this.noteMenu.root);
 
     this.scroll.addEventListener("scroll", () => this.noteMenu.hide(), { passive: true });
-    this.scroll.addEventListener("scroll", () => this.sawAnswer(), { passive: true });
+    this.scroll.addEventListener("scroll", () => this.answers.look(), { passive: true });
     this.scroll.addEventListener(
       "pointerdown",
       (event) => {
