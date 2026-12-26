@@ -149,16 +149,19 @@ fun AvatarStack(
 ) {
     val colors = KodosiTheme.colors
     val face = Modifier.background(ring, CircleShape).padding(2.dp)
+    // One more face takes the room of its number.
+    val shown = people.take(if (people.size == limit + 1) people.size else limit)
+    val more = people.size - shown.size
     Row(
         Modifier.clearAndSetSemantics { contentDescription = words },
         horizontalArrangement = Arrangement.spacedBy(-(size * 0.1f + 4.dp))
     ) {
-        people.take(limit).forEach { person ->
+        shown.forEach { person ->
             Box(face) { PersonAvatar(person.name, person.userId, size, own = person.userId == own) }
         }
-        if (people.size > limit) {
+        if (more > 0) {
             Box(face.size(size).background(colors.well, CircleShape), contentAlignment = Alignment.Center) {
-                Text("+${people.size - limit}", style = KodosiType.caption, color = colors.inkMuted)
+                Text("+$more", style = KodosiType.caption, color = colors.inkMuted)
             }
         }
     }

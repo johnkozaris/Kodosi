@@ -12,11 +12,13 @@ Row {
     property int limit: 4
     property Look look: KodosiTheme.look
     property color ring: look.surface
+    // One more face takes the room of its number.
+    readonly property int shown: userIds.length === limit + 1 ? userIds.length : limit
 
     spacing: -size * 0.28
 
     Repeater {
-        model: root.userIds.slice(0, root.limit)
+        model: root.userIds.slice(0, root.shown)
 
         PersonAvatar {
             required property string modelData
@@ -29,7 +31,7 @@ Row {
         }
     }
     Rectangle {
-        visible: root.userIds.length > root.limit
+        visible: root.userIds.length > root.shown
         width: root.size
         height: root.size
         radius: width / 2
@@ -39,7 +41,7 @@ Row {
 
         Text {
             anchors.centerIn: parent
-            text: "+" + (root.userIds.length - root.limit)
+            text: "+" + (root.userIds.length - root.shown)
             color: root.look.inkMuted
             font.family: KodosiTheme.fontFamily
             font.pixelSize: Math.round(root.size * 0.38)

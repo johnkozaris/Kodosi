@@ -88,12 +88,17 @@ public struct AvatarStack: View {
         self.ring = ring
     }
 
+    /// One more face takes the room of its number.
     private var shown: ArraySlice<Person> {
-        people.prefix(limit)
+        people.prefix(people.count == limit + 1 ? people.count : limit)
+    }
+
+    private var more: Int {
+        people.count - shown.count
     }
 
     private var overlap: CGFloat {
-        let covered = people.count > limit ? shown : shown.dropLast()
+        let covered = more > 0 ? shown : shown.dropLast()
         let reach = covered.map { PersonAvatar.initialsReachRightOfMiddle(of: $0.name, size: size) }.max() ?? 0
         return max(0, min(size * 0.28, size / 2 - reach - PersonAvatar.ringWidth))
     }
@@ -105,8 +110,8 @@ public struct AvatarStack: View {
                 PersonAvatar(name: person.name, key: person.id, size: size, isSelf: person.isSelf, ring: ring)
                     .transition(AnyTransition.pop)
             }
-            if people.count > limit {
-                AvatarLetters("+\(people.count - limit)", size: size)
+            if more > 0 {
+                AvatarLetters("+\(more)", size: size)
                     .foregroundStyle(theme.colors.inkMuted)
                     .frame(width: size, height: size)
                     .background(theme.colors.well, in: Circle())
