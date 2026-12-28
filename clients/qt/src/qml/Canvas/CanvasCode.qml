@@ -12,7 +12,7 @@ Rectangle {
     required property string run
     required property Look look
     required property var target
-    /// The page lies here. It outlives this place by the moment in which it writes what was typed last.
+    /// An explicit save can finish after the page leaves the canvas.
     property CodePage page: null
     property var pending: null
     property bool tried: false
@@ -29,10 +29,13 @@ Rectangle {
     }
 
     function open(): void {
+        failed = false;
+        restarting = false;
+        if (!run)
+            return;
         page = DocumentViews.code.createObject(DocumentViews.parking,
             { sessionId: sessionId, run: run, look: look, target: target, place: place }) as CodePage;
     }
-    /// The page writes what was typed last and goes.
     function release(): void {
         if (page)
             page.place = null;
@@ -49,24 +52,19 @@ Rectangle {
         tried = true;
         failed = true;
     }
-    function reopen(): void {
-        failed = false;
-        restarting = false;
+    function changeRun(): void {
+        release();
+        tried = false;
         open();
     }
 
     onLookChanged: if (page) page.look = look
     onTargetChanged: if (page) page.target = target
-    // A later run of the session gets a page of its own. A canvas that closes has no run any more.
-    onRunChanged: {
-        release();
-        tried = false;
-        failed = false;
-        restarting = false;
-        if (run.length > 0)
-            open();
+    // Wait for all initial bindings before opening the first page.
+    Component.onCompleted: {
+        root.runChanged.connect(root.changeRun);
+        root.changeRun();
     }
-    Component.onCompleted: if (run.length > 0) open()
     Component.onDestruction: release()
 
     Connections {
@@ -97,7 +95,7 @@ Rectangle {
     Timer {
         interval: 900
         running: root.restarting && root.visible && KodosiTheme.shown
-        onTriggered: root.reopen()
+        onTriggered: root.open()
     }
     Item {
         id: place
@@ -157,7 +155,7 @@ Rectangle {
                     terminalLook: root.look
                     variant: KButton.Primary
                     text: qsTr("Reopen Code")
-                    onClicked: root.reopen()
+                    onClicked: root.open()
                 }
             }
             Item { Layout.fillHeight: true }
