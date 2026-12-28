@@ -49,12 +49,16 @@ Tous les participants à la session peuvent écouter l’onglet actif. Le son es
 sur chaque appareil. Activer le son du navigateur n’active pas le micro de l’ordinateur hôte et
 ne capte pas le son des autres applications.
 
+Kodosi Browser garde un port de débogage local ouvert pendant son fonctionnement. D'autres
+programmes sur le même ordinateur peuvent utiliser ce port pour contrôler les onglets où vous
+êtes connecté. Cela inclut les programmes lancés sous d'autres comptes utilisateur. Les agents
+se connectent par un autre port local avec un jeton propre à chaque fenêtre.
+
 Les pages HTML et les vues de documents en direct s'exécutent dans un cadre isolé sans accès réseau,
-sans accès aux fichiers et sans stockage persistant. Un navigateur partagé n'ouvre aucun port de
-débogage. Les agents accèdent à chacune de ses fenêtres par un port local qui refuse toute connexion
-sans le jeton secret de cette fenêtre. Les sites ouverts dans le navigateur partagé peuvent
-enregistrer au maximum un téléchargement dans le dossier de la session par action d'un utilisateur
-ou d'un agent, et ne peuvent accéder à votre presse-papiers que lorsque vous copiez explicitement.
+sans accès aux fichiers et sans stockage persistant. Les sites ouverts dans le navigateur partagé
+peuvent enregistrer au maximum un téléchargement dans le dossier de la session par action d'un
+utilisateur ou d'un agent. Ils ne peuvent accéder à votre presse-papiers que lorsque vous copiez
+explicitement du contenu.
 
 Sous Linux, Kodosi n'affiche des pages que là où le bac à sable de Chromium peut fonctionner. Sous
 Ubuntu, Kodosi fournit un profil AppArmor autorisant l'app, son processus de rendu et Kodosi Browser

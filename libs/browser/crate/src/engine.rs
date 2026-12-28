@@ -15,8 +15,8 @@ use serde_json::json;
 use stream::{Codec, Size, pipe::Steps};
 use tokio::sync::{OwnedRwLockReadGuard, RwLock, mpsc, oneshot, watch};
 
+use process::Life;
 pub use process::engine_executable;
-use process::{Life, arguments, ended, launch};
 
 use crate::{
     Error, Privacy,
@@ -32,7 +32,6 @@ pub(crate) const ATTACH_LIMIT: Duration = Duration::from_secs(5);
 const COMMANDS: usize = 4096;
 const REPORTS: usize = 256;
 const QUIT_LIMIT: Duration = Duration::from_secs(5);
-const LINK_FILE: &str = "link.json";
 
 /// Who gets what the browser says.
 #[derive(Default)]
@@ -98,17 +97,8 @@ impl Engine {
     ) -> Result<Arc<Self>, Error> {
         let folder = profiles.join(profile);
         tokio::fs::create_dir_all(&folder).await?;
-        let socket = Socket::open().await?;
-        let link = folder.join(LINK_FILE);
-        socket.write_address(&link).await?;
-        let mut process = launch(
-            program,
-            &arguments(&folder, &link, system_keychain, privacy),
-        )?;
-        let (link, devtools) = tokio::select! {
-            connected = socket.connected() => connected?,
-            status = process.wait() => return Err(Error::Engine(ended(status?))),
-        };
+        let (process, link, devtools) =
+            process::launch(program, &folder, system_keychain, privacy).await?;
         let process_id = process.id();
         let life = Life::of(process);
         let (devtools, events) = Devtools::over(devtools, Arc::clone(&life.0));

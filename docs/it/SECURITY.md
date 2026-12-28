@@ -48,12 +48,15 @@ Chiunque partecipi alla sessione può ascoltare la scheda attiva. All’inizio l
 disattivato su ogni dispositivo. Attivare l’audio del browser non accende il microfono del
 computer host e non acquisisce l’audio di altre app.
 
+Durante l'esecuzione, Kodosi Browser tiene aperta una porta di debug locale. Altri programmi
+sullo stesso computer possono usare questa porta per controllare le schede in cui hai effettuato
+l'accesso. Questo vale anche per i programmi eseguiti con altri account utente. Gli agenti si
+collegano tramite una porta locale separata con un token diverso per ogni finestra.
+
 Le pagine HTML e le viste dei documenti dal vivo girano dentro un frame isolato senza accesso alla
-rete, senza accesso ai file e senza archiviazione persistente. Un browser condiviso non apre nessuna
-porta di debug. Gli agenti raggiungono ogni sua finestra tramite una porta locale che rifiuta
-chiunque non abbia il token segreto di quella finestra. I siti nel browser condiviso possono salvare
-nella cartella della sessione al massimo un download per ogni azione dell'utente o dell'agente, e
-accedono agli appunti solo quando copi esplicitamente.
+rete, senza accesso ai file e senza archiviazione persistente. I siti nel browser condiviso possono
+salvare nella cartella della sessione al massimo un download per ogni azione dell'utente o
+dell'agente. Accedono agli appunti solo quando copi esplicitamente.
 
 Su Linux, Kodosi esegue il rendering delle pagine solo dove la sandbox di Chromium può funzionare.
 Su Ubuntu, Kodosi include un profilo AppArmor che autorizza l'app, il suo processo di rendering e

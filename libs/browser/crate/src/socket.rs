@@ -1,4 +1,4 @@
-use std::{fmt::Write as _, io, path::Path, time::Duration};
+use std::{fmt::Write as _, io, net::SocketAddr, path::Path, time::Duration};
 
 use futures_util::{SinkExt as _, StreamExt as _};
 use tokio::{
@@ -20,11 +20,12 @@ use tokio_tungstenite::{
 
 use crate::{
     Error,
-    link::{Address, EncodedFrame, EncodedSound, FromEngine, MOST_DEVTOOLS, ToEngine},
+    link::{Address, EncodedFrame, EncodedSound, FromEngine, ToEngine},
 };
 
-const CONNECT_LIMIT: Duration = Duration::from_secs(30);
 const HANDSHAKE_LIMIT: Duration = Duration::from_secs(5);
+/// One message can hold a whole picture, a document or the tree of a page.
+const MOST_MESSAGE: usize = 256 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Report {
@@ -34,6 +35,23 @@ pub(crate) enum Report {
 }
 
 pub(crate) type Connection = WebSocketStream<TcpStream>;
+
+fn limits() -> WebSocketConfig {
+    WebSocketConfig::default()
+        .max_message_size(Some(MOST_MESSAGE))
+        .max_frame_size(Some(MOST_MESSAGE))
+}
+
+pub(crate) async fn devtools(peer: SocketAddr, address: &str) -> Result<Connection, Error> {
+    let stream = TcpStream::connect(peer).await?;
+    stream.set_nodelay(true)?;
+    let (socket, _) = tokio_tungstenite::client_async_with_config(address, stream, Some(limits()))
+        .await
+        .map_err(|error| {
+            Error::Engine(format!("the debug port refused the connection: {error}"))
+        })?;
+    Ok(socket)
+}
 
 pub(crate) struct Socket {
     listener: TcpListener,
@@ -65,47 +83,19 @@ impl Socket {
         Ok(())
     }
 
-    /// The engine opens two connections: one for its reports and pictures, and one for Chromium's DevTools.
-    pub(crate) async fn connected(self) -> Result<(Connection, Connection), Error> {
-        let paths = [self.address.path(), self.address.devtools_path()];
-        let config = WebSocketConfig::default()
-            .max_message_size(Some(MOST_DEVTOOLS))
-            .max_frame_size(Some(MOST_DEVTOOLS));
-        let connected = async {
-            let (mut link, mut devtools) = (None, None);
-            loop {
-                let (stream, _) = self.listener.accept().await?;
-                let free = [link.is_none(), devtools.is_none()];
-                let mut wanted = None;
-                let admission = Admission {
-                    admits: |request: &Request| {
-                        wanted = (0..paths.len())
-                            .find(|at| free[*at] && request.uri().path() == paths[*at]);
-                        wanted.is_some()
-                    },
-                };
-                let handshake = tokio_tungstenite::accept_hdr_async_with_config(
-                    stream,
-                    admission,
-                    Some(config),
-                );
-                let Ok(Ok(socket)) = tokio::time::timeout(HANDSHAKE_LIMIT, handshake).await else {
-                    continue;
-                };
-                if wanted == Some(0) {
-                    link = Some(socket);
-                } else {
-                    devtools = Some(socket);
-                }
-                match (link.take(), devtools.take()) {
-                    (Some(link), Some(devtools)) => return Ok::<_, Error>((link, devtools)),
-                    (first, second) => (link, devtools) = (first, second),
-                }
+    pub(crate) async fn connected(self) -> Result<Connection, Error> {
+        let path = self.address.path();
+        loop {
+            let (stream, _) = self.listener.accept().await?;
+            let admission = Admission {
+                admits: |request: &Request| request.uri().path() == path,
+            };
+            let handshake =
+                tokio_tungstenite::accept_hdr_async_with_config(stream, admission, Some(limits()));
+            if let Ok(Ok(socket)) = tokio::time::timeout(HANDSHAKE_LIMIT, handshake).await {
+                return Ok(socket);
             }
-        };
-        tokio::time::timeout(CONNECT_LIMIT, connected)
-            .await
-            .map_err(|_| Error::Engine("the browser did not connect".to_owned()))?
+        }
     }
 
     pub(crate) async fn carry(
@@ -201,11 +191,9 @@ mod tests {
             tokio_tungstenite::connect_async(format!("ws://127.0.0.1:{}{path}", address.port))
         };
         assert!(connect("/wrong".to_owned()).await.is_err());
-        assert!(connect("/devtools".to_owned()).await.is_err());
-        let (_devtools, _) = connect(address.devtools_path()).await.unwrap();
-        assert!(connect(address.devtools_path()).await.is_err());
+        assert!(connect(format!("{}/extra", address.path())).await.is_err());
         let (mut engine, _) = connect(address.path()).await.unwrap();
-        let (link, _devtools) = connected.await.unwrap().unwrap();
+        let link = connected.await.unwrap().unwrap();
         assert!(connect(address.path()).await.is_err());
 
         let (commands, waiting) = mpsc::channel(1);

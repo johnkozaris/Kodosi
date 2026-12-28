@@ -558,11 +558,13 @@ On macOS a local view composites the browser layer directly. On Linux and Window
 two BGRA buffers from an anonymous mapping. Only local views receive process and mapping
 identifiers. Remote views and local views without a usable layer share one video stream.
 
-The host and the browser talk over two private connections that a one-time token opens. One of
-them carries Chromium's DevTools traffic over a pipe inside the browser's process. There is no
-debugging port, because every program on the computer could use it. Every command goes out once and
-in order. The browser takes each at once, so one that leaves its commands waiting hangs. The
-host ends it.
+The browser uses a one-time token to connect to the host for commands, pictures and sound.
+The host connects to Chromium's DevTools through a local debugging port. Chromium treats a
+debugging pipe as automation even when a person controls the page. [Other programs on the same
+computer](SECURITY.md#canvas-and-shared-browser) can also use the port.
+
+The host sends each command once, in order. If the browser stops taking commands and the queue
+fills, the host stops the browser.
 
 The agent uses `agent-browser` to control its session's tabs. Private sessions share one
 profile and the computer's ad-blocker settings. Each shared session gets a disposable

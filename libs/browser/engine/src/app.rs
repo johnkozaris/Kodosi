@@ -29,13 +29,6 @@ wrap_app! {
             // keeps it off the host's speakers, including unobserved tabs.
             command_line.append_switch(Some(&"disable-audio-output".into()));
             command_line.append_switch(Some(&"hide-crash-restore-bubble".into()));
-            for (switch, value) in crate::devtools::switches() {
-                match value {
-                    Some(value) => command_line
-                        .append_switch_with_value(Some(&switch.into()), Some(&value.into())),
-                    None => command_line.append_switch(Some(&switch.into())),
-                }
-            }
             if cfg!(target_os = "linux") {
                 command_line.append_switch_with_value(
                     Some(&"ozone-platform".into()),

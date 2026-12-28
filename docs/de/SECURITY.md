@@ -50,12 +50,15 @@ Alle in der Session können den aktiven Tab hören. Auf jedem Gerät ist der Ton
 du ihn einschaltest, aktiviert Kodosi weder das Mikrofon des Hostcomputers noch erfasst es den Ton
 anderer Apps.
 
+Solange Kodosi Browser läuft, ist ein lokaler Debug-Port offen. Andere Programme auf demselben
+Computer können darüber Tabs steuern, in denen du angemeldet bist. Das gilt auch für Programme,
+die unter anderen Benutzerkonten laufen. Agents verbinden sich über einen separaten lokalen Port
+mit einem eigenen Token für jedes Fenster.
+
 HTML-Seiten und Live-Dokumentansichten laufen in einem isolierten Frame ohne Netzwerkzugriff, ohne
-Dateizugriff und ohne dauerhaften Speicher. Ein geteilter Browser öffnet keinen Debug-Port. Agents
-erreichen jedes seiner Fenster über einen lokalen Port, der alle ohne das geheime Token dieses
-Fensters abweist. Websites im geteilten Browser können pro Aktion einer Person oder eines Agents
-höchstens einen Download im Ordner der Session speichern und erhalten nur dann Zugriff auf deine
-Zwischenablage, wenn du ausdrücklich kopierst.
+Dateizugriff und ohne dauerhaften Speicher. Websites im geteilten Browser können pro Aktion einer
+Person oder eines Agents höchstens einen Download im Ordner der Session speichern. Sie erhalten
+nur dann Zugriff auf deine Zwischenablage, wenn du ausdrücklich kopierst.
 
 Unter Linux rendert Kodosi Seiten nur dort, wo die Chromium-Sandbox laufen kann. Für Ubuntu liefert
 Kodosi ein AppArmor-Profil mit, das der App, ihrem Renderer-Prozess und dem Kodosi Browser erlaubt,

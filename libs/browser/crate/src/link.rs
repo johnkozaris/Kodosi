@@ -8,10 +8,7 @@ pub const AS_ROOT: i32 = 73;
 
 pub const MOST_ICON: usize = 12 * 1024;
 
-pub const VERSION: u32 = 11;
-
-/// One answer of DevTools can hold a whole picture, a document or the tree of a page.
-pub const MOST_DEVTOOLS: usize = 256 * 1024 * 1024;
+pub const VERSION: u32 = 12;
 
 /// A binary message starts with its window. The flags of a picture follow, or `SOUND`, which no picture has.
 const WINDOW: usize = 8;
@@ -27,10 +24,6 @@ pub struct Address {
 impl Address {
     pub fn path(&self) -> String {
         format!("/{}/{VERSION}", self.token)
-    }
-
-    pub fn devtools_path(&self) -> String {
-        format!("{}/devtools", self.path())
     }
 }
 

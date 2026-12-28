@@ -7,22 +7,27 @@ use shared_browser::link::Address;
 pub(crate) struct Options {
     pub profile: PathBuf,
     pub link: PathBuf,
+    pub debug_port: u16,
 }
 
 impl Options {
     pub(crate) fn parse(arguments: impl IntoIterator<Item = String>) -> Result<Self, String> {
         let mut profile = None;
         let mut link = None;
+        let mut debug_port = None;
         for argument in arguments {
             if let Some(value) = argument.strip_prefix("--kodosi-profile=") {
                 profile = Some(PathBuf::from(value));
             } else if let Some(value) = argument.strip_prefix("--kodosi-link=") {
                 link = Some(PathBuf::from(value));
+            } else if let Some(value) = argument.strip_prefix("--kodosi-debug-port=") {
+                debug_port = value.parse::<u16>().ok().filter(|port| *port >= 1024);
             }
         }
         Ok(Self {
             profile: profile.ok_or("no --kodosi-profile")?,
             link: link.ok_or("no --kodosi-link")?,
+            debug_port: debug_port.ok_or("missing or invalid --kodosi-debug-port")?,
         })
     }
 
@@ -44,10 +49,12 @@ mod tests {
         std::fs::create_dir_all(&folder).unwrap();
         let file = folder.join("link.json");
         std::fs::write(&file, r#"{"port":4000,"token":"abc"}"#).unwrap();
-        let options = Options {
-            profile: folder.clone(),
-            link: file.clone(),
-        };
+        let options = Options::parse([
+            format!("--kodosi-profile={}", folder.display()),
+            format!("--kodosi-link={}", file.display()),
+            "--kodosi-debug-port=43127".to_owned(),
+        ])
+        .unwrap();
         assert_eq!(
             options.take_address().unwrap(),
             Address {
