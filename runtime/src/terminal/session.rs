@@ -209,11 +209,13 @@ impl TerminalSession {
     }
 
     /// What the first line starts is prepared, so it can run.
-    pub(crate) fn start_is_prepared(&self) -> Result<()> {
-        self.step(|task| {
-            task.typing.start_is_prepared();
-            done()
-        })
+    pub(crate) async fn start_is_prepared(&self) -> Result<()> {
+        self.mailbox
+            .send_when_ready(Box::new(|task| {
+                task.typing.start_is_prepared();
+                done()
+            }))
+            .await
     }
 
     pub(crate) fn offer_continue(&self) -> Result<()> {

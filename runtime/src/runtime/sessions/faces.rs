@@ -94,6 +94,10 @@ impl Faces {
         );
     }
 
+    pub(in crate::runtime) fn finish_start(&mut self, id: &str) -> bool {
+        self.transitions.get(id).is_some_and(|step| !step.closing) && self.finish(id)
+    }
+
     pub(in crate::runtime) fn finish(&mut self, id: &str) -> bool {
         self.transitions.remove(id).is_some()
     }
@@ -123,10 +127,7 @@ impl Faces {
         face: SessionFace,
         entry: Option<&SessionEntry>,
     ) {
-        let starting = self.transitions.get(id).is_some_and(|step| !step.closing);
-        if starting {
-            self.finish(id);
-        }
+        let starting = self.finish_start(id);
         let picks = self
             .accounts
             .entry(user.unwrap_or_default().to_owned())

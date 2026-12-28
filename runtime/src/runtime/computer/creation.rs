@@ -208,8 +208,7 @@ impl Runtime {
             let changes = self.changes.clone();
             tokio::spawn(async move {
                 launcher.prepare(&line, Some(folder)).await;
-                drop(session.start_is_prepared());
-                if line.opens_in.is_some() {
+                if session.start_is_prepared().await.is_ok() && line.opens_in.is_some() {
                     drop(changes.send(SessionChange::Prepared(id)).await);
                 }
             });

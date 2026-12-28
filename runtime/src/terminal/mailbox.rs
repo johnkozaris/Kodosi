@@ -87,6 +87,15 @@ impl<R> Mailbox<R> {
             })
     }
 
+    /// A one-time signal must survive a full queue.
+    #[cfg(feature = "host")]
+    pub(super) async fn send_when_ready(&self, request: R) -> Result<()> {
+        self.requests
+            .send(request)
+            .await
+            .map_err(|_| Error::Stopped)
+    }
+
     /// Sends a request that wants an answer. An error proves that it was not sent.
     pub(super) fn post<T: Send + 'static>(
         &self,

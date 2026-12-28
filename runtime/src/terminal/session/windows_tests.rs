@@ -8,7 +8,7 @@ async fn runs_start_line(shell: PathBuf, arguments: &[&str], line: &str, output:
     session
         .start(line.to_owned(), Enter::Prepared)
         .expect("start line");
-    session.start_is_prepared().expect("prepared");
+    session.start_is_prepared().await.expect("prepared");
     let mut bytes = Vec::new();
     let outcome = tokio::time::timeout(Duration::from_secs(20), async {
         while !bytes.windows(output.len()).any(|window| window == output) {
@@ -42,7 +42,7 @@ async fn a_screen_that_a_console_starts_with_stays_in_its_history() {
     session
         .start("set /a 6*7+1000".to_owned(), Enter::Prepared)
         .expect("start line");
-    session.start_is_prepared().expect("prepared");
+    session.start_is_prepared().await.expect("prepared");
     let history = tokio::time::timeout(Duration::from_secs(20), async {
         loop {
             let history = session.read(true).await.expect("history");

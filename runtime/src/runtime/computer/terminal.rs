@@ -85,6 +85,11 @@ impl Runtime {
         let unwatched = |runtime: &Self| !runtime.watched().contains(&key);
         match said {
             Said::News => self.hear_terminal(id),
+            Said::StartCancelled => {
+                if self.faces.finish_start(&key) {
+                    self.publish_catalog();
+                }
+            }
             Said::Agent(change) => {
                 if let Err(error) = self.change_agent_here(id, &change) {
                     tracing::debug!(%id, error = %error.text(), "a change of the agent stays undone");

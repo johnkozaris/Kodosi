@@ -23,7 +23,8 @@ use crate::{
     terminal::{TYPING, mailbox::reserve, someone_typing},
 };
 
-const CTRL_C: u8 = 3;
+/// Ctrl-C in ordinary terminals and in shells that use the Kitty keyboard protocol.
+const CTRL_C: [&[u8]; 2] = [b"\x03", b"\x1b[99;5u"];
 
 /// Hears once what became of input: all of it was written, or why not. Once its writer left, it is
 /// enough that it began.
@@ -116,7 +117,18 @@ impl PendingWrite {
         self.finish(Err(error));
     }
 
-    fn finish(&mut self, result: Result<()>) {
+    /// A frame can contain several keys. Only the interrupt belongs to a pending start.
+    pub(super) fn take_interrupt(&mut self) -> bool {
+        for key in CTRL_C {
+            if self.bytes.windows(key.len()).any(|part| part == key) {
+                self.bytes = Bytes::from_static(key);
+                return true;
+            }
+        }
+        false
+    }
+
+    pub(super) fn finish(&mut self, result: Result<()>) {
         if let Some(done) = self.done.take() {
             done(result);
         }
@@ -146,8 +158,7 @@ pub(crate) enum Enter {
     Person,
 }
 
-/// The first line of a new shell. What others type before it runs is meant for what it starts, so
-/// it waits behind the line.
+/// The first line of a new shell. Typing is closed until it runs.
 struct StartLine {
     line: String,
     enter: Enter,
@@ -155,7 +166,6 @@ struct StartLine {
     /// It stands at the prompt.
     stands: bool,
     since: Instant,
-    early: VecDeque<PendingWrite>,
 }
 
 pub(super) struct Typing {
@@ -204,7 +214,6 @@ impl Typing {
             prepared: false,
             stands: false,
             since: Instant::now(),
-            early: VecDeque::new(),
         });
     }
 
@@ -214,17 +223,13 @@ impl Typing {
         Some(start.since.elapsed())
     }
 
-    /// The wait for the shell is over. At its prompt the first line is typed, else it is let go.
-    pub(super) fn type_start_line(&mut self, at_prompt: bool) {
+    /// Type the first line at the shell prompt.
+    pub(super) fn type_start_line(&mut self) {
         let Some(start) = &mut self.start else {
             return;
         };
         start.stands = true;
-        let line = Bytes::from(start.line.clone());
-        if !at_prompt {
-            tracing::info!(id = %self.id, "skipped the start line because the shell is running another program");
-            return self.start_is_over();
-        }
+        let line = Bytes::from(std::mem::take(&mut start.line));
         let person = start.enter == Enter::Person;
         if let Err(error) = self.add(line, None) {
             tracing::warn!(id = %self.id, %error, "the start line was not typed");
@@ -255,11 +260,13 @@ impl Typing {
         }
     }
 
-    /// What was typed early follows.
-    fn start_is_over(&mut self) {
-        if let Some(start) = self.start.take() {
-            self.queue.extend(start.early);
-        }
+    /// Release the terminal for input.
+    pub(super) fn start_is_over(&mut self) {
+        self.start = None;
+    }
+
+    pub(super) const fn starting(&self) -> bool {
+        self.start.is_some()
     }
 
     /// Types a line at the prompt of the shell, over what stands there.
@@ -353,7 +360,7 @@ impl Typing {
     /// Takes the input if it is allowed. Else its writer hears why not.
     pub(super) fn add_if(&mut self, allowed: Result<()>, write: PendingWrite) {
         match allowed {
-            Ok(()) => self.add_behind_start(write),
+            Ok(()) => self.queue.push_back(write),
             Err(error) => write.refuse(error),
         }
     }
@@ -362,17 +369,6 @@ impl Typing {
     pub(super) fn add_keys(&mut self, write: PendingWrite) {
         self.change_hands();
         self.typed_at = Some(Instant::now());
-        self.add_behind_start(write);
-    }
-
-    /// Nothing comes before the first line of the shell. Ctrl-C at one that stands there takes the
-    /// shell back.
-    fn add_behind_start(&mut self, write: PendingWrite) {
-        match &mut self.start {
-            Some(start) if start.stands && write.bytes.contains(&CTRL_C) => self.start = None,
-            Some(start) => return start.early.push_back(write),
-            None => {}
-        }
         self.queue.push_back(write);
     }
 
@@ -388,9 +384,6 @@ impl Typing {
             }
             keep
         });
-        if let Some(start) = &mut self.start {
-            start.early.retain(|write| !write.is_cancelled());
-        }
     }
 
     /// What the program gets next. A message goes only to the agent that it is for.

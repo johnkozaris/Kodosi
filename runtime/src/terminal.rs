@@ -156,6 +156,7 @@ pub(crate) enum Told {
 pub(crate) enum Said {
     /// Its record changed.
     News,
+    StartCancelled,
     Agent(crate::agents::AgentSettings),
     Bell,
     Seen,

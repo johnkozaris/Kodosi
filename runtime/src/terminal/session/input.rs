@@ -17,7 +17,7 @@ use crate::{
     Error, Result,
     agents::Agent,
     chat::{Key, Press},
-    terminal::agent_asks,
+    terminal::{Said, agent_asks},
 };
 
 const START_PATIENCE: Duration = Duration::from_secs(3);
@@ -34,14 +34,39 @@ impl Task {
             && (self.pty.reads_keys()
                 || (kodosi_pty::CONSOLE_HOST && self.screen.is_quiet())
                 || waited >= START_PATIENCE);
-        if !prompt && waited < START_LIMIT {
+        if prompt {
+            self.typing.type_start_line();
+        } else if waited >= START_LIMIT {
+            tracing::info!(id = %self.id, "skipped the start line because the shell is running another program");
+            self.cancel_start();
+        } else {
             return;
         }
-        self.typing.type_start_line(prompt);
         self.program.check_soon();
     }
 
-    pub(super) fn type_keys(&mut self, write: PendingWrite) {
+    fn cancel_start(&mut self) {
+        if self.typing.starting() {
+            self.typing.start_is_over();
+            self.record.say(Said::StartCancelled);
+        }
+    }
+
+    fn admit_keys(&mut self, write: &mut PendingWrite) -> Result<()> {
+        if self.typing.starting() {
+            if !write.take_interrupt() {
+                return Err(Error::Busy);
+            }
+            self.cancel_start();
+        }
+        Ok(())
+    }
+
+    pub(super) fn type_keys(&mut self, mut write: PendingWrite) {
+        if self.admit_keys(&mut write).is_err() {
+            // A view retries unconfirmed keys on reconnect. Consume them here.
+            return write.finish(Ok(()));
+        }
         self.typing.add_keys(write);
         self.record.set_stopped(false);
     }
@@ -59,8 +84,11 @@ impl Task {
     }
 
     /// The keys of a command, which wait for nobody and disturb nobody who types.
-    pub(super) fn take_keys(&mut self, write: PendingWrite) {
-        let allowed = self.typing.nobody_types();
+    pub(super) fn take_keys(&mut self, mut write: PendingWrite) {
+        let allowed = self
+            .typing
+            .nobody_types()
+            .and_then(|()| self.admit_keys(&mut write));
         if allowed.is_ok() {
             self.typing.change_hands();
             self.record.set_stopped(false);
@@ -151,6 +179,9 @@ impl Task {
     }
 
     pub(super) fn run_line(&mut self, line: &str) -> Result<()> {
+        if self.typing.starting() {
+            return Err(Error::Busy);
+        }
         if !self.at_prompt(self.live_program().as_deref()) {
             return Err(Error::Refused(text!("This session runs a program.")));
         }
@@ -158,6 +189,7 @@ impl Task {
     }
 
     pub(super) fn interrupt(&mut self) -> Result<()> {
+        self.cancel_start();
         self.typing.change_hands();
         self.pty
             .request_shutdown(ShutdownStage::Interrupt)
@@ -171,13 +203,15 @@ impl Task {
         text: String,
         done: Done,
     ) {
-        let paste = self.typing.pasted(&paths, &text);
         let gone = authorization
             .as_ref()
             .is_some_and(CancellationToken::is_cancelled);
         let write = if gone {
             Err(Error::Stale)
+        } else if self.typing.starting() {
+            Err(Error::Busy)
         } else {
+            let paste = self.typing.pasted(&paths, &text);
             let pasted = self.screen.ask(move |terminal| terminal.paste(&paste));
             let pasted = pasted.await;
             pasted.and_then(|bytes| self.typing.write(Bytes::from(bytes), authorization))
