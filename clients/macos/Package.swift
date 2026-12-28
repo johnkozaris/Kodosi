@@ -28,7 +28,7 @@ let package = Package(
     dependencies: [
         .package(path: "../apple"),
         // FluidAudio text normalization would link a second Rust runtime into the app.
-        .package(url: "https://github.com/FluidInference/FluidAudio", exact: "0.18.7", traits: ["Diarizer"]),
+        .package(url: "https://github.com/FluidInference/FluidAudio", exact: "0.18.8", traits: ["Diarizer"]),
     ],
     targets: [
         .target(

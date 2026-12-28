@@ -205,10 +205,12 @@ impl Mentions {
 /// What the tests look at.
 #[cfg(test)]
 impl Mentions {
+    #[cfg(unix)]
     pub(super) fn waiting(&self, terminal: Uuid) -> &[Mention] {
         self.waiting.get(&terminal).map_or(&[], Vec::as_slice)
     }
 
+    #[cfg(unix)]
     pub(super) fn waits(&self) -> bool {
         !self.waiting.is_empty()
     }

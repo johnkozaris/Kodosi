@@ -42,7 +42,7 @@ export function LinkedAccounts({
               <RowAction
                 aria-label={`${action}: ${displayName}`}
                 disabled={busy}
-                onClick={() => (connected ? void unlink() : act(`idp_link:${alias}`))}
+                onClick={() => (connected ? unlink() : act(`idp_link:${alias}`))}
               >
                 {action}
               </RowAction>

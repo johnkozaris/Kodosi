@@ -1,8 +1,6 @@
 //! What Dosi said to one message.
 
 use super::Chat;
-#[cfg(any(test, feature = "phone"))]
-use crate::dosi::shared::Shared;
 use crate::{
     agents::{Said, Spoken, last_words, no_answer},
     dosi::{DosiBody, DosiTone},
@@ -11,8 +9,10 @@ use crate::{
 
 impl Chat {
     /// What another computer answered in a turn, once the log says to its end that it does not wait or run.
-    #[cfg(any(test, feature = "phone"))]
+    #[cfg(any(all(test, unix), feature = "phone"))]
     pub(crate) fn said_in(&self, turn: &str) -> Option<(Spoken, Vec<String>)> {
+        use crate::dosi::shared::Shared;
+
         let read = self.shared.as_ref().is_some_and(Shared::is_read);
         let waits = self.waiting().any(|(item, _)| item.turn == turn);
         (read && !waits && !self.works_on(turn)).then(|| self.said(turn))

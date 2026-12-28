@@ -1,6 +1,7 @@
 import groovy.json.JsonSlurper
-import java.io.ByteArrayInputStream
 import java.io.File
+import java.io.OutputStream
+import java.security.DigestInputStream
 import java.security.MessageDigest
 import java.util.zip.ZipFile
 import java.util.zip.ZipInputStream
@@ -136,10 +137,7 @@ android {
             firebaseFields("com.kodosi.mobile").forEach { (name, value) ->
                 buildConfigField("String", name, quoted(value))
             }
-            optimization {
-                enable = true
-                keepRules { files.add(file("boox.pro")) }
-            }
+            optimization { enable = true }
             buildConfigField("String", "DEBUG_BACKEND_API", "\"\"")
             buildConfigField("String", "DEBUG_AUTH_ISSUER", "\"\"")
             externalNativeBuild {
@@ -199,6 +197,8 @@ android {
     testOptions {
         unitTests.isReturnDefaultValues = false
         unitTests.isIncludeAndroidResources = true
+        // Robolectric loads its native runtime in the test JVM.
+        unitTests.all { it.jvmArgs("--enable-native-access=ALL-UNNAMED") }
     }
 }
 
@@ -269,7 +269,7 @@ abstract class CollectFonts @Inject constructor(private val files: FileSystemOpe
 abstract class CollectJvmNotices @Inject constructor(private val files: FileSystemOperations) : DefaultTask() {
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.NAME_ONLY)
-    abstract val poms: ConfigurableFileCollection
+    abstract val poms: ListProperty<File>
 
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.NAME_ONLY)
@@ -277,7 +277,7 @@ abstract class CollectJvmNotices @Inject constructor(private val files: FileSyst
 
     @get:InputFiles
     @get:PathSensitive(PathSensitivity.NAME_ONLY)
-    abstract val parents: ConfigurableFileCollection
+    abstract val parents: ListProperty<File>
 
     @get:InputDirectory
     @get:PathSensitive(PathSensitivity.RELATIVE)
@@ -298,9 +298,10 @@ abstract class CollectJvmNotices @Inject constructor(private val files: FileSyst
             from(additionalNotices)
             into(directory)
         }
-        val inherited = parents.files.map(::readPom).associateBy { it.coordinate() }
+        val readPom = pomReader()
+        val inherited = parents.get().map(readPom).associateBy { it.coordinate() }
         val ownLicenses = mutableListOf<String>()
-        val inventory = poms.files.sortedBy { it.name }.joinToString("\n\n") { pom ->
+        val inventory = poms.get().sortedBy { it.name }.joinToString("\n\n") { pom ->
             val project = readPom(pom)
             val licenses = project.licenses(inherited)
             val verifier = project.coordinate().startsWith("org.rustls:rustls-platform-verifier:")
@@ -356,25 +357,22 @@ abstract class CollectJvmNotices @Inject constructor(private val files: FileSyst
             .firstOrNull { it.isFile && it.name.startsWith("LICENSE-MIT-rustls-platform-verifier-android-") }
         checkNotNull(verifier) { "Package the Android certificate verifier's MIT license." }
         verifier.copyTo(directory.resolve("rustls-platform-verifier-MIT.txt"), overwrite = true)
+        val digest = MessageDigest.getInstance("SHA-256")
+        val notice = Regex("(^|/)(license|notice|copying)([.-][^/]*)?$", RegexOption.IGNORE_CASE)
         archives.files.sortedBy { it.name }.forEach { archive ->
-            val digest = MessageDigest.getInstance("SHA-256").digest(archive.readBytes()).toHexString(endIndex = 6)
-            val prefix = "${archive.name}-$digest"
+            DigestInputStream(archive.inputStream(), digest).use { it.transferTo(OutputStream.nullOutputStream()) }
+            val prefix = "${archive.name}-${digest.digest().toHexString(endIndex = 6)}"
+            fun save(name: String, input: java.io.InputStream) {
+                directory.resolve("$prefix-${name.replace('/', '_')}").outputStream().use { input.transferTo(it) }
+            }
             ZipFile(archive).use { zip ->
                 zip.entries().asSequence().filterNot { it.isDirectory }.forEach { entry ->
-                    if (notice(entry.name)) {
-                        zip.getInputStream(entry).use {
-                            directory.resolve("$prefix-${entry.name.replace('/', '_')}").writeBytes(it.readBytes())
-                        }
+                    if (notice.containsMatchIn(entry.name)) {
+                        zip.getInputStream(entry).use { save(entry.name, it) }
                     } else if (entry.name == "classes.jar") {
-                        val payload = zip.getInputStream(entry).use { it.readBytes() }
-                        ZipInputStream(ByteArrayInputStream(payload)).use { jar ->
-                            var nested = jar.nextEntry
-                            while (nested != null) {
-                                if (!nested.isDirectory && notice(nested.name)) {
-                                    directory.resolve("$prefix-${nested.name.replace('/', '_')}")
-                                        .writeBytes(jar.readBytes())
-                                }
-                                nested = jar.nextEntry
+                        ZipInputStream(zip.getInputStream(entry)).use { jar ->
+                            generateSequence { jar.nextEntry }.forEach { nested ->
+                                if (!nested.isDirectory && notice.containsMatchIn(nested.name)) save(nested.name, jar)
                             }
                         }
                     }
@@ -389,9 +387,11 @@ abstract class CollectJvmNotices @Inject constructor(private val files: FileSyst
         }
     }
 
-    fun inheritLicenses(resolver: DependencyHandler) {
-        val pending = ArrayDeque(poms.files)
+    fun parentPoms(resolver: DependencyHandler, modules: List<File>): List<File> {
+        val readPom = pomReader()
+        val pending = ArrayDeque(modules)
         val seen = mutableSetOf<String>()
+        val inherited = mutableListOf<File>()
         while (pending.isNotEmpty()) {
             val project = readPom(pending.removeFirst())
             if (project.children("licenses").isNotEmpty()) continue
@@ -404,15 +404,19 @@ abstract class CollectJvmNotices @Inject constructor(private val files: FileSyst
             checkNotNull(component) { "Could not read the license parent ${parent.coordinate()}." }
             val artifact = component.getArtifacts(MavenPomArtifact::class.java).single()
             check(artifact is ResolvedArtifactResult) { "Could not read the license parent ${parent.coordinate()}." }
-            parents.from(artifact.file)
+            inherited.add(artifact.file)
             pending.add(artifact.file)
         }
+        return inherited
     }
 
-    private fun readPom(file: java.io.File): Element = DocumentBuilderFactory.newInstance().apply {
-        setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
-        isExpandEntityReferences = false
-    }.newDocumentBuilder().parse(file).documentElement
+    private fun pomReader(): (File) -> Element {
+        val reader = DocumentBuilderFactory.newDefaultInstance().apply {
+            setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
+            isExpandEntityReferences = false
+        }.newDocumentBuilder()
+        return { reader.parse(it).documentElement }
+    }
 
     private fun Element.coordinate(): String {
         val parent = children("parent").firstOrNull()
@@ -430,9 +434,6 @@ abstract class CollectJvmNotices @Inject constructor(private val files: FileSyst
         val parent = children("parent").firstOrNull()?.coordinate() ?: return emptyList()
         return inherited[parent]?.licenses(inherited, seen + coordinate()).orEmpty()
     }
-
-    private fun notice(name: String): Boolean =
-        Regex("(^|/)(license|notice|copying)([.-][^/]*)?$", RegexOption.IGNORE_CASE).containsMatchIn(name)
 
     private fun Element.children(name: String): List<Element> =
         (0 until childNodes.length).mapNotNull { childNodes.item(it) as? Element }.filter { it.tagName == name }
@@ -478,24 +479,22 @@ val onyxSupport = configurations.create("onyxSupport") {
 val penSupport = tasks.register<Jar>("penSupport") {
     archiveFileName = "onyx-pen-support.jar"
     destinationDirectory = layout.buildDirectory.dir("pen")
-    val classes = onyxSupport.incoming.artifactView {
-        attributes.attribute(ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE, "android-classes-jar")
-    }
-    classes.artifacts.artifacts.forEach { artifact ->
-        val module = artifact.id.componentIdentifier as ModuleComponentIdentifier
-        from(zipTree(artifact.file)) {
-            if (module.module == "onyxsdk-base") {
-                include(
-                    listOf(
-                        "data/PenConstant", "data/note/TouchPoint", "data/point/", "rx/SingleThreadScheduler",
-                        "utils/ClassUtils", "utils/CollectionUtils", "utils/EventBusHolder", "utils/EventBusUtils",
-                        "utils/MatrixUtils", "utils/RectUtils", "utils/RxTimerUtil", "utils/StringUtils"
-                    ).map { "com/onyx/android/sdk/$it*.class" }
-                )
-            } else {
-                include("com/onyx/**/*.class")
-            }
+    fun penClasses(base: Boolean): Provider<List<FileTree>> {
+        val classes = onyxSupport.incoming.artifactView {
+            attributes.attribute(ArtifactTypeDefinition.ARTIFACT_TYPE_ATTRIBUTE, "android-classes-jar")
+            componentFilter { it is ModuleComponentIdentifier && (it.module == "onyxsdk-base") == base }
         }
+        return classes.files.elements.map { files -> files.map { zipTree(it.asFile) } }
+    }
+    from(penClasses(base = false)) { include("com/onyx/**/*.class") }
+    from(penClasses(base = true)) {
+        include(
+            listOf(
+                "data/PenConstant", "data/note/TouchPoint", "data/point/", "rx/SingleThreadScheduler",
+                "utils/ClassUtils", "utils/CollectionUtils", "utils/EventBusHolder", "utils/EventBusUtils",
+                "utils/MatrixUtils", "utils/RectUtils", "utils/RxTimerUtil", "utils/StringUtils"
+            ).map { "com/onyx/android/sdk/$it*.class" }
+        )
     }
 }
 
@@ -506,24 +505,32 @@ androidComponents {
         val jvmNotices = tasks.register<CollectJvmNotices>(
             "collect${variant.name.replaceFirstChar(Char::titlecase)}JvmNotices"
         ) {
-            val runtime = variant.runtimeConfiguration
-            val components = listOf(runtime, onyxSupport).flatMap { it.incoming.resolutionResult.allComponents }
-                .map { it.id }.filterIsInstance<ModuleComponentIdentifier>()
-            val metadata = dependencies.createArtifactResolutionQuery().forComponents(components)
-                .withArtifacts(MavenModule::class.java, MavenPomArtifact::class.java).execute()
-            check(metadata.components.size == metadata.resolvedComponents.size) {
-                "Could not resolve dependency license metadata."
-            }
-            poms.from(
-                metadata.resolvedComponents.flatMap { component ->
+            val resolver = dependencies
+            val configurations = listOf(variant.runtimeConfiguration, onyxSupport)
+            val graphs = configurations.map { it.incoming.resolutionResult }
+            val metadataFiles = providers.provider {
+                val components = graphs.flatMap { it.allComponents }
+                    .map { it.id }.filterIsInstance<ModuleComponentIdentifier>()
+                val metadata = resolver.createArtifactResolutionQuery().forComponents(components)
+                    .withArtifacts(MavenModule::class.java, MavenPomArtifact::class.java).execute()
+                check(metadata.components.size == metadata.resolvedComponents.size) {
+                    "Could not resolve dependency license metadata."
+                }
+                val modules = metadata.resolvedComponents.flatMap { component ->
                     component.getArtifacts(MavenPomArtifact::class.java).map { artifact ->
                         check(artifact is ResolvedArtifactResult) { "Could not read the license of ${component.id}." }
                         artifact.file
                     }
                 }
-            )
-            inheritLicenses(dependencies)
-            archives.from(runtime, onyxSupport)
+                modules to parentPoms(resolver, modules)
+            }
+            // Let the classpath carry task dependencies. Only the files go into the configuration cache.
+            val artifacts = files(configurations).elements.zip(metadataFiles) { files, (modules, inherited) ->
+                Triple(files, modules, inherited)
+            }
+            archives.from(artifacts.map { it.first })
+            poms.set(artifacts.map { it.second })
+            parents.set(artifacts.map { it.third })
             rustNotices = layout.buildDirectory.dir("rust-notices")
             additionalNotices = layout.projectDirectory.dir("../notices")
             output = layout.buildDirectory.dir("generated/jvm-notices/${variant.name}")

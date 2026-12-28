@@ -13,20 +13,20 @@
       "sha256": "8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e"
     },
     "qtwebengine": {
-      "version": "6.140.0",
-      "released": "2026-11-27",
+      "version": "6.140.1",
+      "released": "2026-12-10",
       "source": "https://download.qt.io/online/qtsdkrepository/"
     }
   },
   "tools": {
     "cmake": {
-      "version": "4.5.1",
+      "version": "4.5.2",
       "sha256": {
-        "linux-x86_64": "83b71181fb62b4fe8f26067a9321448572e7a43bd04ff6c7f54a24c33698f16d",
-        "windows-x86_64": "bfe6eadb245dc8213e0d3feea316b520cb2aae92f5667ffd76059ba6b05c430c",
-        "windows-arm64": "6782f11382941bb85c406eb3bd32a702222d8956535ae9cec5ee77395be2cc78"
+        "linux-x86_64": "0a00a79ae6bf9f829d9b88a9b1a770db7a5d6fc188cc18cdec698916ec9c257a",
+        "windows-x86_64": "146cb18047db605762c0ac1297fc52236d6d03ac0b866a40bbd680534d96d01d",
+        "windows-arm64": "696fd67ef8458fa2884e2f04062045d042be4cd6eff7340bb1103dda5cdeca81"
       },
-      "source": "https://github.com/Kitware/CMake/releases/tag/v4.5.1"
+      "source": "https://github.com/Kitware/CMake/releases/tag/v4.5.2"
     },
     "aqtinstall": {
       "version": "3.3.1.dev180",

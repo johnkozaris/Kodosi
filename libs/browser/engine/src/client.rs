@@ -144,10 +144,10 @@ wrap_life_span_handler! {
             browser: Option<&mut Browser>,
             _frame: Option<&mut Frame>,
             _popup_id: c_int,
-            _target_url: Option<&CefString>,
+            target_url: Option<&CefString>,
             _target_frame_name: Option<&CefString>,
             target_disposition: WindowOpenDisposition,
-            _user_gesture: c_int,
+            user_gesture: c_int,
             _popup_features: Option<&PopupFeatures>,
             window_info: Option<&mut WindowInfo>,
             client: Option<&mut Option<Client>>,
@@ -155,9 +155,15 @@ wrap_life_span_handler! {
             _extra_info: Option<&mut Option<DictionaryValue>>,
             _no_javascript_access: Option<&mut c_int>,
         ) -> c_int {
-            let (Some(opener), Some(window_info), Some(client)) = (id_of(browser), window_info, client) else {
+            let (Some(browser), Some(window_info), Some(client)) = (browser, window_info, client) else {
                 return 1;
             };
+            if user_gesture == 0 && matches!(self.origin, Origin::Tab { .. })
+                && target_url.is_some_and(|url| filters::blocks_popup(browser, url))
+            {
+                return 1;
+            }
+            let opener = i64::from(browser.identifier());
             let Some((origin, shared)) = engine::with(|engine| engine.place_popup(opener, target_disposition)).flatten() else {
                 return 1;
             };
@@ -323,11 +329,11 @@ wrap_request_handler! {
         fn resource_request_handler(
             &self,
             browser: Option<&mut Browser>,
-            _frame: Option<&mut Frame>,
+            frame: Option<&mut Frame>,
             request: Option<&mut Request>,
             is_navigation: c_int,
             _is_download: c_int,
-            _request_initiator: Option<&CefString>,
+            request_initiator: Option<&CefString>,
             _disable_default_handling: Option<&mut c_int>,
         ) -> Option<ResourceRequestHandler> {
             let mut browser = browser;
@@ -342,7 +348,9 @@ wrap_request_handler! {
                 filters::reset(tab);
                 crate::engine::blocked_soon();
             }
-            filters::blocks_request(browser, request).then(|| blocker.clone())
+            // The first resources can precede the address change. Subframes inherit the top site's policy.
+            let origin = request_initiator.filter(|_| frame.is_some_and(|frame| frame.is_main() == 1));
+            filters::blocks_request(browser, request, origin).then(|| blocker.clone())
         }
 
         fn on_render_process_terminated(

@@ -29,7 +29,7 @@ set_target_properties(ghostty_vt PROPERTIES
 )
 
 add_library(kodosi_android SHARED runtime_bridge.c terminal_kernel.c "${KODOSI_ROOT}/clients/terminal/kodosi_vt.c")
-set_target_properties(kodosi_android PROPERTIES C_STANDARD 11 C_STANDARD_REQUIRED ON)
+set_target_properties(kodosi_android PROPERTIES C_STANDARD 23 C_STANDARD_REQUIRED ON C_EXTENSIONS OFF)
 target_include_directories(kodosi_android PRIVATE
     "${KODOSI_ROOT}/clients/apple/Sources/KodosiKit" "${KODOSI_ROOT}/clients/terminal")
 target_compile_options(kodosi_android PRIVATE -Wall -Wextra -Werror -fvisibility=hidden)

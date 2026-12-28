@@ -1,6 +1,6 @@
 {
   "name": "@keycloakify/keycloak-account-ui",
-  "version": "260803.0.0",
+  "version": "260804.0.0",
   "private": true,
   "description": "Keycloakify requires this package to build a single-page account theme. It reads only the version."
 }

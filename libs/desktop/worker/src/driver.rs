@@ -4,7 +4,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-use cua_driver_contract::{ActionDeliveryMode, ActionEffect, ActionRoute};
+use cua_driver_contract::{
+    ActionCommit, ActionDeliveryMode, ActionEffect, ActionResult, ActionRoute,
+};
 use cua_driver_sdk::{
     ConfiguredDriverOptions, CuaDriver, CuaDriverSession, RuntimeAuthorizationOptions,
     SessionPermissionMode::Bounded, ToolResult, TrustedSessionOptions,
@@ -91,6 +93,24 @@ struct View {
     image: Option<Image>,
 }
 
+fn delivered(action: &ActionResult) -> Result<Effect, Failure> {
+    if action.route == ActionRoute::GlobalInput
+        || action
+            .delivery
+            .as_ref()
+            .is_some_and(|d| d.mode == ActionDeliveryMode::Foreground)
+    {
+        return Err(Failure::OutcomeUnknown);
+    }
+    // Accessibility can echo a value the app rejected. A second read cannot prove that edit.
+    match (action.effect, action.committed) {
+        (ActionEffect::Refused, _) => Err(Failure::Refused),
+        (ActionEffect::Partial | ActionEffect::SuspectedNoop, _)
+        | (_, Some(ActionCommit::NotCommitted | ActionCommit::Unproven)) => Ok(Effect::NotObserved),
+        (ActionEffect::Confirmed | ActionEffect::Unverifiable, _) => Ok(Effect::Sent),
+    }
+}
+
 pub struct Driver {
     sdk: Arc<CuaDriver>,
     session: Arc<CuaDriverSession>,
@@ -121,12 +141,10 @@ impl Driver {
             .map_err(|_| Failure::Refused)?;
         let path = file.path().to_str().ok_or(Failure::Refused)?.to_owned();
         let sdk = CuaDriver::create_configured(ConfiguredDriverOptions {
-            claude_code_compatibility: false,
             authorization: RuntimeAuthorizationOptions {
                 allowed_modes: vec![Bounded],
                 compatibility_mode: Bounded,
                 compatibility_capability_manifest_path: Some(path.clone()),
-                compatibility_bounded_manifest_path: None,
                 unrestricted_acknowledged: false,
                 max_session_ttl_seconds: 3600,
                 max_idle_ttl_seconds: 300,
@@ -140,7 +158,6 @@ impl Driver {
                 ttl_seconds: 3600,
                 idle_ttl_seconds: 300,
                 capability_manifest_path: Some(path),
-                bounded_manifest_path: None,
             })
             .map_err(|_| Failure::Refused)?;
         Ok(Self {
@@ -203,20 +220,7 @@ impl Driver {
             args["post_action_wait"] = json!("none");
         }
         let result = self.call(name, args).await?;
-        let action = result.action.ok_or(Failure::OutcomeUnknown)?;
-        if action.route == ActionRoute::GlobalInput
-            || action
-                .delivery
-                .as_ref()
-                .is_some_and(|d| d.mode == ActionDeliveryMode::Foreground)
-        {
-            return Err(Failure::OutcomeUnknown);
-        }
-        match action.effect {
-            ActionEffect::Refused => Err(Failure::Refused),
-            ActionEffect::Partial | ActionEffect::SuspectedNoop => Ok(Effect::NotObserved),
-            ActionEffect::Confirmed | ActionEffect::Unverifiable => Ok(Effect::Sent),
-        }
+        delivered(result.action().ok_or(Failure::OutcomeUnknown)?)
     }
 
     async fn read(&mut self, find: Option<String>, image: bool) -> Result<View, Failure> {
@@ -556,5 +560,38 @@ impl Driver {
             effect,
             observation: Some(self.after().await?),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use cua_driver_core::action_record::{
+        ActionExecutionRecord, ActionTransport, RequestedDelivery,
+    };
+
+    use super::*;
+
+    #[test]
+    fn an_unconfirmed_edit_cannot_advance_a_batch_on_an_accessibility_echo() {
+        let mut edit = ActionExecutionRecord::new(
+            ActionEffect::Unverifiable,
+            ActionTransport::MacosAxValue,
+            RequestedDelivery::Background,
+        );
+        edit.actual_delivery = Some(ActionDeliveryMode::Background);
+        for verdict in [ActionCommit::Unproven, ActionCommit::NotCommitted] {
+            edit.committed = Some(verdict);
+            assert_eq!(
+                delivered(&edit.public_result().unwrap()),
+                Ok(Effect::NotObserved)
+            );
+        }
+        edit.committed = Some(ActionCommit::Committed);
+        assert_eq!(delivered(&edit.public_result().unwrap()), Ok(Effect::Sent));
+        edit.actual_delivery = Some(ActionDeliveryMode::Foreground);
+        assert_eq!(
+            delivered(&edit.public_result().unwrap()),
+            Err(Failure::OutcomeUnknown)
+        );
     }
 }

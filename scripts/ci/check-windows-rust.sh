@@ -15,4 +15,4 @@ MSYS_NO_PATHCONV=1 docker run --rm \
     --env CARGO_INCREMENTAL=0 \
     --env KODOSI_GHOSTTY_CHECK_ONLY=1 \
     kodosi-windows-cross bash -euo pipefail -c \
-    "cargo xwin clippy --manifest-path runtime/Cargo.toml --locked --target x86_64-pc-windows-msvc --target-dir runtime/target/docker --workspace --lib --bins -- -D warnings"
+    "cargo xwin clippy --manifest-path runtime/Cargo.toml --locked --target x86_64-pc-windows-msvc --target-dir runtime/target/docker --workspace --lib --bins --tests -- -D warnings"

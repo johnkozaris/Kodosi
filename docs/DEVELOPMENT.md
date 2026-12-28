@@ -25,7 +25,7 @@ own target directories. Check unused caches with `python3 scripts/dev/prune-cach
 - **Bun** powers the document, Code, Notes and sign-in views. Put the [pinned version](../.bun-version)
   on the path with `export PATH="$(dirname "$(python3 scripts/dev/bun.py)"):$PATH"`.
   Run `bun ci` in the relevant package before its checks. The sign-in JARs also need
-  [Node.js and Docker](../server/sign-in/README.md#local-development).
+  [Docker](../server/sign-in/README.md#local-development).
 - **.NET** uses the [backend SDK pin](../server/backend/global.json). For a local install,
   run `dotnet-install.sh --jsonfile server/backend/global.json --install-dir server/backend/.tools/dotnet`
   and add that directory to `PATH`.
@@ -46,7 +46,7 @@ applies when NuGet selects a version. An explicit version bypasses that filter.
 
 ```sh
 CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow cargo update -p <crate> --precise <version>
-bun add --minimum-release-age=0 <package>@<version>
+bun add --minimum-release-age-excludes=<package>@<version> <package>@<version>
 dotnet package update <package>@<version> --project server/backend/Kodosi.slnx
 ```
 

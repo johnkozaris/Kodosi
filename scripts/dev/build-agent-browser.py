@@ -42,15 +42,14 @@ def source(commit: str) -> Path:
 
 
 def build(folder: Path, target: str) -> Path:
-    flags = f"--remap-path-prefix={Path.home()}=~"
     name = program("agent-browser", target)
-    rust = subprocess.run(["rustc", "--version", "--verbose"], cwd=ROOT, check=True, capture_output=True, text=True).stdout
-    made_with = "\n".join([rust, flags, *(os.environ.get(name, "") for name in CALLER_SETTINGS)])
+    rust = subprocess.run(["rustc", "--version", "--verbose"], cwd=ROOT, check=True, stdout=subprocess.PIPE, text=True).stdout
+    config = (ROOT / ".cargo/config.toml").read_text("utf-8")
+    made_with = "\n".join([rust, config, *(os.environ.get(name, "") for name in CALLER_SETTINGS)])
     built = folder / "bin" / target / hashlib.sha256(made_with.encode()).hexdigest()[:16] / name
     if not built.is_file():
         environment = {
             **os.environ,
-            "CARGO_ENCODED_RUSTFLAGS": flags,
             "CARGO_INCREMENTAL": "0",
             "SOURCE_DATE_EPOCH": git(folder, "log", "-1", "--format=%ct"),
         }

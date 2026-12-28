@@ -71,14 +71,18 @@ pub(crate) async fn inspect_records(
 ) -> Result<bool> {
     let args = [&["--literal-pathspecs"][..], PREVIEW, args].concat();
     let mut held = Vec::new();
-    let seen = pieces(directory, &args, most, |piece| {
-        held.extend_from_slice(piece);
-        let mut start = 0;
-        while let Some(end) = held[start..].iter().position(|&byte| byte == 0) {
-            each(&held[start..start + end]);
-            start += end + 1;
+    let seen = pieces(directory, &args, most, |mut piece| {
+        while let Some((record, rest)) = piece.split_once(|&byte| byte == 0) {
+            if held.is_empty() {
+                each(record);
+            } else {
+                held.extend_from_slice(record);
+                each(&held);
+                held.clear();
+            }
+            piece = rest;
         }
-        held.drain(..start);
+        held.extend_from_slice(piece);
     })
     .await?;
     Ok(seen > most)

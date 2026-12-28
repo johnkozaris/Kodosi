@@ -1,7 +1,6 @@
 import { expect, test } from "bun:test";
 import {
   InsertRowMutation,
-  ISuperTableService,
   SetFormulaCalculationNotificationMutation,
   SetRangeValuesMutation,
   UniverFormulaEnginePlugin,
@@ -16,7 +15,7 @@ import {
   type Workbook,
 } from "@univerjs/presets";
 import type { Snapshot } from "./change";
-import { moveTables, nameColumns, type Table, Tables, tableMutations } from "./tables";
+import { moveTables, nameColumns, type Table, tableMutations } from "./tables";
 import { WORKBOOK, workbookData } from "./workbook";
 
 const TOTAL = [8, 2] as const;
@@ -26,7 +25,6 @@ const FORMULAS: Record<string, string> = {
   'INDEX(Table1[Amount],MATCH("Food",Table1[Item],0))': "460",
   "C9*2": "4560",
   "SUM(Plain)*Rate+SUM(Amounts)": "9120",
-  // The library cannot read this, so the number of the file stays.
   "SUM(Table1[[#Headers],[#Data],[Amount]])": "2280",
 };
 
@@ -64,7 +62,6 @@ function open() {
     [UniverSheetsFormulaPlugin],
   ]);
   const injector = univer.__getInjector();
-  injector.replace([ISuperTableService, { useClass: Tables }]);
   const sheets = [{ id: "1", number: 1, name: "Budget", cells, ...shown }];
   const names = Object.entries({
     Plain: "Budget!$C$3:$C$6",
@@ -130,12 +127,13 @@ test("a total over a table or a name follows its amounts, and the table its rows
   await sheet.opened();
   expect(sheet.results()).toEqual(Object.values(FORMULAS));
   await sheet.set(2, 2, 1300);
-  expect(sheet.results()).toEqual(["2380", "2380", "460", "4760", "9520", "2280"]);
+  expect(sheet.results()).toEqual(["2380", "2380", "460", "4760", "9520", "2380"]);
   await sheet.insertRow(3);
   await sheet.set(3, 2, 100);
   const totals = () => sheet.results(TOTAL[0] + 1);
   expect(totals()[0]).toBe("2480");
-  // The library would take the numbers before the table for a column that is gone.
+  expect(totals()[5]).toBe("2480");
+  // Removing Amount must not redirect the formula to the column before the table.
   await sheet.moveColumn(2, -1);
   await sheet.set(2, 0, 8888);
   for (const result of [0, 2]) expect(totals()[result]).toStartWith("#");

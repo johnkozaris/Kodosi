@@ -2,7 +2,6 @@ use super::*;
 use crate::runtime::{sharing::Facts, tests::approvals::*};
 
 /// A session that this computer started itself, as a command of the app starts it.
-#[cfg(unix)]
 async fn running_here(runtime: &mut Runtime) -> Uuid {
     runtime.here.config.initial_shell = Some(SHELL.to_owned());
     let start = Command::CreateSession {
@@ -34,7 +33,6 @@ async fn running_here(runtime: &mut Runtime) -> Uuid {
     *runtime.here.local.keys().next().unwrap()
 }
 
-#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn browser_scope_follows_the_last_share_even_when_the_project_update_arrives_first() {
     let (mut runtime, _root) = registry_fixture();
@@ -116,7 +114,6 @@ async fn browser_scope_follows_the_last_share_even_when_the_project_update_arriv
     terminal.close().await.unwrap();
 }
 
-#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_question_counts_the_project_of_a_terminal_here_as_this_computer_keeps_it() {
     let (mut runtime, _root) = registry_fixture();
@@ -161,7 +158,6 @@ async fn a_question_counts_the_project_of_a_terminal_here_as_this_computer_keeps
     drop(terminal);
 }
 
-#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_sign_in_of_the_kodosi_command_asks_before_another_account_takes_the_terminals_here() {
     let (mut runtime, _root) = registry_fixture();

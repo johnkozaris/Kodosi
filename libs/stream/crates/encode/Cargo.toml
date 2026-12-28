@@ -30,7 +30,7 @@ openh264-sys2 = "0.9.10"
 yuv = { version = "0.8.23", features = ["professional_mode"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-libc = "0.2.191"
+libc = "0.2.192"
 
 [target.'cfg(all(target_os = "linux", target_pointer_width = "64"))'.dependencies]
 mini-cuda = "0.2.2"

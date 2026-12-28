@@ -31,7 +31,7 @@ from rust_programs import host_target, write_licenses
 ENGINE = ROOT / "libs/browser/engine"
 TOOLS = ROOT / ".tools/browser-engine"
 CEF_CACHE = ROOT / ".tools/cef"
-BUILD_TOOLS = ("ninja==1.13.2", "cmake==4.5.1")
+BUILD_TOOLS = ("ninja==1.13.2", "cmake==4.5.2")
 APP_ID = "com.kodosi.browser"
 PRODUCT = "Kodosi Browser"
 HELPERS = {
@@ -118,11 +118,10 @@ def check() -> None:
         notices(cef, Path(folder) / "licenses")
 
 
-def build(debug: bool) -> tuple[Path, Path]:
+def build(debug: bool, lists: Path) -> tuple[Path, Path]:
     environment_of_build = environment()
+    environment_of_build["KODOSI_BROWSER_FILTER_LISTS"] = os.pathsep.join(str(lists / name) for name in FILTER_LISTS)
     profile = [] if debug else ["--release"]
-    if not debug:
-        environment_of_build["CARGO_ENCODED_RUSTFLAGS"] = f"--remap-path-prefix={Path.home()}=~"
     manifest = ["--manifest-path", str(ENGINE / "Cargo.toml")]
     if platform.system() == "Windows":
         run("cargo", "rustc", "--locked", "--lib", "--crate-type", "cdylib", *profile, *manifest, env=environment_of_build)
@@ -188,16 +187,16 @@ def info(path: Path, executable: str, bundle_id: str, version: str) -> None:
 
 
 def filter_lists(folder: Path) -> None:
-    folder.mkdir(parents=True)
+    limit = 16 * 1024 * 1024
     for name, url in FILTER_LISTS.items():
         with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "kodosi-build"}), timeout=60) as answer:
-            text = answer.read()
-        if not text.startswith(b"[Adblock Plus"):
+            text = answer.read(limit + 1)
+        if len(text) > limit or not text.startswith(b"[Adblock Plus"):
             raise SystemExit(f"{url} gave no filter list")
         (folder / name).write_bytes(text)
 
 
-def mac_app(target: Path, cef: Path, stage: Path, version: str) -> Path:
+def mac_app(target: Path, cef: Path, stage: Path, version: str, lists: Path) -> Path:
     app = stage / f"{PRODUCT}.app"
     contents = app / "Contents"
     (contents / "MacOS").mkdir(parents=True)
@@ -207,7 +206,7 @@ def mac_app(target: Path, cef: Path, stage: Path, version: str) -> Path:
     shutil.copy2(target / "kodosi-browser", contents / "MacOS" / PRODUCT)
     info(contents / "Info.plist", PRODUCT, APP_ID, version)
     notices(cef, contents / "Resources" / "licenses")
-    filter_lists(contents / "Resources" / "filters")
+    shutil.copytree(lists, contents / "Resources" / "filters")
     shutil.copytree(cef / "Chromium Embedded Framework.framework", frameworks / "Chromium Embedded Framework.framework", symlinks=True)
     for kind, suffix in HELPERS.items():
         name = f"{PRODUCT} Helper{kind}"
@@ -256,7 +255,7 @@ def notarize_mac(app: Path, stage: Path) -> None:
     run("xcrun", "stapler", "staple", str(app))
 
 
-def plain_parts(target: Path, cef: Path, stage: Path, program: str) -> Path:
+def plain_parts(target: Path, cef: Path, stage: Path, program: str, lists: Path) -> Path:
     folder = stage / "kodosi-browser"
     folder.mkdir()
     for part in cef.iterdir():
@@ -267,7 +266,7 @@ def plain_parts(target: Path, cef: Path, stage: Path, program: str) -> Path:
         else:
             shutil.copy2(part, folder / part.name)
     notices(cef, folder / "licenses")
-    filter_lists(folder / "filters")
+    shutil.copytree(lists, folder / "filters")
     if platform.system() == "Windows":
         shutil.copy2(cef / "bootstrap.exe", folder / program)
         shutil.copy2(target / "kodosi_browser.dll", folder / Path(program).with_suffix(".dll"))
@@ -302,19 +301,22 @@ def main() -> None:
         return
     if arguments.output_dir is None:
         parser.error("--output-dir is needed for a build")
-    target, cef = build(arguments.debug)
-    version = version_of(cef)
     output = arguments.output_dir.resolve()
-    stage = output / platform_name()
-    shutil.rmtree(stage, ignore_errors=True)
-    stage.mkdir(parents=True)
     name = platform_name()
-    if name.startswith("mac"):
-        program = mac_app(target, cef, stage, version).name
-    elif name.startswith("windows"):
-        program = plain_parts(target, cef, stage, "kodosi-browser.exe").relative_to(stage).as_posix()
-    else:
-        program = plain_parts(target, cef, stage, "kodosi-browser").relative_to(stage).as_posix()
+    stage = output / name
+    with tempfile.TemporaryDirectory() as folder:
+        lists = Path(folder) / "filters"
+        lists.mkdir()
+        filter_lists(lists)
+        target, cef = build(arguments.debug, lists)
+        version = version_of(cef)
+        shutil.rmtree(stage, ignore_errors=True)
+        stage.mkdir(parents=True)
+        if name.startswith("mac"):
+            program = mac_app(target, cef, stage, version, lists).name
+        else:
+            executable = "kodosi-browser.exe" if name.startswith("windows") else "kodosi-browser"
+            program = plain_parts(target, cef, stage, executable, lists).relative_to(stage).as_posix()
     print(package(stage, output, version, program))
     print(stage / program)
 

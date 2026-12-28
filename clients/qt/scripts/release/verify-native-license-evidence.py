@@ -41,10 +41,10 @@ QT_ARCHIVE_SHA256 = {
     "qtmultimedia": "5a125bc2bede8c6512296e0f3204a9922741fd144fcae7d4a66b3c007bb125e3",
 }
 QT_WEBENGINE_ARCHIVE = (
-    "https://download.qt.io/online/qtsdkrepository/all_os/extensions/qtwebengine/6121/61400/src_doc_examples/"
-    "extensions.qtwebengine.6121.61400.src/6.12.1-0-202611261246qtwebengine-everywhere-src-6.140.0.tar.xz",
-    "3a2e0225bb1a65795dcbd4b150279085d19d956a",
-    "dcaf1b9e65457ae04d36964676db928e191de4023e56b9001aa1cd0b18c65e69",
+    "https://download.qt.io/online/qtsdkrepository/all_os/extensions/qtwebengine/6121/61401/src_doc_examples/"
+    "extensions.qtwebengine.6121.61401.src/6.12.1-0-202612090532qtwebengine-everywhere-src-6.140.1.tar.xz",
+    "278f27ce6269499bbc72afb660f913e1d206f5fd",
+    "1ddde61ceee587b40f309f85ca36d4c5171a5bc1a2085bcaffdcfb390dd736ef",
 )
 FFMPEG_LIBRARIES = ("libavcodec", "libavutil", "libswresample")
 REQUIRED_FFMPEG_LICENSES = {"LICENSE.md", "COPYING.LGPLv2.1"}

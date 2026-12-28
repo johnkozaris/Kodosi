@@ -3,6 +3,7 @@
 #include <QCoreApplication>
 #include <QDateTime>
 #include <QGuiApplication>
+#include <QHash>
 #include <QPointer>
 #include <QQuickWindow>
 #include <QTimer>
@@ -10,9 +11,7 @@
 
 #include <algorithm>
 #include <atomic>
-#include <memory>
 #include <utility>
-#include <vector>
 
 namespace kodosi {
 namespace {
@@ -54,25 +53,25 @@ public:
     {
         m_timer.setSingleShot(true);
         m_timer.setTimerType(Qt::PreciseTimer);
-        connect(&m_timer, &QTimer::timeout, this, [this] { tick(); });
+        // Qt calls the slots in connection order. All signs see the same time.
+        connect(&m_timer, &QTimer::timeout, this, [this] {
+            m_now = QDateTime::currentMSecsSinceEpoch();
+            schedule();
+        });
     }
 
     void join(const QObject* sign, std::function<void(std::int64_t)> onStep)
     {
-        const auto found = find(sign);
-        if (found != m_signs.end())
-            found->second = std::move(onStep);
-        else
-            m_signs.emplace_back(sign, std::move(onStep));
+        auto& connection = m_signs[sign];
+        disconnect(connection);
+        connection = connect(&m_timer, &QTimer::timeout, sign, [this, step = std::move(onStep)] { step(m_now); });
         if (!m_timer.isActive())
             schedule();
     }
 
     void leave(const QObject* sign)
     {
-        const auto found = find(sign);
-        if (found != m_signs.end())
-            m_signs.erase(found);
+        disconnect(m_signs.take(sign));
         if (m_signs.empty())
             m_timer.stop();
     }
@@ -80,30 +79,6 @@ public:
     [[nodiscard]] std::int64_t now() const { return m_now; }
 
 private:
-    using Signs = std::vector<std::pair<const QObject*, std::function<void(std::int64_t)>>>;
-
-    Signs::iterator find(const QObject* sign)
-    {
-        return std::find_if(m_signs.begin(), m_signs.end(), [sign](const auto& entry) { return entry.first == sign; });
-    }
-
-    void tick()
-    {
-        m_now = QDateTime::currentMSecsSinceEpoch();
-        std::vector<const QObject*> stepping;
-        stepping.reserve(m_signs.size());
-        for (const auto& entry : m_signs)
-            stepping.push_back(entry.first);
-        for (const auto* sign : stepping) {
-            const auto found = find(sign);
-            if (found != m_signs.end()) {
-                const auto onStep = found->second;
-                onStep(m_now);
-            }
-        }
-        schedule();
-    }
-
     void schedule()
     {
         if (m_signs.empty())
@@ -124,7 +99,7 @@ private:
     }
 
     QTimer m_timer;
-    Signs m_signs;
+    QHash<const QObject*, QMetaObject::Connection> m_signs;
     QList<QPointer<QQuickWindow>> m_asked;
     std::int64_t m_now = QDateTime::currentMSecsSinceEpoch();
 };

@@ -2,7 +2,7 @@ use std::time::{Duration, Instant};
 
 use cua_driver_core::user_activity::{Activity, Policy, Step, decide};
 use desktop::{Failure, Window};
-use platform_macos::{focus_arbiter::user_activity, input::skylight::front_process_matches};
+use platform_macos::{hid_activity::user_activity, input::skylight::front_process_matches};
 
 use super::Input;
 

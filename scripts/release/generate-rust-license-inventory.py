@@ -91,6 +91,8 @@ def main() -> None:
             if override["license"] != package["license"]:
                 fail(f"{about} has another license than its override")
             source = arguments.overrides.parent / override["file"]
+            if hashlib.sha256(source.read_bytes()).hexdigest() != override["sha256"]:
+                fail(f"The license text for {about} differs from its recorded SHA-256")
             texts = {Path(source.name): source}
         # Two sources can have a crate with the same name and version.
         origin = hashlib.sha256(package["id"].encode("utf-8")).hexdigest()[:16]

@@ -1,7 +1,9 @@
 {
   "compilerOptions": {
+    "incremental": true,
+    "tsBuildInfoFile": "./node_modules/.cache/tsconfig.tsbuildinfo",
     "target": "ES2023",
-    "lib": ["ES2023", "ESNext.TypedArrays", "DOM", "DOM.Iterable"],
+    "lib": ["ES2023", "ES2026.TypedArrays", "DOM", "DOM.Iterable"],
     "module": "ESNext",
     "moduleResolution": "bundler",
     "noUncheckedIndexedAccess": true,

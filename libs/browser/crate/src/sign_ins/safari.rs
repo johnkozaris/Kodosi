@@ -40,9 +40,8 @@ fn date_at(bytes: &[u8], at: usize) -> Option<f64> {
 }
 
 fn text_at(record: &[u8], at: usize) -> Option<String> {
-    let rest = record.get(at..)?;
-    let end = rest.iter().position(|byte| *byte == 0)?;
-    String::from_utf8(rest[..end].to_vec()).ok()
+    let (text, _) = record.get(at..)?.split_once(|&byte| byte == 0)?;
+    str::from_utf8(text).ok().map(str::to_owned)
 }
 
 fn cookie_of(record: &[u8], site: Option<&str>) -> Option<Cookie> {

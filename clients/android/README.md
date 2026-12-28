@@ -7,17 +7,19 @@ See [PRODUCT.md](PRODUCT.md) for product behavior and [DESIGN.md](DESIGN.md) for
 
 ## Prerequisites and setup
 
-Requires JDK 21, the Android SDK at `~/Library/Android/sdk` (override with `ANDROID_HOME`) with
-`platform-tools` plus the exact `compileSdk`, `buildTools`, `ndk`, and `cmake` versions pinned in
-[libs.versions.toml](gradle/libs.versions.toml), and the pinned Rust toolchain with the Android
-target and `cargo-ndk` (`scripts/dev/install-rust-tools.sh --android`). On Linux, default paths are
-`.tools/android/sdk/` and `.tools/java/` inside the main checkout, so worktrees share them
-(overridable via `ANDROID_HOME` and `JAVA_HOME`).
+Use JDK 27 to run Gradle. The app targets Java 21 bytecode. The scripts use `JAVA_HOME` or
+`.tools/java/` in the main checkout. On macOS they also look for Homebrew JDKs 27, 25 and 21.
+
+Install the Android SDK with `platform-tools` and the `compileSdk`, `buildTools`, `ndk` and
+`cmake` versions in [libs.versions.toml](gradle/libs.versions.toml). The default SDK path is
+`~/Library/Android/sdk` on macOS or `.tools/android/sdk/` in the main checkout on Linux.
+Set `ANDROID_HOME` to use another directory. Install the pinned Rust toolchain with the Android
+target and `cargo-ndk` using `scripts/dev/install-rust-tools.sh --android`.
 
 Setup on macOS from the repository root:
 
 ```sh
-brew install openjdk@21
+brew install openjdk@27
 brew install --cask android-commandlinetools
 pin() { sed -n "s/^$1 = \"\(.*\)\"\$/\1/p" clients/android/gradle/libs.versions.toml; }
 android --sdk="$HOME/Library/Android/sdk" sdk install platform-tools \

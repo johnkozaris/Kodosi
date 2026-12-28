@@ -1,6 +1,7 @@
 #pragma once
 
 #include <QByteArray>
+#include <QByteArrayView>
 #include <QList>
 #include <QObject>
 #include <QString>
@@ -19,7 +20,7 @@ struct AppActivation {
     QString appVersion;
 
     [[nodiscard]] QByteArray toJson() const;
-    [[nodiscard]] static AppActivation fromJson(const QByteArray& json);
+    [[nodiscard]] static AppActivation fromJson(QByteArrayView json);
 };
 
 /// Keeps what comes from the runtime's threads until the window is there.

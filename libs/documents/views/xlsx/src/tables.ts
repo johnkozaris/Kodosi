@@ -1,9 +1,7 @@
 import {
-  type ISuperTable,
   RemoveSuperTableMutation,
   SetSuperTableMutation,
   SetTriggerFormulaCalculationStartMutation,
-  SuperTableService,
 } from "@univerjs/engine-formula";
 import type { Workbook } from "@univerjs/presets";
 import { type Bounds, type Change, moveBounds, moveLine } from "./change";
@@ -19,10 +17,10 @@ export interface Table {
   hasTotals: boolean;
 }
 
-/** What the library cannot work out: cells of another file, signs in the name of a column, and two parts of a table. */
-const BEYOND = /\[[^[\]]+\][\w .'-]*!|'[[\]#]|\],\s*\[#/;
+/** Keep cached results for external files, escaped brackets and disjoint table sections. */
+const BEYOND =
+  /\[[^[\]]+\][\w .'-]*!|'[[\]]|\[#(?:Headers|Totals)\]\s*,\s*\[#(?:Headers|Totals)\]/i;
 
-/** Whether the library works out a formula over a table. For the others, the result of the file stays. */
 export function isKnown(formula: string): boolean {
   return !BEYOND.test(formula);
 }
@@ -94,26 +92,4 @@ export function tableMutations(book: Workbook, old: readonly Table[], tables: re
     }),
     { id: SetTriggerFormulaCalculationStartMutation.id, params: { dirtyRanges } },
   ];
-}
-
-/** The library takes the column before a table for a name that the table does not have. No sheet has this one. */
-const NOWHERE = 16_384;
-
-class Titles extends Map<string, number> {
-  override get(title: string): number | undefined {
-    // The library asks for a range of columns as if it were one name.
-    if (title.includes("]:[")) return undefined;
-    return super.get(title.trim().toLowerCase()) ?? NOWHERE;
-  }
-}
-
-/** The tables of the library, in which a formula finds a column as Excel does. */
-export class Tables extends SuperTableService {
-  override registerTable(unit: string, name: string, table: ISuperTable): void {
-    const titles = [...table.titleMap].map(([title, column]): [string, number] => [
-      title.trim().toLowerCase(),
-      column,
-    ]);
-    super.registerTable(unit, name, { ...table, titleMap: new Titles(titles) });
-  }
 }

@@ -10,7 +10,7 @@ port=${KODOSI_SIGN_IN_KEYCLOAK_PORT:-8284}
 mailbox_port=${KODOSI_SIGN_IN_MAILBOX_PORT:-8285}
 jdk=$(<tools/maven/image)
 mailpit=axllent/mailpit:v1.35.1@sha256:1f1a10999bb1ff72519f4d2693b1e08d878dd90f3beeb6abb5ecf1889f960721
-image=quay.io/keycloak/keycloak:26.8.3@sha256:d4b6ba7b426d96b94d4b47d631d6eaa435c86a4857785491522aec92c51bc222
+image=quay.io/keycloak/keycloak:26.8.4@sha256:d6fa62cdbf02f731d58ecc23d26dc90d3696a7bd839d6452189ad19b454bb165
 jar=dist_keycloak/keycloak-theme-for-kc-all-other-versions.jar
 check_jar=dev/turnstile/build/kodosi-turnstile-stand-in.jar
 code_jar=extension/target/kodosi-mail-code.jar
@@ -111,7 +111,7 @@ stale() {
   [ ! -f "$output" ] || [ -n "$(find "$@" tools/maven -newer "$output" -print -quit)" ]
 }
 
-if stale "$jar" src index.html package.json bun.lock ../../.bun-version .node-version \
+if stale "$jar" src index.html package.json bun.lock bunfig.toml ../../.bun-version patches \
   tsconfig.json vite.config.ts tools/keycloak-account-ui; then
   "$(python3 ../../scripts/dev/bun.py)" run theme
 fi

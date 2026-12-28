@@ -1,0 +1,46 @@
+diff --git a/bin/347.index.js b/bin/347.index.js
+--- a/bin/347.index.js
++++ b/bin/347.index.js
+@@ -1959,5 +1959,7 @@
+             break run_post_build_script;
+         }
+-        external_child_process_.execSync("npx vite", {
++        // Only start-keycloak uses the npm proxy settings. Keep them out of Vite's environment.
++        Object.defineProperty(buildContext, "fetchOptions", { enumerable: false });
++        external_child_process_.execSync("vite", {
+             cwd: buildContext.projectDirPath,
+             env: Object.assign(Object.assign({}, process.env), { [constants/* VITE_PLUGIN_SUB_SCRIPTS_ENV_NAMES.RUN_POST_BUILD_SCRIPT */.TE.RUN_POST_BUILD_SCRIPT]: JSON.stringify({
+diff --git a/bin/main.js b/bin/main.js
+--- a/bin/main.js
++++ b/bin/main.js
+@@ -203,5 +203,5 @@
+         let output;
+         try {
+-            output = external_child_process_.execSync("npx vite", {
++            output = external_child_process_.execSync("vite", {
+                 cwd: projectDirPath,
+                 stdio: ["pipe", "pipe", "ignore"],
+@@ -211,5 +211,5 @@
+         }
+         catch (error) {
+-            throw new Error(`Failed to run \`npx vite\`: ${error}`);
++            throw new Error(`Failed to run \`vite\`: ${error}`);
+         }
+         (0,assert/* assert */.h)(output.includes(constants/* VITE_PLUGIN_SUB_SCRIPTS_ENV_NAMES.RESOLVE_VITE_CONFIG */.TE.RESOLVE_VITE_CONFIG), "Seems like the Keycloakify's Vite plugin is not installed.");
+diff --git a/vite-plugin/index.js b/vite-plugin/index.js
+--- a/vite-plugin/index.js
++++ b/vite-plugin/index.js
+@@ -417,5 +417,5 @@
+         let output;
+         try {
+-            output = external_child_process_.execSync("npx vite", {
++            output = external_child_process_.execSync("vite", {
+                 cwd: projectDirPath,
+                 stdio: ["pipe", "pipe", "ignore"],
+@@ -425,5 +425,5 @@
+         }
+         catch (error) {
+-            throw new Error(`Failed to run \`npx vite\`: ${error}`);
++            throw new Error(`Failed to run \`vite\`: ${error}`);
+         }
+         (0,assert/* assert */.h)(output.includes(constants.VITE_PLUGIN_SUB_SCRIPTS_ENV_NAMES.RESOLVE_VITE_CONFIG), "Seems like the Keycloakify's Vite plugin is not installed.");

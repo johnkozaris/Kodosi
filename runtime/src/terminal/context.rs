@@ -175,13 +175,13 @@ impl Context {
             vm: None,
         };
         for field in fields.split(|&byte| byte == b';') {
-            let Some(equals) = field.iter().position(|&byte| byte == b'=') else {
+            let Some((name, raw)) = field.split_once(|&byte| byte == b'=') else {
                 continue;
             };
-            let Some(value) = unescape(&field[equals + 1..]) else {
+            let Some(value) = unescape(raw) else {
                 continue;
             };
-            let slot = match &field[..equals] {
+            let slot = match name {
                 b"type" => {
                     context.kind = Kind::of(&value);
                     continue;

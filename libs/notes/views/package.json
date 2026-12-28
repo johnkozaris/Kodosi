@@ -4,6 +4,7 @@
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
+  "trustedDependencies": [],
   "workspaces": {
     "packages": [
       "contract",
@@ -12,15 +13,14 @@
     ]
   },
   "scripts": {
-    "build": "tsc && vite build",
+    "build": "bun check && vite build",
     "test": "bun test kit",
     "format": "biome check --write .",
     "format:check": "biome check ."
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.11",
-    "@types/bun": "1.4.5",
-    "typescript": "7.0.2",
-    "vite": "8.4.4"
+    "@biomejs/biome": "2.6.12",
+    "@types/bun": "1.5.0",
+    "vite": "8.4.6"
   }
 }

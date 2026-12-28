@@ -170,7 +170,6 @@ async fn the_files_sent_to_a_session_stay_where_its_agent_read_them_while_it_com
     assert!(!left, "a session that does not come back keeps no files");
 }
 
-#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_restored_terminal_rejoins_its_project_for_its_account_and_leaves_a_refused_project() {
     let (mut runtime, storage) = registry_fixture();

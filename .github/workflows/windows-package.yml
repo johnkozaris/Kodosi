@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
+      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
         with:
           tool: uv
           fallback: none
@@ -32,7 +32,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .tools/agent-browser
-          key: agent-browser-windows-release-${{ hashFiles('third_party/AgentBrowser.lock', 'rust-toolchain.toml', 'scripts/dev/build-agent-browser.py', 'scripts/dev/worktree.py') }}
+          key: agent-browser-windows-release-${{ hashFiles('third_party/AgentBrowser.lock', 'rust-toolchain.toml', '.cargo/config.toml', 'scripts/dev/build-agent-browser.py', 'scripts/dev/worktree.py') }}
       - name: Make a test certificate like the release certificate
         run: clients/qt/scripts/release/make-signing-certificate.sh "$(cygpath -u "$RUNNER_TEMP")/certificate"
       - name: Put the test key in the certificate store

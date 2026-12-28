@@ -2,7 +2,7 @@
 #include <android/bitmap.h>
 #include <jni.h>
 #include <pthread.h>
-#include <stdbool.h>
+#include <stdckdint.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -16,7 +16,7 @@
 // A function of TerminalKernel.
 #define NATIVE(result, name, ...) \
     JNIEXPORT result JNICALL Java_com_kodosi_mobile_terminal_TerminalKernel_native##name( \
-        __attribute__((unused)) JNIEnv *env, __attribute__((unused)) jclass type, ##__VA_ARGS__)
+        [[maybe_unused]] JNIEnv *env, [[maybe_unused]] jclass type __VA_OPT__(,) __VA_ARGS__)
 
 enum {
     KEY_ENTER,
@@ -111,12 +111,13 @@ static bool decode_png(void *userdata, const GhosttyAllocator *allocator,
     if (bitmap == NULL) return false;
     AndroidBitmapInfo info;
     void *pixels = NULL;
+    size_t bytes;
     bool success = false;
     if (AndroidBitmap_getInfo(env, bitmap, &info) == ANDROID_BITMAP_RESULT_SUCCESS &&
         info.format == ANDROID_BITMAP_FORMAT_RGBA_8888 &&
-        (uint64_t)info.width * info.height * 4 <= KODOSI_TERMINAL_IMAGE_STORAGE_MAX_BYTES &&
+        !ckd_mul(&bytes, info.width, info.height) && !ckd_mul(&bytes, bytes, 4) &&
+        bytes <= KODOSI_TERMINAL_IMAGE_STORAGE_MAX_BYTES &&
         AndroidBitmap_lockPixels(env, bitmap, &pixels) == ANDROID_BITMAP_RESULT_SUCCESS) {
-        size_t bytes = (size_t)info.width * info.height * 4;
         uint8_t *copy = ghostty_alloc(allocator, bytes);
         if (copy != NULL) {
             for (uint32_t y = 0; y < info.height; y++) {
@@ -254,6 +255,7 @@ static size_t direct(JNIEnv *env, jobject buffer, uint8_t **bytes) {
 }
 
 static jbyteArray byte_array(JNIEnv *env, const uint8_t *bytes, size_t length) {
+    if (length > INT32_MAX) return NULL;
     jbyteArray array = (*env)->NewByteArray(env, (jsize)length);
     if (array != NULL && length > 0) {
         (*env)->SetByteArrayRegion(env, array, 0, (jsize)length, (const jbyte *)bytes);
@@ -323,7 +325,10 @@ typedef struct {
 
 static uint8_t *reserve(Output *output, size_t bytes) {
     size_t at = output->used;
-    output->used += bytes;
+    if (ckd_add(&output->used, at, bytes)) {
+        output->used = SIZE_MAX;
+        return NULL;
+    }
     return output->used <= output->capacity ? output->start + at : NULL;
 }
 
@@ -526,6 +531,7 @@ NATIVE(jint, Frame, jlong handle, jobject buffer, jboolean whole) {
     if (result != GHOSTTY_SUCCESS) {
         return 0;
     }
+    if (output->used > INT32_MAX) return 0;
     if (output->used > output->capacity) {
         return -(jint)output->used;
     }
@@ -844,8 +850,8 @@ NATIVE(jlongArray, Images, jlong handle) {
     GhosttyRenderStateImageIterator iterator = NULL;
     GhosttyKittyGraphics graphics = NULL;
     jlong *placements = NULL;
-    size_t count = 0;
-    size_t capacity = 0;
+    jsize length = 0;
+    jsize capacity = 0;
     if (kernel->terminal != NULL &&
         ghostty_terminal_get(kernel->terminal, GHOSTTY_TERMINAL_DATA_KITTY_GRAPHICS, &graphics) == GHOSTTY_SUCCESS &&
         ghostty_render_state_image_iterator_new(NULL, &iterator) == GHOSTTY_SUCCESS &&
@@ -868,29 +874,36 @@ NATIVE(jlongArray, Images, jlong handle) {
             };
             void *values[] = {&protocol, &id, &generation, &layer, &z, &column, &row, &ox, &oy,
                 &width, &height, &sx, &sy, &sw, &sh};
-            if (ghostty_render_state_image_get_multi(iterator, 15, keys, values, NULL) != GHOSTTY_SUCCESS ||
+            constexpr size_t key_count = sizeof(keys) / sizeof(*keys);
+            static_assert(key_count == sizeof(values) / sizeof(*values));
+            if (ghostty_render_state_image_get_multi(iterator, key_count, keys, values, NULL) != GHOSTTY_SUCCESS ||
                 protocol != GHOSTTY_IMAGE_PROTOCOL_KITTY) continue;
             GhosttyKittyGraphicsImage image = ghostty_kitty_graphics_image(graphics, id);
             if (image == NULL ||
                 ghostty_kitty_graphics_image_get(image, GHOSTTY_KITTY_GRAPHICS_IMAGE_DATA_WIDTH, &iw) != GHOSTTY_SUCCESS ||
                 ghostty_kitty_graphics_image_get(image, GHOSTTY_KITTY_GRAPHICS_IMAGE_DATA_HEIGHT, &ih) != GHOSTTY_SUCCESS)
                 continue;
-            if (count == capacity) {
-                size_t next = capacity == 0 ? 16 : capacity * 2;
-                jlong *grown = realloc(placements, next * 16 * sizeof(jlong));
+            const jlong part[] = {(jlong)id, (jlong)generation, (jlong)layer, z, column, row, ox, oy,
+                width, height, sx, sy, sw, sh, iw, ih};
+            constexpr jsize fields = sizeof(part) / sizeof(*part);
+            static_assert(fields == 16, "TerminalKernel reads 16 values per image placement");
+            if (length == capacity) {
+                jsize next = fields * 16;
+                size_t bytes;
+                if (capacity != 0 && ckd_mul(&next, capacity, 2)) break;
+                if (ckd_mul(&bytes, next, sizeof(*placements))) break;
+                jlong *grown = realloc(placements, bytes);
                 if (grown == NULL) break;
                 placements = grown;
                 capacity = next;
             }
-            const jlong part[] = {(jlong)id, (jlong)generation, (jlong)layer, z, column, row, ox, oy,
-                width, height, sx, sy, sw, sh, iw, ih};
-            memcpy(placements + count * 16, part, sizeof(part));
-            count++;
+            memcpy(placements + length, part, sizeof(part));
+            length += fields;
         }
     }
-    jlongArray result = (*env)->NewLongArray(env, (jsize)(count * 16));
-    if (result != NULL && count != 0) {
-        (*env)->SetLongArrayRegion(env, result, 0, (jsize)(count * 16), placements);
+    jlongArray result = (*env)->NewLongArray(env, length);
+    if (result != NULL && length != 0) {
+        (*env)->SetLongArrayRegion(env, result, 0, length, placements);
     }
     free(placements);
     ghostty_render_state_image_iterator_free(iterator);
@@ -926,7 +939,8 @@ NATIVE(jobject, Image, jlong handle, jlong id, jlong expected_generation, jlong 
         case GHOSTTY_KITTY_IMAGE_FORMAT_GRAY: bpp = 1; break;
         default: goto finish;
     }
-    if ((uint64_t)width * height * bpp != pixels.len) goto finish;
+    size_t bytes;
+    if (ckd_mul(&bytes, width, height) || ckd_mul(&bytes, bytes, bpp) || bytes != pixels.len) goto finish;
     uint32_t sample = 1;
     while ((width + sample - 1) / sample > 8192 || (height + sample - 1) / sample > 8192 ||
         (uint64_t)((width + sample - 1) / sample) * ((height + sample - 1) / sample) >

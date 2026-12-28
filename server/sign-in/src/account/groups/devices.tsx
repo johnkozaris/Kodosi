@@ -64,7 +64,7 @@ export function SignedIn({
           <QuietButton
             disabled={busy}
             onClick={() =>
-              void remove("/sessions?current=false", (now) => now.filter(({ current }) => current))
+              remove("/sessions?current=false", (now) => now.filter(({ current }) => current))
             }
           >
             {say("kdsSignOutOthers")}
@@ -101,7 +101,7 @@ export function SignedIn({
                   aria-label={`${say("kdsSignOut")}: ${name}`}
                   disabled={busy}
                   onClick={() =>
-                    void remove(`/sessions/${encodeURIComponent(id)}`, (now) =>
+                    remove(`/sessions/${encodeURIComponent(id)}`, (now) =>
                       now.filter((one) => one.id !== id),
                     )
                   }

@@ -117,6 +117,7 @@ async fn a_conversation_opens_only_for_its_own_folder_and_never_through_a_link()
     let name = |folder| claude::folder_of(folder).unwrap();
     assert_eq!(name(&first), name(&second));
     let path = home.claude(&first, 1, "");
+    let before = fs::read(&path).unwrap();
     let launcher = home.launcher();
     let listed = async |folder: &Path| {
         discover_history(&launcher, Provider::Claude, folder.to_str(), None)
@@ -128,6 +129,7 @@ async fn a_conversation_opens_only_for_its_own_folder_and_never_through_a_link()
     assert_eq!((listed(&first).await, listed(&second).await), (1, 0));
     assert!(home.read(Provider::Claude, &first, 1).await.is_ok());
     assert!(home.read(Provider::Claude, &second, 1).await.is_err());
+    assert_eq!(fs::read(&path).unwrap(), before);
 
     #[cfg(unix)]
     {

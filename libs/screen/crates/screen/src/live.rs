@@ -16,7 +16,7 @@ use stream::{
 use tokio::sync::{mpsc, oneshot, watch};
 
 use crate::{
-    host::{Catalog, Reading, Showing, Started, desktop_ended},
+    host::{Catalog, Reading, Started},
     link::{
         self, Access, Away, CursorCache, FromHelper, MOST_CLIPBOARD, Notice, Pointer, Shape,
         Source, Sources, ToHelper,
@@ -81,7 +81,8 @@ pub(crate) struct Live {
     line: Line,
     over: bool,
     owner: Option<String>,
-    showing: Option<Showing>,
+    #[cfg(target_os = "linux")]
+    showing: Option<crate::desktop::Showing>,
     largest: (f64, f64),
     access: Access,
     away: Option<Away>,
@@ -142,6 +143,7 @@ impl Live {
             line: Line::new(started.writer, started.child),
             over: false,
             owner,
+            #[cfg(target_os = "linux")]
             showing: started.showing,
             largest: (f64::from(started.largest.0), f64::from(started.largest.1)),
             access: started.access,
@@ -206,7 +208,11 @@ impl Live {
                 },
                 written = self.line.write() => self.over |= !written,
                 _ = tick.tick() => self.tick(),
-                () = desktop_ended(&mut self.showing) => self.over = true,
+                #[cfg(target_os = "linux")]
+                Some(()) = async {
+                    self.showing.as_mut()?.ended().await;
+                    Some(())
+                } => self.over = true,
                 Ok(_) = owners.wait_for(|owner| *owner != self.owner) => self.over = true,
             }
             let commands = self.flow.commands(self.control.as_deref(), tokio_now());

@@ -15,7 +15,6 @@ if [[ $1 == Debug ]]; then
 else
     options=(--notices "$3/ScreenNotices")
     desktop_options=(--notices "$3/DesktopNotices")
-    export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=~"
 fi
 program=$(python3 "$repository/libs/screen/scripts/build-helper.py" \
     --target aarch64-apple-darwin \

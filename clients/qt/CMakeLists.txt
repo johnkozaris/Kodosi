@@ -10,7 +10,7 @@ project(
     LANGUAGES CXX
 )
 
-set(CMAKE_CXX_STANDARD 23)
+set(CMAKE_CXX_STANDARD 26)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_DISABLE_FIND_PACKAGE_WrapVulkanHeaders TRUE)
@@ -23,7 +23,10 @@ set_property(
     PROPERTY CMAKE_CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/dependencies.lock.json"
 )
 set(KODOSI_RUNTIME_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../..")
-set(KODOSI_GHOSTTY_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../third_party/ghostty")
+set(KODOSI_GHOSTTY_ROOT "${KODOSI_RUNTIME_ROOT}/third_party/ghostty")
+# Let rustup finish installing the pinned compiler before Ninja starts several Cargo builds.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${KODOSI_RUNTIME_ROOT}/rust-toolchain.toml")
+execute_process(COMMAND rustc --version WORKING_DIRECTORY "${KODOSI_RUNTIME_ROOT}" COMMAND_ERROR_IS_FATAL ANY)
 include(cmake/${CMAKE_SYSTEM_NAME}.cmake)
 include(cmake/Evidence.cmake)
 
@@ -69,15 +72,11 @@ if(CMAKE_BUILD_TYPE STREQUAL "Release")
     endif()
     list(APPEND KODOSI_CARGO_ENVIRONMENT "SOURCE_DATE_EPOCH=${KODOSI_SOURCE_DATE_EPOCH}")
     if(WIN32)
-        set(KODOSI_BUILD_HOME "$ENV{USERPROFILE}")
         list(APPEND KODOSI_CARGO_ENVIRONMENT
-            "CFLAGS=/d1trimfile:${KODOSI_BUILD_HOME}"
-            "CXXFLAGS=/d1trimfile:${KODOSI_BUILD_HOME}"
+            "CFLAGS=/d1trimfile:$ENV{USERPROFILE}"
+            "CXXFLAGS=/d1trimfile:$ENV{USERPROFILE}"
         )
-    else()
-        set(KODOSI_BUILD_HOME "$ENV{HOME}")
     endif()
-    list(APPEND KODOSI_CARGO_ENVIRONMENT "CARGO_ENCODED_RUSTFLAGS=--remap-path-prefix=${KODOSI_BUILD_HOME}=~")
 endif()
 
 if(NOT EXISTS "${KODOSI_RUNTIME_MANIFEST}")

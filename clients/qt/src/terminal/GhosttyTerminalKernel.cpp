@@ -7,7 +7,6 @@
 
 #include <algorithm>
 #include <chrono>
-#include <iterator>
 #include <optional>
 #include <utility>
 
@@ -21,17 +20,17 @@ constexpr std::ptrdiff_t maximumClipboardReads = 8;
 
 using Failure = GhosttyTerminalKernel::Failure;
 
-static_assert(static_cast<int>(TerminalKeyAction::Release) == GHOSTTY_KEY_ACTION_RELEASE);
-static_assert(static_cast<int>(TerminalKeyAction::Press) == GHOSTTY_KEY_ACTION_PRESS);
-static_assert(static_cast<int>(TerminalKeyAction::Repeat) == GHOSTTY_KEY_ACTION_REPEAT);
-static_assert(static_cast<int>(TerminalMouseAction::Press) == GHOSTTY_MOUSE_ACTION_PRESS);
-static_assert(static_cast<int>(TerminalMouseAction::Release) == GHOSTTY_MOUSE_ACTION_RELEASE);
-static_assert(static_cast<int>(TerminalMouseAction::Motion) == GHOSTTY_MOUSE_ACTION_MOTION);
-static_assert(static_cast<int>(TerminalMouseButton::Left) == GHOSTTY_MOUSE_BUTTON_LEFT);
-static_assert(static_cast<int>(TerminalMouseButton::Right) == GHOSTTY_MOUSE_BUTTON_RIGHT);
-static_assert(static_cast<int>(TerminalMouseButton::Middle) == GHOSTTY_MOUSE_BUTTON_MIDDLE);
-static_assert(static_cast<int>(TerminalMouseButton::WheelUp) == GHOSTTY_MOUSE_BUTTON_FOUR);
-static_assert(static_cast<int>(TerminalMouseButton::WheelDown) == GHOSTTY_MOUSE_BUTTON_FIVE);
+static_assert(std::to_underlying(TerminalKeyAction::Release) == GHOSTTY_KEY_ACTION_RELEASE);
+static_assert(std::to_underlying(TerminalKeyAction::Press) == GHOSTTY_KEY_ACTION_PRESS);
+static_assert(std::to_underlying(TerminalKeyAction::Repeat) == GHOSTTY_KEY_ACTION_REPEAT);
+static_assert(std::to_underlying(TerminalMouseAction::Press) == GHOSTTY_MOUSE_ACTION_PRESS);
+static_assert(std::to_underlying(TerminalMouseAction::Release) == GHOSTTY_MOUSE_ACTION_RELEASE);
+static_assert(std::to_underlying(TerminalMouseAction::Motion) == GHOSTTY_MOUSE_ACTION_MOTION);
+static_assert(std::to_underlying(TerminalMouseButton::Left) == GHOSTTY_MOUSE_BUTTON_LEFT);
+static_assert(std::to_underlying(TerminalMouseButton::Right) == GHOSTTY_MOUSE_BUTTON_RIGHT);
+static_assert(std::to_underlying(TerminalMouseButton::Middle) == GHOSTTY_MOUSE_BUTTON_MIDDLE);
+static_assert(std::to_underlying(TerminalMouseButton::WheelUp) == GHOSTTY_MOUSE_BUTTON_FOUR);
+static_assert(std::to_underlying(TerminalMouseButton::WheelDown) == GHOSTTY_MOUSE_BUTTON_FIVE);
 
 /// The terminal went first, and took along what the gesture held in it.
 void freeGesture(GhosttySelectionGesture gesture)
@@ -74,10 +73,10 @@ GhosttyResult applySettings(GhosttyTerminal terminal, const TerminalKernelSettin
 void appendClipboardOperation(TerminalClipboardOperations& operations, TerminalClipboardOperation operation)
 {
     if (operation.write) {
-        const auto previous = std::find_if(operations.rbegin(), operations.rend(),
+        const auto previous = std::ranges::find_last_if(operations,
             [&](const auto& queued) { return !queued.write || queued.selection == operation.selection; });
-        if (previous != operations.rend() && previous->write)
-            operations.erase(std::prev(previous.base()));
+        if (!previous.empty() && previous.front().write)
+            operations.erase(previous.begin());
     } else if (std::ranges::count_if(operations, [](const auto& queued) { return !queued.write; }) >= maximumClipboardReads) {
         return;
     }

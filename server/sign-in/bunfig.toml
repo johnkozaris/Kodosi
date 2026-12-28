@@ -1,5 +1,5 @@
 [install]
-minimumReleaseAge = 172800
+minimumReleaseAge = "2d"
 exact = true
 auto = "disable"
 

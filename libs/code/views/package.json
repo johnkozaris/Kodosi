@@ -4,8 +4,9 @@
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
+  "trustedDependencies": [],
   "scripts": {
-    "build": "tsc && vite build",
+    "build": "bun check && vite build",
     "format": "biome check --write .",
     "format:check": "biome check ."
   },
@@ -14,10 +15,9 @@
     "@pierre/trees": "1.5.0"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.11",
-    "@types/bun": "1.4.5",
-    "typescript": "7.0.2",
-    "vite": "8.4.4"
+    "@biomejs/biome": "2.6.12",
+    "@types/bun": "1.5.0",
+    "vite": "8.4.6"
   },
   "patchedDependencies": {
     "@pierre/diffs@1.7.3": "patches/pierre-diffs-1.7.3.patch"

@@ -3,8 +3,8 @@ edition = "2024"
 license = "Apache-2.0"
 name = "kodosi-browser"
 publish = false
-rust-version = "1.100.1"
-version = "0.3.13"
+rust-version = "1.101.0"
+version = "0.3.14"
 
 [[bin]]
 name = "kodosi-browser"
@@ -15,7 +15,7 @@ name = "kodosi-browser-helper"
 path = "src/bin/helper.rs"
 
 [dependencies]
-adblock = { version = "=0.13.7", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
+adblock = { version = "=0.14.0", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
 base64 = "0.23.1"
 cef = { version = "=158.1.1", default-features = false }
 cef-dll-sys = "=158.1.1"
@@ -25,9 +25,12 @@ serde_json = "1.0.157"
 shared-browser = { path = "../crate", default-features = false }
 stream = { path = "../../stream/crates/stream", features = ["sound"] }
 stream-encode = { path = "../../stream/crates/encode" }
-tokio = { version = "1.54.2", features = ["macros", "net", "rt", "sync", "time"] }
+tokio = { version = "1.55.0", features = ["macros", "net", "rt", "sync", "time"] }
 tokio-tungstenite = "0.30.0"
 url = "2.5.9"
+
+[build-dependencies]
+adblock = { version = "=0.14.0", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 cef = { version = "=158.1.1", default-features = false, features = ["sandbox"] }
@@ -38,7 +41,7 @@ objc2-io-surface = { version = "0.3.2", default-features = false, features = ["s
 objc2-metal = { version = "0.3.2", default-features = false, features = ["std", "MTLBlitCommandEncoder", "MTLCommandBuffer", "MTLCommandEncoder", "MTLCommandQueue", "MTLDevice", "MTLPixelFormat", "MTLTexture", "MTLTypes", "objc2-io-surface"] }
 
 [target.'cfg(unix)'.dependencies]
-libc = "0.2.191"
+libc = "0.2.192"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.101.0", features = ["Win32_Foundation", "Win32_Security", "Win32_System_Memory"] }

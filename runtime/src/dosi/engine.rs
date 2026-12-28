@@ -43,7 +43,7 @@ use provider::{Key, Process};
 pub(crate) use runners::Installed;
 use runners::{Runners, installed};
 use saved::Saved;
-#[cfg(test)]
+#[cfg(all(test, unix))]
 pub(super) use saved::TurnTime;
 pub(crate) use saves::{WorkspaceEdit, WorkspaceResult, WorkspaceWrite};
 use told::Told;

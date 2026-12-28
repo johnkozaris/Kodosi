@@ -1,7 +1,7 @@
 #include "terminal/TerminalFeed.hpp"
 
-#include <QJsonDocument>
 #include <QJsonObject>
+#include <QJsonValue>
 
 #include <utility>
 
@@ -74,8 +74,8 @@ void TerminalFeed::data(QByteArrayView bytes) noexcept
 
 void TerminalFeed::control(QByteArrayView json) noexcept
 {
-    const auto fields = QJsonDocument::fromJson(json.toByteArray()).object();
-    const auto type = fields["type"_L1].toString();
+    const auto fields = QJsonValue::fromJson(json).toObject();
+    const auto type = fields["type"_L1];
     if (type == "term.resize"_L1) {
         const auto number = [&fields](QLatin1StringView name) { return fields[name].toInteger(); };
         show(kernel.applyResize(static_cast<std::uint16_t>(number("rows"_L1)), static_cast<std::uint16_t>(number("cols"_L1)),

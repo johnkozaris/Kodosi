@@ -17,7 +17,6 @@ case "$2" in
         if [[ ${ACTION:-} == install ]]; then
             profile=dist
         fi
-        export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=~"
         ;;
     *)
         echo "Unknown Xcode configuration: $2. Use Debug, Release or WorkingTreeValidation." >&2

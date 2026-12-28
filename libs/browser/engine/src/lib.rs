@@ -76,7 +76,10 @@ fn start(sandbox: *mut u8) -> i32 {
         eprintln!("Kodosi Browser: Chromium's sandbox does not run as root.");
         return shared_browser::link::AS_ROOT;
     }
-    filters::load();
+    if let Err(problem) = filters::load() {
+        eprintln!("Kodosi Browser: {problem}");
+        return NO_START;
+    }
     let options = match options::Options::parse(std::env::args()) {
         Ok(options) => options,
         Err(problem) => {

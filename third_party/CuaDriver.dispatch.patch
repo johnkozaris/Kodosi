@@ -1,13 +1,74 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -35,8 +35,4 @@
+ uuid = { version = "1", features = ["v4"] }
+ image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+-# zune-jpeg 0.5.15 accepts zune-core ^0.5, but zune-core 0.5.2 changed its
+-# disabled logging macros in a source-incompatible way. Keep fresh downstream
+-# resolution on the last compatible pair until zune-jpeg publishes its fix.
+-zune-core = "=0.5.1"
+ uniffi = "=0.31.0"
+ postcard = { version = "1", features = ["alloc"] }
 --- a/crates/cua-driver-core/Cargo.toml
 +++ b/crates/cua-driver-core/Cargo.toml
-@@ -8,3 +8,3 @@
+@@ -7,5 +7,5 @@
+ 
  [features]
--default = ["yaml", "rego", "script"]
+-default = ["yaml", "rego"]
 +default = []
  yaml = ["dep:regex"]
+ rego = ["dep:regorus"]
+@@ -28,8 +28,4 @@
+ # all three platforms call the same code path.
+ image = { workspace = true }
+-# Compatibility constraint for image's zune-jpeg decoder. This dependency is
+-# intentionally direct so SDK consumers without this workspace lockfile cannot
+-# resolve the incompatible zune-core 0.5.2 release.
+-zune-core = { workspace = true }
+ # Used by the `browser` module's pooled CDP browser-endpoint WebSocket.
+ # The endpoint contract is loopback ws:// only.
+--- a/crates/cua-driver-core/src/capture_registry.rs
++++ b/crates/cua-driver-core/src/capture_registry.rs
+@@ -1092,5 +1092,5 @@
+     ) -> Result<Self, CaptureStoreError> {
+         let runtime_generation = NEXT_RUNTIME_GENERATION
+-            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
++            .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+                 (current != 0 && current != u64::MAX).then_some(current + 1)
+             })
+--- a/crates/cua-driver-core/src/desktop_state/loan.rs
++++ b/crates/cua-driver-core/src/desktop_state/loan.rs
+@@ -492,4 +492,5 @@
+     /// An activation can race the deadline worker while still Acquiring.
+     pub fn check(&self) -> Result<()> {
++        ensure!(!crate::input_revoked(), "revoked");
+         self.owner
+             .as_ref()
+@@ -526,4 +527,5 @@
+ 
+     fn permit(&self, sending: bool) -> Result<()> {
++        ensure!(!crate::input_revoked(), "revoked");
+         let Some(owner) = &self.owner else {
+             return Ok(());
+@@ -575,4 +577,5 @@
+         live: impl FnOnce() -> (bool, u64),
+     ) -> Result<()> {
++        ensure!(!crate::input_revoked(), "revoked");
+         let Err(error) = self.admit() else {
+             return Ok(());
+--- a/crates/cua-driver-core/src/desktop_state/machine.rs
++++ b/crates/cua-driver-core/src/desktop_state/machine.rs
+@@ -235,5 +235,5 @@
+         let _ = self
+             .era
+-            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, next);
++            .try_update(Ordering::SeqCst, Ordering::SeqCst, next);
+     }
+ 
 --- a/crates/cua-driver-core/src/lib.rs
 +++ b/crates/cua-driver-core/src/lib.rs
-@@ -147,2 +147,15 @@
+@@ -137,4 +137,17 @@
+ pub mod unsupported_platform;
  pub mod user_activity;
 +// Kodosi runs one bounded session per process. Revocation is permanent and
 +// visible to the native threads, including work already in a blocking call.
@@ -22,257 +83,70 @@
 +    INPUT_REVOKED.load(std::sync::atomic::Ordering::Acquire)
 +}
 +
- pub mod video;
---- a/crates/platform-macos/src/ax/bindings.rs
-+++ b/crates/platform-macos/src/ax/bindings.rs
-@@ -89,2 +89,4 @@
--    pub fn AXUIElementPerformAction(element: AXUIElementRef, action: CFStringRef) -> AXError;
--    pub fn AXUIElementSetAttributeValue(
-+    #[link_name = "AXUIElementPerformAction"]
-+    fn perform_native(element: AXUIElementRef, action: CFStringRef) -> AXError;
-+    #[link_name = "AXUIElementSetAttributeValue"]
-+    fn set_native(
-@@ -124,3 +126,13 @@
- }
- 
-+pub unsafe fn AXUIElementPerformAction(element: AXUIElementRef, action: CFStringRef) -> AXError {
-+    if cua_driver_core::input_revoked() { return kAXErrorFailure; }
-+    perform_native(element, action)
-+}
-+
-+pub unsafe fn AXUIElementSetAttributeValue(element: AXUIElementRef, attribute: CFStringRef, value: CFTypeRef) -> AXError {
-+    if cua_driver_core::input_revoked() { return kAXErrorFailure; }
-+    set_native(element, attribute, value)
-+}
-+
- /// Hit-test one process's accessibility tree at a screen point. The returned
---- a/crates/platform-macos/src/input/keyboard.rs
-+++ b/crates/platform-macos/src/input/keyboard.rs
-@@ -915,4 +915,8 @@
--    move || match post {
--        Some(post) => unsafe { post(pid as libc::pid_t, event_ptr) },
--        None => event.post_to_pid(pid as libc::pid_t),
-+    move || {
-+        if cua_driver_core::input_revoked() &&
-+            !matches!(event.get_type(), core_graphics::event::CGEventType::KeyUp) { return; }
-+        match post {
-+            Some(post) => unsafe { post(pid as libc::pid_t, event_ptr) },
-+            None => event.post_to_pid(pid as libc::pid_t),
+ pub mod walk_budget;
+ pub mod walk_defaults;
+--- a/crates/cua-driver-core/src/process.rs
++++ b/crates/cua-driver-core/src/process.rs
+@@ -40,5 +40,10 @@
+ ) -> io::Result<Option<ExitStatus>> {
+     let left = deadline.saturating_duration_since(Instant::now());
+-    let exit = crate::pacing::poll_until(left, poll, || child.try_wait().transpose());
++    let exit = crate::pacing::poll_until(left, poll, || {
++        if crate::input_revoked() {
++            return Some(Err(io::Error::other("revoked")));
 +        }
++        child.try_wait().transpose()
++    });
+     if !matches!(exit, Some(Ok(_))) {
+         let _ = child.kill();
+--- a/crates/cua-driver-core/src/single_flight.rs
++++ b/crates/cua-driver-core/src/single_flight.rs
+@@ -103,5 +103,5 @@
+     /// cancelled it: the worker must then skip it.
+     pub fn begin(&self) -> bool {
+-        self.take(Self::BEGUN)
++        !crate::input_revoked() && self.take(Self::BEGUN)
      }
-@@ -951,2 +955,3 @@
-+    if key_down && cua_driver_core::input_revoked() { anyhow::bail!("revoked"); }
-     if !crate::input::skylight::post_to_pid(pid as libc::pid_t, event_ptr, false) {
-         event.post_to_pid(pid as libc::pid_t);
---- a/crates/platform-macos/src/input/mouse.rs
-+++ b/crates/platform-macos/src/input/mouse.rs
-@@ -68,2 +68,6 @@
- fn dispatch_mouse_event(route: PostRoute, pid: i32, event: &CGEvent) {
-+    if cua_driver_core::input_revoked() && !matches!(event.get_type(),
-+        CGEventType::LeftMouseUp | CGEventType::RightMouseUp | CGEventType::OtherMouseUp) {
-+        return;
-+    }
-     #[cfg(test)]
-@@ -2064,2 +2068,3 @@
-+        if cua_driver_core::input_revoked() { anyhow::bail!("revoked"); }
-         crate::input::skylight::post_to_pid(pid as libc::pid_t, event_ptr, false);
-         event.post_to_pid(pid as libc::pid_t);
---- a/crates/platform-macos/src/input/appkit_activation.rs
-+++ b/crates/platform-macos/src/input/appkit_activation.rs
-@@ -427,2 +427,3 @@
-+            if cua_driver_core::input_revoked() && event.kind != MouseKind::LeftUp { return false; }
-             CGEventPostToPid(pid, cg);
-             true
---- a/crates/platform-windows/src/input/keyboard.rs
-+++ b/crates/platform-windows/src/input/keyboard.rs
-@@ -352,2 +352,3 @@
-     unsafe {
-+        if cua_driver_core::input_revoked() { anyhow::bail!("revoked"); }
-         PostMessageW(Some(h), WM_CHAR, WPARAM(code), LPARAM(1))?;
-@@ -381,2 +382,3 @@
-     let lp_up = lp_down | (1u32 << 30) | (1u32 << 31);
-+    if cua_driver_core::input_revoked() { anyhow::bail!("revoked"); }
-     PostMessageW(
-@@ -457,2 +457,3 @@
-         for unit in &units[range] {
-+            if cua_driver_core::input_revoked() { anyhow::bail!("revoked"); }
-             match unit {
-@@ -582,2 +583,3 @@
- fn post_key_messages(target: HWND, key: &str, modifiers: &[&str]) -> Result<()> {
-+    if cua_driver_core::input_revoked() { anyhow::bail!("revoked"); }
-     let (vk, scan) = match resolve_press(target, key, modifiers)? {
---- a/crates/platform-windows/src/input/mouse.rs
-+++ b/crates/platform-windows/src/input/mouse.rs
-@@ -198,2 +198,3 @@
-     for i in 0..count {
-+        if cua_driver_core::input_revoked() { anyhow::bail!("revoked"); }
-         let press_msg = posted_press_message(down_msg, double_msg, i, wants_double);
-@@ -257,2 +258,3 @@
-+        if cua_driver_core::input_revoked() { anyhow::bail!("revoked"); }
-         PostMessageW(Some(root), down_msg, wparam, make_lparam(from_x, from_y))?;
-     }
-@@ -261,2 +263,3 @@
-     for i in 1..=steps {
-+        if cua_driver_core::input_revoked() { break; }
-         let t = i as f64 / steps as f64;
-@@ -335,3 +338,4 @@
-+        if cua_driver_core::input_revoked() { anyhow::bail!("revoked"); }
-         PostMessageW(
-             Some(target),
-             down_msg,
-@@ -343,2 +347,3 @@
-     for i in 1..=steps {
-+        if cua_driver_core::input_revoked() { break; }
-         let t = i as f64 / steps as f64;
+ 
+--- a/crates/platform-linux/Cargo.toml
++++ b/crates/platform-linux/Cargo.toml
+@@ -48,5 +48,5 @@
+ evdev = "0.12"
+ # Math-expression evaluator for parallel_mouse_drag `fn` paths (y = f(x)).
+-meval = "0.2"
++meval = { version = "0.2", optional = true }
+ # Native Wayland backend (window enumeration via wlr-foreign-toplevel-management;
+ # capture/input protocols added as those slices land). Pure-Rust client; used
 --- a/crates/platform-linux/src/atspi/native.rs
 +++ b/crates/platform-linux/src/atspi/native.rs
-@@ -5137,2 +5137,3 @@
- ) -> Result<T> {
-+    if cua_driver_core::input_revoked() { anyhow::bail!("revoked"); }
-     match tokio::time::timeout(remaining_budget(), call).await {
-@@ -5148,2 +5149,3 @@
- async fn do_action(ap: &atspi::proxy::action::ActionProxy<'_>, index: i32) -> Result<Option<bool>> {
-+    if cua_driver_core::input_revoked() { anyhow::bail!("revoked"); }
-     match call(ap.do_action(index)).await {
---- a/crates/platform-linux/src/input/mod.rs
-+++ b/crates/platform-linux/src/input/mod.rs
-@@ -1849,1 +1849,2 @@
- fn emit_button(device: &mut VirtualDevice, button: u8, press: bool) -> Result<()> {
-+    if press && cua_driver_core::input_revoked() { bail!("revoked"); }
-@@ -1896,1 +1897,2 @@
- fn emit_scroll(device: &mut VirtualDevice, horizontal: bool, value: i32) -> Result<()> {
-+    if cua_driver_core::input_revoked() { bail!("revoked"); }
-@@ -3044,1 +3046,1 @@
--            PointCover::SameApp(cover) => Some(cover),
-+            PointCover::SameApp(_cover) => bail!("a different window covers the selected window"),
-@@ -3147,1 +3149,1 @@
--            PointCover::SameApp(cover) => Some(cover),
-+            PointCover::SameApp(_cover) => bail!("a different window covers the selected window"),
-@@ -3176,2 +3176,3 @@
-             for step in 1..=steps {
-+                if cua_driver_core::input_revoked() { bail!("revoked"); }
-                 let t = step as f64 / steps as f64;
-@@ -3957,2 +3960,3 @@
-+        if cua_driver_core::input_revoked() { bail!("revoked"); }
-         admitted(|| conn.send_event(false, target.window, EventMask::BUTTON_PRESS, press))?
-             .check()?;
-@@ -3970,2 +3974,3 @@
- pub fn send_button_down(xid: u64, x: i32, y: i32, button: u8) -> Result<()> {
-+    if cua_driver_core::input_revoked() { bail!("revoked"); }
-     let (conn, _) = connect_x11_for_input()?;
-@@ -4015,1 +4020,2 @@
-+    if cua_driver_core::input_revoked() { bail!("revoked"); }
-     admitted(|| conn.send_event(false, target.window, EventMask::POINTER_MOTION, motion))?;
-@@ -4177,2 +4183,3 @@
-         |keycode, needs_shift| {
-+            if cua_driver_core::input_revoked() { bail!("revoked"); }
-             client.borrow_mut().record_recipient(keycode);
-@@ -4778,1 +4785,2 @@
-+        if response_type == KEY_PRESS_EVENT && cua_driver_core::input_revoked() { bail!("revoked"); }
-         admitted(|| conn.send_event(false, window, event_mask, event))
---- a/crates/platform-windows/src/uia/windows_enum.rs
-+++ b/crates/platform-windows/src/uia/windows_enum.rs
-@@ -188,2 +188,3 @@
-     pub(crate) fn begin(&self) -> bool {
-+        if cua_driver_core::input_revoked() { return false; }
-         self.0
-@@ -649,1 +650,2 @@
-+                        if cua_driver_core::input_revoked() { return Timeout; }
-                         return if ec.Expand().is_ok() { Invoked } else { Unavailable };
-@@ -665,1 +667,2 @@
-+            if cua_driver_core::input_revoked() { return Timeout; }
-             match inv.Invoke() {
-@@ -906,1 +909,2 @@
-+                if cua_driver_core::input_revoked() { return Ok(false); }
-                 inv.Invoke()
-@@ -922,1 +926,2 @@
-+                if cua_driver_core::input_revoked() { return Ok(false); }
-                 tog.Toggle()
---- a/crates/platform-windows/src/uia/snapshot.rs
-+++ b/crates/platform-windows/src/uia/snapshot.rs
-@@ -54,2 +54,3 @@
-+        if cua_driver_core::input_revoked() { anyhow::bail!("revoked"); }
-         let element = unsafe { IUIAutomationElement::from_raw(self.ptr as *mut _) };
-         let result = unsafe { element.SetFocus() };
---- a/crates/platform-windows/src/uia/scroll.rs
-+++ b/crates/platform-windows/src/uia/scroll.rs
-@@ -176,2 +176,3 @@
-         for _ in 0..amount.max(1) {
-+            if cua_driver_core::input_revoked() { anyhow::bail!("revoked"); }
-             let result = if horizontal {
-@@ -198,1 +199,2 @@
-+    if cua_driver_core::input_revoked() { return None; }
-     crate::uia::fg_bypass::run_with_uwp_bypass(host_hwnd as isize, || scroll_item.ScrollIntoView())
-@@ -261,2 +263,3 @@
-+            if cua_driver_core::input_revoked() { return None; }
-             let scrolled = crate::uia::fg_bypass::run_with_uwp_bypass(host_hwnd as isize, || {
-                 sp.Scroll(ScrollAmount_NoAmount, amount)
---- a/crates/platform-windows/src/tools/scroll.rs
-+++ b/crates/platform-windows/src/tools/scroll.rs
-@@ -398,3 +398,4 @@
-                 for _ in 0..amount {
-+                    if cua_driver_core::input_revoked() { anyhow::bail!("revoked"); }
-                     unsafe {
-                         PostMessageW(Some(hwnd_win), msg, WPARAM(code.0 as usize), LPARAM(0))?;
---- a/crates/platform-windows/src/win32/combo.rs
-+++ b/crates/platform-windows/src/win32/combo.rs
-@@ -130,2 +130,3 @@
- pub(crate) fn send(raw: isize, msg: u32, wparam: usize, lparam: isize) -> Option<isize> {
-+    if cua_driver_core::input_revoked() { return None; }
-     let mut result = 0usize;
---- a/crates/platform-windows/src/tools/set_value.rs
-+++ b/crates/platform-windows/src/tools/set_value.rs
-@@ -182,1 +182,2 @@
-+                                if cua_driver_core::input_revoked() { return Err(windows::Win32::Foundation::E_ABORT.into()); }
-                                 vp.SetValue(&BSTR::from(value.as_str()))
-@@ -212,1 +213,2 @@
-+                            if cua_driver_core::input_revoked() { return Err(windows::Win32::Foundation::E_ABORT.into()); }
-                             rv.SetValue(parsed)
---- a/crates/platform-windows/src/tools/type_text.rs
-+++ b/crates/platform-windows/src/tools/type_text.rs
-@@ -476,1 +476,5 @@
--                            let status = vp.SetValue(&BSTR::from(insertion.value.as_str()));
-+                            let status = if cua_driver_core::input_revoked() {
-+                                Err(windows::Win32::Foundation::E_ABORT.into())
-+                            } else {
-+                                vp.SetValue(&BSTR::from(insertion.value.as_str()))
-+                            };
---- a/crates/platform-windows/src/uia/focused_document.rs
-+++ b/crates/platform-windows/src/uia/focused_document.rs
-@@ -204,1 +204,2 @@
-+            if cua_driver_core::input_revoked() { return Err("revoked"); }
-             unsafe { value_pattern.SetValue(&value) }
-@@ -224,1 +225,2 @@
-+            if cua_driver_core::input_revoked() { return Err("revoked"); }
-             unsafe { caret_range.Select() }
---- a/crates/cua-driver-core/src/capture_registry.rs
-+++ b/crates/cua-driver-core/src/capture_registry.rs
-@@ -989,1 +989,1 @@
--            .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
-+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
---- a/crates/platform-linux/src/wayland/libei.rs
-+++ b/crates/platform-linux/src/wayland/libei.rs
-@@ -207,1 +207,1 @@
--            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |progress| {
-+            .try_update(Ordering::AcqRel, Ordering::Acquire, |progress| {
---- a/crates/platform-linux/src/atspi/native.rs
-+++ b/crates/platform-linux/src/atspi/native.rs
-@@ -74,3 +74,3 @@
+@@ -91,5 +91,5 @@
+ async fn call<T>(fut: impl std::future::Future<Output = T>) -> Option<T> {
      let budget = remaining_budget().min(CALL_TIMEOUT);
 -    if budget.is_zero() {
 +    if budget.is_zero() || cua_driver_core::input_revoked() {
          return None;
-@@ -7365,3 +7365,3 @@
+     }
+@@ -10754,9 +10754,10 @@
+         .await
+         .map_err(|e| anyhow!("interface proxies unavailable: {e}"))?;
++    let req = crate::input::Request::default();
+     if let Ok(et) = proxies.editable_text().await {
+         let toolkit = editable_write_toolkit(acc).await?;
+         // Replace whole contents (parity with the Windows/macOS set_value,
          // which overwrite rather than insert at the caret).
 -        if et.set_text_contents(value).await.unwrap_or(false) {
-+        if send_input("EditableText.SetTextContents", et.set_text_contents(value)).await? {
-             commit_editable_write(&proxies).await;
-@@ -7376,3 +7376,3 @@
-         match editable_insert_length_for(value, toolkit_of(acc)).await {
++        if send_input(req, "EditableText.SetTextContents", et.set_text_contents(value)).await? {
+             commit_spin_edit(role, &proxies).await;
+             return Ok(());
+@@ -10769,5 +10770,5 @@
+         };
+         match editable_insert_length(toolkit.as_deref(), value) {
 -            Some(len) if et.insert_text(off, value, len).await.unwrap_or(false) => {
-+            Some(len) if send_input("EditableText.InsertText", et.insert_text(off, value, len)).await? => {
-                 commit_editable_write(&proxies).await;
-@@ -7388,9 +7388,7 @@
++            Some(len) if send_input(req, "EditableText.InsertText", et.insert_text(off, value, len)).await? => {
+                 commit_spin_edit(role, &proxies).await;
+                 return Ok(());
+@@ -10781,11 +10782,9 @@
+             .parse()
              .map_err(|_| anyhow!("value '{value}' is not numeric for a Value element"))?;
 -        proxies
 +        let proxy = proxies
@@ -283,55 +157,215 @@
 -            .await
 -            .map_err(|e| anyhow!("setCurrentValue failed: {e}"))?;
 +            .map_err(|e| anyhow!("Value unavailable: {e}"))?;
-+        send_input("Value.SetCurrentValue", proxy.set_current_value(v)).await?;
++        send_input(req, "Value.SetCurrentValue", proxy.set_current_value(v)).await?;
          return Ok(());
-@@ -7526,2 +7524,3 @@
+     }
+@@ -10921,4 +10920,5 @@
+ ) -> Result<OptionPick> {
      // `call` gives up without sending once the deadline has passed.
 +    if cua_driver_core::input_revoked() { anyhow::bail!("revoked"); }
      if deadline_passed() {
+         return Err(anyhow!(
 --- a/crates/platform-linux/src/input/action.rs
 +++ b/crates/platform-linux/src/input/action.rs
-@@ -72,2 +72,3 @@
+@@ -75,4 +75,5 @@
+     fn queue<T>(&self, send: impl FnOnce() -> T) -> Result<T> {
          let _sending = lock(&self.sending);
 +        if cua_driver_core::input_revoked() { bail!("revoked"); }
          if self.is_abandoned() || Instant::now() >= self.deadline {
-@@ -155,2 +156,3 @@
- pub fn admit<T>(send: impl FnOnce() -> T) -> Result<T> {
-+    if cua_driver_core::input_revoked() { bail!("revoked"); }
-     match current() {
+             bail!(
+--- a/crates/platform-linux/src/input/focus_guard/live.rs
++++ b/crates/platform-linux/src/input/focus_guard/live.rs
+@@ -75,5 +75,6 @@
+         redirect.check()?;
+         let feed = Self {
+-            fd: AsyncFd::new(Socket(x))?,
++            // SAFETY: Socket owns the X11 connection. Its descriptor stays open and unchanged.
++            fd: unsafe { AsyncFd::register_with_interest(Socket(x), tokio::io::Interest::READABLE) }?,
+             target,
+             pid,
+--- a/crates/platform-linux/src/input/mod.rs
++++ b/crates/platform-linux/src/input/mod.rs
+@@ -186,4 +186,5 @@
+ /// (ln of a negative, 1/0, …) are dropped. Errors on a bad expression or
+ /// fewer than 2 finite points.
++#[cfg(feature = "meval")]
+ pub fn sample_function(
+     expr: &str,
+@@ -2581,10 +2582,4 @@
+     }
+     let title = probe.title_or_child(under);
+-    if covering_pid.is_some() && covering_pid == target_pid {
+-        return Ok(Some(SameAppCover {
+-            window: child.map_or(under, |(id, _)| id).into(),
+-            title,
+-        }));
+-    }
+     Err(TargetOccluded {
+         target_window: window,
+@@ -2783,4 +2778,5 @@
+             let (mut last_x, mut last_y) = start;
+             for step in 1..=steps {
++                if cua_driver_core::input_revoked() { bail!("revoked"); }
+                 let t = step as f64 / steps as f64;
+                 let (ix, iy) = path.pixel(t);
+@@ -5922,8 +5918,10 @@
+ #[cfg(test)]
+ mod path_tests {
++    #[cfg(feature = "meval")]
++    use super::sample_function;
+     use super::{
+         click_event_target, create_uinput_pointer, guarded_uinput_creation, is_uinput_unavailable,
+         modifiers_to_state, mpx_op_guard, normalize_uinput_device_name,
+-        real_pointer_capabilities_available, sample_function, slave_pointer_name, DragPath,
++        real_pointer_capabilities_available, slave_pointer_name, DragPath,
+         EVDEV_UINPUT_NAME_MAX_BYTES, UINPUT_POINTER_SUFFIX,
+     };
+@@ -6254,4 +6252,5 @@
+     }
+ 
++    #[cfg(feature = "meval")]
+     #[test]
+     fn sample_linear_function() {
+@@ -6263,4 +6262,5 @@
+     }
+ 
++    #[cfg(feature = "meval")]
+     #[test]
+     fn sample_affine_and_trig() {
+@@ -6274,4 +6274,5 @@
+     }
+ 
++    #[cfg(feature = "meval")]
+     #[test]
+     fn invalid_expression_errors() {
+@@ -6280,4 +6281,5 @@
+     }
+ 
++    #[cfg(feature = "meval")]
+     #[test]
+     fn non_finite_points_are_dropped() {
+--- a/crates/platform-linux/src/tools/parallel_mouse_drag.rs
++++ b/crates/platform-linux/src/tools/parallel_mouse_drag.rs
+@@ -40,4 +40,7 @@
+             .collect();
+     }
++    #[cfg(not(feature = "meval"))]
++    ensure!(item.get("fn").is_none(), "Function paths are disabled.");
++    #[cfg(feature = "meval")]
+     if let Some(expression) = item["fn"].as_str() {
+         return crate::input::sample_function(
+@@ -235,4 +238,5 @@
+         for item in [
+             json!({"from_x":0,"from_y":1,"to_x":2,"to_y":3}),
++            #[cfg(feature = "meval")]
+             json!({"fn":"x+1","x_from":0,"x_to":2,"samples":2}),
+             json!({"path":[[0,1],[2,3]],"fn":"ignored"}),
+--- a/crates/platform-linux/src/wayland/libei.rs
++++ b/crates/platform-linux/src/wayland/libei.rs
+@@ -181,5 +181,5 @@
+         let _ = self
+             .0
+-            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |progress| {
++            .try_update(Ordering::AcqRel, Ordering::Acquire, |progress| {
+                 (progress != Self::ABANDONED).then(|| progress + 1)
+             });
 --- a/crates/platform-macos/src/apple_events.rs
 +++ b/crates/platform-macos/src/apple_events.rs
-@@ -119,2 +119,4 @@
+@@ -120,4 +120,6 @@
+ /// inject AppleScript. Returns the script's result text.
  pub fn run_script(script: &str, args: &[&str], timeout: Duration) -> Result<String, ScriptRefusal> {
 +    let revoked = || ScriptRefusal { code: "revoked", reason: "input revoked".into() };
 +    if cua_driver_core::input_revoked() { return Err(revoked()); }
      // A script that tells an app which is not running makes LaunchServices
-@@ -134,3 +136,5 @@
+     // start it with osascript's environment; never hand it the driver's.
+@@ -135,5 +137,7 @@
+             })?;
      if let Some(mut stdin) = child.stdin.take() {
 -        let _ = stdin.write_all(script.as_bytes());
 +        if !cua_driver_core::input_revoked() {
 +            let _ = stdin.write_all(script.as_bytes());
 +        }
      }
-@@ -138,2 +142,7 @@
-     loop {
-+        if cua_driver_core::input_revoked() {
-+            let _ = child.kill();
-+            let _ = child.wait();
-+            return Err(revoked());
-+        }
-         match child.try_wait() {
+     let exited = wait_or_kill(
+--- a/crates/platform-macos/src/ax/bindings.rs
++++ b/crates/platform-macos/src/ax/bindings.rs
+@@ -188,6 +188,8 @@
+         element: *mut AXUIElementRef,
+     ) -> AXError;
+-    pub fn AXUIElementPerformAction(element: AXUIElementRef, action: CFStringRef) -> AXError;
+-    pub fn AXUIElementSetAttributeValue(
++    #[link_name = "AXUIElementPerformAction"]
++    fn perform_native(element: AXUIElementRef, action: CFStringRef) -> AXError;
++    #[link_name = "AXUIElementSetAttributeValue"]
++    fn set_native(
+         element: AXUIElementRef,
+         attribute: CFStringRef,
+@@ -223,4 +225,14 @@
+         token: core_foundation::data::CFDataRef,
+     ) -> AXUIElementRef;
++}
++
++pub unsafe fn AXUIElementPerformAction(element: AXUIElementRef, action: CFStringRef) -> AXError {
++    if cua_driver_core::input_revoked() { return kAXErrorFailure; }
++    perform_native(element, action)
++}
++
++pub unsafe fn AXUIElementSetAttributeValue(element: AXUIElementRef, attribute: CFStringRef, value: CFTypeRef) -> AXError {
++    if cua_driver_core::input_revoked() { return kAXErrorFailure; }
++    set_native(element, attribute, value)
+ }
+ 
 --- a/crates/platform-macos/src/input/appkit_activation.rs
 +++ b/crates/platform-macos/src/input/appkit_activation.rs
-@@ -269,3 +269,3 @@
+@@ -102,5 +102,5 @@
+             }
              let cg: *mut std::ffi::c_void = msg_send![event, CGEvent];
 -            if !cg.is_null() {
 +            if !cg.is_null() && (subtype != SUBTYPE_ACTIVATED || !cua_driver_core::input_revoked()) {
+                 crate::input::skylight::invalidate_primed_key_windows_for_pid(pid);
                  CGEventPostToPid(pid, cg);
+@@ -243,5 +243,5 @@
+             }
+             let cg: *mut std::ffi::c_void = msg_send![ns_event, CGEvent];
+-            if cg.is_null() {
++            if cg.is_null() || (event.kind != MouseKind::LeftUp && cua_driver_core::input_revoked()) {
+                 return false;
+             }
+--- a/crates/platform-macos/src/input/keyboard.rs
++++ b/crates/platform-macos/src/input/keyboard.rs
+@@ -390,4 +390,7 @@
+ /// Hand one key event to the global HID queue.
+ fn post_hid_key(event: &CGEvent) {
++    if cua_driver_core::input_revoked() && !matches!(event.get_type(), core_graphics::event::CGEventType::KeyUp) {
++        return;
++    }
+     #[cfg(test)]
+     if hid_sink::record() {
+@@ -740,4 +743,7 @@
+ /// CGEvent::post_to_pid.
+ pub(super) fn post_keyboard_event(pid: i32, event: &CGEvent) {
++    if cua_driver_core::input_revoked() && !matches!(event.get_type(), core_graphics::event::CGEventType::KeyUp) {
++        return;
++    }
+     #[cfg(test)]
+     if pid_sink::active() {
+--- a/crates/platform-macos/src/input/mouse.rs
++++ b/crates/platform-macos/src/input/mouse.rs
+@@ -137,4 +137,8 @@
+ /// Hand one stamped event to its transport.
+ fn dispatch_mouse_event(route: PostRoute, pid: i32, event: &CGEvent) {
++    if cua_driver_core::input_revoked() && !matches!(event.get_type(),
++        CGEventType::LeftMouseUp | CGEventType::RightMouseUp | CGEventType::OtherMouseUp) {
++        return;
++    }
+     #[cfg(test)]
+     if post_sink::record(route, pid, event) {
 --- a/crates/platform-macos/src/tools/drag.rs
 +++ b/crates/platform-macos/src/tools/drag.rs
-@@ -343,2 +343,10 @@
-             if crate::browser::ElectronJs::is_electron(pid) {
+@@ -151,4 +151,12 @@
+             // of the event; refuse when that route is unavailable.
+             if crate::browser::is_electron(pid) {
 +                if wid != 0 {
 +                    return cua_driver_core::delivery::background_unavailable_result(
 +                        ELECTRON_BACKGROUND_DRAG_UNAVAILABLE.to_owned(),
@@ -341,94 +375,171 @@
 +                    );
 +                }
                  return self
---- a/crates/platform-macos/src/tools/set_value.rs
-+++ b/crates/platform-macos/src/tools/set_value.rs
-@@ -2524,2 +2524,11 @@
-             if app_name == "Safari" {
-+                // Safari's front document is not necessarily the selected window.
-+                if window_id != 0 {
-+                    return Err(anyhow::Error::new(PopupMenuWouldRaise {
-+                        element_index,
-+                        title: super::menu_raise::label(element),
-+                        current: popup_shown_value(element),
-+                        type_select: None,
-+                    }));
-+                }
-                 return set_select_via_js(element_index, element_title, value)
+                     .electron_background_drag(
 --- a/crates/platform-windows/src/input/inject.rs
 +++ b/crates/platform-windows/src/input/inject.rs
-@@ -359,2 +359,6 @@
-         for i in 0..n {
-+            if cua_driver_core::input_revoked() {
-+                result = Err(StrokeInterrupted("revoked".into()).into());
-+                break;
-+            }
-             let r1 = InjectSyntheticPointerInput(dev, &[down]);
-@@ -403,2 +407,3 @@
+@@ -87,4 +87,5 @@
+ /// foreground.
+ pub(crate) unsafe fn force_foreground_attached(target: HWND) -> bool {
++    if cua_driver_core::input_revoked() { return false; }
+     let cur = GetForegroundWindow();
+     if cur == target {
+@@ -484,4 +485,5 @@
+         bail!("inject_click_screen: null target window");
      }
 +    if cua_driver_core::input_revoked() { bail!("revoked"); }
      let target_h = HWND(target as *mut _);
-@@ -449,6 +454,6 @@
      unsafe {
--        if result.is_ok() && !prev_fg.0.is_null() && prev_fg != target_h {
-+        if result.is_ok() && !prev_fg.0.is_null() && prev_fg != target_h && !cua_driver_core::input_revoked() {
-             force_foreground_attached(prev_fg);
-             sleep(Duration::from_millis(12));
--            force_foreground_attached(prev_fg);
-+            if !cua_driver_core::input_revoked() { force_foreground_attached(prev_fg); }
-         }
-@@ -758,2 +763,7 @@
-         );
-+        if cua_driver_core::input_revoked() {
-+            DestroySyntheticPointerDevice(dev);
-+            bail!("revoked");
-+        }
-+        let mut last = (sx0, sy0);
-         let mut res = InjectSyntheticPointerInput(dev, &[down]);
-@@ -772,3 +782,5 @@
-             );
--            res = res.and(InjectSyntheticPointerInput(dev, &[mv]));
-+            if res.is_err() || cua_driver_core::input_revoked() { break; }
-+            res = InjectSyntheticPointerInput(dev, &[mv]);
-+            if res.is_ok() { last = (x, y); }
-         }
-@@ -776,5 +788,6 @@
-         sleep(Duration::from_millis(8));
--        let up = mk(POINTER_FLAG_UP, sx1, sy1);
-+        let up = mk(POINTER_FLAG_UP, last.0, last.1);
-         res = res.and(InjectSyntheticPointerInput(dev, &[up]));
-         DestroySyntheticPointerDevice(dev);
-+        if cua_driver_core::input_revoked() { return Err(StrokeInterrupted("revoked".into()).into()); }
-         res.map_err(|e| StrokeInterrupted(format!("InjectSyntheticPointerInput(pen drag): {e}")))?;
-@@ -865,2 +878,4 @@
-         );
-+        if cua_driver_core::input_revoked() { bail!("revoked"); }
-+        let mut last = (sx0, sy0);
-         let mut res = InjectSyntheticPointerInput(dev, &[down]);
-@@ -877,7 +892,10 @@
-             );
--            res = res.and(InjectSyntheticPointerInput(dev, &[mv]));
-+            if res.is_err() || cua_driver_core::input_revoked() { break; }
-+            res = InjectSyntheticPointerInput(dev, &[mv]);
-+            if res.is_ok() { last = (x, y); }
-         }
-         sleep(Duration::from_millis(2));
--        let up = mk(POINTER_FLAG_UP, sx1, sy1);
-+        let up = mk(POINTER_FLAG_UP, last.0, last.1);
-         res = res.and(InjectSyntheticPointerInput(dev, &[up]));
-+        if cua_driver_core::input_revoked() { return Err(StrokeInterrupted("revoked".into()).into()); }
-         // Snap the cursor back to where the user left it. The OS processes the
-@@ -890,3 +908,3 @@
+@@ -952,8 +954,8 @@
+         // then restore, and restore once more to win the race. No-op for
+         // pointer-aware targets (Chromium) that never moved the cursor.
+-        if have_cpos {
++        if have_cpos && !cua_driver_core::input_revoked() {
+             let _ = SetCursorPos(cpos.x, cpos.y);
              sleep(Duration::from_millis(12));
 -            let _ = SetCursorPos(cpos.x, cpos.y);
 +            if !cua_driver_core::input_revoked() { let _ = SetCursorPos(cpos.x, cpos.y); }
          }
-@@ -920,2 +938,3 @@
+         // device intentionally NOT destroyed — see TOUCH_DEV.
+@@ -983,4 +985,5 @@
+         bail!("inject_drag_screen: null target window");
      }
 +    if cua_driver_core::input_revoked() { bail!("revoked"); }
      let target_h = HWND(target as *mut _);
-@@ -971,3 +990,3 @@
      unsafe {
--        if !prev_fg.0.is_null() && prev_fg != target_h {
-+        if !prev_fg.0.is_null() && prev_fg != target_h && !cua_driver_core::input_revoked() {
-             force_foreground_attached(prev_fg);
+--- a/crates/platform-windows/src/input/keyboard.rs
++++ b/crates/platform-windows/src/input/keyboard.rs
+@@ -566,4 +566,5 @@
+     let lp_down = 1u32 | (scan << 16);
+     let lp_up = lp_down | (1u32 << 30) | (1u32 << 31);
++    if cua_driver_core::input_revoked() { anyhow::bail!("revoked"); }
+     PostMessageW(
+         Some(h),
+@@ -641,4 +642,5 @@
+         let batch_len = range.len();
+         for unit in &units[range] {
++            if cua_driver_core::input_revoked() { anyhow::bail!("revoked"); }
+             match unit {
+                 // The Enter keystroke makes the target's TranslateMessage append a
+@@ -767,4 +769,5 @@
+ 
+ fn post_key_messages(target: HWND, key: &str, modifiers: &[&str]) -> Result<()> {
++    if cua_driver_core::input_revoked() { anyhow::bail!("revoked"); }
+     let (vk, scan) = match resolve_press(target, key, modifiers)? {
+         Press::Key { vk, scan } => (vk, scan),
+--- a/crates/platform-windows/src/input/mouse.rs
++++ b/crates/platform-windows/src/input/mouse.rs
+@@ -406,4 +406,5 @@
+     let unavailable = |error: Error| anyhow!("target thread: {error}");
+     for i in 0..count {
++        if cua_driver_core::input_revoked() { anyhow::bail!("revoked"); }
+         let press_msg = posted_press_message(down_msg, double_msg, i, wants_double);
+         let live = || unsafe {
+--- a/crates/platform-windows/src/tools/scroll.rs
++++ b/crates/platform-windows/src/tools/scroll.rs
+@@ -380,4 +380,5 @@
+                 };
+                 for _ in 0..amount {
++                    if cua_driver_core::input_revoked() { anyhow::bail!("revoked"); }
+                     unsafe {
+                         PostMessageW(Some(hwnd_win), msg, WPARAM(code.0 as usize), LPARAM(0))?;
+--- a/crates/platform-windows/src/tools/set_value.rs
++++ b/crates/platform-windows/src/tools/set_value.rs
+@@ -127,4 +127,5 @@
+                         let set =
+                             crate::uia::fg_bypass::run_with_uwp_bypass(hwnd as isize, || unsafe {
++                                if cua_driver_core::input_revoked() { return Err(windows::Win32::Foundation::E_ABORT.into()); }
+                                 vp.SetValue(&BSTR::from(value.as_str()))
+                             });
+@@ -157,4 +158,5 @@
+                         })?;
+                         crate::uia::fg_bypass::run_with_uwp_bypass(hwnd as isize, || unsafe {
++                            if cua_driver_core::input_revoked() { return Err(windows::Win32::Foundation::E_ABORT.into()); }
+                             rv.SetValue(parsed)
+                         })?;
+--- a/crates/platform-windows/src/tools/type_text.rs
++++ b/crates/platform-windows/src/tools/type_text.rs
+@@ -315,4 +315,7 @@
+                                 &text_for_uia,
+                             );
++                            if cua_driver_core::input_revoked() {
++                                return None;
++                            }
+                             let status = vp.SetValue(&BSTR::from(insertion.value.as_str()));
+                             Some((current, insertion, status))
+--- a/crates/platform-windows/src/uia/focused_document.rs
++++ b/crates/platform-windows/src/uia/focused_document.rs
+@@ -223,4 +223,5 @@
+         let write_result = (|| -> Result<(), &'static str> {
+             let value = BSTR::from(expected_value.as_str());
++            if cua_driver_core::input_revoked() { return Err("revoked"); }
+             unsafe { value_pattern.SetValue(&value) }
+                 .map_err(|_| "ValuePattern.SetValue failed after dispatch")?;
+@@ -243,4 +244,5 @@
+             }
+             .map_err(|_| "TextPattern caret collapse failed after dispatch")?;
++            if cua_driver_core::input_revoked() { return Err("revoked"); }
+             unsafe { caret_range.Select() }
+                 .map_err(|_| "TextPattern caret placement failed after dispatch")?;
+--- a/crates/platform-windows/src/uia/scroll.rs
++++ b/crates/platform-windows/src/uia/scroll.rs
+@@ -173,4 +173,5 @@
+     let outcome = crate::uia::fg_bypass::run_with_uwp_bypass(shield_hwnd, || {
+         for _ in 0..amount.max(1) {
++            if cua_driver_core::input_revoked() { anyhow::bail!("revoked"); }
+             let result = if horizontal {
+                 scroll.Scroll(vertical, ScrollAmount_NoAmount)
+@@ -194,4 +195,5 @@
+     // Drive the scroll inside the UWP foreground-steal bypass (no-op for
+     // non-XAML hosts) so a XAML host can't self-raise on the layout change.
++    if cua_driver_core::input_revoked() { return None; }
+     crate::uia::fg_bypass::run_with_uwp_bypass(host_hwnd as isize, || scroll_item.ScrollIntoView())
+         .ok()?;
+@@ -253,4 +255,5 @@
+                 (_, true) => ScrollAmount_SmallIncrement,
+             };
++            if cua_driver_core::input_revoked() { return None; }
+             let scrolled = crate::uia::fg_bypass::run_with_uwp_bypass(host_hwnd as isize, || {
+                 sp.Scroll(ScrollAmount_NoAmount, amount)
+--- a/crates/platform-windows/src/uia/snapshot.rs
++++ b/crates/platform-windows/src/uia/snapshot.rs
+@@ -33,4 +33,5 @@
+             anyhow::bail!("element is an MSAA element, not a UIA element");
+         }
++        if cua_driver_core::input_revoked() { anyhow::bail!("revoked"); }
+         let element = unsafe { IUIAutomationElement::from_raw(self.ptr as *mut _) };
+         let result = unsafe { element.SetFocus() };
+--- a/crates/platform-windows/src/uia/windows_enum.rs
++++ b/crates/platform-windows/src/uia/windows_enum.rs
+@@ -664,4 +664,5 @@
+                             return Timeout;
+                         }
++                        if cua_driver_core::input_revoked() { return Timeout; }
+                         return if ec.Expand().is_ok() { Invoked } else { Unavailable };
+                     }
+@@ -680,4 +681,5 @@
+                 return Timeout;
+             }
++            if cua_driver_core::input_revoked() { return Timeout; }
+             match inv.Invoke() {
+                 Ok(()) => Invoked,
+@@ -930,4 +932,5 @@
+                     return Ok(false);
+                 }
++                if cua_driver_core::input_revoked() { return Ok(false); }
+                 inv.Invoke()
+                     .map(|()| true)
+@@ -946,4 +949,5 @@
+                     return Ok(false);
+                 }
++                if cua_driver_core::input_revoked() { return Ok(false); }
+                 tog.Toggle()
+                     .map(|()| true)
+--- a/crates/platform-windows/src/win32/combo.rs
++++ b/crates/platform-windows/src/win32/combo.rs
+@@ -129,4 +129,5 @@
+ 
+ pub(crate) fn send(raw: isize, msg: u32, wparam: usize, lparam: isize) -> Option<isize> {
++    if cua_driver_core::input_revoked() { return None; }
+     let mut result = 0usize;
+     let ok = unsafe {

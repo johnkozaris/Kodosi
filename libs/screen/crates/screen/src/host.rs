@@ -369,26 +369,9 @@ impl Screens {
 }
 
 #[cfg(target_os = "linux")]
-use crate::desktop::Kept;
-#[cfg(target_os = "linux")]
-pub(crate) use crate::desktop::Showing;
+use crate::desktop::{Kept, Showing};
 #[cfg(not(target_os = "linux"))]
 type Kept = std::convert::Infallible;
-#[cfg(not(target_os = "linux"))]
-pub(crate) type Showing = std::convert::Infallible;
-
-#[cfg(target_os = "linux")]
-pub(crate) async fn desktop_ended(showing: &mut Option<Showing>) {
-    match showing {
-        Some(showing) => showing.ended().await,
-        None => std::future::pending().await,
-    }
-}
-
-#[cfg(not(target_os = "linux"))]
-pub(crate) async fn desktop_ended(_: &mut Option<Showing>) {
-    std::future::pending::<()>().await;
-}
 
 #[cfg(not(target_os = "linux"))]
 impl Running {
@@ -454,6 +437,7 @@ pub(crate) struct Started {
     pub(crate) reader: Reading,
     pub(crate) writer: Writing,
     pub(crate) child: Option<tokio::process::Child>,
+    #[cfg(target_os = "linux")]
     pub(crate) showing: Option<Showing>,
     pub(crate) encodable: Vec<stream::Codec>,
     pub(crate) largest: (u32, u32),
@@ -478,23 +462,11 @@ async fn start(
         .enter(settings, &mut helper, owner, starting)
         .await?;
     #[cfg(not(target_os = "linux"))]
-    let showing = {
-        let _ = (running, owner, starting);
-        None
-    };
+    let _ = (running, owner, starting);
     let mut child = helper.spawn()?;
-    let (Some(writer), Some(reader)) = (child.stdin.take(), child.stdout.take()) else {
+    let (Some(writer), Some(mut reader)) = (child.stdin.take(), child.stdout.take()) else {
         return Err(Error::Helper("it has no pipes".to_owned()));
     };
-    hello(Box::new(reader), Box::new(writer), Some(child), showing).await
-}
-
-async fn hello(
-    mut reader: Reading,
-    writer: Writing,
-    child: Option<tokio::process::Child>,
-    showing: Option<Showing>,
-) -> Result<Started, Error> {
     let hello = tokio::time::timeout(HELLO_LIMIT, link::read::<FromHelper>(&mut reader))
         .await
         .map_err(|_| Error::Helper("it said nothing".to_owned()))??;
@@ -506,9 +478,10 @@ async fn hello(
             access,
             away,
         })) if version == VERSION => Ok(Started {
-            reader,
-            writer,
-            child,
+            reader: Box::new(reader),
+            writer: Box::new(writer),
+            child: Some(child),
+            #[cfg(target_os = "linux")]
             showing,
             encodable,
             largest,

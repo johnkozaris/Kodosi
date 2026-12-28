@@ -1,5 +1,7 @@
 [install]
-minimumReleaseAge = 172800
+minimumReleaseAge = "2d"
+# The sheet preset and its worker must share the same Univer modules.
+linker = "hoisted"
 exact = true
 auto = "disable"
 

@@ -14,7 +14,7 @@ use crate::{
     canvas::SavedCanvas,
     network::{BackendReply, Earlier, SessionSharing},
     runtime::tests::*,
-    terminal::{NewSession, Subscription, Terminal as _, TerminalSession},
+    terminal::{NewSession, Subscription, TerminalSession},
 };
 
 mod meetings;
@@ -477,7 +477,6 @@ async fn the_browser_uses_the_owners_sign_ins_only_while_the_session_is_private(
     terminal.close().await.unwrap();
 }
 
-#[cfg(unix)]
 fn refused_by_server() -> crate::network::Error {
     crate::network::Error::Backend {
         status: 403,
@@ -486,7 +485,6 @@ fn refused_by_server() -> crate::network::Error {
     }
 }
 
-#[cfg(unix)]
 pub(super) fn listed_session(fields: Value) -> SessionEntry {
     let mut entry = json!({
         "id": Uuid::nil(), "incarnationId": Uuid::nil(), "kind": "local", "name": "Build",
@@ -502,7 +500,6 @@ pub(super) fn listed_session(fields: Value) -> SessionEntry {
 }
 
 /// A session with this shell, as this computer keeps it.
-#[cfg(unix)]
 async fn session_here(
     runtime: &mut Runtime,
     arguments: &[&str],

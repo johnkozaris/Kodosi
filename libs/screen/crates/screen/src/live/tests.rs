@@ -38,6 +38,7 @@ impl Computer {
             reader: Box::new(reader),
             writer: Box::new(writer),
             child: None,
+            #[cfg(target_os = "linux")]
             showing: None,
             encodable: vec![Codec::H264],
             largest: (4096, 2304),

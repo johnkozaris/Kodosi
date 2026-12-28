@@ -12,13 +12,9 @@ use std::{
 };
 
 use windows_sys::Win32::{
-    Foundation::{
-        ERROR_INVALID_PARAMETER, FILETIME, HANDLE_FLAG_INHERIT, INVALID_HANDLE_VALUE,
-        SetHandleInformation, WAIT_TIMEOUT,
-    },
+    Foundation::{ERROR_INVALID_PARAMETER, FILETIME, WAIT_TIMEOUT},
     Security::{TOKEN_DUPLICATE, TOKEN_QUERY},
     System::{
-        Console::{GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE},
         Environment::{CreateEnvironmentBlock, DestroyEnvironmentBlock},
         JobObjects::{
             AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
@@ -199,13 +195,9 @@ impl EndRequest {
 }
 
 pub fn detach(command: &mut std::process::Command) {
-    command.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
-    for kind in [STD_INPUT_HANDLE, STD_OUTPUT_HANDLE, STD_ERROR_HANDLE] {
-        let handle = unsafe { GetStdHandle(kind) };
-        if !handle.is_null() && handle != INVALID_HANDLE_VALUE {
-            unsafe { SetHandleInformation(handle, HANDLE_FLAG_INHERIT, 0) };
-        }
-    }
+    command
+        .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP)
+        .inherit_handles(false);
 }
 
 pub const fn reset_signals() {}

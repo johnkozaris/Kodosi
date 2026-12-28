@@ -10,10 +10,9 @@ pub const MOST_HISTORY_BYTES: u64 = 64 * 1024 * 1024;
 pub type PipeId = u64;
 
 pub fn journal_parts(record: &[u8]) -> (&[u8], Option<&[u8]>) {
-    match record.iter().position(|byte| *byte == b'\n') {
-        Some(end) => (&record[..end], Some(&record[end + 1..])),
-        None => (record, None),
-    }
+    record
+        .split_once(|&byte| byte == b'\n')
+        .map_or((record, None), |(head, body)| (head, Some(body)))
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

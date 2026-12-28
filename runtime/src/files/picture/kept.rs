@@ -8,8 +8,12 @@ use std::{
 
 use fast_image_resize::{FilterType, MulDiv, ResizeAlg, ResizeError, ResizeOptions, Resizer};
 use image::{
-    DynamicImage, ImageDecoder as _, ImageFormat, ImageReader, Limits, Rgba, RgbaImage,
-    codecs::jpeg::JpegEncoder, imageops::overlay, metadata::Orientation,
+    DynamicImage, GenericImageView as _, ImageDecoder as _, ImageFormat, ImageReader, Limits,
+    RgbImage, Rgba, RgbaImage, codecs::jpeg::JpegEncoder, imageops::overlay, metadata::Orientation,
+};
+use zune_jpeg::{
+    JpegDecoder, JpegScale,
+    zune_core::{bytestream::ZCursor, colorspace::ColorSpace, options::DecoderOptions},
 };
 
 use super::{MOST_FILE_BYTES, PICTURE_QUALITY};
@@ -72,18 +76,27 @@ pub(crate) fn copy_within(bytes: &[u8], most: usize) -> Result<Vec<u8>> {
     if bytes.len() <= most {
         return Ok(bytes.to_vec());
     }
-    let picture = decoded(bytes, COPY_SIDES[0])?.into_rgba8();
-    let mut paper = RgbaImage::from_pixel(picture.width(), picture.height(), Rgba([u8::MAX; 4]));
-    overlay(&mut paper, &picture, 0, 0);
-    let paper = DynamicImage::from(paper);
+    let picture = decoded(bytes, COPY_SIDES[0])?;
+    let paper = if picture.color().has_alpha() {
+        let mut white =
+            RgbaImage::from_pixel(picture.width(), picture.height(), Rgba([u8::MAX; 4]));
+        overlay(&mut white, &picture, 0, 0);
+        DynamicImage::from(white)
+    } else {
+        picture
+    };
+    let mut paper = DynamicImage::from(paper.into_rgb8());
+    let mut copy = Vec::new();
     for side in COPY_SIDES {
-        let picture = fit(DynamicImage::from(paper.to_rgb8()), side)?;
+        let target = fitted_size(paper.dimensions(), side);
+        let smaller = fit(&mut paper, target)?;
+        let picture = smaller.as_ref().unwrap_or(&paper);
         for quality in COPY_QUALITIES {
-            let mut copy = Cursor::new(Vec::new());
-            let encoded = JpegEncoder::new_with_quality(&mut copy, quality).encode_image(&picture);
+            copy.clear();
+            let encoded = JpegEncoder::new_with_quality(&mut copy, quality).encode_image(picture);
             encoded.map_err(|error| unreadable(&error))?;
-            if copy.get_ref().len() <= most {
-                return Ok(copy.into_inner());
+            if copy.len() <= most {
+                return Ok(copy);
             }
         }
     }
@@ -95,6 +108,7 @@ pub(crate) fn copy_within(bytes: &[u8], most: usize) -> Result<Vec<u8>> {
 /// The picture with no more pixels than a square of this side, the right way up.
 fn decoded(bytes: &[u8], side: u32) -> Result<DynamicImage> {
     let mut reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format()?;
+    let jpeg = reader.format() == Some(ImageFormat::Jpeg);
     let mut limits = Limits::default();
     limits.max_alloc = Some(MOST_DECODED_BYTES);
     reader.limits(limits);
@@ -106,14 +120,48 @@ fn decoded(bytes: &[u8], side: u32) -> Result<DynamicImage> {
         )));
     }
     let orientation = decoder.orientation().unwrap_or(Orientation::NoTransforms);
-    let picture = DynamicImage::from_decoder(decoder).map_err(|error| unreadable(&error))?;
-    let mut picture = fit(picture, side)?;
+    let target = fitted_size((width, height), side);
+    let mut picture = if jpeg && let Some(small) = reduced_jpeg(bytes, (width, height), target) {
+        small
+    } else {
+        DynamicImage::from_decoder(decoder).map_err(|error| unreadable(&error))?
+    };
+    let mut picture = fit(&mut picture, target)?.unwrap_or(picture);
     picture.apply_orientation(orientation);
     Ok(picture)
 }
 
-fn fit(picture: DynamicImage, side: u32) -> Result<DynamicImage> {
-    resized(picture, side)
+/// Decode fewer pixels when the JPEG transform can do part of the resizing.
+/// The final dimensions and the pixel limit both refer to the original picture.
+fn reduced_jpeg(
+    bytes: &[u8],
+    (width, height): (u32, u32),
+    target: (u32, u32),
+) -> Option<DynamicImage> {
+    let reduction = [JpegScale::Eighth, JpegScale::Quarter, JpegScale::Half]
+        .into_iter()
+        .find(|scale| {
+            let divisor = scale.denominator() as u32;
+            width / divisor >= target.0 && height / divisor >= target.1
+        })?;
+    let options = DecoderOptions::default()
+        .set_max_width(width as usize)
+        .set_max_height(height as usize)
+        .jpeg_set_max_metadata_size(0)
+        .jpeg_set_out_colorspace(ColorSpace::RGB);
+    let mut decoder = JpegDecoder::new_with_options(ZCursor::new(bytes), options);
+    decoder.decode_headers().ok()?;
+    let (width, height) = decoder.scaled_dimensions(reduction)?;
+    if decoder.output_colorspace()? != ColorSpace::RGB {
+        return None;
+    }
+    let mut preview = RgbImage::new(width.try_into().ok()?, height.try_into().ok()?);
+    decoder.decode_scaled_into(reduction, &mut preview).ok()?;
+    Some(preview.into())
+}
+
+fn fit(picture: &mut DynamicImage, target: (u32, u32)) -> Result<Option<DynamicImage>> {
+    resized(picture, target)
         .map_err(|error| Error::Other(format!("The picture could not be resized: {error}")))
 }
 
@@ -122,30 +170,33 @@ fn scale((width, height): (u32, u32), side: u32) -> f64 {
     f64::from(side) / (f64::from(width) * f64::from(height)).sqrt()
 }
 
-fn resized(mut picture: DynamicImage, side: u32) -> std::result::Result<DynamicImage, ResizeError> {
-    let scale = scale((picture.width(), picture.height()), side);
-    if scale >= 1.0 {
-        return Ok(picture);
-    }
+fn fitted_size(size: (u32, u32), side: u32) -> (u32, u32) {
+    let scale = scale(size, side).min(1.0);
     let scaled = |n: u32| ((f64::from(n) * scale).round() as u32).max(1);
-    let mut preview = DynamicImage::new(
-        scaled(picture.width()),
-        scaled(picture.height()),
-        picture.color(),
-    );
+    (scaled(size.0), scaled(size.1))
+}
+
+fn resized(
+    picture: &mut DynamicImage,
+    target: (u32, u32),
+) -> std::result::Result<Option<DynamicImage>, ResizeError> {
+    if picture.dimensions() == target {
+        return Ok(None);
+    }
+    let mut preview = DynamicImage::new(target.0, target.1, picture.color());
 
     let alpha = picture.color().has_alpha().then(MulDiv::new);
     if let Some(alpha) = &alpha {
-        alpha.multiply_alpha_inplace(&mut picture)?;
+        alpha.multiply_alpha_inplace(picture)?;
     }
     let options = ResizeOptions::new()
         .resize_alg(ResizeAlg::Convolution(FilterType::Bilinear))
         .use_alpha(false);
-    Resizer::new().resize(&picture, &mut preview, &options)?;
+    Resizer::new().resize(picture, &mut preview, &options)?;
     if let Some(alpha) = alpha {
         alpha.divide_alpha_inplace(&mut preview)?;
     }
-    Ok(preview)
+    Ok(Some(preview))
 }
 
 fn unreadable(error: &image::ImageError) -> Error {
@@ -250,6 +301,14 @@ mod tests {
             .write_to(&mut bytes, ImageFormat::Png)
             .expect("a PNG");
         bytes.into_inner()
+    }
+
+    #[test]
+    fn a_reduced_jpeg_keeps_the_rotation_and_leaves_out_the_location() {
+        let photo = super::super::fixtures::PHOTO;
+        let preview = small_copy(photo, 8).expect("a preview");
+        assert_eq!(size_of(&preview), Some((6, 11)));
+        assert!(!preview.windows(4).any(|marker| marker == b"Exif"));
     }
 
     #[test]

@@ -1,5 +1,3 @@
-import Keycloak from "keycloak-js";
-
 import type { KcContext } from "./KcContext";
 
 // What Keycloak's account API answers, as far as this page shows it.
@@ -116,7 +114,8 @@ async function clockSkew(realmUrl: string): Promise<number | null> {
   }
 }
 
-export function openAccount(kcContext: KcContext): Account {
+export async function openAccount(kcContext: KcContext): Promise<Account> {
+  const { default: Keycloak } = await import("keycloak-js");
   const { authServerUrl, clientId, locale, realm, baseUrl } = kcContext;
   const realmUrl = `${authServerUrl.replace(/\/+$/, "")}/realms/${encodeURIComponent(realm.name)}`;
   const keycloak = new Keycloak({ url: authServerUrl, realm: realm.name, clientId });

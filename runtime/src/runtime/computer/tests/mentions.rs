@@ -86,7 +86,7 @@ proptest::proptest! {
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_working_agent_gets_the_project_message_that_names_its_terminal_unless_it_asks() {
-    use crate::terminal::{ProgramState, ProgramStatus};
+    use crate::terminal::{ProgramState, ProgramStatus, Terminal as _};
     let (mut runtime, storage) = registry_fixture();
     let (id, terminal, project) = shared_agent(&mut runtime, storage.path()).await;
     let snapshot = |messages: Vec<Message>| page(&project, messages);

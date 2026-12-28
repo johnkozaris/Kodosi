@@ -325,14 +325,15 @@ void RuntimeBridge::videoDetail(const char* pipe, const kodosi_video_detail_t* d
     if (!sink || !detail)
         return;
     using Patch = VideoSink::Patch;
-    static_assert(static_cast<int>(Patch::Kind::Exact) == KODOSI_DETAIL_EXACT
-        && static_cast<int>(Patch::Kind::Clear) == KODOSI_DETAIL_CLEAR && static_cast<int>(Patch::Kind::Reset) == KODOSI_DETAIL_RESET);
+    static_assert(std::to_underlying(Patch::Kind::Exact) == KODOSI_DETAIL_EXACT
+        && std::to_underlying(Patch::Kind::Clear) == KODOSI_DETAIL_CLEAR && std::to_underlying(Patch::Kind::Reset) == KODOSI_DETAIL_RESET);
     const auto rect = [](const kodosi_video_place_t& place) { return QRect(place.x, place.y, place.width, place.height); };
     Patch patch { .kind = static_cast<Patch::Kind>(detail->kind),
         .size = QSize(detail->width, detail->height),
         .area = rect(detail->area),
         .places = {},
         .png = QByteArrayView(detail->png, static_cast<qsizetype>(detail->length)) };
+    patch.places.reserve(static_cast<qsizetype>(detail->place_count));
     std::ranges::transform(std::span(detail->places, detail->place_count), std::back_inserter(patch.places), rect);
     sink->detail(patch);
 }

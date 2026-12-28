@@ -88,7 +88,6 @@ fn without_local_time(file: &[u8], local: usize, central: usize, copy: &mut Opti
 
 pub struct Package<'a> {
     archive: ZipArchive<Cursor<&'a [u8]>>,
-    names: HashSet<String>,
 }
 
 impl<'a> Package<'a> {
@@ -98,13 +97,11 @@ impl<'a> Package<'a> {
             return Err(PackageError::Unsafe("too many entries".to_owned()));
         }
         let mut start = archive.central_directory_start();
-        let mut copy = None;
         let mut unpacked = 0_u64;
-        let mut names = HashSet::new();
-        let mut folded = HashSet::new();
+        let mut folded = HashSet::with_capacity(archive.len());
         for index in 0..archive.len() {
             let entry = archive.by_index_raw(index).map_err(broken)?;
-            let name = entry.name().map_err(broken)?.into_owned();
+            let name = entry.name().map_err(broken)?;
             if !safe_name(&name) {
                 return Err(PackageError::Unsafe(format!("the entry name {name}")));
             }
@@ -127,27 +124,29 @@ impl<'a> Package<'a> {
                 return Err(PackageError::Unsafe(format!("the ratio of {name}")));
             }
             start = start.min(entry.header_start());
-            let local = usize::try_from(entry.header_start()).map_err(broken)?;
-            let central = usize::try_from(entry.central_header_start()).map_err(broken)?;
-            without_local_time(file, local, central, &mut copy);
-            names.insert(name);
         }
         if start != 0 {
             return Err(PackageError::Unsafe("data before the package".to_owned()));
         }
-        copy.map_or_else(
-            || archive.validate_header_consistency(),
-            |copy| {
-                ZipArchive::new(Cursor::new(copy.as_slice()))
-                    .and_then(|mut copy| copy.validate_header_consistency())
-            },
-        )
-        .map_err(|error| PackageError::Unsafe(error.to_string()))?;
-        Ok(Self { archive, names })
+        // Most extended timestamps are valid. Only copy a file if its headers failed validation.
+        if let Err(error) = archive.validate_header_consistency() {
+            let mut copy = None;
+            for index in 0..archive.len() {
+                let entry = archive.by_index_data(index).map_err(broken)?;
+                let local = usize::try_from(entry.header_start()).map_err(broken)?;
+                let central = usize::try_from(entry.central_header_start()).map_err(broken)?;
+                without_local_time(file, local, central, &mut copy);
+            }
+            let copy = copy.ok_or_else(|| PackageError::Unsafe(error.to_string()))?;
+            ZipArchive::new(Cursor::new(copy))
+                .and_then(|mut copy| copy.validate_header_consistency())
+                .map_err(|error| PackageError::Unsafe(error.to_string()))?;
+        }
+        Ok(Self { archive })
     }
 
     pub fn has(&self, name: &str) -> bool {
-        self.names.contains(name)
+        self.archive.index_for_name(name).is_some()
     }
 
     pub fn bytes(&mut self, name: &str) -> Option<Vec<u8>> {
@@ -241,24 +240,21 @@ pub fn rewrite(file: &[u8], parts: &Parts) -> Result<Vec<u8>, PackageError> {
     let mut archive = ZipArchive::new(Cursor::new(file)).map_err(broken)?;
     let mut writer = ZipWriter::new(Cursor::new(Vec::with_capacity(file.len())));
     let options = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
-    let mut written = HashSet::new();
     for index in 0..archive.len() {
         let entry = archive.by_index_raw(index).map_err(broken)?;
-        let name = entry.name().map_err(broken)?.into_owned();
-        match parts.get(&name) {
+        let part = parts.get_key_value(entry.name().map_err(broken)?.as_ref());
+        match part {
             None => writer.raw_copy_file(entry).map_err(broken)?,
-            Some(None) => {}
-            Some(Some(bytes)) => {
-                drop(entry);
-                writer.start_file(&name, options).map_err(broken)?;
+            Some((_, None)) => {}
+            Some((name, Some(bytes))) => {
+                writer.start_file(name, options).map_err(broken)?;
                 writer.write_all(bytes).map_err(broken)?;
             }
         }
-        written.insert(name);
     }
     for (name, bytes) in parts {
         if let Some(bytes) = bytes
-            && !written.contains(name)
+            && archive.index_for_name(name).is_none()
         {
             writer.start_file(name, options).map_err(broken)?;
             writer.write_all(bytes).map_err(broken)?;
@@ -294,6 +290,21 @@ mod tests {
             }
         }
         file
+    }
+
+    #[test]
+    fn replacing_an_entry_named_in_cp437_does_not_leave_the_old_contents_in_the_file() {
+        let original = create([("a.xml", "before")]).unwrap();
+        let mut file = replaced(&original, b"a.xml", b"\x82.xml", false);
+        file[TIME_IN_LOCAL_HEADER] ^= 1;
+        let mut package = Package::open(&file).unwrap();
+        assert!(package.has("é.xml"));
+        assert_eq!(package.text("é.xml").as_deref(), Some("before"));
+        let edits = Parts::from([("é.xml".to_owned(), Some(b"after".to_vec()))]);
+        let saved = rewrite(&file, &edits).unwrap();
+        let mut package = Package::open(&saved).unwrap();
+        assert_eq!(package.archive.len(), 1);
+        assert_eq!(package.text("é.xml").as_deref(), Some("after"));
     }
 
     #[test]

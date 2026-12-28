@@ -344,7 +344,8 @@ impl Folder {
             if output.len() > 16 * 1024
                 || output.split_inclusive(|&byte| byte == 0).any(|row| {
                     row.strip_suffix(&[0])
-                        .and_then(|line| line.splitn(2, |&b| b == b'\t').nth(1))
+                        .and_then(|line| line.split_once(|&b| b == b'\t'))
+                        .map(|(_, name)| name)
                         != Some(path.as_bytes())
                 })
             {

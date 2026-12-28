@@ -26,6 +26,8 @@ export const ALIGN_TO_UNIVER = {
   left: HorizontalAlign.LEFT,
   center: HorizontalAlign.CENTER,
   right: HorizontalAlign.RIGHT,
+  justify: HorizontalAlign.JUSTIFIED,
+  distributed: HorizontalAlign.DISTRIBUTED,
 };
 export const VERTICAL_TO_UNIVER = {
   top: VerticalAlign.TOP,

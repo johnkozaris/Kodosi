@@ -57,8 +57,11 @@ pub(crate) fn calculated(model: &Model, time: Duration) -> Option<Calculation<'_
             if cell.formula.is_none() || kept.contains_key(&(index, row, column)) {
                 continue;
             }
+            // XLSX stores dates as serial numbers. Skip the round trip through calendar dates.
             match book
-                .get_value(&sheet.name, row + 1, column + 1)
+                .engine()
+                .get_stored_cell_value(&sheet.name, row + 1, column + 1)
+                .filter(|value| !matches!(value, LiteralValue::Empty))
                 .and_then(|value| value_of(value, dates))
             {
                 Some(value) => {

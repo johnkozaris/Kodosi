@@ -36,6 +36,8 @@ fn every_kind_of_edit_reaches_the_file() {
             { "row": 2, "column": 0, "value": "a <b> & c", "formula": null },
             { "row": 4, "column": 0, "value": "no date" },
             { "row": 6, "column": 2, "value": true, "look": { "underline": true } },
+            { "row": 7, "column": 2, "value": "some text", "look": { "align": "distributed" } },
+            { "row": 8, "column": 2, "value": "more text", "look": { "align": "justify" } },
         ] },
         { "kind": "format", "range": [6, 0, 7, 1], "look": weight },
         { "kind": "clear", "range": [0, 0, 6, 1] },

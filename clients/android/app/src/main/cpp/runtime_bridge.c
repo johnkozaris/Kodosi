@@ -1,6 +1,6 @@
 #include <jni.h>
 #include <pthread.h>
-#include <stdbool.h>
+#include <stdckdint.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,7 +11,7 @@
 // A function of NativeRuntime.
 #define NATIVE(result, name, ...) \
     JNIEXPORT result JNICALL Java_com_kodosi_mobile_runtime_NativeRuntime_##name( \
-        __attribute__((unused)) JNIEnv *env, __attribute__((unused)) jclass type, ##__VA_ARGS__)
+        [[maybe_unused]] JNIEnv *env, [[maybe_unused]] jclass type __VA_OPT__(,) __VA_ARGS__)
 #define RUNTIME(handle) ((void *)(intptr_t)(handle))
 
 typedef enum {
@@ -88,10 +88,11 @@ static bool leave(JNIEnv *env) {
     return settled;
 }
 
-// An argument that could not be made leaves an exception, and then nobody is called.
+// JNI forbids most calls while an exception is pending.
 #define READY(env) (!(*(env))->ExceptionCheck(env))
 
 static jbyteArray byte_array(JNIEnv *env, const uint8_t *bytes, uintptr_t length) {
+    if (length > INT32_MAX || !READY(env)) return NULL;
     jbyteArray array = (*env)->NewByteArray(env, (jsize)length);
     if (array != NULL && length > 0) {
         (*env)->SetByteArrayRegion(env, array, 0, (jsize)length, (const jbyte *)bytes);
@@ -100,6 +101,7 @@ static jbyteArray byte_array(JNIEnv *env, const uint8_t *bytes, uintptr_t length
 }
 
 static jobject borrowed(JNIEnv *env, const uint8_t *bytes, uintptr_t length) {
+    if (length > INT32_MAX || !READY(env)) return NULL;
     void *address = length == 0 ? &empty_payload : (void *)bytes;
     return (*env)->NewDirectByteBuffer(env, address, (jlong)length);
 }
@@ -115,7 +117,9 @@ static void data_callback(uint64_t view, const uint8_t *bytes, uintptr_t length,
     JNIEnv *env = enter();
     if (env == NULL) return;
     jobject buffer = borrowed(env, bytes, length);
-    if (READY(env)) (*env)->CallVoidMethod(env, (jobject)userdata, methods[ON_TERMINAL_DATA], (jlong)view, buffer);
+    if (buffer != NULL && READY(env)) {
+        (*env)->CallVoidMethod(env, (jobject)userdata, methods[ON_TERMINAL_DATA], (jlong)view, buffer);
+    }
     leave(env);
 }
 
@@ -123,7 +127,9 @@ static void control_callback(uint64_t view, const uint8_t *json, uintptr_t lengt
     JNIEnv *env = enter();
     if (env == NULL) return;
     jbyteArray array = byte_array(env, json, length);
-    if (READY(env)) (*env)->CallVoidMethod(env, (jobject)userdata, methods[ON_TERMINAL_CONTROL], (jlong)view, array);
+    if (array != NULL && READY(env)) {
+        (*env)->CallVoidMethod(env, (jobject)userdata, methods[ON_TERMINAL_CONTROL], (jlong)view, array);
+    }
     leave(env);
 }
 
@@ -140,7 +146,7 @@ static int32_t checkpoint_callback(uint64_t view, uint16_t rows, uint16_t cols, 
     if (env == NULL) return KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED;
     jint answer = KODOSI_FFI_TERMINAL_CHECKPOINT_REJECTED;
     jobject buffer = borrowed(env, snapshot, length);
-    if (READY(env)) {
+    if (buffer != NULL && READY(env)) {
         answer = (*env)->CallIntMethod(env, (jobject)userdata, methods[ON_TERMINAL_CHECKPOINT], (jlong)view,
                                        (jint)rows, (jint)cols, (jboolean)console, buffer);
     }
@@ -159,7 +165,7 @@ static int32_t video_frame_callback(const char *pipe, const kodosi_video_frame_t
         region = (*env)->NewFloatArray(env, 4);
         if (region != NULL) (*env)->SetFloatArrayRegion(env, region, 0, 4, part);
     }
-    if (READY(env)) {
+    if (buffer != NULL && READY(env)) {
         answer = (*env)->CallIntMethod(env, (jobject)userdata, methods[ON_VIDEO_FRAME], pipe_id, (jint)frame->codec,
                                        (jint)frame->kind, (jint)frame->width, (jint)frame->height, region, buffer);
     }
@@ -171,14 +177,17 @@ static void video_message_callback(const char *pipe, const uint8_t *json, uintpt
     if (env == NULL) return;
     jstring pipe_id = (*env)->NewStringUTF(env, pipe);
     jbyteArray array = byte_array(env, json, length);
-    if (READY(env)) (*env)->CallVoidMethod(env, (jobject)userdata, methods[ON_VIDEO_MESSAGE], pipe_id, array);
+    if (array != NULL && READY(env)) {
+        (*env)->CallVoidMethod(env, (jobject)userdata, methods[ON_VIDEO_MESSAGE], pipe_id, array);
+    }
     leave(env);
 }
 
 /// Left, top, width and height of each place.
 static jshortArray place_array(JNIEnv *env, const kodosi_video_place_t *places, uintptr_t count) {
-    _Static_assert(sizeof(kodosi_video_place_t) == 4 * sizeof(jshort), "a place is four numbers");
-    jsize length = (jsize)(4 * count);
+    static_assert(sizeof(kodosi_video_place_t) == 4 * sizeof(jshort), "a place is four numbers");
+    jsize length;
+    if (ckd_mul(&length, 4, count)) return NULL;
     jshortArray array = READY(env) ? (*env)->NewShortArray(env, length) : NULL;
     if (array != NULL && length > 0) (*env)->SetShortArrayRegion(env, array, 0, length, (const jshort *)places);
     return array;
@@ -191,7 +200,7 @@ static void video_detail_callback(const char *pipe, const kodosi_video_detail_t 
     jshortArray area = place_array(env, &detail->area, 1);
     jshortArray places = place_array(env, detail->places, detail->place_count);
     jbyteArray png = byte_array(env, detail->png, detail->length);
-    if (READY(env)) {
+    if (area != NULL && places != NULL && png != NULL && READY(env)) {
         (*env)->CallVoidMethod(env, (jobject)userdata, methods[ON_VIDEO_DETAIL], pipe_id, (jint)detail->kind,
                                (jint)detail->width, (jint)detail->height, area, places, png);
     }
@@ -200,11 +209,12 @@ static void video_detail_callback(const char *pipe, const kodosi_video_detail_t 
 
 static void video_sound_callback(const char *pipe, uint32_t stream, const int16_t *samples, uintptr_t count,
                                  void *userdata) {
+    if (count > INT32_MAX) return;
     JNIEnv *env = enter();
     if (env == NULL) return;
     jstring pipe_id = (*env)->NewStringUTF(env, pipe);
     jshortArray pcm = READY(env) ? (*env)->NewShortArray(env, (jsize)count) : NULL;
-    if (pcm != NULL) (*env)->SetShortArrayRegion(env, pcm, 0, (jsize)count, samples);
+    if (pcm != NULL && count > 0) (*env)->SetShortArrayRegion(env, pcm, 0, (jsize)count, samples);
     if (READY(env)) {
         (*env)->CallVoidMethod(env, (jobject)userdata, methods[ON_VIDEO_SOUND], pipe_id, (jint)stream, pcm);
     }
@@ -223,6 +233,7 @@ static void video_stale_callback(const char *pipe, bool stale, void *userdata) {
 
 static void talk_sound_callback(uint64_t wave, int32_t kind, uint64_t sentence, const float *samples, uintptr_t count,
                                 void *userdata) {
+    if (kind == KODOSI_TALK_SOUND && count > INT32_MAX) return;
     JNIEnv *env = enter();
     if (env == NULL) return;
     jsize length = kind == KODOSI_TALK_SOUND ? (jsize)count : 0;
@@ -378,7 +389,8 @@ NATIVE(jstring, failureWords, jint code) {
 NATIVE(jbyteArray, nextNews, jlong handle, jbyteArray pipe) {
     char name[KODOSI_PIPE_NAME_BYTES] = "";
     const int64_t length = kodosi_next_event(RUNTIME(handle), name, NULL, 0);
-    uint8_t *bytes = length > 0 ? malloc((size_t)length) : NULL;
+    if (length <= 0 || length > INT32_MAX) return NULL;
+    uint8_t *bytes = malloc((size_t)length);
     jbyteArray news = NULL;
     if (bytes != NULL && kodosi_next_event(RUNTIME(handle), name, bytes, (uintptr_t)length) == length) {
         (*env)->SetByteArrayRegion(env, pipe, 0, KODOSI_PIPE_NAME_BYTES - 1, (const jbyte *)name);
@@ -431,7 +443,7 @@ typedef int64_t (*written_call)(const span_t *in, uintptr_t number, uint8_t *out
 
 #define IN(at) in[at].bytes, in[at].length
 #define WRITTEN(name, call) \
-    static int64_t name(const span_t *in, __attribute__((unused)) uintptr_t number, uint8_t *out, \
+    static int64_t name(const span_t *in, [[maybe_unused]] uintptr_t number, uint8_t *out, \
                         uintptr_t capacity) { \
         return call; \
     }

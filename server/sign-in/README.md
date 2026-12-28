@@ -39,8 +39,11 @@ directory. Set the realm's login, account and email themes to `kodosi`.
 
 ## Local development
 
-Use [the pinned Bun](../../docs/DEVELOPMENT.md#toolchains), [Node.js](.node-version) and Docker.
-From `server/sign-in`, run `bun ci`. Both `bun run theme` and `extension/maven.sh` use the
+Use [the pinned Bun](../../docs/DEVELOPMENT.md#toolchains) and Docker.
+From `server/sign-in`, run `bun ci`. The [Keycloakify patch](patches/keycloakify@11.16.8.patch)
+runs the local Vite directly. It also keeps npm proxy settings out of the build.
+
+Both `bun run theme` and `extension/maven.sh` use the
 [project Maven wrapper](tools/maven/mvn). It verifies Maven, runs it in a pinned JDK container
 and caches dependencies in the main checkout's `.tools/maven/`.
 

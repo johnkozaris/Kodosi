@@ -4,34 +4,37 @@
   "private": true,
   "license": "Apache-2.0",
   "type": "module",
+  "trustedDependencies": [],
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build",
+    "build": "bun check && vite build",
     "theme": "bun run build && PATH=\"$PWD/tools/maven:$PATH\" KEYCLOAKIFY_USE_DEFAULT_MAVEN_REPO=true keycloakify build",
     "lint": "oxlint src --max-warnings 0",
     "format": "biome check --write .",
     "format:check": "biome check ."
   },
   "dependencies": {
-    "@fontsource-variable/jetbrains-mono": "5.3.1",
+    "@fontsource-variable/jetbrains-mono": "6.0.0",
     "keycloak-js": "26.2.5",
-    "keycloakify": "11.16.7",
-    "lucide-react": "1.92.0",
+    "keycloakify": "11.16.8",
+    "lucide-react": "1.96.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "tailwind-merge": "3.7.3"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.11",
+    "@biomejs/biome": "2.6.12",
     "@keycloakify/keycloak-account-ui": "file:tools/keycloak-account-ui",
     "@tailwindcss/vite": "4.3.5",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
-    "@vitejs/plugin-react": "6.3.1",
-    "oxlint": "1.98.0",
-    "oxlint-tsgolint": "7.0.2009",
+    "@vitejs/plugin-react": "6.4.0",
+    "oxlint": "1.99.0",
+    "oxlint-tsgolint": "7.1.2000",
     "tailwindcss": "4.3.5",
-    "typescript": "7.0.2",
-    "vite": "8.4.4"
+    "vite": "8.4.6"
+  },
+  "patchedDependencies": {
+    "keycloakify@11.16.8": "patches/keycloakify@11.16.8.patch"
   }
 }

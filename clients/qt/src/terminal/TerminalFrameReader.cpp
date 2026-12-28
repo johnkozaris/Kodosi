@@ -17,10 +17,10 @@ using Failure = GhosttyTerminalKernel::Failure;
 using RowIteratorHandle = GhosttyHandle<GhosttyRenderStateRowIterator, ghostty_render_state_row_iterator_free>;
 using RowCellsHandle = GhosttyHandle<GhosttyRenderStateRowCells, ghostty_render_state_row_cells_free>;
 
-static_assert(static_cast<int>(TerminalCursorStyle::Bar) == GHOSTTY_CURSOR_STYLE_BAR);
-static_assert(static_cast<int>(TerminalCursorStyle::Block) == GHOSTTY_CURSOR_STYLE_BLOCK);
-static_assert(static_cast<int>(TerminalCursorStyle::Underline) == GHOSTTY_CURSOR_STYLE_UNDERLINE);
-static_assert(static_cast<int>(TerminalCursorStyle::HollowBlock) == GHOSTTY_CURSOR_STYLE_BLOCK_HOLLOW);
+static_assert(std::to_underlying(TerminalCursorStyle::Bar) == GHOSTTY_CURSOR_STYLE_BAR);
+static_assert(std::to_underlying(TerminalCursorStyle::Block) == GHOSTTY_CURSOR_STYLE_BLOCK);
+static_assert(std::to_underlying(TerminalCursorStyle::Underline) == GHOSTTY_CURSOR_STYLE_UNDERLINE);
+static_assert(std::to_underlying(TerminalCursorStyle::HollowBlock) == GHOSTTY_CURSOR_STYLE_BLOCK_HOLLOW);
 
 QColor color(const GhosttyColorRgb value)
 {

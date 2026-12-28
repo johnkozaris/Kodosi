@@ -2,6 +2,7 @@
 
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QJsonValue>
 #include <QMetaObject>
 #include <QUuid>
 
@@ -27,7 +28,7 @@ std::optional<QString> linkedSession(const QString& link)
     for (const auto& start : { notificationStart, sessionStart }) {
         if (!link.startsWith(start, Qt::CaseInsensitive))
             continue;
-        const auto id = QUuid::fromString(link.sliced(start.size()));
+        const auto id = QUuid::fromString(QStringView(link).sliced(start.size()));
         if (!id.isNull())
             return id.toString(QUuid::WithoutBraces);
     }
@@ -42,9 +43,9 @@ QByteArray AppActivation::toJson() const
 }
 
 // Any program of the person can start the app with these words.
-AppActivation AppActivation::fromJson(const QByteArray& json)
+AppActivation AppActivation::fromJson(QByteArrayView json)
 {
-    const auto object = QJsonDocument::fromJson(json).object();
+    const auto object = QJsonValue::fromJson(json).toObject();
     const auto token = object["token"_L1].toString();
     const auto version = object["appVersion"_L1].toString();
     const bool plain = version.size() <= 32 && std::ranges::all_of(version, [](QChar character) {
@@ -57,8 +58,7 @@ AppActivation AppActivation::fromJson(const QByteArray& json)
 void AppActivations::receive(const uint8_t* json, uintptr_t length, void* activations)
 {
     auto* self = static_cast<AppActivations*>(activations);
-    const auto activation
-        = AppActivation::fromJson(QByteArray(reinterpret_cast<const char*>(json), static_cast<qsizetype>(length)));
+    const auto activation = AppActivation::fromJson({ json, static_cast<qsizetype>(length) });
     QMetaObject::invokeMethod(
         self,
         [self, activation] {

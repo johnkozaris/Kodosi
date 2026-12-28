@@ -11,6 +11,7 @@ use stream::Region;
 use stream_encode::{Crop, Picture};
 use tokio::sync::{mpsc, watch};
 use windows::{
+    Graphics::{Capture::Direct3D11CaptureFrame, RectInt32},
     Win32::{
         Foundation::{E_ACCESSDENIED, RECT},
         Graphics::{
@@ -245,11 +246,14 @@ impl Taking {
                 if !self.copy(&texture) {
                     return Err(E_FAIL.into());
                 }
+                if self.changed < 1.0 {
+                    self.changed = (self.changed + self.window_damage(&frame)).min(1.0);
+                }
                 drop(release);
                 self.waiting = true;
-                self.changed = 1.0;
             }
             if taking::news(&mut self.wants).is_some() {
+                self.changed = 1.0;
                 self.waiting = true;
             }
             if self.waiting && self.desktop.is_some() && self.wait() == 0 {
@@ -354,6 +358,28 @@ impl Taking {
         true
     }
 
+    // Keep capturing complete frames. The encoder uses the dirty area to tell
+    // a small edit from motion. One bounded read is enough for that estimate.
+    fn window_damage(&self, frame: &Direct3D11CaptureFrame) -> f64 {
+        let mut rectangles = [RectInt32::default(); 64];
+        let Ok(count) = frame
+            .DirtyRegions()
+            .and_then(|list| list.GetMany(0, &mut rectangles))
+        else {
+            return 1.0;
+        };
+        let count = count as usize;
+        if count == 0 || count >= rectangles.len() {
+            return 1.0;
+        }
+        self.changed_fraction(rectangles[..count].iter().map(|rect| RECT {
+            left: rect.X,
+            top: rect.Y,
+            right: rect.X.saturating_add(rect.Width),
+            bottom: rect.Y.saturating_add(rect.Height),
+        }))
+    }
+
     fn dirty(&mut self, info: &DXGI_OUTDUPL_FRAME_INFO) -> f64 {
         let Some(duplication) = &self.duplicated.duplication else {
             return 1.0;
@@ -384,14 +410,20 @@ impl Taking {
         let moved =
             usize::try_from(moved).unwrap_or_default() / size_of::<DXGI_OUTDUPL_MOVE_RECT>();
         let dirty = usize::try_from(dirty).unwrap_or_default() / size_of::<RECT>();
-        let shown = self.duplicated.bounds(self.crop().0);
-        let area =
-            |rect: RECT| f64::from(rect.right - rect.left) * f64::from(rect.bottom - rect.top);
-        let changed: f64 = self.moved[..moved.min(self.moved.len())]
+        let rectangles = self.moved[..moved.min(self.moved.len())]
             .iter()
             .map(|moved| moved.DestinationRect)
             .chain(self.dirty[..dirty.min(self.dirty.len())].iter().copied())
-            .filter_map(|taken| intersection(self.duplicated.turned(taken), shown))
+            .map(|taken| self.duplicated.turned(taken));
+        self.changed_fraction(rectangles)
+    }
+
+    fn changed_fraction(&self, rectangles: impl Iterator<Item = RECT>) -> f64 {
+        let shown = self.duplicated.bounds(self.crop().0);
+        let area =
+            |rect: RECT| f64::from(rect.right - rect.left) * f64::from(rect.bottom - rect.top);
+        let changed: f64 = rectangles
+            .filter_map(|taken| intersection(taken, shown))
             .map(area)
             .sum();
         (changed / area(shown).max(1.0)).min(1.0)

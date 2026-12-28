@@ -46,12 +46,11 @@ class PlainEditor extends SharedText<{ doc: unknown }> implements Pictures {
         translate: "no",
       },
       clipboardTextSerializer: ({ content }) => content.textBetween(0, content.size, "\n"),
-      clipboardTextParser: (text) => pastedSlice(text),
-      handlePaste: (view, event) => {
-        const text = event.clipboardData?.getData("text/plain");
-        if (!text) return false;
-        view.dispatch(view.state.tr.replaceSelection(pastedSlice(text)).scrollIntoView());
-        return true;
+      clipboardTextParser: pastedSlice,
+      handlePaste: (view, event, _slice, plain) => {
+        if (plain || !event.clipboardData?.types.includes("text/html")) return false;
+        const text = event.clipboardData.getData("text/plain");
+        return text !== "" && view.pasteText(text, event);
       },
     };
   }

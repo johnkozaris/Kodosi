@@ -18,7 +18,7 @@ XCODE_SETTINGS = (
 
 
 def host_target() -> str:
-    about = subprocess.run(["rustc", "-vV"], cwd=ROOT, check=True, capture_output=True, text=True).stdout
+    about = subprocess.run(["rustc", "-vV"], cwd=ROOT, check=True, stdout=subprocess.PIPE, text=True).stdout
     return next(line.removeprefix("host: ") for line in about.splitlines() if line.startswith("host: "))
 
 

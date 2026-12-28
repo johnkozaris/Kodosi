@@ -388,7 +388,7 @@ impl Chat {
     }
 
     /// Plays that nobody heard of the turn elsewhere for so long.
-    #[cfg(all(test, feature = "host"))]
+    #[cfg(all(test, unix, feature = "host"))]
     pub(super) fn silent_for(&mut self, time: Duration) {
         let remote = self.remote.as_mut().expect("a turn elsewhere");
         remote.last -= i64::try_from(time.as_millis()).expect("a short time");

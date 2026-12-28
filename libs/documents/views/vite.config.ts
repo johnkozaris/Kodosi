@@ -100,6 +100,18 @@ export default defineConfig({
     },
   },
   build: {
+    rolldownOptions: {
+      onLog(level, log, report) {
+        // The entire editor runs in a web view. Radix's React Server Components boundary has no work here.
+        if (
+          log.code === "MODULE_LEVEL_DIRECTIVE" &&
+          log.message.includes('"use client"') &&
+          log.message.includes("@radix-ui/")
+        )
+          return;
+        report(level, log);
+      },
+    },
     outDir: "../dist",
     emptyOutDir: true,
     license: { fileName: LICENSES },

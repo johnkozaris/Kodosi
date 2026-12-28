@@ -94,7 +94,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - *checkout
-      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
+      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
         with:
           tool: uv
           fallback: none
@@ -122,10 +122,6 @@ jobs:
     timeout-minutes: 15
     steps:
       - *checkout
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version-file: server/sign-in/.node-version
-          package-manager-cache: false
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |

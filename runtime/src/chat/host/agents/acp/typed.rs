@@ -1,6 +1,6 @@
 //! What a person writes in the terminal that the server of an agent runs in.
 
-use std::io::{self, Read as _};
+use std::io::{self, BufRead as _, Read as _};
 
 use tokio::sync::mpsc;
 
@@ -21,23 +21,22 @@ impl Typed {
         self.lines = Some(lines);
         std::thread::spawn(move || {
             let mut input = io::stdin().lock();
-            let mut kept = Vec::new();
-            let mut buffer = [0u8; 4096];
-            while let Ok(count) = input.read(&mut buffer) {
-                if count == 0 {
+            let mut line = Vec::new();
+            while let Ok(1..) = input
+                .by_ref()
+                .take(MOST_LINE as u64 + 1)
+                .read_until(b'\n', &mut line)
+            {
+                if line.ends_with(b"\n") {
+                    let words = String::from_utf8_lossy(&line).trim().to_owned();
+                    if !words.is_empty() && sender.blocking_send(words).is_err() {
+                        break;
+                    }
+                } else if input.skip_until(b'\n').is_err() {
+                    // The tail of an oversized line must never become a separate prompt.
                     break;
                 }
-                kept.extend_from_slice(&buffer[..count]);
-                while let Some(end) = kept.iter().position(|byte| *byte == b'\n') {
-                    let line = String::from_utf8_lossy(&kept[..end]).trim().to_owned();
-                    kept.drain(..=end);
-                    if !line.is_empty() && sender.blocking_send(line).is_err() {
-                        return;
-                    }
-                }
-                if kept.len() > MOST_LINE {
-                    kept.clear();
-                }
+                line.clear();
             }
         });
     }

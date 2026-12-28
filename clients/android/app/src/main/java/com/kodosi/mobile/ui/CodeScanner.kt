@@ -46,7 +46,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.zxing.BinaryBitmap
-import com.google.zxing.PlanarYUVLuminanceSource
+import com.google.zxing.GrayscaleLuminanceSource
 import com.google.zxing.ReaderException
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
@@ -163,7 +163,7 @@ private fun CameraReader(read: (String) -> Unit, failed: () -> Unit, modifier: M
         }
         val main = context.mainExecutor
         val decoding = Executors.newSingleThreadExecutor()
-        val reader = QRCodeReader()
+        val reader = QrReader()
         val preview = preview {}.apply { setSurfaceProvider { request = it } }
         val analysis = imageAnalysis {
             backpressureStrategy = ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST
@@ -174,7 +174,7 @@ private fun CameraReader(read: (String) -> Unit, failed: () -> Unit, modifier: M
                 .build()
         }.apply {
             setAnalyzer(decoding) { image ->
-                image.use { qrText(reader, it) }?.let { code -> main.execute { reading(code) } }
+                image.use(reader::read)?.let { code -> main.execute { reading(code) } }
             }
         }
         try {
@@ -193,16 +193,34 @@ private fun CameraReader(read: (String) -> Unit, failed: () -> Unit, modifier: M
     request?.let { CameraXViewfinder(surfaceRequest = it, modifier = modifier) }
 }
 
-private fun qrText(reader: QRCodeReader, image: ImageProxy): String? {
-    val luminance = image.planes[0]
-    val bytes = ByteArray(luminance.buffer.remaining()).also(luminance.buffer::get)
-    val source =
-        PlanarYUVLuminanceSource(bytes, luminance.rowStride, image.height, 0, 0, image.width, image.height, false)
-    return try {
-        reader.decode(BinaryBitmap(HybridBinarizer(source))).text
-    } catch (_: ReaderException) {
-        null
-    } finally {
-        reader.reset()
+/** Only the camera's single decoding thread uses this buffer. ZXing reads it in place. */
+private class QrReader {
+    private val reader = QRCodeReader()
+    private var pixels = ByteArray(0)
+
+    fun read(image: ImageProxy): String? {
+        val plane = image.planes.firstOrNull() ?: return null
+        val width = image.width
+        val height = image.height
+        val stride = plane.rowStride
+        val buffer = plane.buffer
+        if (width <= 0 || height <= 0 || plane.pixelStride != 1 || stride < width) return null
+        // CameraX may omit the padding after the last row.
+        if ((height - 1L) * stride + width > buffer.remaining()) return null
+        if (pixels.size != width * height) pixels = ByteArray(width * height)
+        val start = buffer.position()
+        if (stride == width) {
+            buffer.get(start, pixels)
+        } else {
+            repeat(height) { row ->
+                buffer.get(start + row * stride, pixels, row * width, width)
+            }
+        }
+        val source = GrayscaleLuminanceSource(width, height, pixels)
+        return try {
+            reader.decode(BinaryBitmap(HybridBinarizer(source))).text
+        } catch (_: ReaderException) {
+            null
+        }
     }
 }

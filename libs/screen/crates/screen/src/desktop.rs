@@ -336,12 +336,11 @@ fn variables_of(environment: &[u8]) -> BTreeMap<&'static str, OsString> {
     environment
         .split(|byte| *byte == 0)
         .filter_map(|entry| {
-            let equals = entry.iter().position(|byte| *byte == b'=')?;
-            let (name, value) = entry.split_at(equals);
+            let (name, value) = entry.split_once(|&byte| byte == b'=')?;
             let name = VARIABLES
                 .into_iter()
                 .find(|variable| variable.as_bytes() == name)?;
-            Some((name, OsString::from_vec(value[1..].to_vec())))
+            Some((name, OsString::from_vec(value.to_vec())))
         })
         .collect()
 }

@@ -29,7 +29,6 @@ cd "$kodosi_root/runtime"
 if [[ $profile == dist ]]; then
     CARGO_TARGET_DIR="$kodosi_root/runtime/target" \
     CARGO_INCREMENTAL=0 \
-    CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=~" \
         cargo ndk --target arm64-v8a --platform "$kodosi_min_sdk" \
         --output-dir "$out_dir" \
         rustc --locked -p kodosi-ffi-c --lib --no-default-features --features phone --crate-type cdylib \

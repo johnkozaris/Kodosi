@@ -99,6 +99,25 @@ fn a_formula_over_a_table_has_the_right_result_everywhere() {
 }
 
 #[test]
+fn joining_table_sections_never_counts_the_rows_between_them() {
+    let file = book_with_results(&[
+        ("SUM(Table1[[#Headers],[#Totals],[Amount]])", 3.0),
+        ("SUM(Table1[[#Data],[#Totals],[Amount]])", 5.0),
+        ("SUM(Table1[[#Headers],[#Data],[Amount]])", 2.0),
+    ]);
+    let table = "xl/tables/table1.xml";
+    let totals = part(&file, table).replace(r#"totalsRowShown="0""#, r#"totalsRowCount="1""#);
+    let file = with(&file, &[(table, &totals)]);
+    let mut open = Open::<Xlsx>::new(&file);
+    open.edit(ops(json!([set("C3", 9)])));
+    let kept = vec![json!(3.0), json!(12.0), json!(9.0)];
+    assert_eq!(told(&open), kept);
+    let edited = open.save(&file);
+    assert_eq!(written(&edited, 3), kept);
+    assert!(asks(&edited));
+}
+
+#[test]
 fn a_formula_that_the_calculator_does_not_know_keeps_the_result_of_the_file() {
     // The calculator has an error for what it does not know, and `IFERROR` would make a result of that. The
     // table has no totals, and the name stands for a number.

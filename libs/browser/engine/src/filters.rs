@@ -1,14 +1,12 @@
 use std::{
     collections::{HashMap, HashSet},
-    fs,
-    path::PathBuf,
     sync::{LazyLock, Mutex, OnceLock, PoisonError, RwLock},
 };
 
 use adblock::{
     Engine,
-    lists::{FilterSet, ParseOptions, RuleTypes},
-    request::Request as Asked,
+    engine::DeserializationError,
+    request::{Request as Asked, RequestError},
 };
 use cef::*;
 use shared_browser::adblock::{normalize_host, page_host};
@@ -48,44 +46,14 @@ const KINDS: [(ResourceType, &str); 18] = [
     (ResourceType::PREFETCH, "other"),
 ];
 
-pub(crate) fn load() {
-    let Some(folder) = folder() else {
-        return;
-    };
-    let started = std::thread::Builder::new()
-        .name("kodosi-filters".to_owned())
-        .spawn(move || {
-            let Ok(lists) = fs::read_dir(folder) else {
-                return;
-            };
-            let texts = lists
-                .flatten()
-                .filter_map(|list| fs::read_to_string(list.path()).ok());
-            drop(FILTERS.set(network_filters(texts)));
-        });
-    drop(started);
-}
-
-fn network_filters(lists: impl IntoIterator<Item = String>) -> Engine {
-    let options = ParseOptions {
-        rule_types: RuleTypes::NetworkOnly,
-        ..Default::default()
-    };
-    let mut set = FilterSet::new(false);
-    for text in lists {
-        set.add_filter_list(text, options);
-    }
-    Engine::new_with_filter_set(set)
-}
-
-fn folder() -> Option<PathBuf> {
-    let program = std::env::current_exe().ok()?;
-    let beside = program.parent()?;
-    Some(if cfg!(target_os = "macos") {
-        beside.parent()?.join("Resources").join("filters")
-    } else {
-        beside.join("filters")
-    })
+/// Install the rules before Chromium can start the first navigation.
+pub(crate) fn load() -> Result<(), DeserializationError> {
+    let rules = include_bytes!(concat!(env!("OUT_DIR"), "/filters.dat"));
+    let mut engine = Engine::default();
+    // SAFETY: The bytes are part of this executable. They never change or move.
+    unsafe { engine.deserialize_from_owner(rules.as_slice()) }?;
+    drop(FILTERS.set(engine));
+    Ok(())
 }
 
 fn kind(resource: ResourceType) -> Option<&'static str> {
@@ -135,23 +103,58 @@ fn allows_page(page: &str) -> bool {
         && page_host(page).is_some_and(|host| config.excluded.contains(&host))
 }
 
-pub(crate) fn blocks_request(browser: Option<&mut Browser>, request: Option<&mut Request>) -> bool {
-    let (Some(browser), Some(request), Some(filters)) = (browser, request, FILTERS.get()) else {
+pub(crate) fn blocks_request(
+    browser: Option<&mut Browser>,
+    request: Option<&mut Request>,
+    origin: Option<&CefString>,
+) -> bool {
+    let (Some(browser), Some(request)) = (browser, request) else {
         return false;
     };
     let Some(kind) = kind(request.resource_type()) else {
         return false;
     };
-    let page = browser
-        .main_frame()
-        .map_or_default(|frame| CefString::from(&frame.url()).to_string());
+    blocks(browser, kind, origin, || {
+        (
+            CefString::from(&request.url()).to_string(),
+            CefString::from(&request.method()).to_string(),
+        )
+    })
+}
+
+pub(crate) fn blocks_popup(browser: &Browser, target: &CefString) -> bool {
+    blocks(browser, "popup", None, || {
+        (target.to_string(), "GET".to_owned())
+    })
+}
+
+fn blocks(
+    browser: &Browser,
+    kind: &str,
+    origin: Option<&CefString>,
+    request: impl FnOnce() -> (String, String),
+) -> bool {
+    let Some(filters) = FILTERS.get() else {
+        return false;
+    };
+    let page = origin
+        .map(ToString::to_string)
+        .filter(|url| url.starts_with("https://") || url.starts_with("http://"))
+        .unwrap_or_else(|| {
+            browser
+                .main_frame()
+                .map_or_default(|frame| CefString::from(&frame.url()).to_string())
+        });
     if allows_page(&page) {
         return false;
     }
-    let url = CefString::from(&request.url()).to_string();
-    let method = CefString::from(&request.method()).to_string();
-    let blocked = Asked::new(&url, &page, kind, &method)
-        .is_ok_and(|asked| filters.check_network_request(&asked).should_block());
+    let (url, method) = request();
+    let asked = match Asked::new(&url, &page, kind, &method) {
+        // A tab can make requests before its first navigation leaves about:blank.
+        Err(RequestError::SourceHostnameParseError) => Asked::new(&url, "", kind, &method),
+        result => result,
+    };
+    let blocked = asked.is_ok_and(|asked| filters.check_network_request(&asked).should_block());
     if blocked {
         record_blocked(i64::from(browser.identifier()));
         crate::engine::blocked_soon();

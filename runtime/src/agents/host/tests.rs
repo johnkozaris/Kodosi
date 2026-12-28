@@ -4,11 +4,13 @@ use std::path::Path;
 use super::*;
 #[cfg(unix)]
 use super::{accounts, usage};
-use crate::agents::{Agent, AgentsLook, live::AgentSettings};
+use crate::agents::{Agent, live::AgentSettings};
 
 #[cfg(unix)]
 #[tokio::test]
 async fn antigravity_runs_for_its_models_only_when_the_person_asks() {
+    use crate::agents::AgentsLook;
+
     let root = tempfile::tempdir().unwrap();
     let root = kodosi_os::fs::canonicalize(root.path()).unwrap();
     let (agent, shell, started) = (root.join("agy"), root.join("sh"), root.join("started"));

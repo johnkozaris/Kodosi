@@ -114,11 +114,11 @@ export function ConfigTotp({
           </>
         ) : (
           <>
-            <span className="rounded-lg bg-white p-2.5 shadow-well">
+            <span className="max-w-full rounded-lg bg-white p-2.5 shadow-well">
               <img
                 src={`data:image/png;base64, ${totp.totpSecretQrCode}`}
                 alt={say("kdsScan")}
-                className="block size-40"
+                className="block aspect-square w-52 max-w-full [image-rendering:pixelated]"
               />
             </span>
             <p className="text-footnote text-ink-muted">{say("kdsScan")}</p>

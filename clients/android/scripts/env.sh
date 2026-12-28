@@ -9,13 +9,21 @@ source "$kodosi_root/scripts/dev/rust-tools.env"
 kodosi_ndk_version=$(sed -n 's/^ndk = "\(.*\)"$/\1/p' "$kodosi_android_dir/gradle/libs.versions.toml")
 kodosi_min_sdk=$(sed -n 's/^minSdk = "\(.*\)"$/\1/p' "$kodosi_android_dir/gradle/libs.versions.toml")
 
+if [[ -z ${JAVA_HOME:-} && -x "$kodosi_main/.tools/java/bin/java" ]]; then
+    export JAVA_HOME="$kodosi_main/.tools/java"
+fi
+
 if [[ $(uname -s) == Darwin ]]; then
     export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
     if [[ -z ${JAVA_HOME:-} ]]; then
-        brew_jdk=$(brew --prefix openjdk@21 2>/dev/null || true)
-        if [[ -n $brew_jdk ]]; then
-            export JAVA_HOME="$brew_jdk/libexec/openjdk.jdk/Contents/Home"
-        fi
+        for major in 27 25 21; do
+            prefix=$(brew --prefix "openjdk@$major" 2>/dev/null) || continue
+            jdk="$prefix/libexec/openjdk.jdk/Contents/Home"
+            if [[ -x "$jdk/bin/java" ]]; then
+                export JAVA_HOME="$jdk"
+                break
+            fi
+        done
     fi
 else
     export ANDROID_HOME="${ANDROID_HOME:-$kodosi_main/.tools/android/sdk}"
