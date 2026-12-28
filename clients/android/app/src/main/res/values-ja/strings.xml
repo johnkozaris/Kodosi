@@ -106,6 +106,7 @@
     <string name="new_session">新しいセッション</string>
     <string name="no_chat_agents">このコンピュータにはチャットに対応したエージェントがありません。</string>
     <string name="new_project">新しいプロジェクト</string>
+    <string name="project_created">プロジェクトを作成しました</string>
     <string name="new_task">新しいタスク</string>
     <string name="name">名前</string>
     <string name="description">説明</string>
@@ -524,6 +525,7 @@
     <string name="terminal_text_size">ターミナルの文字サイズ</string>
     <string name="title">タイトル</string>
     <string name="summary">概要</string>
+    <string name="default_folder">デフォルトのフォルダ</string>
     <string name="folder">フォルダ</string>
     <string name="yours">自分の</string>
     <string name="nothing_shared">まだ共有されていません</string>

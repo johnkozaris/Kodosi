@@ -282,6 +282,158 @@ async fn another_device_can_list_folders_for_a_new_terminal() {
     drop(runtime);
 }
 
+#[tokio::test]
+async fn overlapping_project_folder_changes_keep_the_last_choice_for_each_project() {
+    let (mut runtime, storage) = registry_fixture();
+    sign_in(&mut runtime, false);
+    let device = joined(&mut runtime, Origin::Device);
+    let mut events = runtime.clients.listen();
+    let first = Uuid::now_v7().to_string();
+    let second = Uuid::now_v7().to_string();
+    let home = runtime.here.config.home.clone();
+    let other = home.join("other");
+    std::fs::create_dir(&other).unwrap();
+    for (project, folder) in [(&first, &home), (&second, &home), (&first, &other)] {
+        let command = Command::ProjectFolder {
+            request_id: Uuid::now_v7().to_string(),
+            project_id: project.clone(),
+            path: Some(folder.to_str().unwrap().to_owned()),
+            clear: false,
+        };
+        runtime
+            .clients
+            .expect_answer(command.request_id(), &device)
+            .unwrap();
+        runtime.apply(&command).unwrap();
+    }
+    while runtime.jobs.len() > 0 {
+        complete_next_job(&mut runtime).await;
+    }
+    let replies = heard_by(&mut events);
+    assert_eq!(replies.len(), 3);
+    assert_eq!(
+        replies
+            .iter()
+            .filter(|(_, event)| event["type"] == "command.result")
+            .count(),
+        2
+    );
+    drop(runtime);
+    let reopened = runtime_in(storage.path());
+    let folders = &reopened.here.project_folders;
+    assert_eq!(folders.get("owner", &first).as_deref(), other.to_str());
+    assert_eq!(folders.get("owner", &second).as_deref(), home.to_str());
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_project_folder_survives_restart_and_is_private_to_the_account() {
+    async fn request(
+        runtime: &mut Runtime,
+        project: Uuid,
+        path: Option<&Path>,
+        clear: bool,
+    ) -> Value {
+        let command: Command = serde_json::from_value(json!({
+            "type":"folders.project","requestId":Uuid::now_v7(),"projectId":project,"path":path,"clear":clear
+        }))
+        .unwrap();
+        command.validate().unwrap();
+        assert!(command.runs_on_other_computers());
+        let device = joined(runtime, Origin::Device);
+        runtime
+            .clients
+            .expect_answer(command.request_id(), &device)
+            .unwrap();
+        let mut events = runtime.clients.listen();
+        runtime.apply(&command).unwrap();
+        while events.is_empty() {
+            complete_next_job(runtime).await;
+        }
+        let heard = heard_by(&mut events);
+        assert_eq!(heard.len(), 1);
+        assert_eq!(heard[0].0, Some(device.id));
+        heard.into_iter().next().unwrap().1
+    }
+
+    let (mut runtime, storage) = registry_fixture();
+    let project = Uuid::now_v7();
+    let folder = storage.path().canonicalize().unwrap();
+    let other = folder.join("other");
+    std::fs::create_dir(&other).unwrap();
+    sign_in(&mut runtime, false);
+    let settings = runtime.here.config.data_root.join("project-folders.json");
+    std::fs::create_dir(&settings).unwrap();
+    assert_eq!(
+        request(&mut runtime, project, Some(&other), false).await["type"],
+        "command.error"
+    );
+    assert_eq!(
+        request(&mut runtime, project, None, false).await["path"],
+        Value::Null
+    );
+    std::fs::remove_dir(&settings).unwrap();
+    assert_eq!(
+        request(&mut runtime, project, Some(&folder), false).await["path"],
+        json!(folder)
+    );
+    let gone = folder.join("missing");
+    assert_eq!(
+        request(&mut runtime, project, Some(&gone), false).await["type"],
+        "command.error"
+    );
+    runtime.projects_listed(&BTreeSet::new());
+    drop(runtime);
+
+    let mut runtime = runtime_in(storage.path());
+    runtime.scope.user = Some("another".to_owned());
+    assert_eq!(
+        request(&mut runtime, project, None, false).await["path"],
+        Value::Null
+    );
+    sign_in(&mut runtime, false);
+    runtime.here.config.initial_shell = Some(SHELL.to_owned());
+    for (picked, expected) in [(Some(&other), &other), (None, &folder)] {
+        let start: Command = serde_json::from_value(json!({
+            "type":"session.create","requestId":Uuid::now_v7(),"projectId":project,"workingDir":picked
+        })).unwrap();
+        let id = runtime
+            .begin_creation(start.clone(), None, creation::Restored::default())
+            .unwrap();
+        assert!(
+            matches!(&runtime.here.creating[&id], Command::CreateSession { working_dir, .. } if working_dir.as_deref() == expected.to_str())
+        );
+        while runtime.here.creating.contains_key(&id) {
+            complete_next_job(&mut runtime).await;
+        }
+        let session = &runtime.here.local[&id];
+        assert_eq!(session.creation, start);
+        assert_eq!(session.record.directory.as_deref(), expected.to_str());
+        session.terminal.close().await.unwrap();
+    }
+    assert_eq!(
+        request(&mut runtime, project, None, false).await["path"],
+        json!(folder)
+    );
+    runtime.projects_listed(&BTreeSet::new());
+    assert_eq!(
+        request(&mut runtime, project, None, false).await["path"],
+        Value::Null
+    );
+    assert_eq!(
+        request(&mut runtime, project, Some(&other), false).await["path"],
+        json!(other)
+    );
+    assert_eq!(
+        request(&mut runtime, project, None, true).await["type"],
+        "command.result"
+    );
+    assert_eq!(
+        request(&mut runtime, project, None, false).await["path"],
+        Value::Null
+    );
+}
+
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_browser_uses_the_owners_sign_ins_only_while_the_session_is_private() {

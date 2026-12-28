@@ -106,21 +106,40 @@ async fn start(options: StartOptions, cli: &mut Cli) -> Result<Value> {
         Some(reference) => devices::computer(cli, &reference).await?,
         None => None,
     };
-    if computer.is_some() && branch.is_some() && directory.is_none() {
-        return Err(Error::Invalid(
-            "Give --directory, the repository on that computer, for a new branch there.".into(),
-        ));
-    }
     let name = name.or_else(|| branch.clone()).unwrap_or_default();
-    let directory = directory.or_else(|| branch.as_ref().map(|_| PathBuf::from(".")));
     let directory = match (directory, &computer) {
-        (None, _) => None,
         (Some(directory), Some(computer)) => Some(remote_folder(cli, computer, directory).await?),
         (Some(directory), None) => Some(path(&directory)?),
+        (None, _) if branch.is_some() => {
+            Some(branch_repository(cli, project.as_deref(), computer.as_deref()).await?)
+        }
+        (None, _) => None,
     };
     Ok(
         json!({"type":"session.create","name":name,"workingDir":directory,"projectId":project,"branch":branch,"agent":agent,"prompt":prompt,"computer":computer}),
     )
+}
+
+// A branch requires an explicit repository in session.create.
+async fn branch_repository(
+    cli: &mut Cli,
+    project: Option<&str>,
+    computer: Option<&str>,
+) -> Result<String> {
+    if let Some(project) = project {
+        let reply = cli
+            .request(json!({"type":"folders.project","projectId":project,"computer":computer}))
+            .await?;
+        if let Some(folder) = reply["path"].as_str() {
+            return Ok(folder.to_owned());
+        }
+    }
+    if computer.is_some() {
+        return Err(Error::Invalid(
+            "Give --directory, the repository on that computer, for a new branch there.".into(),
+        ));
+    }
+    path(Path::new("."))
 }
 
 fn agent_start(agent: &str, choices: &AgentChoices) -> Result<Value> {

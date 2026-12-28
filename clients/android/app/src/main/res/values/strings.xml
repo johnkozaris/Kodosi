@@ -114,6 +114,7 @@
     <string name="new_session">New session</string>
     <string name="no_chat_agents">No agents on this computer support Chat.</string>
     <string name="new_project">New project</string>
+    <string name="project_created">Project created</string>
     <string name="new_task">New task</string>
     <string name="name">Name</string>
     <string name="description">Description</string>
@@ -535,6 +536,7 @@
     <string name="terminal_text_size">Terminal text size</string>
     <string name="title">Title</string>
     <string name="summary">Summary</string>
+    <string name="default_folder">Default folder</string>
     <string name="folder">Folder</string>
     <string name="yours">Yours</string>
     <string name="nothing_shared">Nothing shared with you yet</string>

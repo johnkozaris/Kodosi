@@ -106,6 +106,7 @@
     <string name="new_session">Νέα συνεδρία</string>
     <string name="no_chat_agents">Κανένας agent σε αυτόν τον υπολογιστή δεν υποστηρίζει τη Συνομιλία.</string>
     <string name="new_project">Νέο έργο</string>
+    <string name="project_created">Το έργο δημιουργήθηκε</string>
     <string name="new_task">Νέα εργασία</string>
     <string name="name">Όνομα</string>
     <string name="description">Περιγραφή</string>
@@ -527,6 +528,7 @@
     <string name="terminal_text_size">Μέγεθος κειμένου τερματικού</string>
     <string name="title">Τίτλος</string>
     <string name="summary">Σύνοψη</string>
+    <string name="default_folder">Προεπιλεγμένος φάκελος</string>
     <string name="folder">Φάκελος</string>
     <string name="yours">Δικά σας</string>
     <string name="nothing_shared">Δεν έχει μοιραστεί κάτι μαζί σας ακόμα</string>

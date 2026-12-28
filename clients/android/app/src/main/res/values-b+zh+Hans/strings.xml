@@ -106,6 +106,7 @@
     <string name="new_session">新建会话</string>
     <string name="no_chat_agents">这台电脑上没有支持聊天的 Agent。</string>
     <string name="new_project">新建项目</string>
+    <string name="project_created">项目已创建</string>
     <string name="new_task">新建任务</string>
     <string name="name">名称</string>
     <string name="description">描述</string>
@@ -524,6 +525,7 @@
     <string name="terminal_text_size">终端文字大小</string>
     <string name="title">标题</string>
     <string name="summary">摘要</string>
+    <string name="default_folder">默认文件夹</string>
     <string name="folder">文件夹</string>
     <string name="yours">我的</string>
     <string name="nothing_shared">尚未与你共享任何内容</string>

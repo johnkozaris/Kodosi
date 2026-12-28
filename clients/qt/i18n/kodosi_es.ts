@@ -253,6 +253,10 @@
         <translation>Abrir un terminal</translation>
     </message>
     <message>
+        <source>Try again</source>
+        <translation>Reintentar</translation>
+    </message>
+    <message>
         <source>Install %1</source>
         <translation>Instalar %1</translation>
     </message>
@@ -4084,6 +4088,10 @@
 <context>
     <name>ProjectsView</name>
     <message>
+        <source>Project created</source>
+        <translation>Proyecto creado</translation>
+    </message>
+    <message>
         <source>New project</source>
         <translation>Nuevo proyecto</translation>
     </message>
@@ -4092,12 +4100,32 @@
         <translation>Nombre del proyecto</translation>
     </message>
     <message>
+        <source>This computer</source>
+        <translation>Este ordenador</translation>
+    </message>
+    <message>
+        <source>Default folder</source>
+        <translation>Carpeta predeterminada</translation>
+    </message>
+    <message>
+        <source>Clear</source>
+        <translation>Borrar</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>Cerrar</translation>
+    </message>
+    <message>
         <source>Cancel</source>
         <translation>Cancelar</translation>
     </message>
     <message>
         <source>Create project</source>
         <translation>Crear proyecto</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>Reintentar</translation>
     </message>
 </context>
 <context>

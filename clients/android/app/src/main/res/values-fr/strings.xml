@@ -106,6 +106,7 @@
     <string name="new_session">Nouvelle session</string>
     <string name="no_chat_agents">Aucun agent sur cet ordinateur ne prend en charge le mode Chat.</string>
     <string name="new_project">Nouveau projet</string>
+    <string name="project_created">Projet créé</string>
     <string name="new_task">Nouvelle tâche</string>
     <string name="name">Nom</string>
     <string name="description">Description</string>
@@ -530,6 +531,7 @@
     <string name="terminal_text_size">Taille du texte du terminal</string>
     <string name="title">Titre</string>
     <string name="summary">Résumé</string>
+    <string name="default_folder">Dossier par défaut</string>
     <string name="folder">Dossier</string>
     <string name="yours">Les vôtres</string>
     <string name="nothing_shared">Rien de partagé avec vous pour le moment</string>

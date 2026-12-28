@@ -125,10 +125,11 @@ fun WorkDialog(
     start: () -> Unit,
     ready: Boolean = true,
     destructive: Boolean = false,
+    closeLabel: String = stringResource(R.string.cancel),
     content: @Composable ColumnScope.() -> Unit
 ) {
     KodosiDialog(title, { if (!work.busy) close() }, keys = {
-        KodosiTextButton(stringResource(R.string.cancel), enabled = !work.busy, onClick = close)
+        KodosiTextButton(closeLabel, enabled = !work.busy, onClick = close)
         KodosiButton(
             action,
             start,

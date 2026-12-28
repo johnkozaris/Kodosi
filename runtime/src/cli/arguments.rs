@@ -365,7 +365,7 @@ pub(super) struct StartOptions {
     /// Session name. The default is the new branch name or a unique two-word name.
     #[arg(long)]
     pub(super) name: Option<String>,
-    /// The folder to start in. The default is your home folder.
+    /// Start in this folder. Defaults to the project folder or your home folder.
     #[arg(long)]
     pub(super) directory: Option<PathBuf>,
     /// Start the session on another computer of yours, by the name that `kodosi devices list` shows. There, a relative --directory, or one that starts with ~ in quotes, is in your home.
@@ -374,8 +374,8 @@ pub(super) struct StartOptions {
     /// Start the session in this project, by its name or ID.
     #[arg(long = "project", value_name = "PROJECT")]
     pub(super) project: Option<String>,
-    /// Create a branch in its own folder and start the session there. Kodosi uses the repository
-    /// in --directory or the current folder.
+    /// Start on a new branch in its own folder. Use the repository in --directory or the
+    /// project folder. On this computer the current folder is the fallback.
     #[arg(long)]
     pub(super) branch: Option<String>,
     /// Start an agent in the session, for example claude or codex, with your last choice of account, model, effort, context window, permissions and output.

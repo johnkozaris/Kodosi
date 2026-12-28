@@ -252,6 +252,10 @@
         <translation>터미널 열기</translation>
     </message>
     <message>
+        <source>Try again</source>
+        <translation>다시 시도</translation>
+    </message>
+    <message>
         <source>Install %1</source>
         <translation>%1 설치</translation>
     </message>
@@ -4063,6 +4067,10 @@
 <context>
     <name>ProjectsView</name>
     <message>
+        <source>Project created</source>
+        <translation>프로젝트를 만들었어요</translation>
+    </message>
+    <message>
         <source>New project</source>
         <translation>새 프로젝트</translation>
     </message>
@@ -4071,12 +4079,32 @@
         <translation>프로젝트 이름</translation>
     </message>
     <message>
+        <source>This computer</source>
+        <translation>이 컴퓨터</translation>
+    </message>
+    <message>
+        <source>Default folder</source>
+        <translation>기본 폴더</translation>
+    </message>
+    <message>
+        <source>Clear</source>
+        <translation>지우기</translation>
+    </message>
+    <message>
+        <source>Close</source>
+        <translation>닫기</translation>
+    </message>
+    <message>
         <source>Cancel</source>
         <translation>취소</translation>
     </message>
     <message>
         <source>Create project</source>
         <translation>프로젝트 만들기</translation>
+    </message>
+    <message>
+        <source>Try again</source>
+        <translation>다시 시도</translation>
     </message>
 </context>
 <context>

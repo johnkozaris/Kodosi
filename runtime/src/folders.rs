@@ -1,17 +1,192 @@
 //! The folders of this computer, as another device browses them, and the recent ones.
 
 use std::{
+    collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
+    sync::Arc,
     time::Duration,
 };
 
-use crate::{Error, Result, check::directory, protocol::FolderList, saver::Saver};
+use tokio::sync::{Mutex, OwnedMutexGuard};
+
+use crate::{
+    Error, Result,
+    check::directory,
+    protocol::FolderList,
+    saver::{SaveState, Saver},
+};
 
 const SHOWN: usize = 500;
 const READ: usize = 20_000;
 const RECENT: usize = 48;
 const WAIT: Duration = Duration::from_secs(5);
 const FILE: &str = "folders.json";
+
+pub(crate) async fn existing(directory: PathBuf) -> Result<PathBuf> {
+    if !directory.is_absolute() {
+        return Err(Error::Refused(text!(
+            "Choose a folder by its full path on that computer."
+        )));
+    }
+    let shown = directory.display().to_string();
+    let missing = || Error::Refused(text!("There is no folder {folder}.", folder = &shown));
+    let directory = tokio::task::spawn_blocking(move || kodosi_os::fs::canonicalize(&directory))
+        .await
+        .map_err(std::io::Error::from)?
+        .map_err(|error| match error.kind() {
+            std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory => missing(),
+            _ => Error::Io(error),
+        })?;
+    if tokio::fs::metadata(&directory).await?.is_dir() {
+        Ok(directory)
+    } else {
+        Err(missing())
+    }
+}
+
+type Accounts = BTreeMap<String, BTreeMap<String, String>>;
+
+/// Keep writes in order until the host has applied the result to the directory list.
+pub(crate) struct FolderChange {
+    path: Option<String>,
+    _writer: OwnedMutexGuard<()>,
+}
+
+pub(crate) struct ProjectFolders {
+    accounts: Accounts,
+    unlisted: BTreeMap<String, BTreeSet<String>>,
+    saver: Arc<Saver>,
+    writer: Arc<Mutex<()>>,
+    pending: Option<Accounts>,
+    pruned: bool,
+}
+
+impl ProjectFolders {
+    pub(crate) fn load(root: &Path) -> Self {
+        let (accounts, saver) = Saver::load(root.join("project-folders.json"), "project folders");
+        Self {
+            accounts,
+            unlisted: BTreeMap::new(),
+            saver: Arc::new(saver),
+            writer: Arc::default(),
+            pending: None,
+            pruned: false,
+        }
+    }
+
+    pub(crate) fn get(&self, user: &str, project: &str) -> Option<String> {
+        let path = self.accounts.get(user)?.get(project)?;
+        directory(path, "folder").ok()?;
+        Some(path.clone())
+    }
+
+    pub(crate) fn prepare(
+        &self,
+        path: Option<String>,
+    ) -> impl Future<Output = Result<FolderChange>> + use<> {
+        let writer = Arc::clone(&self.writer);
+        async move {
+            if let Some(path) = &path {
+                tokio::time::timeout(WAIT, existing(PathBuf::from(path)))
+                    .await
+                    .map_err(|_| Error::Refused(text!("The folder did not open in time.")))??;
+            }
+            Ok(FolderChange {
+                path,
+                _writer: writer.lock_owned().await,
+            })
+        }
+    }
+
+    pub(crate) fn set(
+        &mut self,
+        user: &str,
+        project: &str,
+        change: FolderChange,
+    ) -> Result<impl Future<Output = FolderChange> + use<>> {
+        // Keep using the previous choice until the write succeeds.
+        let mut next = self.accounts.clone();
+        if let Some(path) = &change.path {
+            next.entry(user.to_owned())
+                .or_default()
+                .insert(project.to_owned(), path.clone());
+        } else if let Some(folders) = next.get_mut(user) {
+            folders.remove(project);
+            if folders.is_empty() {
+                next.remove(user);
+            }
+        }
+        let bytes = serde_json::to_vec(&next)?;
+        if bytes.len() > crate::saver::MOST_SETTINGS_BYTES {
+            return Err(Error::Busy);
+        }
+        self.pending = Some(next);
+        let saver = Arc::clone(&self.saver);
+        saver.save(bytes);
+        Ok(async move {
+            saver.saved().await;
+            change
+        })
+    }
+
+    pub(crate) fn finish(
+        &mut self,
+        user: &str,
+        project: &str,
+        listed: bool,
+        change: FolderChange,
+    ) -> Result<Option<String>> {
+        let next = self.pending.take().ok_or(Error::Stale)?;
+        let written = self.saver.state() == SaveState::Saved;
+        if written {
+            self.accounts = next;
+            if !listed && self.get(user, project).is_some() {
+                self.unlisted
+                    .entry(user.to_owned())
+                    .or_default()
+                    .insert(project.to_owned());
+            } else if let Some(unlisted) = self.unlisted.get_mut(user) {
+                unlisted.remove(project);
+            }
+        }
+        if std::mem::take(&mut self.pruned) {
+            self.saver.save_json(&self.accounts);
+        }
+        written.then_some(change.path).ok_or(Error::Busy)
+    }
+
+    pub(crate) fn retain(&mut self, user: &str, present: &BTreeSet<String>) {
+        let Some(folders) = self.accounts.get_mut(user) else {
+            return;
+        };
+        let unlisted = self.unlisted.get_mut(user);
+        let before = folders.len();
+        folders.retain(|id, _| {
+            let keep =
+                present.contains(id) || unlisted.as_ref().is_some_and(|new| new.contains(id));
+            if !keep
+                && let Some(pending) = self.pending.as_mut().and_then(|next| next.get_mut(user))
+            {
+                pending.remove(id);
+            }
+            keep
+        });
+        if let Some(unlisted) = unlisted {
+            unlisted.retain(|id| !present.contains(id));
+        }
+        if folders.len() != before {
+            if self.pending.is_some() {
+                self.pruned = true;
+            } else {
+                self.saver.save_json(&self.accounts);
+            }
+        }
+    }
+
+    pub(crate) async fn saved(&self) {
+        self.saver.saved().await;
+    }
+}
 
 pub(crate) struct Recent {
     folders: Vec<String>,

@@ -74,6 +74,15 @@ choose a project. Starting from a project selects it for you. A session in a pro
 members who are friends of its owner. Other members see whose sessions they could
 access by becoming friends.
 
+When you create a project, you can choose an existing folder on one of your computers as the
+**Default folder**. New sessions in that project on that computer will start there,
+even when you launch them from another device. Choose a different folder for a single
+session to override the default. Other project members keep their own folder choices.
+
+If the computer cannot confirm the folder, choose **Try again** to save it for the same
+project. **Close** keeps the project in your list. If you close before invitations go
+out, invite your friends from the project.
+
 ### Canvas
 Every session has a canvas beside it where the agent can display files (including `.svg` and
 `.ink.svg` sketches) and use a shared browser.

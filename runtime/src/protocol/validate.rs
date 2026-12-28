@@ -43,6 +43,11 @@ impl Command {
     fn check_together(&self) -> Result<()> {
         match self {
             Self::CreateSession { .. } => self.check_start()?,
+            Self::ProjectFolder {
+                path: Some(_),
+                clear: true,
+                ..
+            } => return invalid("Set a project folder or clear it."),
             Self::Message { text, .. } if text.trim().is_empty() || text.len() > MOST_RELAYED => {
                 return invalid(format!(
                     "A message has 1 to {MOST_RELAYED} bytes. Put longer text in a file and name the file."

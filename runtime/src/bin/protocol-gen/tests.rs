@@ -181,6 +181,19 @@ fn every_command_generated_input_shape_decodes_and_round_trips() {
         if object["type"] == "chat.picture" {
             object["name"] = json!("picture-0123456789abcdef.png");
         }
+        if object["type"] == "folders.project" {
+            // Clearing a project folder and setting it are separate requests.
+            let mut clear = object.clone();
+            assert!(
+                serde_json::from_value::<protocol::CommandEnvelope>(Value::Object(clear.clone()))
+                    .is_err()
+            );
+            clear.remove("path");
+            let command: protocol::CommandEnvelope =
+                serde_json::from_value(Value::Object(clear)).unwrap();
+            assert!(matches(&schema, &serde_json::to_value(command).unwrap()));
+            object["clear"] = json!(false);
+        }
         if object["type"] == "canvas.show" {
             // Code opens independently of files, browser and screen.
             let mut target = object.clone();
@@ -220,6 +233,7 @@ fn every_command_generated_input_shape_decodes_and_round_trips() {
 /// What a command has to leave out, once for each way to give it.
 fn left_out(command: &str) -> &'static [&'static [&'static str]] {
     match command {
+        "folders.project" => &[&[], &["path"]],
         // A session starts with a command, an agent, a conversation, or like another one.
         "session.create" => &[
             &["agent", "resume", "like"],
