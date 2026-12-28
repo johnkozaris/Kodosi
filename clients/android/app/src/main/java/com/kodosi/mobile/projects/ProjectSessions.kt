@@ -31,6 +31,7 @@ import com.kodosi.mobile.R
 import com.kodosi.mobile.people.rememberViewers
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.sessions.SessionCard
+import com.kodosi.mobile.sessions.SessionList
 import com.kodosi.mobile.ui.AgentMark
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
@@ -96,8 +97,8 @@ fun ProjectSessions(model: AppModel, projectId: String, terminal: (String) -> Un
                 session,
                 preferences.summaryFirst,
                 viewers(session),
+                SessionList.PROJECT,
                 onClick = { terminal(session.id) },
-                inProject = true,
                 modifier = Modifier.moving(this).padding(vertical = 5.dp)
             )
         }

@@ -33,15 +33,16 @@ import com.kodosi.mobile.ui.UnreadMarkCard
 import com.kodosi.mobile.ui.agentLabel
 import com.kodosi.mobile.ui.raised
 
+enum class SessionList { FOLDER, UNREAD, PROJECT, FRIEND }
+
 @Composable
 fun SessionCard(
     session: RuntimeSession,
     summaryFirst: Boolean,
     viewers: List<Person>,
+    list: SessionList,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    inProject: Boolean = false,
-    showsFolder: Boolean = true,
     markUnread: ((unread: Boolean) -> Unit)? = null
 ) {
     val colors = KodosiTheme.colors
@@ -60,7 +61,7 @@ fun SessionCard(
                         else -> MarkActivity.ASLEEP
                     }
                 )
-                if (session.isShared && !inProject) {
+                if (session.isShared && list != SessionList.PROJECT) {
                     ShareBadge(session.projectId, Modifier.align(Alignment.BottomEnd).offset(4.dp, 4.dp))
                 }
             }
@@ -68,19 +69,23 @@ fun SessionCard(
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 val (title, detail) = session.cardLines(summaryFirst)
                 OneLine(title, KodosiType.subhead, if (session.canOpen) colors.ink else colors.inkMuted)
-                SessionCaption(session, detail, showsFolder)
+                SessionCaption(session, detail, list)
             }
             Spacer(Modifier.width(8.dp))
             SpacedRow(8.dp) {
                 if (viewers.isNotEmpty()) AvatarStack(viewers, 20.dp, ring = colors.raised)
                 if (session.helpers > 0) HelperMarks(session.agent, session.helpers, account = session.programAccount)
+                val showOwner = when (list) {
+                    SessionList.UNREAD -> true
+                    SessionList.PROJECT -> session.sign == null && !session.isTroubled
+                    SessionList.FOLDER, SessionList.FRIEND -> false
+                }
+                if (showOwner && !session.isOwner && session.ownerName != null) {
+                    PersonAvatar(session.ownerName, session.ownerUserId ?: session.ownerName, 20.dp)
+                }
                 when {
                     session.sign != null -> StatusSign(session.sign, 13.dp)
-
                     session.isTroubled -> Box(Modifier.size(6.dp).background(colors.caution, CircleShape))
-
-                    inProject && !session.isOwner && session.ownerName != null ->
-                        PersonAvatar(session.ownerName, session.ownerUserId ?: session.ownerName, 20.dp)
                 }
             }
         }
@@ -94,13 +99,15 @@ internal fun RuntimeSession.cardLines(summaryFirst: Boolean): Pair<String, Strin
 
 /** What stands below the name: why a person cannot use the session as usual, or what its agent does. */
 @Composable
-private fun SessionCaption(session: RuntimeSession, detail: String?, showsFolder: Boolean) {
+private fun SessionCaption(session: RuntimeSession, detail: String?, list: SessionList) {
     val colors = KodosiTheme.colors
     val condition = session.condition
+    val folder = session.folderName.takeUnless { list == SessionList.FOLDER }
     val (words, color) = when {
         condition != null -> condition.words to if (condition.wrong) colors.caution else colors.inkFaint
         detail != null -> detail to colors.inkMuted
-        else -> (session.folderName.takeIf { showsFolder } ?: agentLabel(session.agent)) to colors.inkFaint
+        else -> (folder ?: agentLabel(session.agent)) to colors.inkFaint
     }
-    OneLine(words, KodosiType.footnote, color)
+    val host = session.hostLabel.takeIf { list == SessionList.UNREAD && condition == null && it.isNotBlank() }
+    OneLine(if (host == null) words else "$host · $words", KodosiType.footnote, color)
 }

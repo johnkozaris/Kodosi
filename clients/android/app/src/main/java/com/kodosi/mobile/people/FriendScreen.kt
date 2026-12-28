@@ -25,6 +25,7 @@ import com.kodosi.mobile.AppModel
 import com.kodosi.mobile.R
 import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.sessions.SessionCard
+import com.kodosi.mobile.sessions.SessionList
 import com.kodosi.mobile.ui.AgentMark
 import com.kodosi.mobile.ui.AppIcon
 import com.kodosi.mobile.ui.AppSymbol
@@ -97,6 +98,7 @@ fun FriendScreen(model: AppModel, id: String, back: () -> Unit, terminal: (Strin
                     session,
                     preferences.summaryFirst,
                     viewers(session),
+                    SessionList.FRIEND,
                     onClick = { terminal(session.id) },
                     modifier = Modifier.padding(vertical = 5.dp)
                 )

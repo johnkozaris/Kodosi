@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
@@ -48,6 +49,7 @@ import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.OneLine
 import com.kodosi.mobile.ui.PullToLoad
 import com.kodosi.mobile.ui.RowArrow
+import com.kodosi.mobile.ui.SectionTitle
 import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.agentLabel
 import com.kodosi.mobile.ui.computerSymbol
@@ -61,6 +63,7 @@ fun SessionsScreen(
     wake: (String) -> Unit,
     online: Boolean,
     summaryFirst: Boolean,
+    groupUnreads: Boolean,
     viewers: (RuntimeSession) -> List<Person>,
     open: (String) -> Unit,
     computer: (String) -> Unit,
@@ -79,6 +82,29 @@ fun SessionsScreen(
     } else {
         state.computers
     }
+    val unreads = if (groupUnreads) {
+        computers.asSequence().flatMap { it.folders }.flatMap { it.sessionIds }
+            .filter { byId[it]?.unseen == true }.toSet()
+    } else {
+        emptySet()
+    }
+
+    fun LazyListScope.cards(ids: Collection<String>, list: SessionList) {
+        items(ids.mapNotNull(byId::get), key = { it.id }) { session ->
+            SessionCard(
+                session,
+                summaryFirst,
+                viewers(session),
+                list,
+                onClick = {
+                    hideKeyboard()
+                    open(session.id)
+                },
+                modifier = Modifier.moving(this).padding(vertical = 5.dp),
+                markUnread = { store.markUnread(session.id, it) }
+            )
+        }
+    }
     PullToLoad(store::refresh, Modifier.fillMaxSize().safeDrawingPadding()) {
         LazyColumn(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp),
@@ -96,9 +122,15 @@ fun SessionsScreen(
                 }
             }
             item { SearchField(query) }
+            if (unreads.isNotEmpty()) {
+                item(key = "unreads") { SectionTitle(stringResource(R.string.unreads), Modifier.moving(this)) }
+                cards(unreads, SessionList.UNREAD)
+            }
             for (group in computers) {
                 val id = group.deviceId ?: continue
                 val own = group.owner == null
+                // Keep the computer's controls even when all its sessions are at the top.
+                if (!own && group.folders.all { unreads.containsAll(it.sessionIds) }) continue
                 fun starting(folder: String?) = { start(NewSessionRequest(id, folder)) }.takeIf { group.canStart }
                 item(key = "computer-$id") {
                     ComputerHeader(
@@ -114,11 +146,13 @@ fun SessionsScreen(
                     )
                 }
                 for (folder in group.folders) {
+                    val ids = if (unreads.isEmpty()) folder.sessionIds else folder.sessionIds - unreads
+                    if (ids.isEmpty()) continue
                     if (folder.directory != null) {
                         item(key = "folder-${folder.id}") {
                             FolderRow(
                                 folder.name ?: folder.directory,
-                                hidden = folder.sessionIds.size.takeIf { folder.id in folded },
+                                hidden = ids.size.takeIf { folder.id in folded },
                                 fold = { folded = if (folder.id in folded) folded - folder.id else folded + folder.id },
                                 starting(folder.directory),
                                 Modifier.moving(this)
@@ -126,25 +160,13 @@ fun SessionsScreen(
                         }
                     }
                     if (folder.id !in folded || search.asks) {
-                        items(folder.sessionIds.mapNotNull(byId::get), key = { it.id }) { session ->
-                            SessionCard(
-                                session,
-                                summaryFirst,
-                                viewers(session),
-                                showsFolder = false,
-                                onClick = {
-                                    hideKeyboard()
-                                    open(session.id)
-                                },
-                                modifier = Modifier.moving(this).padding(vertical = 5.dp),
-                                markUnread = { store.markUnread(session.id, it) }
-                            )
-                        }
+                        cards(ids, SessionList.FOLDER)
                     }
                 }
             }
-            // Without a connection nothing comes that would be worth the wait.
-            if (computers.isEmpty()) item { NothingListed(awaited = !state.listed && online, search.asks) }
+            if (computers.isEmpty()) {
+                item { NothingListed(awaited = !state.listed && online, search.asks) }
+            }
         }
     }
 }
