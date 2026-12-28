@@ -15,7 +15,7 @@ LocalWebView {
     required property string run
     required property Look look
     required property var target
-    /// Where it lies. Without a place it is out of sight, and stays only until its file has what was typed last.
+    /// A detached page stays alive only for a save already in progress.
     property Item place: null
     readonly property string entryPoint: "kodosi-code://view/index.html"
     readonly property var theme: KodosiTheme.pageTheme(look)
@@ -53,7 +53,6 @@ LocalWebView {
         awaited = false;
         --Models.ApplicationLifecycle.writing;
     }
-    /// The file has what was typed last, or nothing more comes from the page.
     function settled(): void {
         patience.stop();
         if (!place)

@@ -135,10 +135,10 @@ The display commands cannot edit files or change Git. While the person writes, a
 above the code shows that a location is waiting. Each viewer browses and selects
 text independently.
 
-Code saves to the session computer half a second after the last edit. Save requests an
-immediate write. Closing Code also requests a save. If writing fails, only the open editor
-holds the unsaved text. Closing it discards that text. Changes from an agent or another
-session replace local edits. Undo cannot restore an older version over an external change.
+Only **Save** (Cmd+S on Mac or Ctrl+S on Linux and Windows) writes edits to the file on the
+session computer. A dot beside the filename marks unsaved changes. Leaving the file or
+closing Code discards them. Code keeps no drafts. Changes from an agent or another session
+replace local edits. Undo stops at the external change.
 
 Jumping to a definition or implementation uses an optional language tool on the session
 computer. While it starts, or if it is missing, Code can suggest declarations with the same

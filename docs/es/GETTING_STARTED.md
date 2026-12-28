@@ -328,24 +328,21 @@ En cuanto el lienzo tiene contenido, la cabecera de la sesión añade los botone
 ### Código en el ordenador
 
 En **Ajustes › General › Código**, activa **Mostrar Código en el lienzo**. Elige **Código** en
-el lienzo de la sesión para explorar archivos, revisar cambios de Git o ver un commit. Haz clic
-en un archivo y escribe. Kodosi escribe el archivo en el ordenador donde se ejecuta la sesión medio
-segundo después de tu última tecla, así que no hay nada que guardar.
-En un archivo con cambios, **Cambios** muestra sus cambios en el mismo lugar. Púlsalo de nuevo
-para volver al archivo.
+el lienzo de la sesión para explorar archivos, revisar cambios de Git o ver un commit. Haz
+clic en un archivo y escribe. Un punto junto al nombre del archivo indica que hay cambios sin
+guardar. Elige **Guardar** para guardar el archivo en el ordenador de la sesión. También
+puedes pulsar Cmd+S en Mac o Ctrl+S en Linux y Windows. En un archivo con cambios, **Cambios**
+muestra sus cambios en el mismo lugar. Púlsalo de nuevo para volver al archivo.
 
 El agente solo abre Código cuando se lo pides. Puede resaltar líneas con
 `kodosi ide file src/retry.ts --lines 16-18`, mostrar cambios con `kodosi ide diff` o abrir el
 último commit con `kodosi ide commit HEAD`. Los agentes de un ordenador solo conocen estos
 comandos mientras Código está activado en él.
 
-Código muestra el archivo del ordenador de la sesión. Si un agente u otra sesión lo cambia
-mientras escribes, verás la versión más reciente, y las teclas que aún no se habían escrito se
-pierden. Cmd+S en Mac o Ctrl+S en Linux y Windows escribe el archivo al momento.
+Si sales del archivo o cierras Código, pierdes los cambios sin guardar. Si un agente u otra
+sesión modifica el archivo, la nueva versión sustituye tus cambios sin guardar.
 
-Mantén Código abierto mientras aparezca **Guardado pendiente**. Kodosi vuelve a intentarlo
-cuando se restablece la conexión o termina el commit. Al cerrar Código se pierde el texto
-sin guardar. Si se pierde la conexión durante un commit, comprueba Git antes de volver a intentarlo.
+Si se pierde la conexión durante un commit, comprueba Git antes de volver a intentarlo.
 
 Haz clic con el botón derecho en un nombre para buscar su definición o implementación
 en esta carpeta. Al editar, usa F12 para la definición o Alt+F12 para la implementación.

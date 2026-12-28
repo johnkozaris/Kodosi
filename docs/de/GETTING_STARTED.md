@@ -337,25 +337,22 @@ und **Browser**, jeweils mit einem kupferfarbenen Punkt bei neuen Inhalten:
 
 Aktiviere unter **Einstellungen › Allgemein › Code** die Option **Code im Canvas anzeigen**.
 Wähle im Canvas der Session **Code**, um Dateien zu durchsuchen, Änderungen in Git zu prüfen
-oder einen Commit anzusehen. Klicke in eine Datei und tippe. Kodosi schreibt die Datei auf dem
-Computer, auf dem die Session läuft, eine halbe Sekunde nach deinem letzten Tastendruck. Du
-musst also nichts speichern. In einer Datei mit Änderungen zeigt **Änderungen** ihre Änderungen
-an derselben Stelle. Ein weiterer Klick führt zur Datei zurück.
+oder einen Commit anzusehen. Klicke in eine Datei und tippe. Ein Punkt neben dem Dateinamen
+zeigt ungespeicherte Änderungen an. Klicke auf **Speichern**, um die Datei auf dem Computer
+der Session zu speichern. Du kannst auch Cmd+S auf dem Mac oder Strg+S unter Linux und Windows
+drücken. In einer Datei mit Änderungen zeigt **Änderungen** ihre Änderungen an derselben
+Stelle. Ein weiterer Klick führt zur Datei zurück.
 
 Dein Agent öffnet Code nur auf deine Bitte. Mit `kodosi ide file src/retry.ts --lines 16-18`
 kann er Zeilen hervorheben, mit `kodosi ide diff` Änderungen anzeigen und mit
 `kodosi ide commit HEAD` den letzten Commit öffnen. Agenten auf einem Computer kennen diese
 Befehle nur, solange Code dort eingeschaltet ist.
 
-Code zeigt den aktuellen Stand der Datei auf dem Computer der Session. Ändert ein Agent oder
-eine andere Session die Datei während der Eingabe, siehst du die neue Version, und Eingaben, die
-noch nicht geschrieben waren, sind weg. Mit Cmd+S auf dem Mac oder Strg+S unter Linux und
-Windows schreibst du sofort.
+Wenn du die Datei verlässt oder Code schließt, gehen ungespeicherte Änderungen verloren.
+Ändert ein Agent oder eine andere Session die Datei, ersetzt die neue Version deine
+ungespeicherten Änderungen.
 
-Lass Code geöffnet, solange **Speichern ausstehend** angezeigt wird. Kodosi versucht es erneut,
-sobald die Verbindung wieder da oder der Commit abgeschlossen ist. Wenn du Code schließt,
-geht ungespeicherter Text verloren. Bricht die Verbindung bei einem Commit ab, prüfe Git
-vor einem neuen Versuch.
+Bricht die Verbindung bei einem Commit ab, prüfe Git vor einem neuen Versuch.
 
 Klicke mit der rechten Maustaste auf einen Namen, um in diesem Ordner seine Definition
 oder Implementierung zu finden. Beim Bearbeiten führt F12 zur Definition und Alt+F12 zur

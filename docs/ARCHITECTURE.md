@@ -509,15 +509,14 @@ select a different checkout by supplying a path. The page tells the app which re
 person saw or sent away, and the next page of that session is not offered it again. External
 writes update the open file in place.
 
-The [editor](../libs/code/views/src/editor/autosave.ts) keeps unsaved text in memory.
-It writes one version at a time. The worker rejects writes based on an outdated version.
-The editor then loads the file from disk and clears undo history. If the connection fails
-during a save, the editor checks the file before sending more text. The host does not replay
-Git operations.
+The [Code page](../libs/code/views/src/index.ts) writes only on Save. The button and keyboard
+shortcut send the current text with the version it was based on. Edits made during the
+write remain unsaved. The worker rejects stale versions. External changes replace the
+editor contents and clear Undo.
 
-Closing Code and quitting the app share a final save attempt. The app allows two seconds
-for it. A disconnection, a running commit or a failed write can leave unsaved text in
-the editor. Closing the page discards that text.
+A reconnect reads the file to check the outcome of an interrupted save. It replays no
+writes. Closing Code or quitting the app allows up to two seconds for an explicit save
+already in progress. Leaving the file discards any remaining edits.
 
 Turning Code off closes its pages and removes the IDE manual from the device’s agent plugins.
 The native app retries a failed renderer once. It restores keyboard focus only if the editor

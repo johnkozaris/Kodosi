@@ -187,7 +187,7 @@ open class AppCore {
         self.phase = phase
     }
 
-    /// What the person wrote last is kept once this is over.
+    /// Save Notes and documents. Wait for any explicit Code save in progress.
     public func saveWriting() async {
         async let notes: Void = notes.save()
         async let documents: Void = documentPages.save()

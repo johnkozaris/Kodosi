@@ -21,6 +21,8 @@ export function toolbar(
     toggle(): void;
     find(): void;
     more(): void;
+    save?: () => Promise<void>;
+    canSave: boolean;
     stage?: () => Promise<void>;
     staging: boolean;
   },
@@ -39,8 +41,19 @@ export function toolbar(
   text.title = path ?? "";
   if (path?.includes("/"))
     text.prepend(el("span", "directory", path.slice(0, path.lastIndexOf("/") + 1)));
-  if (path) header.append(sheet());
+  if (actions.save) {
+    const dot = el("span", "unsaved");
+    dot.title = say("Unsaved changes");
+    dot.setAttribute("role", "img");
+    dot.setAttribute("aria-label", dot.title);
+    header.append(dot);
+  } else if (path) header.append(sheet());
   header.append(text);
+  if (actions.save) {
+    const save = action("Save", attempt(actions.save), "raised");
+    save.disabled = !actions.canSave;
+    header.append(save);
+  }
 
   if (path) {
     const entry = status?.files.find((item) => item.path === path);
@@ -78,14 +91,6 @@ export function toolbar(
   }
   header.append(icon("more", "More", actions.more));
   if (actions.staging) for (const node of header.querySelectorAll("button")) node.disabled = true;
-}
-
-// The answer to the save shortcut. What is typed is written without it.
-export function saved() {
-  header.querySelector(".saved")?.remove();
-  const done = el("small", "saved", say("Saved"));
-  header.querySelector("strong")?.after(done);
-  setTimeout(() => done.remove(), 1800);
 }
 
 export function showPage(surface: Surface, page: Page) {

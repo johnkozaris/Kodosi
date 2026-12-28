@@ -372,6 +372,14 @@ header {
   border-bottom: 1px solid var(--line);
   gap: 4px;
 }
+header .unsaved {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin-inline: 4.5px;
+  border-radius: 50%;
+  background: var(--accent);
+}
 header .directory {
   display: none;
 }

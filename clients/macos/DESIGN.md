@@ -222,7 +222,8 @@ The Git letter beside a name carries the color. Nest changed files under their f
 show the parent connections beside the commits. Open a commit in place to see its files
 without losing the graph. Up to 620 points wide the code has the whole page and the sidebar
 opens over it, with whole names.
-Use one row for the current file, navigation, Find and Changes. Changes turns a
+Use one row for the current file, navigation, Find and Changes. For unsaved edits, replace
+the file icon with a copper dot and show Save beside the filename. Changes turns a
 file's diff on and off in the same place and is raised while the diff shows. The code has
 the rest of the height. Click in a writable file to place the caret. Editing needs no key
 to start or stop. Leave the line with the caret unboxed. Use copper corners to point out a

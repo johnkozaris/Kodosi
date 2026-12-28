@@ -8,8 +8,7 @@ import {
   type Target,
   type Theme,
 } from "./bridge";
-import { narrow, Reveals, saved, shortcuts, showPage, toolbar, workspace } from "./controls";
-import { Autosave, type Written } from "./editor/autosave";
+import { narrow, Reveals, shortcuts, showPage, toolbar, workspace } from "./controls";
 import { jumps } from "./editor/jump";
 import { navigation } from "./editor/navigation";
 import { Surface } from "./editor/surface";
@@ -37,24 +36,16 @@ function hosted(options: Options, post: (base64: string) => void) {
   let afterHook: Target | undefined;
   let lastInteraction = -Infinity,
     unknownWrite = false;
-  const autosave = new Autosave(
-    () => surface.content,
-    write,
-    () => {
-      progress();
-      void live.flush();
-    },
-  );
-  // The text of a write whose answer the connection took. The file may hold
-  // it: nothing more is written until the file was read again.
+  let dirty = false,
+    edits = 0,
+    lastEdit = -Infinity;
+  let saving: Promise<void> | undefined;
+  // A lost reply requires a read before another explicit save.
   let unanswered: string | undefined;
+  const editing = () => dirty || !!saving || performance.now() - lastEdit < 5000;
   const committing = () => commits.running || !!status?.committing;
   const plain = () => surface.content ?? page.file?.text ?? page.diff?.patch ?? "";
-  const live = new Live(
-    pipe,
-    () => loading || staging || autosave.saving || commits.running,
-    update,
-  );
+  const live = new Live(pipe, () => loading || staging || !!saving || commits.running, update);
   const sidebar = new Sidebar(
     pipe,
     (route) => attempt(() => open(route))(),
@@ -128,7 +119,7 @@ function hosted(options: Options, post: (base64: string) => void) {
       return;
     }
     const occupied =
-      autosave.atWork ||
+      editing() ||
       panel.open ||
       window.getSelection()?.toString() ||
       performance.now() - lastInteraction < 700;
@@ -172,31 +163,31 @@ function hosted(options: Options, post: (base64: string) => void) {
     }
     status = next;
     const target = reveals.requested;
-    if (target && (autosave.typed || target.kind === "open")) {
+    if (target && (dirty || unanswered !== undefined || target.kind === "open")) {
       if (target.kind === "open") reveals.shown(target);
       else reveals.hold(target);
     } else if (target && target.root === next.root) {
       await open(target, undefined, target);
       return;
     }
-    if (autosave.typed) {
-      // Keys typed while the connection was away. The file is read first: they
-      // are written only if the disk still holds what they were typed on.
+    if (dirty || unanswered !== undefined) {
+      // Reconnect only reads. Keep local edits if the file did not change.
       sidebar.update(next, page.route, page.revision, true);
       watch();
       report();
-      await update({ file: true }, true);
+      header();
+      await update({ file: true });
     } else await open(page.route, initial ? undefined : 0);
   }
 
   // This is the only path from a filesystem notification to the screen. Apply disk
   // changes regardless of focus, selections, open dialogs or unsaved edits.
-  async function update(change: Changes, reconnect = false) {
+  async function update(change: Changes) {
     if (!status || !pipe.ready) return;
     const token = generation;
     const current = () => {
       if (token !== generation) return false;
-      if (!staging && !autosave.saving) return true;
+      if (!staging && !saving) return true;
       live.changed(change);
       return false;
     };
@@ -235,10 +226,11 @@ function hosted(options: Options, post: (base64: string) => void) {
       if (sent !== undefined && next.file?.editable && next.file.text === sent) {
         // The host wrote the text but its reply was lost. Keep newer keystrokes.
         page = next;
+        dirty = surface.differs(next.file.text);
       } else if (next !== page) {
         const anchor = surface.capture();
         if (anchor.line && next.file && page.file) {
-          const before = autosave.typed ? (surface.content ?? page.file.text) : page.file.text;
+          const before = dirty ? (surface.content ?? page.file.text) : page.file.text;
           if (before !== next.file.text) anchor.line = moved(before, next.file.text, anchor.line);
         }
         const target = afterHook;
@@ -249,19 +241,20 @@ function hosted(options: Options, post: (base64: string) => void) {
         paint(anchor);
         point(target);
       }
-      if (reconnect || wasBusy || sent !== undefined) await autosave.save();
+      if (sent !== undefined) header();
     }
     if (change.tree && sidebar.visible) await sidebar.refreshFolders(change.directories);
   }
 
   async function open(next: Route, step?: number, target?: Target) {
     if (staging || !status || !pipe.ready) return;
-    // What was typed in the file being left is written first. Keys that could
-    // not be written keep their file open, and the page says why.
-    if (!(await autosave.settle()) || staging || !status || !pipe.ready) {
-      stay(target);
+    if (dirty && next.kind === "file" && next.path === page.route.path) {
+      panel.close();
+      if (target?.at) reveals.shown(target);
+      point(target);
       return;
     }
+    const before = edits;
     stopJump();
     const token = ++generation;
     loading = true;
@@ -270,6 +263,8 @@ function hosted(options: Options, post: (base64: string) => void) {
     document.getElementById("find")?.remove();
     report();
     try {
+      if (saving) await saving;
+      if (token !== generation) return;
       if (target?.at && next.kind !== "file") {
         const current = await pipe.call("status");
         if (token !== generation) return;
@@ -280,21 +275,14 @@ function hosted(options: Options, post: (base64: string) => void) {
       if (token !== generation) return;
       // Someone who typed meanwhile stays in their file, and an agent's
       // request waits in the page.
-      if (autosave.pending) {
+      if (before !== edits || saving) {
         stay(target);
         return;
       }
       const old = page.route;
       const anchor = surface.capture();
       if (page.file || page.diff) locations.remember(old, anchor);
-      // The same file with other bytes: the disk won here as well.
-      if (
-        page.file &&
-        loaded.file &&
-        old.path === path &&
-        page.file.version !== loaded.file.version
-      )
-        forget();
+      if (old.path !== path || page.file?.version !== loaded.file?.version) forget();
       page = loaded;
       if (narrow.matches && (path || kind !== "file")) sidebar.toggle(false);
       if (target?.at) reveals.shown(target);
@@ -364,6 +352,8 @@ function hosted(options: Options, post: (base64: string) => void) {
       toggle,
       find,
       more,
+      save: dirty ? save : undefined,
+      canSave: canSave(),
       stage: committing() ? undefined : stage,
       staging,
     });
@@ -386,59 +376,62 @@ function hosted(options: Options, post: (base64: string) => void) {
     else nav.find();
   }
 
-  // The disk won, or the folder is gone. Nothing typed is owed any more, and
-  // undo cannot bring back what the disk no longer holds: the next save would
-  // write it over the newer file.
   function forget() {
-    autosave.forget();
+    dirty = false;
     unanswered = undefined;
     surface.clearUndo();
   }
   surface.onEdit = () => {
     stopJump();
-    document.querySelector("header .saved")?.remove();
-    autosave.edited();
+    lastEdit = performance.now();
+    edits++;
+    const changed = !!page.file && surface.differs(page.file.text);
+    if (dirty === changed) return;
+    dirty = changed;
+    header();
   };
-  // One write of the editor's text. It carries the version the text was typed
-  // on, so the worker refuses it when the file has changed since: the disk
-  // wins and is read again.
-  async function write(text: string): Promise<Written> {
-    const { file, route } = page;
-    const root = status?.root;
-    if (!root || !file || !route.path) return "lost";
-    if (unanswered !== undefined) {
-      // Nobody knows which bytes this write would replace. The file is read first.
-      live.changed({ file: true });
-      return "kept";
-    }
-    if (text === file.text) return "written";
-    // Without the connection, or during a commit, the keys wait in the editor.
-    if (!pipe.ready || committing()) return "kept";
-    try {
-      const { version } = await pipe.call("save", {
-        path: route.path,
-        text,
-        version: file.version,
-      });
-      if (page.file === file && status?.root === root) page.file = { ...file, text, version };
-      return "written";
-    } catch (error) {
-      const code = error instanceof Error ? error.message : "";
-      if (code === "changed" || code === "missing") {
-        // Even if a hook restored the old bytes, the refused edit is still
-        // visible. Force a full read before another key can use its version.
-        if (page.file === file) page = { route };
-        live.changed({ file: true });
-        return "lost";
-      }
-      if (code === "committing") temporary();
-      // The connection went with the write on its way. It may have arrived.
-      if (code === "offline") unanswered = text;
-      return code === "offline" || code === "committing" ? "kept" : "failed";
-    }
+
+  function canSave() {
+    return dirty && !saving && unanswered === undefined && pipe.ready && !committing();
   }
-  // Someone who turns to the terminal builds the file as they see it here.
-  window.addEventListener("blur", () => void autosave.save());
+
+  // Save exactly the text the person saw when they asked to save.
+  async function save() {
+    const { file, route } = page;
+    if (!file?.editable || !route.path || !canSave()) return;
+    const text = surface.content;
+    if (text === undefined) return;
+    report();
+    saving = pipe
+      .call("save", { path: route.path, text, version: file.version })
+      .then(({ version }) => {
+        if (page.file !== file) return;
+        page.file = { ...file, text, version };
+        dirty = surface.differs(text);
+      })
+      .catch((error) => {
+        if (page.file !== file) return;
+        if (error.message === "changed" || error.message === "missing") {
+          // Force a full read even if another writer restores the original bytes.
+          page = { route };
+          forget();
+          live.changed({ file: true });
+        } else if (error.message === "offline") {
+          unanswered = text;
+        } else if (error.message === "committing") {
+          temporary();
+        } else {
+          report("The file could not be saved.");
+        }
+      })
+      .finally(() => {
+        saving = undefined;
+        header();
+        void live.flush();
+      });
+    header();
+    await saving;
+  }
 
   const operation = el("div", "operation row");
   operation.setAttribute("role", "status");
@@ -451,13 +444,9 @@ function hosted(options: Options, post: (base64: string) => void) {
       ? "The commit result is unknown. Check Git before trying again."
       : unknownWrite
         ? "The connection was lost. Check the result before trying again."
-        : autosave.typed && !autosave.saving && (!pipe.ready || committing())
-          ? "Waiting to save. Keep Code open."
-          : autosave.typed && autosave.failed
-            ? "The file could not be saved."
-            : committing()
-              ? "Committing changes…"
-              : undefined;
+        : committing()
+          ? "Committing changes…"
+          : undefined;
     operation.hidden = !label;
     if (!label) return;
     operation.replaceChildren(el("span", "grow", say(label)));
@@ -513,7 +502,7 @@ function hosted(options: Options, post: (base64: string) => void) {
         progress();
         if (result && result.root === status?.root) {
           status = result;
-          if (here && token === generation && !autosave.atWork) {
+          if (here && token === generation && !editing()) {
             await open({ kind: "commit", commit: result.head });
             return;
           }
@@ -521,7 +510,6 @@ function hosted(options: Options, post: (base64: string) => void) {
         }
         live.changed();
         header();
-        await autosave.save();
       },
     );
   }
@@ -533,16 +521,11 @@ function hosted(options: Options, post: (base64: string) => void) {
         action("Go to implementation", () => surface.jump(true)),
       );
     if (surface.wraps) {
-      // Wrapping builds the editor again: what was typed is in the file first.
-      const wrap = action(
-        "Wrap lines",
-        attempt(async () => {
-          const token = generation;
-          if (!(await autosave.settle()) || token !== generation) return;
-          surface.wrap = !surface.wrap;
-          paint(surface.capture());
-        }),
-      );
+      const wrap = action("Wrap lines", () => {
+        surface.wrap = !surface.wrap;
+        paint(surface.capture());
+      });
+      wrap.disabled = !!saving;
       wrap.setAttribute("aria-pressed", String(surface.wrap));
       entries.push(wrap);
     }
@@ -555,10 +538,7 @@ function hosted(options: Options, post: (base64: string) => void) {
     modal("More", entries);
   }
   shortcuts(surface, {
-    // "Saved" answers the shortcut only when the file has the editor's text.
-    save: async () => {
-      if ((await autosave.settle()) && page.file && surface.editing) saved();
-    },
+    save,
     quick: nav.quick,
     find: () => {
       if (page.route.path) find();
@@ -585,7 +565,8 @@ function hosted(options: Options, post: (base64: string) => void) {
       loading = false;
       workspace.removeAttribute("aria-busy");
       progress();
-      if (!commits.running && !autosave.typed)
+      header();
+      if (!commits.running)
         report("The connection was lost. Check the result before trying again.");
     },
     deliver: (frame: string) => pipe.deliver(frame),
@@ -598,9 +579,8 @@ function hosted(options: Options, post: (base64: string) => void) {
       servers = on;
     },
     show,
-    // The app asks before it closes the page: what is typed goes to the file.
-    // What cannot be written then goes with the page.
-    leave: () => autosave.flush(),
+    // Closing waits only for a save the person already requested.
+    leave: () => saving ?? Promise.resolve(),
     ping: () => true,
   };
 }

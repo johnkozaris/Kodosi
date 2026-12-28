@@ -326,23 +326,21 @@ Quando il canvas contiene qualcosa, nell'intestazione della sessione compaiono i
 
 ### Il codice sul computer
 
-In **Impostazioni › Generale › Codice**, attiva **Mostra Codice nel canvas**. Scegli **Codice**
-nel canvas della sessione per esplorare i file, esaminare le modifiche Git o vedere un commit.
-Fai clic in un file e scrivi. Kodosi scrive il file sul computer che esegue la sessione mezzo
-secondo dopo l’ultimo tasto, quindi non c’è niente da salvare. In un file con modifiche,
-**Modifiche** ne mostra le modifiche nello stesso punto. Premilo di nuovo per tornare al file.
+In **Impostazioni › Generale › Codice**, attiva **Mostra Codice nel canvas**. Scegli
+**Codice** nel canvas della sessione per esplorare i file, esaminare le modifiche Git o vedere
+un commit. Fai clic in un file e scrivi. Un punto accanto al nome del file indica le modifiche
+non salvate. Scegli **Salva** per salvare il file sul computer della sessione. Puoi anche
+premere Cmd+S su Mac o Ctrl+S su Linux e Windows. In un file con modifiche, **Modifiche** ne
+mostra le modifiche nello stesso punto. Premilo di nuovo per tornare al file.
 
 L’agente apre Codice solo quando glielo chiedi. Può evidenziare le righe con
 `kodosi ide file src/retry.ts --lines 16-18`, mostrare le modifiche con `kodosi ide diff` o aprire
 l’ultimo commit con `kodosi ide commit HEAD`. Gli agenti di un computer conoscono questi comandi
 solo mentre Codice è attivo su quel computer.
 
-Codice mostra il file sul computer della sessione. Se un agente o un’altra sessione lo modifica
-mentre scrivi, vedrai la versione più recente, e i tasti non ancora scritti vanno persi. Cmd+S
-su Mac o Ctrl+S su Linux e Windows scrive il file subito.
+Se lasci il file o chiudi Codice, perdi le modifiche non salvate. Se un agente o un’altra
+sessione modifica il file, la nuova versione sostituisce le modifiche non salvate.
 
-Tieni Codice aperto finché leggi **Salvataggio in attesa**. Kodosi riprova al ripristino
-della connessione o al termine del commit. Se chiudi Codice, perdi il testo non salvato.
 Se la connessione si interrompe durante un commit, controlla Git prima di riprovare.
 
 Fai clic con il tasto destro su un nome per trovarne la definizione o l’implementazione

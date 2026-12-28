@@ -338,25 +338,24 @@ Dès que le canvas contient un élément, l'en-tête de la session ajoute les bo
 
 ### Le code sur ordinateur
 
-Dans **Réglages › Général › Code**, activez **Afficher Code dans le canvas**. Dans le canvas de la
-session, choisissez **Code** pour parcourir les fichiers, examiner les modifications Git ou consulter
-un commit. Cliquez dans un fichier et tapez. Kodosi écrit le fichier sur l’ordinateur qui exécute
-la session une demi-seconde après votre dernière touche : il n’y a rien à enregistrer. Dans un
-fichier modifié, **Modifications** affiche ses modifications au même endroit. Appuyez de nouveau
-pour revenir au fichier.
+Dans **Réglages › Général › Code**, activez **Afficher Code dans le canvas**. Dans le canvas
+de la session, choisissez **Code** pour parcourir les fichiers, examiner les modifications Git
+ou consulter un commit. Cliquez dans un fichier et tapez. Un point à côté du nom du fichier
+indique des modifications non enregistrées. Choisissez **Enregistrer** pour enregistrer le
+fichier sur l’ordinateur de la session. Vous pouvez aussi appuyer sur Cmd+S sur Mac ou Ctrl+S
+sous Linux et Windows. Dans un fichier modifié, **Modifications** affiche ses modifications au
+même endroit. Appuyez de nouveau pour revenir au fichier.
 
 L’agent n’ouvre Code qu’à votre demande. Il peut surligner des lignes avec
 `kodosi ide file src/retry.ts --lines 16-18`, afficher les modifications avec `kodosi ide diff`
 ou ouvrir le dernier commit avec `kodosi ide commit HEAD`. Les agents d’un ordinateur ne
 connaissent ces commandes que lorsque Code y est activé.
 
-Code suit le fichier sur l’ordinateur de la session. Si un agent ou une autre session le modifie
-pendant la saisie, la dernière version s’affiche, et les touches qui n’étaient pas encore écrites
-sont perdues. Cmd+S sur Mac ou Ctrl+S sous Linux et Windows écrit le fichier tout de suite.
+Si vous quittez le fichier ou fermez Code, vous perdez les modifications non enregistrées. Si
+un agent ou une autre session modifie le fichier, la nouvelle version remplace vos
+modifications non enregistrées.
 
-Laissez Code ouvert tant que le message **Enregistrement en attente** est affiché. Kodosi
-réessaie au retour de la connexion ou à la fin du commit. Si vous fermez Code, vous perdez
-le texte non enregistré. Si la connexion est perdue pendant un commit, vérifiez Git avant de réessayer.
+Si la connexion est perdue pendant un commit, vérifiez Git avant de réessayer.
 
 Faites un clic droit sur un nom pour trouver sa définition ou son implémentation dans ce
 dossier. Pendant la modification, utilisez F12 pour la définition ou Alt+F12 pour

@@ -92,6 +92,14 @@ export class Surface extends Viewport {
   get content() {
     return this.editor?.getText();
   }
+  // Most edits change the length. Avoid assembling the whole file for every key.
+  differs(text: string) {
+    const doc = this.editor?.getEditState()?.document;
+    if (!doc) return false;
+    const line = doc.lineCount - 1;
+    const size = doc.offsetAt({ line, character: doc.getLineLength(line) });
+    return size !== text.length || doc.getText() !== text;
+  }
   /** Undo starts again from the text the editor holds now. */
   clearUndo() {
     this.editor?.getEditState()?.document?.clearHistory();
@@ -431,6 +439,7 @@ export class Surface extends Viewport {
         ],
         false,
       );
+      this.clearUndo();
     } finally {
       this.fromDisk = false;
     }
