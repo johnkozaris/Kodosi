@@ -20,7 +20,14 @@ GHOSTTY = ROOT.parents[1] / "third_party/ghostty"
 KINDS = {".deb": "deb", ".tar.gz": "tgz", ".pkg.tar.zst": "arch"}
 DOC = "usr/share/doc/kodosi"
 PRIVATE = "usr/lib/kodosi"
-WEB_ENGINE_PROCESS = f"{PRIVATE}/libexec/QtWebEngineProcess"
+PROGRAMS = (
+    f"{PRIVATE}/bin/kodosi",
+    f"{PRIVATE}/bin/kodosi-qt",
+    f"{PRIVATE}/bin/kodosi-screen",
+    f"{PRIVATE}/bin/kodosi-desktop",
+    f"{PRIVATE}/bin/agent-browser",
+    f"{PRIVATE}/libexec/QtWebEngineProcess",
+)
 DESKTOP = "usr/share/applications/com.kodosi.Kodosi.desktop"
 METAINFO = "usr/share/metainfo/com.kodosi.Kodosi.metainfo.xml"
 PLUGINS = (
@@ -32,7 +39,10 @@ PLUGINS = (
     "plugins/platformthemes/libqxdgdesktopportal.so",
     "qml/QtQuick/Controls/libqtquickcontrols2plugin.so",
 )
-DEBIAN_DEPENDENCIES = ("libopengl0", "libxi6", "libxtst6", "desktop-file-utils", "xdg-desktop-portal", "xdg-utils")
+DEBIAN_DEPENDENCIES = (
+    "libopengl0", "libva2", "libva-drm2", "libxi6", "libxtst6",
+    "desktop-file-utils", "xdg-desktop-portal", "xdg-utils",
+)
 
 
 class PackageError(Exception):
@@ -45,6 +55,7 @@ def fail(message: str) -> None:
 
 def run(*command: str) -> str:
     environment = {key: value for key, value in os.environ.items() if key != "LD_LIBRARY_PATH"}
+    environment["LC_ALL"] = "C"
     result = subprocess.run(
         command,
         env=environment,
@@ -152,25 +163,25 @@ def check_evidence(root: Path, build_dir: Path) -> None:
     )
 
 
-def check_debian_dependencies(package: Path) -> None:
-    depends = run("dpkg-deb", "-f", str(package), "Depends").strip().split(", ")
-    names = {item.split(" ", 1)[0] for item in depends}
+def check_debian_dependencies(package: Path, root: Path) -> None:
+    depends = run("dpkg-deb", "-f", str(package), "Depends").strip()
+    names = {item.split(" ", 1)[0] for item in depends.split(", ")}
     missing = [name for name in DEBIAN_DEPENDENCIES if name not in names]
     if missing:
         fail(f"the package does not depend on {', '.join(missing)}")
+    minimum = re.search(r"libc6 \(>= (\d+\.\d+)\)", depends)
+    if not minimum:
+        fail("the package does not declare a minimum glibc version")
+    baseline = tuple(map(int, minimum[1].split(".")))
+    for name in PROGRAMS:
+        info = run("readelf", "-W", "--version-info", str(root / name))
+        for version in re.findall(r"Name: GLIBC_(\d+\.\d+)", info):
+            if tuple(map(int, version.split("."))) > baseline:
+                fail(f"{name} requires glibc {version}. The package declares glibc {minimum[1]}.")
 
 
 def check_files(root: Path, qt_version: str, webengine_version: str) -> None:
-    for name in (
-        "usr/bin/kodosi",
-        "usr/bin/kodosi-qt",
-        f"{PRIVATE}/bin/kodosi",
-        f"{PRIVATE}/bin/kodosi-qt",
-        f"{PRIVATE}/bin/kodosi-screen",
-        f"{PRIVATE}/bin/kodosi-desktop",
-        f"{PRIVATE}/bin/agent-browser",
-        WEB_ENGINE_PROCESS,
-    ):
+    for name in ("usr/bin/kodosi", "usr/bin/kodosi-qt", *PROGRAMS):
         path = root / name
         if not path.is_file() or not os.access(path, os.X_OK):
             fail(f"{name} is missing or is not executable")
@@ -235,7 +246,7 @@ def check_links(root: Path) -> None:
     if "WelsCPUId" not in symbols:
         fail("kodosi-screen has no OpenH264 assembly. Install NASM and rebuild openh264-sys2.")
     private = os.path.normpath(root / PRIVATE) + os.sep
-    for name in (f"{PRIVATE}/bin/kodosi", f"{PRIVATE}/bin/kodosi-qt", f"{PRIVATE}/bin/kodosi-screen", f"{PRIVATE}/bin/kodosi-desktop", WEB_ENGINE_PROCESS, *(f"{PRIVATE}/{plugin}" for plugin in PLUGINS)):
+    for name in (*PROGRAMS, *(f"{PRIVATE}/{plugin}" for plugin in PLUGINS)):
         output = run("ldd", str(root / name))
         if "not found" in output:
             fail(f"{name} needs a library that the system and the package do not have:\n{output}")
@@ -302,7 +313,7 @@ def main() -> None:
             check_source_identity(root, checkout)
             check_evidence(root, arguments.build_dir.resolve())
             if kind == "deb":
-                check_debian_dependencies(package)
+                check_debian_dependencies(package, root)
                 check_repository(package, root)
             check_files(root, qt_version, webengine_version)
             check_links(root)

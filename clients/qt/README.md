@@ -24,10 +24,13 @@ The first build downloads pinned Qt (with Qt WebEngine), CMake, Ninja, and Pytho
 `clients/qt/.tools/`, which a Linux worktree links to the main checkout's, and compiles Kodosi
 Screen, the native window worker and the pinned `agent-browser` binary next to the app.
 
-`clients/qt/scripts/build/lint-linux.sh` runs pin, license, icon, QML, and translation checks; `clients/qt/scripts/build/check-linux.sh` builds and runs CTest. `clients/qt/scripts/release/package-linux-release.sh` builds
-the Debian, Arch, and portable packages into `build/release/` (requires `patchelf`, `dpkg-deb`,
-`binutils`, `zstd`, `desktop-file-utils`, and `appstream`). The `.deb` package targets glibc 2.39+
-and configures the Kodosi apt repository so OS updates update Kodosi too.
+`clients/qt/scripts/build/lint-linux.sh` checks pins, licenses, icons, QML and translations.
+`clients/qt/scripts/build/check-linux.sh` builds the app and runs CTest.
+
+Build release packages on Ubuntu 24.04 to support systems with glibc 2.39.
+`clients/qt/scripts/release/package-linux-release.sh` writes the Debian, Arch and portable
+packages to `build/release/`. It requires `patchelf`, `dpkg-deb`, `binutils`, `zstd`,
+`desktop-file-utils` and `appstream`. The `.deb` configures the Kodosi apt repository for updates.
 
 ## Windows
 
