@@ -45,7 +45,7 @@ export function Apps({
                 onClick={() => {
                   if (offlineAccess && asked !== clientId) return setAsked(clientId);
                   setAsked(undefined);
-                  remove(
+                  void remove(
                     `/applications/${encodeURIComponent(clientId)}/consent`,
                     (now) => now.filter((one) => one.clientId !== clientId),
                     list.length > 1 ? heading : home,

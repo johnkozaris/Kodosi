@@ -14,7 +14,7 @@
     "format:check": "biome check ."
   },
   "dependencies": {
-    "@fontsource-variable/jetbrains-mono": "6.0.0",
+    "@fontsource-variable/jetbrains-mono": "6.0.1",
     "keycloak-js": "26.2.5",
     "keycloakify": "11.16.8",
     "lucide-react": "1.96.0",
@@ -29,7 +29,7 @@
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.4.0",
-    "oxlint": "1.99.0",
+    "oxlint": "1.100.0",
     "oxlint-tsgolint": "7.1.2000",
     "tailwindcss": "4.3.5",
     "vite": "8.4.6"

@@ -1,12 +1,4 @@
-import {
-  type ReactNode,
-  type Ref,
-  type RefObject,
-  useId,
-  useRef,
-  useState,
-  useTransition,
-} from "react";
+import { type ReactNode, type Ref, type RefObject, useId, useRef, useState } from "react";
 
 import { Shell } from "../../frame/shell";
 import { cn } from "../../parts/cn";
@@ -68,24 +60,24 @@ export function Group({
 /** A list that Keycloak keeps. The person takes one thing out of it at a time. */
 export function useList<T>(account: Account, first: T[] | (() => T[])) {
   const [list, setList] = useState(first);
-  const [busy, begin] = useTransition();
+  const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<string>();
   const heading = useRef<HTMLHeadingElement>(null);
-  const remove = (
+  const remove = async (
     path: string,
     change: (now: T[]) => T[],
     next: RefObject<HTMLElement | null> = heading,
   ) => {
+    setBusy(true);
     setNote(undefined);
-    begin(async () => {
-      try {
-        await account.call(path, "DELETE");
-        setList(change);
-        next.current?.focus();
-      } catch (error) {
-        setNote(sentence(error));
-      }
-    });
+    try {
+      await account.call(path, "DELETE");
+      setList(change);
+      next.current?.focus();
+    } catch (error) {
+      setNote(sentence(error));
+    }
+    setBusy(false);
   };
   return { list, busy, note, heading, remove };
 }
