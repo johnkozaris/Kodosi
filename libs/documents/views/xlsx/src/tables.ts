@@ -17,9 +17,8 @@ export interface Table {
   hasTotals: boolean;
 }
 
-/** Keep cached results for external files, escaped brackets and disjoint table sections. */
-const BEYOND =
-  /\[[^[\]]+\][\w .'-]*!|'[[\]]|\[#(?:Headers|Totals)\]\s*,\s*\[#(?:Headers|Totals)\]/i;
+/** Keep cached results for external files and disjoint table sections. */
+const BEYOND = /\[[^[\]]+\][\w .'-]*!|\[#(?:Headers|Totals)\]\s*,\s*\[#(?:Headers|Totals)\]/i;
 
 export function isKnown(formula: string): boolean {
   return !BEYOND.test(formula);

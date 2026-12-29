@@ -32,6 +32,7 @@
   },
   "trustedDependencies": [],
   "patchedDependencies": {
+    "@univerjs/engine-formula@1.7.0": "patches/univerjs-engine-formula-1.7.0.patch",
     "pdfjs-dist@6.5.438": "patches/pdfjs-dist@6.5.438.patch",
   },
   "packages": {

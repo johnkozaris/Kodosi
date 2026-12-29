@@ -28,30 +28,37 @@ const FORMULAS: Record<string, string> = {
   "SUM(Table1[[#Headers],[#Data],[Amount]])": "2280",
 };
 
-/** The sheet library without a page, and a sheet with a table in B2:D6 and formulas over it in C9:C14. */
-function open() {
+/** Run the real sheet engine with a table and formulas below it. */
+function open(formulas = FORMULAS, heading = "Count") {
   const rows = [
-    [0, "Item", "Amount", "Note"],
-    [7777, "Rent", 1200, "monthly"],
-    [0, "Travel", 340, "two trips"],
-    [0, "Software", 280, "licences"],
-    [0, "Food", 460, ""],
+    [0, "Item", "Amount", "Note", heading],
+    [7777, "Rent", 1200, "monthly", 3],
+    [0, "Travel", 340, "two trips", 6],
+    [0, "Software", 280, "licences", 9],
+    [0, "Food", 460, "", 12],
   ];
   const cells: Snapshot["sheets"][0]["cells"] = {};
   for (const [index, row] of rows.entries()) {
     cells[index + 1] = Object.fromEntries(row.map((value, column) => [column, { value }]));
   }
-  for (const [index, [formula, value]] of Object.entries(FORMULAS).entries()) {
+  for (const [index, [formula, value]] of Object.entries(formulas).entries()) {
     cells[TOTAL[0] + index] = { [TOTAL[1]]: { formula, value: Number(value) } };
   }
   const nothing = { merges: [], widths: {}, columnStyles: {}, heights: {}, links: [] };
   const frozen = { top: 0, left: 0, rows: 0, columns: 0 };
-  const shown = { ...nothing, hiddenRows: [], hiddenColumns: [], frozen, rows: 14, columns: 4 };
+  const shown = {
+    ...nothing,
+    hiddenRows: [],
+    hiddenColumns: [],
+    frozen,
+    rows: TOTAL[0] + Object.keys(formulas).length,
+    columns: 5,
+  };
   const table: Table = {
     name: "Table1",
     sheet: "1",
-    cells: [1, 1, 5, 3],
-    columns: ["Item", "Amount", "Note"],
+    cells: [1, 1, 5, 4],
+    columns: ["Item", "Amount", "Note", heading],
     hasHeadings: true,
     hasTotals: false,
   };
@@ -115,7 +122,7 @@ function open() {
       return run([{ id: SetRangeValuesMutation.id, params }]);
     },
     results(first: number = TOTAL[0]) {
-      return Object.keys(FORMULAS).map((_, index) =>
+      return Object.keys(formulas).map((_, index) =>
         String(matrix?.getValue(first + index, TOTAL[1])?.v),
       );
     },
@@ -140,4 +147,29 @@ test("a total over a table or a name follows its amounts, and the table its rows
   // It comes back, and is called by its heading.
   await sheet.moveColumn(2, 1);
   expect(totals().slice(0, 3)).toEqual(["2480", "2480", "460"]);
+}, 30_000);
+
+test("escaped table headings recalculate instead of returning a saved value or the IFERROR fallback", async () => {
+  for (const [heading, column] of [
+    ["# of units", "'# of units"],
+    ["#OfItems", "'#OfItems"],
+    ["Order #", "Order '#"],
+    ["Price [EUR]", "Price '[EUR']"],
+    ["Size [cm", "Size '[cm"],
+    ["Total]", "Total']"],
+  ] as const) {
+    const sheet = open(
+      {
+        [`SUM(Table1[${column}])`]: "0",
+        [`IFERROR(SUM(Table1[${column}]),0)`]: "0",
+        [`SUM(Table1[[#Data],[${column}]])`]: "0",
+        [`SUM(Table1[[${column}]:[${column}]])`]: "0",
+      },
+      heading,
+    );
+    await sheet.opened();
+    expect(sheet.results()).toEqual(["30", "30", "30", "30"]);
+    await sheet.set(2, 4, 4);
+    expect(sheet.results()).toEqual(["31", "31", "31", "31"]);
+  }
 }, 30_000);
