@@ -253,6 +253,8 @@ impl Folder {
         {
             return Err("changed");
         }
+        // Windows cannot replace the file while either snapshot holds it open.
+        drop((original.handle, current.handle));
         tmp.persist(&target)
             .map_err(|error| file_error(error.error))?;
         Ok(json!({"version": self.version(path, &bytes)}))
