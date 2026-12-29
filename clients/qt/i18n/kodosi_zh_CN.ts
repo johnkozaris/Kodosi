@@ -417,8 +417,8 @@
         <translation>屏蔽</translation>
     </message>
     <message>
-        <source>They cannot send you friend requests. If you are friends, you stop sharing sessions and leave each other’s projects.</source>
-        <translation>此人无法再向你发送好友请求。如果你们是好友，你们将不再互相共享会话，并且各自退出对方拥有的项目。</translation>
+        <source>They cannot send you friend requests. If you are friends, you stop sharing sessions and leave each other’s projects. You won’t see their project messages while they’re blocked.</source>
+        <translation>此人无法再向你发送好友请求。如果你们是好友，你们将不再互相共享会话，并且各自退出对方拥有的项目。屏蔽期间，你将看不到此人在项目中发送的消息。</translation>
     </message>
 </context>
 <context>

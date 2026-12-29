@@ -1,6 +1,7 @@
 using Kodosi.Accounts;
 using Kodosi.Data;
 using Kodosi.Plans;
+using Kodosi.Projects;
 using Kodosi.Security;
 using Kodosi.Sessions;
 using Kodosi.TerminalConnections;
@@ -113,7 +114,17 @@ public sealed class FriendService(KodosiDbContext db, ConnectionDirectory connec
         var (first, second) = Pair(userId, other.Id);
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.Database.ExecuteSqlAsync($"SELECT pg_advisory_xact_lock({FriendPairLocks}, {PairLock(first, second)})", ct);
-        var link = await db.Friendships.FromSql(
+        List<Guid> changedHistory = [];
+        if (action is "block" or "unblock")
+        {
+            var block = await db.Blocks.SingleOrDefaultAsync(x => x.BlockerId == userId && x.BlockedId == other.Id, ct);
+            var alreadyBlocked = block is not null;
+            if (alreadyBlocked == (action == "block")) return;
+            changedHistory = await ProjectService.ChangeMessageVisibilityAsync(db, userId, other.Id, ct);
+            if (block is null) db.Blocks.Add(new Block { BlockerId = userId, BlockedId = other.Id });
+            else db.Blocks.Remove(block);
+        }
+        var link = action == "unblock" ? null : await db.Friendships.FromSql(
             $"SELECT * FROM friendships WHERE \"FirstUserId\" = {first} AND \"SecondUserId\" = {second} FOR UPDATE").SingleOrDefaultAsync(ct);
         List<Session> shared = [];
         switch (action)
@@ -145,18 +156,14 @@ public sealed class FriendService(KodosiDbContext db, ConnectionDirectory connec
                     db.Friendships.Remove(link);
                     shared = await EndSharingAsync(userId, other.Id, ct);
                 }
-                if (action == "block" && !await db.Blocks.AnyAsync(x => x.BlockerId == userId && x.BlockedId == other.Id, ct))
-                    db.Blocks.Add(new Block { BlockerId = userId, BlockedId = other.Id });
                 break;
             case "unblock":
-                var blocks = await db.Blocks.Where(x => x.BlockerId == userId && x.BlockedId == other.Id).ToListAsync(ct);
-                if (blocks.Count == 0) return;
-                db.Blocks.RemoveRange(blocks);
                 break;
             default: throw ApiException.Invalid("Unknown friend operation.");
         }
         await SessionAccess.CommitAsync(db, connections, shared, ct);
         connections.Notify([userId, other.Id], "friends");
+        foreach (var project in changedHistory) connections.Notify([userId], "projectContent", project);
         if (shared.Count == 0) return;
         connections.Notify([userId, other.Id], "sessions");
         connections.Notify([userId, other.Id], "projects");

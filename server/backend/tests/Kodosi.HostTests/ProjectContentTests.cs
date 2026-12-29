@@ -126,6 +126,126 @@ public sealed class ProjectContentTests(PostgresFixture postgres)
     }
 
     [Fact]
+    public async Task BlockingFiltersBeforePagingAndInvalidatesOnlyTheReadersHistory()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var store = await TestStore.CreateAsync(postgres);
+        var project = Guid.CreateVersion7();
+        var owner = await store.UserAsync("owner");
+        var author = await store.UserAsync("author");
+        var reader = await store.UserAsync("reader");
+        await store.BefriendAsync(owner, reader);
+        await store.Projects.CreateAsync(owner.User.Id, new(project, "Shared"), ct);
+        foreach (var member in new[] { author, reader })
+            store.Db.ProjectMembers.Add(new ProjectMember { ProjectId = project, UserId = member.User.Id });
+        await store.Db.SaveChangesAsync(ct);
+        var hash = "";
+        ProjectService.ProjectKeyWrite Keys(int version, int epoch, params TestUser[] people)
+        {
+            var body = KeyState(project, owner, owner, version, epoch, hash, people, people);
+            hash = Convert.ToHexStringLower(SHA256.HashData(body));
+            return Signed(owner, body);
+        }
+        await store.Projects.StoreKeysAsync(project, owner.Approved, Keys(1, 1, owner, reader, author), ct);
+        var unrelated = Guid.CreateVersion7();
+        await store.Projects.CreateAsync(reader.User.Id, new(unrelated, "Elsewhere"), ct);
+        var kept = Guid.CreateVersion7();
+        await store.Projects.PutContentAsync(project, kept, owner.Approved, Item(project, kept, "message", 0, owner), ct);
+        for (var i = 0; i < 120; i++)
+        {
+            var post = Guid.CreateVersion7();
+            await store.Projects.PutContentAsync(project, post, author.Approved, Item(project, post, "message", 0, author), ct);
+        }
+        var task = Guid.CreateVersion7();
+        await store.Projects.PutContentAsync(project, task, author.Approved, Item(project, task, "task", 0, author), ct);
+        Task Change(string action) => store.Friends.MutateAsync(reader.User.Id, author.User.Handle, action, ct);
+        Task<JsonElement> History() => PageAsync(store, project, reader, 0, long.MaxValue, ct);
+        Assert.Equal(100, Ids(await History()).Length);
+
+        var socket = new CapturingSocket();
+        await using var events = new DeviceConnection(socket, reader.User.Id, reader.Device.Id, store.Connections.Relays, TimeProvider.System);
+        store.Connections.Register(events);
+        await Change("block");
+        var notice = await socket.ChangedAsync("projectContent");
+        Assert.Equal(project, notice.GetProperty("projectId").GetGuid());
+        Assert.False(notice.TryGetProperty("sequence", out var hint) && hint.ValueKind != JsonValueKind.Null);
+        await Change("block");
+        var filtered = await History();
+        Assert.Equal([kept], Ids(filtered));
+        Assert.False(filtered.GetProperty("hasMore").GetBoolean());
+        Assert.Equal(1, filtered.GetProperty("blockRevision").GetInt64());
+        Assert.Equal(122, filtered.GetProperty("blockChangedThrough").GetInt64());
+        Assert.Equal([kept, task], Ids(await PageAsync(store, project, reader, 0, null, ct)));
+        Assert.Equal(100, Ids(await PageAsync(store, project, owner, 0, long.MaxValue, ct)).Length);
+        Assert.Equal(0, (await PageAsync(store, project, owner, 0, null, ct)).GetProperty("blockRevision").GetInt64());
+        Assert.Equal(0, (await PageAsync(store, unrelated, reader, 0, null, ct)).GetProperty("blockRevision").GetInt64());
+
+        var hidden = Guid.CreateVersion7();
+        await store.Projects.PutContentAsync(project, hidden, author.Approved, Item(project, hidden, "message", 0, author), ct);
+        var change = await PageAsync(store, project, reader, 122, null, ct);
+        Assert.Empty(Ids(change));
+        Assert.Equal(123, change.GetProperty("sequence").GetInt64());
+        await store.Projects.ClearConversationAsync(project, reader.User.Id, 1, ct);
+        await Change("unblock");
+        await Change("unblock");
+        var visible = await History();
+        Assert.Equal(2, visible.GetProperty("blockRevision").GetInt64());
+        Assert.Equal(123, visible.GetProperty("blockChangedThrough").GetInt64());
+        Assert.Equal(1, visible.GetProperty("clearedPosition").GetInt64());
+        Assert.Contains(hidden, Ids(visible));
+        Assert.Empty(Ids(await PageAsync(store, project, reader, 0, 2, ct)));
+
+        // A former author's posts remain subject to a block.
+        await store.Projects.RemoveMemberAsync(project, owner.Approved, author.User.Id, ct, Keys(2, 2, owner, reader));
+        await Change("block");
+        var former = await History();
+        Assert.Empty(Ids(former));
+        Assert.Equal(3, former.GetProperty("blockRevision").GetInt64());
+
+        // An offline reader can miss both the departure and an unblock outside the project.
+        await store.Projects.RemoveMemberAsync(project, owner.Approved, reader.User.Id, ct, Keys(3, 3, owner));
+        await store.RefusedAsync(404, () => History());
+        await Change("unblock");
+        store.Db.ChangeTracker.Clear();
+        var invitation = Guid.CreateVersion7();
+        await store.Projects.InviteAsync(project, owner.Approved, new(invitation, reader.User.Id, Keys(4, 3, owner, reader)), ct);
+        await store.Projects.ResolveInvitationAsync(invitation, reader.Approved, true, ct);
+        var back = await History();
+        Assert.Equal(4, back.GetProperty("blockRevision").GetInt64());
+        Assert.Equal(123, back.GetProperty("blockChangedThrough").GetInt64());
+        Assert.Equal(0, back.GetProperty("clearedPosition").GetInt64());
+        Assert.Contains(hidden, Ids(back));
+    }
+
+    [Fact]
+    public async Task DeletingAnAuthorWhileBlockingThemKeepsBothChangesInOrder()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var store = await TestStore.CreateAsync(postgres);
+        var (project, reader, author) = await TwoPersonProjectAsync(store, ct);
+        await store.BefriendAsync(reader, author);
+        var post = Guid.CreateVersion7();
+        await store.Projects.PutContentAsync(project, post, author.Approved, Item(project, post, "message", 0, author), ct);
+
+        var pause = new PauseSave();
+        await using var blocking = store.Fork(pause);
+        await using var deletion = store.Fork();
+        var block = blocking.Friends.MutateAsync(reader.User.Id, author.User.Handle, "block", ct);
+        await pause.Reached.Task.WaitAsync(ct);
+        var remove = deletion.Accounts.ForgetAsync(author.User.Issuer, author.User.Subject, DateTimeOffset.UtcNow, ct);
+        try { await store.AssertWaitsForALockAsync(remove); }
+        finally { pause.Resume.TrySetResult(); }
+        await Task.WhenAll(block, remove);
+
+        store.Db.ChangeTracker.Clear();
+        var page = await PageAsync(store, project, reader, 0, null, ct);
+        Assert.Empty(Ids(page));
+        Assert.Equal(1, page.GetProperty("blockRevision").GetInt64());
+        Assert.Equal(2, page.GetProperty("lastMessagePurgeSequence").GetInt64());
+        Assert.False(await store.Db.Blocks.AnyAsync(ct));
+    }
+
+    [Fact]
     public async Task AClearHidesTheMessagesUpToItsPositionOnlyFromThePersonWhoClears()
     {
         var ct = TestContext.Current.CancellationToken;

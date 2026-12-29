@@ -39,6 +39,8 @@ impl Runtime {
             NetworkEvent::Sessions(remotes) => self.replace_remotes(remotes),
             #[cfg(feature = "host")]
             NetworkEvent::Sharing(sharing) => self.sharing_changed(sharing),
+            #[cfg(feature = "host")]
+            NetworkEvent::FriendsRemoved(users) => self.cancel_mentions_from(&users),
             NetworkEvent::Terminal(notice) => self.terminal_changed(notice),
             NetworkEvent::Hosts(online) => self.hosts_heard(online),
             NetworkEvent::Elsewhere(Some(elsewhere)) => {
@@ -88,6 +90,15 @@ impl Runtime {
             self.lists.keep(event.clone());
         }
         match event {
+            EventBody::FriendsSnapshot { ref blocked, .. } if !blocked.is_empty() => {
+                let users = blocked
+                    .iter()
+                    .filter_map(|entry| Uuid::parse_str(&entry.user_id).ok())
+                    .collect();
+                self.projects.hide_blocked(&users);
+                self.tell_project_news();
+                self.emit(event);
+            }
             EventBody::DeviceLinksSnapshot { requests } => {
                 self.sign_in.hear_requests(!requests.is_empty());
                 self.emit(EventBody::DeviceLinksSnapshot { requests });

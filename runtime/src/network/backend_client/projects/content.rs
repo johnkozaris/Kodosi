@@ -76,13 +76,20 @@ impl BackendClient {
         project: Uuid,
         query: &str,
     ) -> Result<ContentPage> {
-        let page: ContentPage = credentials
+        let mut page: ContentPage = credentials
             .device()
             .get(&format!("api/projects/{project}/content?{query}"))
             .await?;
-        if page.last_message_purge_sequence > page.sequence {
-            return Err(invalid("Project removal sequence is ahead of its content."));
+        if page.last_message_purge_sequence > page.sequence
+            || page.block_changed_through > page.sequence
+        {
+            return Err(invalid("Project history change is ahead of its content."));
         }
+        // Both counters only rise. The apps already replace all loaded pages on a higher marker.
+        page.history_revision = page
+            .last_message_purge_sequence
+            .checked_add(page.block_revision)
+            .ok_or_else(|| invalid("Invalid project history revision."))?;
         self.ensure_project_keys(credentials, project, Some(page.key_version))
             .await?;
         Ok(page)
@@ -121,25 +128,24 @@ impl BackendClient {
         &self,
         credentials: &Credentials,
         project: Uuid,
-        replacing: Option<u64>,
-        observed_purge: u64,
+        replacing: Option<(u64, u64)>,
+        observed_revision: u64,
     ) -> Result<bool> {
-        let (messages, tasks, repositories) = tokio::try_join!(
+        let (mut messages, tasks, repositories) = tokio::try_join!(
             self.load_kind(credentials, project, "message"),
             self.load_kind(credentials, project, "task"),
             self.load_kind(credentials, project, "repository"),
         )?;
-        // The parallel reads can straddle account deletion. Newer tasks or
-        // repositories alone cannot justify installing a stale message page.
-        let purge = tasks
+        // The parallel reads can straddle account deletion or a block change.
+        // Newer tasks or repositories cannot justify installing a stale message page.
+        let revision = tasks
             .iter()
             .chain(&repositories)
-            .map(|page| page.last_message_purge_sequence)
-            .fold(observed_purge, u64::max);
-        let mut messages = messages;
-        if messages[0].last_message_purge_sequence < purge {
+            .map(|page| page.history_revision)
+            .fold(observed_revision, u64::max);
+        if messages[0].history_revision < revision {
             messages = self.load_kind(credentials, project, "message").await?;
-            if messages[0].last_message_purge_sequence < purge {
+            if messages[0].history_revision < revision {
                 return Err(Error::Busy);
             }
         }
@@ -157,13 +163,8 @@ impl BackendClient {
         self.ensure_project_keys(credentials, project, None).await?;
         let mut changed = false;
         loop {
-            let known = credentials
-                .projects()
-                .await?
-                .contents
-                .get(&project)
-                .map(|content| (content.sequence, content.last_message_purge_sequence));
-            let Some((after, purge)) = known else {
+            let known = credentials.projects().await?.cursor(project);
+            let Some((after, revision)) = known else {
                 if self.load_project(credentials, project, None, 0).await? {
                     return Ok(true);
                 }
@@ -179,17 +180,12 @@ impl BackendClient {
                     &format!("limit={PAGE_LIMIT}&after={after}"),
                 )
                 .await?;
-            if page.last_message_purge_sequence < purge {
+            if page.history_revision < revision {
                 return Err(Error::Busy);
             }
-            if page.sequence < after || page.last_message_purge_sequence > purge {
+            if page.sequence < after || page.history_revision > revision {
                 if self
-                    .load_project(
-                        credentials,
-                        project,
-                        Some(after),
-                        page.last_message_purge_sequence,
-                    )
+                    .load_project(credentials, project, known, page.history_revision)
                     .await?
                 {
                     return Ok(true);
@@ -198,7 +194,7 @@ impl BackendClient {
             }
             let next = page.read_through(after)?;
             let mut cache = credentials.projects().await?;
-            if cache.sequence(project) != Some(after) {
+            if cache.cursor(project) != known {
                 continue;
             }
             let cleared = cache.merge(project, &page, next)?;
@@ -235,18 +231,12 @@ impl BackendClient {
             let page = self.read_page(credentials, project, &query).await?;
             let mut cache = credentials.projects().await?;
             let current = cache.contents.get(&project).ok_or(Error::Stale)?;
-            // The older page can be the first indication of a purge. Publish the
-            // replacement before returning anything from that history.
-            if page.last_message_purge_sequence > current.last_message_purge_sequence {
-                let replacing = current.sequence;
+            // An older page can reveal a history change. Publish the replacement first.
+            if page.history_revision > current.history_revision {
+                let replacing = cache.cursor(project);
                 drop(cache);
                 if self
-                    .load_project(
-                        credentials,
-                        project,
-                        Some(replacing),
-                        page.last_message_purge_sequence,
-                    )
+                    .load_project(credentials, project, replacing, page.history_revision)
                     .await?
                 {
                     self.show_project(credentials, project).await?;
@@ -256,7 +246,7 @@ impl BackendClient {
             // A deletion can arrive before we know which messages this reader
             // will see. Re-read once if the page predates that deletion.
             if page.sequence < current.last_deletion
-                || page.last_message_purge_sequence != current.last_message_purge_sequence
+                || page.history_revision != current.history_revision
             {
                 continue;
             }

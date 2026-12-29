@@ -305,7 +305,8 @@ between you and a terminal. Programs get standard Ghostty terminal behavior.
 A shared session runs under its owner's account, so anyone in it can do whatever the owner can do
 there. Kodosi defends against the network, the backend, and unauthorized users, not against people
 you explicitly chose to share with. Removing or blocking a friend revokes everything shared
-between you.
+between you. Blocking hides that person’s project messages from you until you unblock them.
+This includes messages in projects they have left. Shared tasks and repository links stay visible.
 
 Every change that lets someone new into your sessions or projects asks you first in the Kodosi
 app of the device where it starts, including changes the `kodosi` command asks for on behalf of an

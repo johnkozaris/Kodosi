@@ -418,8 +418,8 @@
         <translation>Αποκλεισμός</translation>
     </message>
     <message>
-        <source>They cannot send you friend requests. If you are friends, you stop sharing sessions and leave each other’s projects.</source>
-        <translation>Το άτομο δεν μπορεί να σας στέλνει αιτήματα φιλίας. Αν είστε φίλοι, σταματάτε να μοιράζεστε συνεδρίες μεταξύ σας, και ο καθένας φεύγει από τα έργα του άλλου.</translation>
+        <source>They cannot send you friend requests. If you are friends, you stop sharing sessions and leave each other’s projects. You won’t see their project messages while they’re blocked.</source>
+        <translation>Το άτομο δεν μπορεί να σας στέλνει αιτήματα φιλίας. Αν είστε φίλοι, σταματάτε να μοιράζεστε συνεδρίες μεταξύ σας, και ο καθένας φεύγει από τα έργα του άλλου. Όσο έχετε αποκλείσει αυτό το άτομο, δεν θα βλέπετε τα μηνύματά του στα έργα.</translation>
     </message>
 </context>
 <context>

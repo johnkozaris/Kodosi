@@ -24,6 +24,7 @@ Kodosi ne restreint pas ce que les participants ou leurs agents peuvent faire da
 un projet partagés. Retirer un ami révoque immédiatement l'accès à vos sessions et retire chacun de
 vous des projets appartenant à l'autre. Bloquer un utilisateur a le même effet et empêche toute
 future demande d'ami.
+Tant que cette personne est bloquée, vous ne verrez pas ses messages dans les projets.
 
 Avant que quelqu'un de nouveau n'accède à vos sessions ou à vos projets, Kodosi vous le demande
 dans l'application de l'appareil où le changement commence, y compris quand la commande `kodosi` le

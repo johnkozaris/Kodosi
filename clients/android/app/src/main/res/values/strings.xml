@@ -208,7 +208,7 @@
     <string name="block">Block</string>
     <string name="block_person">Block %1$s?</string>
     <string name="unblock">Unblock</string>
-    <string name="block_message">They cannot send you friend requests. If you are friends, you stop sharing sessions and leave each other’s projects.</string>
+    <string name="block_message">They cannot send you friend requests. If you are friends, you stop sharing sessions and leave each other’s projects. You won’t see their project messages while they’re blocked.</string>
     <string name="report">Report</string>
     <string name="report_person">Report %1$s</string>
     <string name="report_more">Report…</string>

@@ -200,7 +200,7 @@
     <string name="block">Blockieren</string>
     <string name="block_person">%1$s blockieren?</string>
     <string name="unblock">Blockierung aufheben</string>
-    <string name="block_message">Die Person kann dir keine Freundschaftsanfragen mehr senden. Wenn ihr befreundet seid, teilt ihr keine Sessions mehr miteinander, und jeder von euch verlässt die Projekte, die dem anderen gehören.</string>
+    <string name="block_message">Die Person kann dir keine Freundschaftsanfragen mehr senden. Wenn ihr befreundet seid, teilt ihr keine Sessions mehr miteinander, und jeder von euch verlässt die Projekte, die dem anderen gehören. Solange du diese Person blockierst, siehst du ihre Nachrichten in Projekten nicht.</string>
     <string name="report">Melden</string>
     <string name="report_person">%1$s melden</string>
     <string name="report_more">Melden…</string>

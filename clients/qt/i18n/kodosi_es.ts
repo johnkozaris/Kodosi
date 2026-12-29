@@ -418,8 +418,8 @@
         <translation>Bloquear</translation>
     </message>
     <message>
-        <source>They cannot send you friend requests. If you are friends, you stop sharing sessions and leave each other’s projects.</source>
-        <translation>Esta persona no puede enviarte solicitudes de amistad. Si son amigos, se deja de compartir sesiones en ambos sentidos, y cada persona sale de los proyectos de la otra.</translation>
+        <source>They cannot send you friend requests. If you are friends, you stop sharing sessions and leave each other’s projects. You won’t see their project messages while they’re blocked.</source>
+        <translation>Esta persona no puede enviarte solicitudes de amistad. Si son amigos, se deja de compartir sesiones en ambos sentidos, y cada persona sale de los proyectos de la otra. Mientras bloquees a esta persona, no verás sus mensajes en los proyectos.</translation>
     </message>
 </context>
 <context>

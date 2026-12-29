@@ -1,6 +1,6 @@
 {
-  "apiContractVersion": 49,
-  "oldestApiContractVersion": 49,
+  "apiContractVersion": 50,
+  "oldestApiContractVersion": 50,
   "authContractVersion": 1,
   "compatibility": {
     "range": "the server serves each client whose apiContractVersion is from oldestApiContractVersion to apiContractVersion, and whose authContractVersion is equal",
@@ -274,6 +274,7 @@
     "keyHistory": "GET /api/projects/{id}/keys?afterVersion= gives the key states after that version in order, at most 4 MB and 256 states in one answer and always at least one, with the version of the project; the device asks again after its last state until it has that version",
     "membership": "signed project state commits member identities: those of the people of the project, and of members of the state before it whose accounts were deleted; removal rotates the content key, and when the person who left made that key, the next member device that writes or checks the project rotates it again; a member whose identity is not available keeps the last identity in the state; only the owner gives a member a new identity, with new keys; the relay holds no plaintext key",
     "content": "versioned message, task and repository records; each write takes the next project sequence, and a device reads the items after the sequence that it has; a message keeps the position of its first write, and only its author writes its next version, which deletes it; compare expected version on updates; GET /api/projects/{id}/content?before= gives the newest messages before a position",
+    "blocking": "The server excludes messages from blocked authors before paging. Tasks and repository links stay visible. Each content page includes blockRevision and blockChangedThrough for the reader. Joining the project or changing a block that affects it raises blockRevision and sets blockChangedThrough to the current project sequence. Mentions from others through that position stay in history. A block change sends the reader’s devices a projectContent notice without a sequence.",
     "purge": "lastMessagePurgeSequence is zero until account deletion removes messages. A later value invalidates the whole loaded message list, including earlier pages. Load again and keep normal author signature checks.",
     "cleared": "PUT /api/projects/{id}/cleared {position} hides the messages up to that position, at most the project sequence, from the person who sends it on all of their devices; the position only rises, each content page gives the person's clearedPosition and leaves out their cleared messages, and leaving the project forgets it",
     "unread": "PUT /api/projects/{id}/unread marks the conversation unread for the person who sends it on all of their devices, and DELETE /api/projects/{id}/unread takes the mark back; each change tells the devices of the person with {type: changed, surface: projectUnread or projectRead, projectId}. GET /api/projects gives markedUnread with each project. A device takes the mark back when its person reads the conversation, and leaving the project forgets it",

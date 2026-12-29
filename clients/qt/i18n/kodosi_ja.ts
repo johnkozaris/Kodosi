@@ -417,8 +417,8 @@
         <translation>ブロック</translation>
     </message>
     <message>
-        <source>They cannot send you friend requests. If you are friends, you stop sharing sessions and leave each other’s projects.</source>
-        <translation>この人はあなたにフレンドリクエストを送れなくなります。フレンドの場合は、お互いにセッションを共有しなくなり、それぞれ相手が所有するプロジェクトから退出します。</translation>
+        <source>They cannot send you friend requests. If you are friends, you stop sharing sessions and leave each other’s projects. You won’t see their project messages while they’re blocked.</source>
+        <translation>この人はあなたにフレンドリクエストを送れなくなります。フレンドの場合は、お互いにセッションを共有しなくなり、それぞれ相手が所有するプロジェクトから退出します。ブロック中は、プロジェクト内のこの人のメッセージは表示されません。</translation>
     </message>
 </context>
 <context>

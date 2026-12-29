@@ -226,6 +226,14 @@ public sealed partial class ProjectService(KodosiDbContext db, ConnectionDirecto
             {
                 await RequireProjectCapacityAsync(userId, ct);
                 db.ProjectMembers.Add(new ProjectMember { ProjectId = project.Id, UserId = userId });
+                // A device can miss both a departure and a block made outside this project.
+                await db.Database.ExecuteSqlAsync($"""
+                    INSERT INTO cleared_conversations ("ProjectId", "UserId", "Position", "BlockRevision", "BlockChangedThrough")
+                    VALUES ({project.Id}, {userId}, 0, 1, {project.ContentSequence})
+                    ON CONFLICT ("ProjectId", "UserId") DO UPDATE SET
+                        "BlockRevision" = cleared_conversations."BlockRevision" + 1,
+                        "BlockChangedThrough" = EXCLUDED."BlockChangedThrough"
+                    """, ct);
             }
         }
         db.ProjectInvitations.Remove(invitation);
@@ -253,7 +261,9 @@ public sealed partial class ProjectService(KodosiDbContext db, ConnectionDirecto
         var sessions = await SessionsOf(id).ToListAsync(ct);
         await db.ProjectMembers.Where(x => x.ProjectId == id && x.UserId == userId).ExecuteDeleteAsync(ct);
         await db.ProjectInvitations.Where(x => x.ProjectId == id && x.UserId == userId).ExecuteDeleteAsync(ct);
-        await db.ClearedConversations.Where(x => x.ProjectId == id && x.UserId == userId).ExecuteDeleteAsync(ct);
+        // A device can miss both departure and rejoin. Its history revision must not go backwards.
+        await db.ClearedConversations.Where(x => x.ProjectId == id && x.UserId == userId)
+            .ExecuteUpdateAsync(set => set.SetProperty(x => x.Position, 0L), ct);
         await db.UnreadConversations.Where(x => x.ProjectId == id && x.UserId == userId).ExecuteDeleteAsync(ct);
         await AppendKeysAsync(project, prepared, ct);
         var members = await MemberIdsAsync(id, ct);

@@ -15,7 +15,7 @@ Question {
 
     destructive: true
     title: qsTr("Block %1?").arg(fullName)
-    message: qsTr("They cannot send you friend requests. If you are friends, you stop sharing sessions and leave each other’s projects.")
+    message: qsTr("They cannot send you friend requests. If you are friends, you stop sharing sessions and leave each other’s projects. You won’t see their project messages while they’re blocked.")
     action: qsTr("Block")
 
     onAccepted: Models.People.block(username)

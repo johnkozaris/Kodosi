@@ -50,7 +50,12 @@ pub(super) struct Mentions {
 impl Mentions {
     /// Apply removals to both waiting messages and author checks already in flight.
     /// Preserve the latest position when clearing or reordering a page.
-    pub(super) fn observe<'a>(&mut self, project: Uuid, content: &'a Snapshot) -> Vec<&'a Message> {
+    pub(super) fn observe<'a>(
+        &mut self,
+        project: Uuid,
+        content: &'a Snapshot,
+        owner: Option<&str>,
+    ) -> Vec<&'a Message> {
         let cleared = content.cleared_position;
         let deleted: HashSet<_> = content
             .messages
@@ -59,11 +64,11 @@ impl Mentions {
             .filter(|message| message.deleted)
             .map(|message| message.position)
             .collect();
+        let visible = |position| position > cleared && !deleted.contains(&position);
+        // Access changes prune the affected author's queue. A friend's request can
+        // already be waiting for approval when someone else is blocked.
         if cleared > 0 || !deleted.is_empty() {
-            self.retain(|_, mention| {
-                mention.project_id != project
-                    || (mention.position > cleared && !deleted.contains(&mention.position))
-            });
+            self.retain(|_, mention| mention.project_id != project || visible(mention.position));
         }
         let previous = self.seen.get(&project).copied();
         let mut latest = previous.unwrap_or_default().max(cleared);
@@ -72,8 +77,9 @@ impl Mentions {
             let position = message.position;
             latest = latest.max(position);
             if previous.is_some_and(|seen| position > seen)
-                && position > cleared
-                && !deleted.contains(&position)
+                && visible(position)
+                // A host can sleep through a block, an unblock and a new friendship.
+                && (position > content.block_changed_through || Some(message.author_id.as_str()) == owner)
                 && message.text.contains('@')
             {
                 fresh.push(message);
@@ -234,6 +240,12 @@ fn can_mention(access: &Access, owner: Option<&str>, author: &str) -> bool {
 }
 
 impl Runtime {
+    pub(in crate::runtime) fn cancel_mentions_from(&mut self, users: &BTreeSet<String>) {
+        self.here
+            .mentions
+            .retain(|_, mention| !users.contains(&mention.author));
+    }
+
     // Drop queued messages and pending author checks at the point access changes.
     // Rejoining later must not revive them.
     pub(super) fn prune_mentions(&mut self) {
@@ -251,7 +263,10 @@ impl Runtime {
         let Ok(project) = Uuid::parse_str(id) else {
             return;
         };
-        let fresh = self.here.mentions.observe(project, content);
+        let fresh = self
+            .here
+            .mentions
+            .observe(project, content, self.scope.user.as_deref());
         if fresh.is_empty() {
             return;
         }

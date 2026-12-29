@@ -248,6 +248,21 @@ impl<'a> Chain<'a> {
         Ok(())
     }
 
+    /// Only authors on the device's original list could have queued work here.
+    /// Keep a removal even if a later signed revision restores the friendship.
+    #[cfg(feature = "host")]
+    pub(crate) fn note_removals(&self, original: &FriendList, removed: &mut BTreeSet<String>) {
+        if let Some(current) = &self.trusted
+            && current.revision > original.revision
+        {
+            for id in original.friends.keys() {
+                if !current.friends.contains_key(id) && !removed.contains(id) {
+                    removed.insert(id.clone());
+                }
+            }
+        }
+    }
+
     pub(crate) fn end(self) -> Result<Newest> {
         let (Some(head), Some(trusted), false) = (self.head, self.trusted, self.unknown) else {
             return Err(unapproved());
@@ -486,6 +501,39 @@ mod tests {
         let mut chain = Chain::new(USER, &devices, NO_REMOVED);
         chain.anchor(kept).unwrap();
         assert!(matches!(chain.follow(third), Err(Error::Trust(_))));
+    }
+
+    #[cfg(feature = "host")]
+    #[test]
+    fn catching_up_records_a_removal_even_if_the_friend_has_returned() {
+        let keys = DeviceKeys::generate().unwrap();
+        let devices = device(&keys);
+        let mut original = list();
+        carol(&mut original);
+        let bob = original.by_handle("bob").unwrap().0.clone();
+        let (kept, head) = original
+            .sign(&Head::default(), &keys.device_id, keys.signing_key())
+            .unwrap();
+        let mut absent = original.clone();
+        absent.friends.remove(&bob);
+        let (left, head) = absent
+            .sign(&head, &keys.device_id, keys.signing_key())
+            .unwrap();
+        let (back, _) = original
+            .clone()
+            .sign(&head, &keys.device_id, keys.signing_key())
+            .unwrap();
+        let mut chain = Chain::new(USER, &devices, NO_REMOVED);
+        chain.anchor(kept).unwrap();
+        let mut removed = BTreeSet::new();
+        for update in [left, back] {
+            chain.follow(update).unwrap();
+            chain.note_removals(&original, &mut removed);
+        }
+        assert!(
+            matches!(chain.end().unwrap(), Newest::Signed(list, ..) if list.friends == original.friends)
+        );
+        assert_eq!(removed, BTreeSet::from([bob]));
     }
 
     #[test]

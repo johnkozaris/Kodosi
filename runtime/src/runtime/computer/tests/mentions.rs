@@ -25,12 +25,47 @@ fn page(project: &str, messages: Vec<Message>) -> Snapshot {
         replacements: Vec::new(),
         cleared_position: 0,
         last_message_purge_sequence: 0,
+        account_purge_sequence: 0,
+        block_changed_through: 0,
         tasks: Vec::new(),
         repositories: Vec::new(),
         sequence: 0,
         has_older: false,
         history_trimmed: false,
     }
+}
+
+#[test]
+fn a_new_friendship_does_not_deliver_mentions_from_blocked_history() {
+    let mut mentions = messages::Mentions::default();
+    let project = Uuid::now_v7();
+    let owner = Some("owner");
+    assert!(
+        mentions
+            .observe(project, &page("", vec![]), owner)
+            .is_empty()
+    );
+    let mut history = page(
+        "",
+        vec![
+            post(1, "other", "@Build before the unblock"),
+            post(2, "owner", "@Build from me"),
+            post(3, "other", "@Build at the boundary"),
+            post(4, "other", "@Build after the unblock"),
+        ],
+    );
+    history.block_changed_through = 3;
+    let fresh = mentions.observe(project, &history, owner);
+    assert_eq!(fresh, [&history.messages[1], &history.messages[3]]);
+    assert!(mentions.observe(project, &history, owner).is_empty());
+    let other = Uuid::now_v7();
+    mentions.observe(other, &page("", vec![]), owner);
+    assert_eq!(
+        mentions
+            .observe(other, &page("", vec![post(1, "other", "@Build")]), owner)
+            .len(),
+        1
+    );
 }
 
 proptest::proptest! {
@@ -66,7 +101,7 @@ proptest::proptest! {
         let projects = [Uuid::now_v7(), Uuid::now_v7()];
         let mut delivered = std::collections::HashSet::new();
         for project in projects {
-            assert!(mentions.observe(project, &page("", Vec::new())).is_empty());
+            assert!(mentions.observe(project, &page("", Vec::new()), None).is_empty());
         }
         for (index, end, deleted) in pages {
             let project = projects[index];
@@ -74,7 +109,7 @@ proptest::proptest! {
                 deleted: deleted && position == end,
                 ..post(position, "ana", "@Build")
             }).collect());
-            let fresh = mentions.observe(project, &shown);
+            let fresh = mentions.observe(project, &shown, None);
             let expected = shown.messages.iter().filter(|post| {
                 delivered.insert((project, post.position)) && !post.deleted
             }).collect::<Vec<_>>();
@@ -127,6 +162,16 @@ async fn a_working_agent_gets_the_project_message_that_names_its_terminal_unless
     runtime.note_mentions(&snapshot(vec![post(5, "ana", "@Build before unsharing")]));
     approve(&mut runtime).await;
     assert_eq!(runtime.here.mentions.waiting(id).len(), 1);
+    runtime.cancel_mentions_from(&BTreeSet::from(["bo".to_owned()]));
+    runtime.note_mentions(&Snapshot {
+        block_changed_through: 5,
+        ..snapshot(Vec::new())
+    });
+    assert_eq!(
+        runtime.here.mentions.waiting(id)[0].position,
+        5,
+        "blocking another member must not cancel Ana's approved request"
+    );
     runtime.note_mentions(&snapshot(vec![post(
         6,
         "ana",
@@ -248,6 +293,17 @@ async fn a_working_agent_gets_the_project_message_that_names_its_terminal_unless
     assert!(runtime.here.mentions.waiting(id).is_empty());
     let bytes = receive_text(&mut subscription, b"came-through").await;
     assert!(String::from_utf8_lossy(&bytes).contains("[Kodosi] Message from Ana in the project"));
+    runtime.note_mentions(&snapshot(vec![post(
+        12,
+        "ana",
+        "@Build before the computer slept",
+    )]));
+    runtime.cancel_mentions_from(&BTreeSet::from(["ana".to_owned()]));
+    approve(&mut runtime).await;
+    assert!(
+        !runtime.here.mentions.waits(),
+        "a late author check cannot restore a cancelled request"
+    );
     terminal.close().await.unwrap();
     drop(terminal);
 }

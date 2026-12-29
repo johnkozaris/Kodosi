@@ -188,7 +188,13 @@ impl BackendClient {
     /// projects that one of them owns.
     async fn part(&self, credentials: &Credentials, other: &str) -> Result<()> {
         #[cfg(feature = "host")]
-        self.exclude_friend(&credentials.account, other).await;
+        {
+            self.exclude_friend(&credentials.account, other).await;
+            self.emit_as(
+                credentials,
+                crate::network::NetworkEvent::FriendsRemoved([other.to_owned()].into()),
+            );
+        }
         self.end_projects_with(credentials, other).await
     }
 

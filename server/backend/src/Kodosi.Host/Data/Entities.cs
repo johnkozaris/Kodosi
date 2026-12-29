@@ -195,6 +195,9 @@ public sealed class ProjectMember
 
 public sealed class ClearedConversation
 {
+    // Blocking changes the reader's history even when nobody posts.
+    public long BlockRevision { get; set; }
+    public long BlockChangedThrough { get; set; }
     public Guid UserId { get; set; }
     public Guid ProjectId { get; set; }
     public long Position { get; set; }

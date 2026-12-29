@@ -72,6 +72,13 @@ impl ProjectCache {
         self.contents.get(&project).map(|content| content.sequence)
     }
 
+    // A block can replace this history without advancing the project sequence.
+    pub(super) fn cursor(&self, project: Uuid) -> Option<(u64, u64)> {
+        self.contents
+            .get(&project)
+            .map(|c| (c.sequence, c.history_revision))
+    }
+
     pub(super) fn decrypt(
         &self,
         project: Uuid,
@@ -87,10 +94,10 @@ impl ProjectCache {
     pub(super) fn install_pages(
         &mut self,
         project: Uuid,
-        replacing: Option<u64>,
+        replacing: Option<(u64, u64)>,
         pages: [(bool, Vec<ContentPage>); 3],
     ) -> Result<bool> {
-        if self.sequence(project) != replacing {
+        if self.cursor(project) != replacing {
             return Ok(false);
         }
         let mut content = Content::default();
@@ -103,14 +110,14 @@ impl ProjectCache {
                 self.decrypt(project, &mut content, &page.items)?;
                 if is_message {
                     // Only the message page describes which messages were actually read.
-                    content.last_message_purge_sequence = page.last_message_purge_sequence;
+                    content.history_revision = page.history_revision;
+                    content.account_purge_sequence = page.last_message_purge_sequence;
+                    content.block_changed_through = page.block_changed_through;
                     content.has_older = page.has_more;
                 }
             }
         }
-        if self.contents.get(&project).is_some_and(|prior| {
-            prior.last_message_purge_sequence > content.last_message_purge_sequence
-        }) {
+        if replacing.is_some_and(|(_, previous)| previous > content.history_revision) {
             return Err(Error::Busy);
         }
         content.sequence = first.unwrap_or_default();
@@ -126,6 +133,7 @@ impl ProjectCache {
     ) -> Result<bool> {
         let cached = self.projects.get(&project).ok_or_else(no_keys)?;
         let content = self.contents.get_mut(&project).ok_or(Error::Stale)?;
+        debug_assert_eq!(page.history_revision, content.history_revision);
         let cleared = content.clear(page.cleared_position);
         for item in &page.items {
             content.take(cached, project, item, &self.user)?;
@@ -363,7 +371,9 @@ impl Content {
             messages,
             replacements,
             cleared_position: self.cleared_position,
-            last_message_purge_sequence: self.last_message_purge_sequence,
+            last_message_purge_sequence: self.history_revision,
+            account_purge_sequence: self.account_purge_sequence,
+            block_changed_through: self.block_changed_through,
             tasks: self.tasks.values().cloned().collect(),
             repositories: self.repositories.values().cloned().collect(),
             sequence: self.sequence,

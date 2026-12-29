@@ -200,7 +200,7 @@
     <string name="block">Bloquear</string>
     <string name="block_person">¿Bloquear a %1$s?</string>
     <string name="unblock">Desbloquear</string>
-    <string name="block_message">Esta persona no puede enviarte solicitudes de amistad. Si son amigos, se deja de compartir sesiones en ambos sentidos, y cada persona sale de los proyectos de la otra.</string>
+    <string name="block_message">Esta persona no puede enviarte solicitudes de amistad. Si son amigos, se deja de compartir sesiones en ambos sentidos, y cada persona sale de los proyectos de la otra. Mientras bloquees a esta persona, no verás sus mensajes en los proyectos.</string>
     <string name="report">Denunciar</string>
     <string name="report_person">Denunciar a %1$s</string>
     <string name="report_more">Denunciar…</string>

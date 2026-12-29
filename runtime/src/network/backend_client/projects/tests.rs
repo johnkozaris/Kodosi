@@ -426,6 +426,7 @@ struct FakeProject {
     trimmed: AtomicBool,
     cleared: AtomicU64,
     purge: AtomicU64,
+    blocks: AtomicU64,
     /// It takes the next item, and its answer gets lost.
     loses: AtomicBool,
 }
@@ -443,6 +444,7 @@ impl FakeProject {
             trimmed: AtomicBool::default(),
             cleared: AtomicU64::default(),
             purge: AtomicU64::default(),
+            blocks: AtomicU64::default(),
             loses: AtomicBool::default(),
         }
     }
@@ -530,6 +532,7 @@ impl FakeProject {
         let purge = self.purge.load(Ordering::Relaxed);
         json!({"projectId":self.project,"sequence":Self::sequence(&items).max(purge),"keyVersion":1,"hasMore":has_more,
             "lastMessagePurgeSequence":purge,
+            "blockRevision":self.blocks.load(Ordering::Relaxed),"blockChangedThrough":0,
             "historyTrimmed":trimmed,"clearedPosition":cleared,"items":selected})
     }
 
@@ -725,6 +728,54 @@ async fn paging_back_can_be_the_first_news_of_an_account_deletion() {
     assert_eq!(page.last_message_purge_sequence, 2);
     assert!(page.messages.is_empty());
     assert!(cache.view(project).unwrap().messages.is_empty());
+}
+
+#[tokio::test]
+async fn block_changes_replace_history_even_at_the_same_content_sequence() {
+    let (_root, network, credentials, fake) = fake_project().await;
+    let project = fake.project;
+    fake.add(Uuid::now_v7(), 1, &message("hidden later"));
+    fake.add(Uuid::now_v7(), 1, &message("visible"));
+    network
+        .sync_project(&credentials, project, None)
+        .await
+        .unwrap();
+    let stale = network
+        .read_page(&credentials, project, "after=0")
+        .await
+        .unwrap();
+    fake.items.lock().unwrap().remove(0);
+    fake.blocks.store(3, Ordering::Relaxed);
+    // An action can beat the notification to this device.
+    let task = Action::TaskFromMessage { position: 1 };
+    let request = Uuid::now_v7().to_string();
+    assert!(matches!(
+        network.act_in_project(project, &request, task).await,
+        Err(Error::Text(_))
+    ));
+    assert_eq!(fake.items.lock().unwrap().len(), 1);
+    {
+        let mut cache = credentials.projects().await.unwrap();
+        let fresh = cache.show(project).unwrap();
+        assert_eq!((fresh.sequence, fresh.last_message_purge_sequence), (2, 3));
+        assert_eq!(texts(&fresh), ["visible"]);
+        let prior = (stale.sequence, stale.history_revision);
+        assert_ne!(cache.cursor(project), Some(prior));
+        assert!(
+            !cache
+                .install_pages(
+                    project,
+                    Some(prior),
+                    [(true, vec![stale]), (false, vec![]), (false, vec![])]
+                )
+                .unwrap()
+        );
+    }
+    fake.blocks.store(0, Ordering::Relaxed);
+    assert!(matches!(
+        network.older_messages(&credentials, project, 5).await,
+        Err(Error::Busy)
+    ));
 }
 
 #[tokio::test]

@@ -101,6 +101,8 @@ pub(crate) enum NetworkEvent {
     Sessions(Vec<RemoteSession>),
     #[cfg(feature = "host")]
     Sharing(SessionSharing),
+    #[cfg(feature = "host")]
+    FriendsRemoved(BTreeSet<String>),
     Terminal(TerminalNotice),
     /// The computers of this account that are online, while the connection tells.
     Hosts(Option<Vec<String>>),

@@ -200,7 +200,7 @@
     <string name="block">ブロック</string>
     <string name="block_person">%1$s をブロックしますか？</string>
     <string name="unblock">ブロックを解除</string>
-    <string name="block_message">この人はあなたにフレンドリクエストを送れなくなります。フレンドの場合は、お互いにセッションを共有しなくなり、それぞれ相手が所有するプロジェクトから退出します。</string>
+    <string name="block_message">この人はあなたにフレンドリクエストを送れなくなります。フレンドの場合は、お互いにセッションを共有しなくなり、それぞれ相手が所有するプロジェクトから退出します。ブロック中は、プロジェクト内のこの人のメッセージは表示されません。</string>
     <string name="report">報告</string>
     <string name="report_person">%1$s を報告</string>
     <string name="report_more">報告…</string>

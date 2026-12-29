@@ -24,6 +24,7 @@ Kodosi schränkt nicht ein, was Beteiligte oder ihre Agents in einer geteilten S
 tun können. Wenn du einen Freund entfernst, wird der Zugriff auf deine Sessions sofort entzogen,
 und ihr werdet gegenseitig aus den Projekten des jeweils anderen entfernt. Das Blockieren einer
 Person hat dieselbe Wirkung und verhindert künftige Freundschaftsanfragen.
+Solange du diese Person blockierst, siehst du ihre Nachrichten in Projekten nicht.
 
 Bevor jemand Neues Zugang zu deinen Sessions oder Projekten bekommt, fragt Kodosi dich in der App
 des Geräts, auf dem die Änderung beginnt, auch wenn der Befehl `kodosi` sie anfordert, zum Beispiel

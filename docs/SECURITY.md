@@ -20,6 +20,7 @@ Kodosi does not restrict what participants or their agents can do inside a share
 project. Removing a friend immediately revokes access to your sessions and removes each of you
 from projects owned by the other. Blocking a user does the same and prevents future friend
 requests.
+You won’t see their project messages while they’re blocked.
 
 Kodosi asks you first, in the app of the device where it starts, before any change that lets someone
 new into your sessions or projects, including changes the `kodosi` command asks for, such as an

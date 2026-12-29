@@ -417,8 +417,8 @@
         <translation>차단</translation>
     </message>
     <message>
-        <source>They cannot send you friend requests. If you are friends, you stop sharing sessions and leave each other’s projects.</source>
-        <translation>이 사람은 나에게 친구 요청을 보낼 수 없어요. 친구라면 서로 세션을 더 이상 공유하지 않고, 각자 상대가 만든 프로젝트에서 나가요.</translation>
+        <source>They cannot send you friend requests. If you are friends, you stop sharing sessions and leave each other’s projects. You won’t see their project messages while they’re blocked.</source>
+        <translation>이 사람은 나에게 친구 요청을 보낼 수 없어요. 친구라면 서로 세션을 더 이상 공유하지 않고, 각자 상대가 만든 프로젝트에서 나가요. 이 사람을 차단한 동안에는 프로젝트에서 이 사람의 메시지가 보이지 않아요.</translation>
     </message>
 </context>
 <context>

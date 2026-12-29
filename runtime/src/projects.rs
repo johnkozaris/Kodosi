@@ -214,7 +214,16 @@ pub struct Snapshot {
     pub messages: Vec<Message>,
     pub replacements: Vec<Message>,
     pub cleared_position: u64,
+    /// The apps replace their history on a higher value, including a block change.
     pub last_message_purge_sequence: u64,
+    /// An account deletion invalidates unread positions even outside the loaded page.
+    #[serde(skip)]
+    #[specta(skip)]
+    pub(crate) account_purge_sequence: u64,
+    /// Only the host needs this boundary for delivery to agents.
+    #[serde(skip)]
+    #[specta(skip)]
+    pub(crate) block_changed_through: u64,
     pub tasks: Vec<Task>,
     pub repositories: Vec<Repository>,
     pub sequence: u64,

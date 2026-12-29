@@ -58,8 +58,9 @@ pub(in crate::runtime) struct Projects {
 
 #[derive(Default)]
 struct UnreadMessages {
-    last_purge: u64,
-    positions: BTreeSet<u64>,
+    history_revision: u64,
+    account_purge_sequence: u64,
+    positions: BTreeMap<u64, Uuid>,
 }
 
 impl Projects {
@@ -74,6 +75,14 @@ impl Projects {
     pub(in crate::runtime) fn forget_account(&mut self) {
         self.marks = UnreadMarks::default();
         self.news.clear();
+    }
+
+    // A block reloads only the latest page. Retire this author's older unread
+    // positions without losing other people's posts or reading the whole history.
+    pub(in crate::runtime) fn hide_blocked(&mut self, users: &BTreeSet<Uuid>) {
+        for unread in self.news.values_mut() {
+            unread.positions.retain(|_, author| !users.contains(author));
+        }
     }
 
     /// Writes what is new into the entry of a project. Says whether that changed.
@@ -92,34 +101,47 @@ impl Projects {
     fn hear(&mut self, user: &str, content: &Snapshot) {
         let id = &content.project_id;
         let unread = self.news.entry(id.clone()).or_default();
-        if content.last_message_purge_sequence < unread.last_purge {
+        if content.last_message_purge_sequence < unread.history_revision {
             return;
         }
         let news = &mut unread.positions;
-        if unread.last_purge < content.last_message_purge_sequence {
-            unread.last_purge = content.last_message_purge_sequence;
-            news.clear();
+        if content.last_message_purge_sequence > unread.history_revision {
+            unread.history_revision = content.last_message_purge_sequence;
+            if content.account_purge_sequence > unread.account_purge_sequence || !content.has_older
+            {
+                news.clear();
+            } else if let Some(first) = content.messages.first() {
+                drop(news.split_off(&first.position));
+            }
+            unread.account_purge_sequence = content.account_purge_sequence;
         }
         let changed = content.messages.iter().chain(&content.replacements);
         for message in changed.filter(|message| !message.is_by(user)) {
             if message.deleted {
                 news.remove(&message.position);
-            } else {
-                news.insert(message.position);
+            } else if let Ok(author) = Uuid::parse_str(&message.author_id) {
+                news.insert(message.position, author);
             }
         }
         let seen = self.seen.of(user, id);
         // What was there before the person came is not new.
-        let history = seen.or_else(|| news.last().copied()).unwrap_or_default();
+        let history = seen
+            .or_else(|| news.keys().next_back().copied())
+            .unwrap_or_default();
         let seen = history.max(content.cleared_position);
         self.seen.raise(user, id, seen);
-        news.retain(|position| *position > seen);
+        if news
+            .first_key_value()
+            .is_some_and(|(&first, _)| first <= seen)
+        {
+            *news = news.split_off(&seen.saturating_add(1));
+        }
     }
 
     /// The person saw all of the project.
     fn see(&mut self, user: &str, project: &str) {
         if let Some(unread) = self.news.get_mut(project)
-            && let Some(newest) = unread.positions.last()
+            && let Some(newest) = unread.positions.keys().next_back()
         {
             self.seen.raise(user, project, *newest);
             unread.positions.clear();
@@ -197,5 +219,77 @@ impl Runtime {
                 self.take_back_mark(Marked::Project(id));
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::projects::Message;
+
+    #[tokio::test]
+    async fn a_block_preserves_other_authors_unread_positions_outside_the_reloaded_page() {
+        let root = tempfile::tempdir().unwrap();
+        let mut projects = Projects::load(root.path());
+        let project = Uuid::now_v7().to_string();
+        let blocked = Uuid::now_v7();
+        let friend = Uuid::now_v7();
+        let post = |position, author: Uuid| Message {
+            id: Uuid::now_v7().to_string(),
+            position,
+            author_id: author.to_string(),
+            author_name: String::new(),
+            agent: None,
+            terminal_id: None,
+            text: String::new(),
+            deleted: false,
+            created_at: String::new(),
+        };
+        let mut page = Snapshot {
+            project_id: project.clone(),
+            messages: Vec::new(),
+            replacements: Vec::new(),
+            cleared_position: 0,
+            last_message_purge_sequence: 0,
+            account_purge_sequence: 0,
+            block_changed_through: 0,
+            tasks: Vec::new(),
+            repositories: Vec::new(),
+            sequence: 0,
+            has_older: false,
+            history_trimmed: false,
+        };
+        projects.hear("reader", &page);
+        projects.marks.set(&project, true, false);
+        page.messages = (1..=152)
+            .map(|p| post(p, if p == 2 { blocked } else { friend }))
+            .collect();
+        page.sequence = 152;
+        projects.hear("reader", &page);
+        let old = page.clone();
+        page.messages.drain(..52);
+        page.has_older = true;
+        page.last_message_purge_sequence = 1;
+        page.block_changed_through = 152;
+        projects.hear("reader", &page);
+        projects.hide_blocked(&BTreeSet::from([blocked]));
+        projects.hear("reader", &old);
+        let news = &projects.news[&project].positions;
+        assert_eq!(news.len(), 151);
+        assert!(news.contains_key(&1));
+        assert!(!news.contains_key(&2));
+        assert!(projects.marks.contains(&project));
+
+        page.sequence = 153;
+        page.last_message_purge_sequence = 154;
+        page.account_purge_sequence = 153;
+        page.messages = vec![post(152, friend)];
+        projects.hear("reader", &page);
+        assert_eq!(
+            projects.news[&project].positions,
+            BTreeMap::from([(152, friend)])
+        );
+        assert!(projects.marks.contains(&project));
+        projects.seen.saved().await;
     }
 }

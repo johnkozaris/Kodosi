@@ -110,10 +110,16 @@ impl BackendClient {
         if let Some(kept) = kept {
             chain.anchor(kept)?;
         }
+        #[cfg(feature = "host")]
+        let mut parted = BTreeSet::new();
         loop {
             let more = !stored.lists.is_empty();
             for signed in stored.lists {
                 chain.follow(signed)?;
+                #[cfg(feature = "host")]
+                if let Some((original, _)) = &kept_head {
+                    chain.note_removals(original, &mut parted);
+                }
             }
             if !more || chain.revision() >= stored.revision {
                 break;
@@ -123,18 +129,26 @@ impl BackendClient {
                 .await?
                 .ok_or(Error::Busy)?;
         }
-        match chain.end()? {
+        let newest = match chain.end()? {
             Newest::Signed(list, head, signed) => {
                 if kept_head.is_none_or(|(_, kept)| kept != head) {
                     self.keep_friends(credentials, signed).await?;
                 }
-                Ok((list, head))
+                (list, head)
             }
             Newest::Resign(list, head) => {
                 let expected = head.revision;
-                self.put_friends(credentials, list, &head, expected).await
+                self.put_friends(credentials, list, &head, expected).await?
             }
+        };
+        #[cfg(feature = "host")]
+        if !parted.is_empty() {
+            self.emit_as(
+                credentials,
+                crate::network::NetworkEvent::FriendsRemoved(parted),
+            );
         }
+        Ok(newest)
     }
 
     async fn put_friends(

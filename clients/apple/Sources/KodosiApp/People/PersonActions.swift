@@ -62,7 +62,8 @@ private struct BlockQuestion: ViewModifier {
         } message: { _ in
             Text("""
             They cannot send you friend requests. \
-            If you are friends, you stop sharing sessions and leave each other’s projects.
+            If you are friends, you stop sharing sessions and leave each other’s projects. \
+            You won’t see their project messages while they’re blocked.
             """)
         }
     }

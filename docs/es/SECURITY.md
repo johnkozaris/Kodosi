@@ -24,6 +24,7 @@ Kodosi no restringe lo que los participantes o sus agentes pueden hacer dentro d
 proyecto compartidos. Eliminar a un amigo revoca de inmediato su acceso a tus sesiones y saca a
 ambos de los proyectos que pertenezcan al otro. Bloquear a un usuario hace lo mismo e impide
 futuras solicitudes de amistad.
+Mientras bloquees a esta persona, no verás sus mensajes en los proyectos.
 
 Antes de que alguien nuevo entre en tus sesiones o proyectos, Kodosi te pregunta en la app del
 dispositivo donde empieza el cambio, también cuando lo pide el comando `kodosi`, por ejemplo para un

@@ -17,14 +17,43 @@ public sealed partial class ProjectService
     public const long DosiProjectBytes = 4 * 1024 * 1024;
     public const long NotesProjectBytes = 256 * 1024 * 1024;
 
+    // Take project locks in the same order as account deletion, before locking the friendship.
+    // Include former authors whose messages remain in a project.
+    internal static Task<List<Guid>> ChangeMessageVisibilityAsync(KodosiDbContext db, Guid reader, Guid author, CancellationToken ct) =>
+        db.Database.SqlQuery<Guid>($"""
+            INSERT INTO cleared_conversations ("ProjectId", "UserId", "Position", "BlockRevision", "BlockChangedThrough")
+            SELECT p."Id", {reader}, 0, 1, p."ContentSequence"
+            FROM (
+                SELECT "Id" FROM projects WHERE "OwnerUserId" = {reader}
+                UNION
+                SELECT "ProjectId" FROM project_members WHERE "UserId" = {reader}
+            ) mine JOIN projects p ON p."Id" = mine."Id"
+            WHERE NOT (p."Dosi" OR p."Notes" OR p."Speech")
+              AND (p."OwnerUserId" = {author} OR EXISTS (
+                  SELECT 1 FROM project_members m WHERE m."ProjectId" = p."Id" AND m."UserId" = {author})
+                  OR EXISTS (SELECT 1 FROM project_items i
+                             WHERE i."ProjectId" = p."Id" AND i."UserId" = {author} AND i."Kind" = 'message'))
+            ORDER BY p."Id" FOR UPDATE OF p
+            ON CONFLICT ("ProjectId", "UserId") DO UPDATE SET
+                "BlockRevision" = cleared_conversations."BlockRevision" + 1,
+                "BlockChangedThrough" = EXCLUDED."BlockChangedThrough"
+            RETURNING "ProjectId" AS "Value"
+            """).ToListAsync(ct);
+
     public async Task<object> ContentAsync(Guid id, Guid userId, string? kind, long after, long? before, int? limit, CancellationToken ct)
     {
+        // An unblock must not expose old mentions with the previous delivery cut-off.
+        await using var read = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
         var project = await RequireMemberAsync(id, userId, ct);
         if (after < 0 || before is <= 0 || limit is < 1 or > 200 || kind is not (null or "message" or "task" or "repository"))
             throw ApiException.Invalid("Invalid project history request.");
-        var cleared = await db.ClearedConversations.Where(x => x.ProjectId == id && x.UserId == userId).Select(x => x.Position).SingleOrDefaultAsync(ct);
+        var reader = await db.ClearedConversations.AsNoTracking().SingleOrDefaultAsync(x => x.ProjectId == id && x.UserId == userId, ct);
+        var cleared = reader?.Position ?? 0;
         var query = db.ProjectItems.AsNoTracking().Where(x => x.ProjectId == id && (kind == null || x.Kind == kind)
-            && x.Sequence > after && (before == null || x.Position < before) && (x.Kind != "message" || x.Position > cleared));
+            && x.Sequence > after && (before == null || x.Position < before));
+        if (kind is null or "message")
+            query = query.Where(x => x.Kind != "message" || (x.Position > cleared &&
+                !db.Blocks.Any(b => b.BlockerId == userId && b.BlockedId == x.UserId)));
         var take = limit ?? 100;
         var ordered = before != null ? query.OrderByDescending(x => x.Position) : query.OrderBy(x => x.Sequence);
         var selected = new List<ProjectItem>();
@@ -39,7 +68,9 @@ public sealed partial class ProjectService
             }
             bytes += item.Body.Length + item.Signature.Length; selected.Add(item);
         }
+        await read.CommitAsync(ct);
         return new { sequence = project.ContentSequence, project.LastMessagePurgeSequence, keyVersion = project.KeyVersion, hasMore = more,
+            blockRevision = reader?.BlockRevision ?? 0, blockChangedThrough = reader?.BlockChangedThrough ?? 0,
             historyTrimmed = project.HistoryTrimmed, clearedPosition = cleared,
             items = selected.OrderBy(x => before != null ? x.Position : x.Sequence).Select(ItemDto) };
     }

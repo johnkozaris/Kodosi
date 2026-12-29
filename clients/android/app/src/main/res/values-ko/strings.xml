@@ -200,7 +200,7 @@
     <string name="block">차단</string>
     <string name="block_person">%1$s을(를) 차단할까요?</string>
     <string name="unblock">차단 해제</string>
-    <string name="block_message">이 사람은 나에게 친구 요청을 보낼 수 없어요. 친구라면 서로 세션을 더 이상 공유하지 않고, 각자 상대가 만든 프로젝트에서 나가요.</string>
+    <string name="block_message">이 사람은 나에게 친구 요청을 보낼 수 없어요. 친구라면 서로 세션을 더 이상 공유하지 않고, 각자 상대가 만든 프로젝트에서 나가요. 이 사람을 차단한 동안에는 프로젝트에서 이 사람의 메시지가 보이지 않아요.</string>
     <string name="report">신고</string>
     <string name="report_person">%1$s 신고</string>
     <string name="report_more">신고…</string>
