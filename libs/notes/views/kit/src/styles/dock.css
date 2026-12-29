@@ -136,8 +136,10 @@
 
 .dock-ask {
   gap: 0.3125rem;
-  padding: 0 1.0625rem;
-  background: var(--copper);
+  padding: 0 1rem;
+  border: var(--hairline);
+  background: var(--key-copper);
+  box-shadow: var(--key-shade);
   color: var(--on-accent);
   font-size: 0.9375rem;
 }
@@ -240,7 +242,7 @@
   inset-inline-end: 0;
   inline-size: 0.875rem;
   block-size: 0.875rem;
-  border: 2px solid var(--bar);
+  border: 2px solid var(--face);
   border-radius: 50%;
 }
 
@@ -283,7 +285,7 @@
   gap: 0.625rem;
   min-block-size: 2.75rem;
   padding: 0.25rem 0.5rem 0.25rem 1.25rem;
-  border-block-end: var(--hairline);
+  border-block-end: var(--outline);
   font: 500 0.875rem / 1.35 var(--sans);
 }
 

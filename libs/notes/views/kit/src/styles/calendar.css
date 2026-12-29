@@ -13,7 +13,7 @@
   gap: 0.6875rem;
   inline-size: 100%;
   padding: 0.5rem 0.6875rem;
-  border: var(--hairline);
+  border: var(--outline);
   border-radius: 0.75rem;
   text-align: start;
   transition:
@@ -26,6 +26,7 @@
 }
 
 .cal-today-banner.selected {
+  border: var(--hairline);
   background: var(--bar);
   box-shadow: var(--float-low);
 }
@@ -126,6 +127,7 @@
   border: var(--hairline);
   border-radius: 0.75rem;
   background: var(--bar);
+  box-shadow: var(--float-low);
 }
 
 .cal-nav {

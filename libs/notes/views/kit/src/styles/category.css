@@ -8,8 +8,9 @@
   block-size: 2.125rem;
   padding: 0 0.75rem;
   border: var(--hairline);
-  border-radius: 99px;
-  background: var(--bar);
+  border-radius: var(--control-radius);
+  background: var(--key-quiet);
+  box-shadow: var(--key-shade);
   color: var(--ink-soft);
   font: 500 0.78125rem / 1 var(--sans);
   transition:
@@ -131,9 +132,11 @@
 .cat-add-submit {
   flex: none;
   block-size: 1.875rem;
-  padding: 0 0.75rem;
+  padding: 0 0.6875rem;
+  border: var(--hairline);
   border-radius: 0.5rem;
-  background: var(--copper);
+  background: var(--key-copper);
+  box-shadow: var(--key-shade);
   color: var(--on-accent);
   font: 600 0.78125rem / 1 var(--sans);
   transition:

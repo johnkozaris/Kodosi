@@ -226,9 +226,11 @@
 .ask-key {
   block-size: var(--key);
   margin-inline: 0.25rem;
-  padding: 0 0.875rem;
+  padding: 0 0.8125rem;
+  border: var(--hairline);
   border-radius: 0.8125rem;
-  background: var(--copper);
+  background: var(--key-copper);
+  box-shadow: var(--key-shade);
   color: var(--on-accent);
   font: 600 0.875rem / 1 var(--sans);
 }

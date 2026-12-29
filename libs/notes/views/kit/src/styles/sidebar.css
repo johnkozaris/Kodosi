@@ -90,9 +90,11 @@
   align-items: center;
   justify-content: space-between;
   block-size: 2.125rem;
-  padding: 0 0.875rem;
+  padding: 0 0.8125rem;
+  border: var(--hairline);
   border-radius: var(--control-radius);
-  background: var(--copper);
+  background: var(--key-copper);
+  box-shadow: var(--key-shade);
   color: var(--on-accent);
   font: 600 0.8125rem / 1 var(--sans);
   transition:
@@ -248,7 +250,8 @@
   padding: 0 0.5625rem;
   border: var(--hairline);
   border-radius: 99px;
-  background: var(--bar);
+  background: var(--key-quiet);
+  box-shadow: var(--key-shade);
   color: var(--ink);
   font: 500 0.71875rem / 1 var(--sans);
 }
@@ -289,6 +292,16 @@
   border: var(--hairline);
   background: var(--bar);
   box-shadow: var(--float-low);
+}
+
+.note-row.selected::before {
+  content: "";
+  position: absolute;
+  inset-block: calc(50% - 7px);
+  inset-inline-start: -2.5px;
+  inline-size: 3px;
+  border-radius: 1.5px;
+  background: var(--copper);
 }
 
 .note-row-main {
@@ -379,6 +392,7 @@
   border: var(--hairline);
   border-radius: 0.5625rem;
   background: var(--bar);
+  box-shadow: var(--float-low);
   opacity: 0;
   pointer-events: none;
   transition: opacity 120ms ease;
@@ -412,7 +426,8 @@
   padding: 0 0.875rem;
   border: var(--hairline);
   border-radius: var(--control-radius);
-  background: var(--bar);
+  background: var(--key-quiet);
+  box-shadow: var(--key-shade);
   color: var(--ink);
   font: 500 0.78125rem / 1 var(--sans);
 }

@@ -40,7 +40,7 @@
   inline-size: 3.5rem;
   max-inline-size: 100%;
   block-size: 2.25rem;
-  border: var(--hairline);
+  border: var(--outline);
   border-radius: 0.375rem;
   background-color: var(--canvas);
 }
@@ -145,7 +145,7 @@
   block-size: 1.1875rem;
   border-radius: 99px;
   background:
-    radial-gradient(circle 0.40625rem, var(--bar) 96%, transparent) 0.0625rem 0 / 1.0625rem 100%
+    radial-gradient(circle 0.40625rem, var(--face) 96%, transparent) 0.0625rem 0 / 1.0625rem 100%
     no-repeat,
     var(--line);
   transition: background 140ms ease;

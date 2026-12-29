@@ -55,7 +55,7 @@
 
 .copy:focus-visible,
 .copy[data-copied] {
-  background: var(--bar);
+  background: var(--face);
   box-shadow: 0 0 0 1px var(--edge);
   color: var(--ink);
 }

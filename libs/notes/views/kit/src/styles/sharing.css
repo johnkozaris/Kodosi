@@ -11,16 +11,20 @@
   padding: 0.1875rem;
   border-radius: 99px;
   background: var(--well);
+  box-shadow: var(--well-inset);
 }
 
 .scope-btn {
   block-size: 1.625rem;
+  border: var(--hairline);
+  border-color: transparent;
   border-radius: 99px;
   color: var(--ink-soft);
   font: 500 0.75rem / 1 var(--sans);
 }
 
 .scope-btn[aria-pressed="true"] {
+  border: var(--hairline);
   background: var(--bar);
   box-shadow: var(--float-low);
   color: var(--ink);

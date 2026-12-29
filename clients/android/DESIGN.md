@@ -74,15 +74,16 @@ and ergonomics:
 - With the keyboard up in landscape, the canvas leaves its bars out, so a text, the marks and a page
   in the browser get all the room. The tabs and the address stay while you write an address.
 - Notes gives the page all the room it has, on phones behind the system bars too. The title, the
-  pens and the K bar float over the paper as light cards with a hairline and a soft shadow. The
-  `Notes | Calendar` list slides in over the page without resizing the handwriting. The pens are a
-  slim rail beside the page, on a phone a row under the title, where each pen shows its own ink. The
-  folded bar shows a small K and the agent's name. Where the keyboard leaves little room, formatting
-  keys take its place until you select text to ask about. On e-paper, use flat surfaces with black outlines and no animation.
-  Fill the selected tool in black. E-paper tablets have larger controls and text throughout the
-  app, including dialogs. The keyboard key fills while the formatting bar takes the place of the K
-  bar. Pen and Fineliner leave the live line on the BOOX panel. Marker refreshes the highlighted
-  area as soon as the page has blended it. Erasing refreshes the sweep and any marks it removed.
+  pens and the K bar float over the paper as raised cards. The `Notes | Calendar` list slides in
+  over the page without resizing the handwriting. The pens are a slim rail beside the page, on a
+  phone a row under the title, where each pen shows its own ink. The folded bar shows a small K
+  and the agent's name. Where the keyboard leaves little room, formatting keys take its place
+  until you select text to ask about. On e-paper, use flat surfaces with black outlines and no
+  animation. Fill the selected tool in black. E-paper tablets have larger controls and text
+  throughout the app, including dialogs. The keyboard key fills while the formatting bar takes the
+  place of the K bar. Pen and Fineliner leave the live line on the BOOX panel. Marker refreshes
+  the highlighted area as soon as the page has blended it. Erasing refreshes the sweep and any
+  marks it removed.
 - Sign-in, file picking/saving, notification preferences, and biometric prompts delegate to native
   Android system UI. Error states show their explanation and recovery action inline.
 - The chat mic shows a live level, Cancel and Done. While listening, show the draft above

@@ -126,13 +126,13 @@ The window of Notes has one quiet row at its top, with the window's buttons, the
 middle, and the pin. The pin reads On top in copper while it keeps the window above other windows.
 Inside, a collapsible sidebar on `surface` separates Notes and Calendar via top tabs, pairing a
 wide New note key and category picker with on-demand search and footer filters beside the paper.
-Everything else floats over the paper as a light card with a hairline and a soft shadow, with icons
-drawn in lines. The top keys recede while you type. The pens sit in a slim rail beside the page.
-The folded Ask bar shows the agent’s name beside a small Kodosi mark. The controls above
-selected text offer formatting and copying. The open
-note in the list, the menus and the blocks of a page are cards of the same kind. Copper fills only
-the key that acts. A soft tint marks what is chosen. In a narrow window the page keeps the full
-width and the list slides in over it.
+Everything else floats over the paper as a raised card, with icons drawn in lines. The top keys
+recede while you type. The pens sit in a slim rail beside the page. The folded Ask bar shows the
+agent’s name beside a small Kodosi mark. The controls above selected text offer formatting and
+copying. The open note in the list has the raised card and the copper bar of a selected session.
+The menus are raised too. The blocks of a page lie flat in a thin outline. Copper fills only the key
+that acts. A soft tint marks what is chosen. In a narrow window the page keeps the full width and
+the list slides in over it.
 
 ## Shapes
 
