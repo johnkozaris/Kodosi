@@ -200,6 +200,12 @@ export function DeleteAccount({ url, triggered_from_aia }: Page<"delete-account-
           </li>
         ))}
       </ul>
+      <p className="px-[18px] pb-4 text-footnote text-ink-muted">
+        {say("kdsAppleRemoval")}{" "}
+        <QuietLink href="https://support.apple.com/102571" target="_blank" rel="noreferrer">
+          {say("kdsAppleHelp")}
+        </QuietLink>
+      </p>
       <form id={form} action={url.loginAction} method="post" className={cn(rule, "p-3")}>
         {/* Without autofocus, a stray keypress cannot delete the account. */}
         <WideButton variant="danger" id="kc-delete">

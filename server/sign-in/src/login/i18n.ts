@@ -160,6 +160,9 @@ const { getI18n, ofTypeI18n } = i18nBuilder
       kdsDeleteWords:
         "Your messages in other people’s projects are deleted. Shared tasks and repository links stay.",
       kdsDeleteSessions: "Sessions on your computers keep running.",
+      kdsAppleRemoval:
+        "If you used Sign in with Apple, check your Apple Account after deletion. Remove Kodosi if it’s listed.",
+      kdsAppleHelp: "How to remove Kodosi",
       kdsDelete: "Delete account",
       kdsKeepAccount: "Keep my account",
       kdsDeletedLead: "You can close this tab.",
@@ -401,6 +404,9 @@ const { getI18n, ofTypeI18n } = i18nBuilder
       kdsDeleteWords:
         "Deine Nachrichten in Projekten anderer werden gelöscht. Gemeinsame Aufgaben und Repository-Links bleiben erhalten.",
       kdsDeleteSessions: "Die Sessions auf deinen Computern laufen weiter.",
+      kdsAppleRemoval:
+        "Falls du „Mit Apple anmelden“ verwendet hast, entferne Kodosi nach dem Löschen aus deinem Apple Account, sofern es dort noch aufgeführt ist.",
+      kdsAppleHelp: "So entfernst du Kodosi",
       kdsDelete: "Konto löschen",
       kdsKeepAccount: "Mein Konto behalten",
       kdsDeletedLead: "Du kannst diesen Tab schließen.",
@@ -638,6 +644,9 @@ const { getI18n, ofTypeI18n } = i18nBuilder
       kdsDeleteWords:
         "Τα μηνύματά σας σε έργα άλλων διαγράφονται. Οι κοινές εργασίες και οι σύνδεσμοι αποθετηρίων παραμένουν.",
       kdsDeleteSessions: "Οι συνεδρίες στους υπολογιστές σας συνεχίζουν να τρέχουν.",
+      kdsAppleRemoval:
+        "Αν χρησιμοποιήσατε τη «Σύνδεση μέσω Apple», αφαιρέστε το Kodosi από τον λογαριασμό Apple μετά τη διαγραφή, αν εμφανίζεται ακόμη εκεί.",
+      kdsAppleHelp: "Πώς να αφαιρέσετε το Kodosi",
       kdsDelete: "Διαγραφή λογαριασμού",
       kdsKeepAccount: "Διατήρηση του λογαριασμού μου",
       kdsDeletedLead: "Μπορείτε να κλείσετε αυτή την καρτέλα.",
@@ -880,6 +889,9 @@ const { getI18n, ofTypeI18n } = i18nBuilder
       kdsDeleteWords:
         "Tus mensajes en proyectos de otras personas se eliminan. Se conservan las tareas compartidas y los enlaces a repositorios.",
       kdsDeleteSessions: "Las sesiones de tus ordenadores siguen en marcha.",
+      kdsAppleRemoval:
+        "Si usaste «Iniciar sesión con Apple», elimina Kodosi de tu cuenta de Apple si sigue en la lista después de borrar tu cuenta de Kodosi.",
+      kdsAppleHelp: "Cómo eliminar Kodosi",
       kdsDelete: "Eliminar cuenta",
       kdsKeepAccount: "Conservar mi cuenta",
       kdsDeletedLead: "Puedes cerrar esta pestaña.",
@@ -1120,6 +1132,9 @@ const { getI18n, ofTypeI18n } = i18nBuilder
       kdsDeleteWords:
         "Vos messages dans les projets des autres sont supprimés. Les tâches partagées et les liens vers les dépôts sont conservés.",
       kdsDeleteSessions: "Les sessions de vos ordinateurs continuent de fonctionner.",
+      kdsAppleRemoval:
+        "Si vous avez utilisé « Se connecter avec Apple », retirez Kodosi de votre compte Apple s’il y figure encore après la suppression.",
+      kdsAppleHelp: "Comment retirer Kodosi",
       kdsDelete: "Supprimer le compte",
       kdsKeepAccount: "Garder mon compte",
       kdsDeletedLead: "Vous pouvez fermer cet onglet.",
@@ -1354,6 +1369,9 @@ const { getI18n, ofTypeI18n } = i18nBuilder
       kdsDeleteWords:
         "I tuoi messaggi nei progetti altrui vengono eliminati. Le attività condivise e i link ai repository rimangono.",
       kdsDeleteSessions: "Le sessioni sui tuoi computer continuano a funzionare.",
+      kdsAppleRemoval:
+        "Se hai usato «Accedi con Apple», rimuovi Kodosi dal tuo account Apple se è ancora in elenco dopo l’eliminazione.",
+      kdsAppleHelp: "Come rimuovere Kodosi",
       kdsDelete: "Elimina account",
       kdsKeepAccount: "Mantieni il mio account",
       kdsDeletedLead: "Puoi chiudere questa scheda.",
@@ -1590,6 +1608,9 @@ const { getI18n, ofTypeI18n } = i18nBuilder
       kdsDeleteWords:
         "ほかの人のプロジェクトに投稿したメッセージは削除されます。共有タスクとリポジトリへのリンクは残ります。",
       kdsDeleteSessions: "コンピュータのセッションは実行を続けます。",
+      kdsAppleRemoval:
+        "「Appleでサインイン」を使った場合は、アカウントの削除後もApple AccountにKodosiが残っていれば、取り除いてください。",
+      kdsAppleHelp: "Kodosiを取り除く方法",
       kdsDelete: "アカウントを削除",
       kdsKeepAccount: "アカウントを残す",
       kdsDeletedLead: "このタブは閉じてかまいません。",
@@ -1826,6 +1847,9 @@ const { getI18n, ofTypeI18n } = i18nBuilder
       kdsDeleteWords:
         "다른 사람의 프로젝트에 쓴 메시지는 삭제돼요. 공유 작업과 저장소 링크는 남아요.",
       kdsDeleteSessions: "컴퓨터의 세션은 계속 실행돼요.",
+      kdsAppleRemoval:
+        "Apple로 로그인했다면 계정을 삭제한 뒤 Apple 계정에 Kodosi가 남아 있는 경우 목록에서 제거하세요.",
+      kdsAppleHelp: "Kodosi 제거 방법",
       kdsDelete: "계정 삭제",
       kdsKeepAccount: "계정 유지",
       kdsDeletedLead: "이 탭을 닫아도 돼요.",
@@ -2051,6 +2075,9 @@ const { getI18n, ofTypeI18n } = i18nBuilder
       kdsDeleteProjects: "你拥有的项目会对所有成员关闭。",
       kdsDeleteWords: "你在他人项目中的消息将被删除。共享任务和仓库链接会保留。",
       kdsDeleteSessions: "你电脑上的会话会继续运行。",
+      kdsAppleRemoval:
+        "如果你使用过“通过 Apple 登录”，删除账号后若 Kodosi 仍在 Apple 账户列表中，请将其移除。",
+      kdsAppleHelp: "如何移除 Kodosi",
       kdsDelete: "删除账号",
       kdsKeepAccount: "保留我的账号",
       kdsDeletedLead: "你可以关闭此标签页。",
