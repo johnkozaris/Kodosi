@@ -334,7 +334,9 @@ const fn waits_for_another(step: AccountStep) -> bool {
 fn waiting_for(why: Waits, store: Option<CredentialStore>, folder: Option<&str>) -> Text {
     let phone = cfg!(feature = "phone");
     match (why, store, folder) {
-        (Waits::Offline, ..) => text!("Kodosi signs you in when it reaches the server."),
+        (Waits::Offline, ..) => {
+            text!("Check your internet connection. Kodosi will try again automatically.")
+        }
         (Waits::Server, ..) => text!("The Kodosi server does not answer. Kodosi tries again."),
         (Waits::Update, ..) => text!("Update Kodosi to sign in."),
         (Waits::Keys, Some(CredentialStore::Keychain), _) if cfg!(target_os = "linux") => {

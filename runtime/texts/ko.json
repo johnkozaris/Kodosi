@@ -321,7 +321,7 @@
 "This account has no recovery key.": "이 계정에는 복구 키가 없어요.",
 "This account has the most devices that it can have ({most}). Remove a device in Settings on one of your devices, then try again.": "이 계정의 기기 수가 최대({most})에 도달했어요. 내 기기 중 하나의 설정에서 기기를 제거한 뒤 다시 시도하세요.",
 "This account has the most devices that it can have ({most}). Remove a device in Settings on one of your devices, then try again. If you have no other device, start fresh on this device.": "이 계정의 기기 수가 최대({most})에 도달했어요. 내 기기 중 하나의 설정에서 기기를 제거한 뒤 다시 시도하세요. 다른 기기가 없다면 이 기기에서 새로 시작하세요.",
-"Kodosi signs you in when it reaches the server.": "서버에 연결되면 Kodosi가 로그인해 줘요.",
+"Check your internet connection. Kodosi will try again automatically.": "인터넷 연결을 확인하세요. Kodosi가 자동으로 다시 시도해요.",
 "The Kodosi server does not answer. Kodosi tries again.": "Kodosi 서버가 응답하지 않아요. 자동으로 다시 시도해요.",
 "Update Kodosi to sign in.": "로그인하려면 Kodosi를 업데이트하세요.",
 "Kodosi cannot open the Keychain, where it keeps your sign-in. Kodosi tries again.": "Kodosi가 로그인 정보를 보관하는 키체인을 열 수 없어요. 자동으로 다시 시도해요.",

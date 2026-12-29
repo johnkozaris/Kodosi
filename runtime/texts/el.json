@@ -321,7 +321,7 @@
 "This account has no recovery key.": "Αυτός ο λογαριασμός δεν έχει κλειδί ανάκτησης.",
 "This account has the most devices that it can have ({most}). Remove a device in Settings on one of your devices, then try again.": "Ο λογαριασμός έφτασε το όριο συσκευών ({most}). Αφαιρέστε μια συσκευή από τις Ρυθμίσεις σε μία από τις συσκευές σας και δοκιμάστε ξανά.",
 "This account has the most devices that it can have ({most}). Remove a device in Settings on one of your devices, then try again. If you have no other device, start fresh on this device.": "Ο λογαριασμός έφτασε το όριο συσκευών ({most}). Αφαιρέστε μια συσκευή από τις Ρυθμίσεις σε μία από τις συσκευές σας και δοκιμάστε ξανά. Αν δεν έχετε άλλη συσκευή, κάντε νέα αρχή σε αυτή τη συσκευή.",
-"Kodosi signs you in when it reaches the server.": "Το Kodosi σας συνδέει μόλις επικοινωνήσει με τον διακομιστή.",
+"Check your internet connection. Kodosi will try again automatically.": "Ελέγξτε τη σύνδεσή σας στο διαδίκτυο. Το Kodosi θα δοκιμάσει ξανά αυτόματα.",
 "The Kodosi server does not answer. Kodosi tries again.": "Ο διακομιστής του Kodosi δεν απαντά. Το Kodosi θα δοκιμάσει ξανά.",
 "Update Kodosi to sign in.": "Ενημερώστε το Kodosi για να συνδεθείτε.",
 "Kodosi cannot open the Keychain, where it keeps your sign-in. Kodosi tries again.": "Το Kodosi δεν μπορεί να ανοίξει την Κλειδοθήκη, όπου κρατά τη σύνδεσή σας. Θα δοκιμάσει ξανά.",

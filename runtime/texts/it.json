@@ -321,7 +321,7 @@
 "This account has no recovery key.": "Questo account non ha una chiave di recupero.",
 "This account has the most devices that it can have ({most}). Remove a device in Settings on one of your devices, then try again.": "Questo account ha raggiunto il numero massimo di dispositivi ({most}). Rimuovi un dispositivo nelle Impostazioni di uno dei tuoi dispositivi, poi riprova.",
 "This account has the most devices that it can have ({most}). Remove a device in Settings on one of your devices, then try again. If you have no other device, start fresh on this device.": "Questo account ha raggiunto il numero massimo di dispositivi ({most}). Rimuovi un dispositivo nelle Impostazioni di uno dei tuoi dispositivi, poi riprova. Se non hai altri dispositivi, ricomincia da zero su questo.",
-"Kodosi signs you in when it reaches the server.": "Kodosi ti fa accedere appena raggiunge il server.",
+"Check your internet connection. Kodosi will try again automatically.": "Controlla la connessione a Internet. Kodosi riproverà automaticamente.",
 "The Kodosi server does not answer. Kodosi tries again.": "Il server di Kodosi non risponde. Kodosi riproverà.",
 "Update Kodosi to sign in.": "Aggiorna Kodosi per accedere.",
 "Kodosi cannot open the Keychain, where it keeps your sign-in. Kodosi tries again.": "Kodosi non riesce ad aprire il Portachiavi, dove conserva il tuo accesso. Kodosi riproverà.",
