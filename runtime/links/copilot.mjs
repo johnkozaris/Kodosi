@@ -13,14 +13,20 @@ import { decide, form, plan } from './copilot/questions.mjs'
 const READ_AGAIN = {
   'session.todos_changed': [readTasks],
   'session.session_limits_changed': [readCredits],
-  'session.idle': [readQuota, readCredits],
+  'session.idle': [readCredits],
 }
 
 function heard(event) {
   if (event.type === 'session.snapshot_rewind') return rewound()
   if (event.type === 'session.binary_asset') return remember(event.data)
   if (!event.agentId && (event.type === 'assistant.idle' || event.type === 'session.idle')) turnEnded()
-  if (!copilot.early) for (const read of READ_AGAIN[event.type] ?? []) read()
+  if (!copilot.early) {
+    // Current CLIs send the merged readings with the result. Earlier ones refresh their snapshot at idle.
+    if (event.type === 'assistant.usage' || event.type === 'model.call_failure') {
+      if (event.data.quota) readQuota(event.data.quota)
+    } else if (event.type === 'session.idle' && copilot.session.rpc.quota) readQuota()
+    for (const read of READ_AGAIN[event.type] ?? []) read()
+  }
   const shown = shaped(event, assets)
   follow(event)
   if (!shown) return

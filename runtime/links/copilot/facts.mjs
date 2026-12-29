@@ -33,10 +33,10 @@ export async function facts() {
 // Reads something anew and tells it, unless it is read once more meanwhile or Copilot shows another conversation.
 function reading(kind, read) {
   let latest = 0
-  return async () => {
+  return async update => {
     const own = ++latest
     const { shown } = copilot
-    const fields = await optional(() => read(copilot.session.rpc))
+    const fields = await optional(() => read(copilot.session.rpc, update))
     if (fields && own === latest && shown === copilot.shown) tell(kind, fields)
   }
 }
@@ -56,9 +56,16 @@ const readCommands = reading('commands', async rpc => {
   })) }
 })
 
-export const readQuota = reading('quota', async rpc => {
-  const quota = (await rpc.quota.get())?.snapshots?.premium_interactions
-  return quota && { quota: Object.fromEntries(QUOTA.map(field => [field, quota[field]])) }
+export const readQuota = reading('quota', async (rpc, update) => {
+  // Use the active session account. Copilot 1.0.129 exposes it through quota.get().
+  const { meters, details, snapshots } = update ?? await (rpc.account?.getQuota ? rpc.account.getQuota() : rpc.quota.get())
+  const plan = (details?.snapshots ?? snapshots)?.premium_interactions
+  if (!plan && !meters?.length) return
+  return {
+    quota: plan && Object.fromEntries(QUOTA.map(field => [field, plan[field]])),
+    meters: meters?.slice(0, 16).map(({ id, windowDuration, percentRemaining, unlimited, resetsAt }) =>
+      ({ id, windowDuration, percentRemaining, unlimited, resetsAt })),
+  }
 })
 
 export const readCredits = reading('credits', async rpc => {

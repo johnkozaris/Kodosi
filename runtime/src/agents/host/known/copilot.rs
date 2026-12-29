@@ -18,7 +18,7 @@ use crate::{
             models::{Cli, MOST_MODELS, every_level, levels, listed_values, model},
             server::{COPILOT_SERVER, Process},
             shell::RUN_TIME,
-            usage::{limit, moment},
+            usage::{SESSION_MINUTES, WEEK_MINUTES, limit, moment},
         },
     },
     provider::copilot_shown,
@@ -240,25 +240,47 @@ fn window_label(tokens: u64) -> String {
 
 async fn plan(process: &mut Process) -> Result<Vec<UsageLimit>, String> {
     let answer = process.request("account.getQuota", json!({})).await?;
-    let quota = &answer["quotaSnapshots"]["premium_interactions"];
-    Ok(limits(quota, moment(&quota["resetDate"])))
+    let snapshots = answer["details"]
+        .get("snapshots")
+        .unwrap_or(&answer["quotaSnapshots"]);
+    Ok(copilot_limits(
+        &snapshots["premium_interactions"],
+        &answer["meters"],
+    ))
 }
 
-pub(crate) fn copilot_limits(quota: &Value) -> Vec<UsageLimit> {
-    limits(quota, quota["resetDateEpochMs"].as_u64())
-}
-
-fn limits(quota: &Value, resets_at_ms: Option<u64>) -> Vec<UsageLimit> {
-    let remaining = quota["remainingPercentage"]
-        .as_f64()
-        .filter(|_| quota["isUnlimitedEntitlement"] != true);
-    let continues = quota["usageAllowedWithExhaustedQuota"] == true;
-    remaining
-        .and_then(|remaining| limit(None, None, 100.0 - remaining, false, continues))
-        .map(|limit| UsageLimit {
+pub(crate) fn copilot_limits(plan: &Value, meters: &Value) -> Vec<UsageLimit> {
+    let reading = |minutes: Option<u32>, left: Option<f64>, resets_at_ms| {
+        let continues = minutes.is_none() && plan["usageAllowedWithExhaustedQuota"] == true;
+        Some(UsageLimit {
             resets_at_ms,
-            ..limit
+            ..limit(minutes, None, 100.0 - left?, false, continues)?
         })
-        .into_iter()
-        .collect()
+    };
+
+    // Copilot 1.0.129 reports only the monthly snapshot. Newer versions also send live meters.
+    let reset = plan["resetDateEpochMs"]
+        .as_u64()
+        .or_else(|| moment(&plan["resetDate"]));
+    let left = plan["remainingPercentage"]
+        .as_f64()
+        .filter(|_| plan["isUnlimitedEntitlement"] != true);
+    let mut month = reading(None, left, reset);
+    let mut session = None;
+    let mut week = None;
+    for meter in meters.as_array().into_iter().flatten() {
+        let left = meter["percentRemaining"]
+            .as_f64()
+            .filter(|_| meter["unlimited"] != true);
+        let at = moment(&meter["resetsAt"]);
+        match meter["windowDuration"].as_str() {
+            Some("PT5H") => session = reading(Some(SESSION_MINUTES), left, at),
+            Some("P1W" | "P7D") => week = reading(Some(WEEK_MINUTES), left, at),
+            Some("P1M") | None if meter["id"] == "premium_interactions" => {
+                month = reading(None, left, at.or(reset));
+            }
+            _ => {}
+        }
+    }
+    [session, week, month].into_iter().flatten().collect()
 }

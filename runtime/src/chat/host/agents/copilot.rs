@@ -203,7 +203,7 @@ impl Adapter for Copilot {
             "commands" => chat.set_commands(commands::commands(event)),
             "did" => self.did(chat, event, at),
             "quota" => {
-                let limits = crate::agents::copilot_limits(&event["quota"]);
+                let limits = crate::agents::copilot_limits(&event["quota"], &event["meters"]);
                 chat.change_facts(|facts| facts.limits = limits);
             }
             "credits" => {
