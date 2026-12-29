@@ -14,10 +14,20 @@ Row {
     property color ring: look.surface
     // One more face takes the room of its number.
     readonly property int shown: userIds.length === limit + 1 ? userIds.length : limit
+    readonly property int more: Math.max(0, userIds.length - shown)
+    /// The widest letters that the next circle must not cover.
+    readonly property real widest: {
+        let width = 0
+        for (let index = more > 0 ? faces.count - 1 : faces.count - 2; index >= 0; --index)
+            width = Math.max(width, (faces.itemAt(index) as PersonAvatar)?.inkWidth ?? 0)
+        return width
+    }
 
-    spacing: -size * 0.28
+    spacing: -Math.max(0, Math.min(size * 0.28, (size - widest) / 2 - 2))
 
     Repeater {
+        id: faces
+
         model: root.userIds.slice(0, root.shown)
 
         PersonAvatar {
@@ -30,22 +40,23 @@ Row {
             ring: root.ring
         }
     }
-    Rectangle {
-        visible: root.userIds.length > root.shown
+    Item {
+        visible: root.more > 0
         width: root.size
         height: root.size
-        radius: width / 2
-        color: root.look.well
-        border.width: 2
-        border.color: root.ring
 
-        Text {
-            anchors.centerIn: parent
-            text: "+" + (root.userIds.length - root.shown)
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: -2
+            radius: width / 2
+            color: root.look.well
+            border.width: 2
+            border.color: root.ring
+        }
+        Initials {
+            circle: root.size
+            text: "+" + root.more
             color: root.look.inkMuted
-            font.family: KodosiTheme.fontFamily
-            font.pixelSize: Math.round(root.size * 0.38)
-            font.weight: Font.DemiBold
         }
     }
 }

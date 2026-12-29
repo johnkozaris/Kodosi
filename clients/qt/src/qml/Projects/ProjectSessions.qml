@@ -102,6 +102,7 @@ ColumnLayout {
                 KIconButton {
                     glyph: "add"
                     size: 28
+                    radius: size / 2
                     Accessible.name: qsTr("Add session")
                     open: addMenu.opened
                     onClicked: addMenu.toggle()

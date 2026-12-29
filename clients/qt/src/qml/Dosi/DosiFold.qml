@@ -106,6 +106,9 @@ Item {
                 ending.start()
             }
             function finish(): void {
+                // It can end once more after another one took its place.
+                if (root.planes[plane.key] !== plane)
+                    return
                 Fold.land(plane.key + "@" + plane.where)
                 delete root.planes[plane.key]
                 plane.destroy()

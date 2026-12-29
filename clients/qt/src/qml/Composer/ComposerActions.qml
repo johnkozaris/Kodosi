@@ -32,7 +32,7 @@ Item {
         opacity: current ? 1 : 0
         give: 0.95
         tip: enabled ? stopping && root.stopHint ? root.stopHint : Accessible.name : ""
-        radius: KodosiTheme.radiusMd
+        radius: height / 2 + focusGap
         focusGap: 2
         focusInk: root.look.accentStrong
         Accessible.ignored: !current
@@ -44,11 +44,12 @@ Item {
             Rectangle {
                 anchors.fill: parent
                 visible: !key.stopping
-                radius: KodosiTheme.radiusMd
+                radius: height / 2
                 color: KodosiTheme.alpha(root.look.ink, 0.06)
             }
             Bezel {
                 anchors.fill: parent
+                radius: height / 2
                 quiet: key.stopping
                 look: root.look
                 pressed: key.pressed
@@ -83,7 +84,7 @@ Item {
         opacity: root.busy && !root.stops ? 1 : 0
         active: opacity > 0
         enabled: false
-        sourceComponent: LightRim { radius: KodosiTheme.radiusMd + 4 }
+        sourceComponent: LightRim { radius: height / 2 }
 
         Behavior on opacity { NumberAnimation { duration: KodosiTheme.motionFade } }
     }

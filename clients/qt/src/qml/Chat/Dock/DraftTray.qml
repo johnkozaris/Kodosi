@@ -69,7 +69,7 @@ Flickable {
             width: 20
             height: 20
             tip: Accessible.name
-            radius: width / 2
+            radius: width / 2 + focusGap
             focusGap: 2
             focusInk: root.look.accentStrong
             focusPolicy: Qt.TabFocus

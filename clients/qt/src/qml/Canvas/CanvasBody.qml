@@ -200,6 +200,8 @@ Item {
             id: chatGround
 
             readonly property real side: root.width > 0 ? Math.max(0, Math.min(1, root.chatEnd / root.width)) : 1
+            // Qt reverses stops at the same place. Beside a chat that fills the body, another color would run through all of it.
+            readonly property color beside: side < 1 ? root.face : root.look.sheet
 
             x1: 0
             y1: 0
@@ -208,8 +210,8 @@ Item {
 
             GradientStop { position: 0; color: root.look.sheet }
             GradientStop { position: chatGround.side; color: root.look.sheet }
-            GradientStop { position: Math.min(1, chatGround.side + 0.0001); color: root.face }
-            GradientStop { position: 1; color: root.face }
+            GradientStop { position: Math.min(1, chatGround.side + 0.0001); color: chatGround.beside }
+            GradientStop { position: 1; color: chatGround.beside }
         }
         ShapePath {
             strokeColor: "transparent"

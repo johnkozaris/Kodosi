@@ -26,8 +26,11 @@ elevation, shapes, components, and interaction rules.
 - What nobody has seen yet is not made, because every row and tile would carry it otherwise. A sheet, a
   question or a menu is a `Later`, the menu of a key a `KeyPopup`, a page or a panel that stays a `Shown`,
   and a layer that comes and goes with the pointer a `Fade`.
-- People's initials in avatars are set in Kodosi NF. A letter that the font does not have comes
-  from the system's font.
+- People's initials in avatars are set in Kodosi NF SemiBold and centred by their ink. A letter that
+  the font does not have comes from the system's font.
+- Names and sentences that do not fit end in dots. They keep their size.
+- A key in the corner of a box curves with it: its radius is that of the box less the space between
+  them. The keys of a message box are circles and capsules.
 - Motion uses short eased transitions in place of macOS springs. Looping indicators tick from a
   single shared clock (matching Android) and run at a lower frame rate when software rendering is
   active. Keep long-lived dots static. Each animation frame redraws the window.

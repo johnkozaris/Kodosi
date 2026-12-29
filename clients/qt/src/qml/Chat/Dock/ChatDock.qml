@@ -338,6 +338,7 @@ Item {
                 anchors.bottom: parent.bottom
                 anchors.margins: 5
                 size: composerArea.keysHeight
+                radius: size / 2
                 visible: root.chat.canTurnToQuestion
                 active: true
                 glyph: "ask"

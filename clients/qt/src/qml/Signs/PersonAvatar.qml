@@ -10,6 +10,7 @@ Item {
     property bool isSelf: false
     property color ring: "transparent"
     property color tint: isSelf ? KodosiTheme.accent : Identity.personTint(key.length > 0 ? key : name)
+    readonly property alias inkWidth: letters.inkWidth
 
     implicitWidth: size
     implicitHeight: size
@@ -35,7 +36,8 @@ Item {
         border.color: Qt.rgba(1, 1, 1, 0.16)
     }
     Initials {
-        anchors.centerIn: parent
+        id: letters
+
         circle: root.size
         text: Identity.initials(root.name)
         color: root.isSelf ? KodosiTheme.accentInk : KodosiTheme.onTint

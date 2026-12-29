@@ -43,7 +43,7 @@ KKey {
 
     background: Bezel {
         visible: root.lit
-        radius: root.boxed ? 8 : height / 2
+        radius: height / 2
         quiet: true
         look: root.look
         pressed: root.down
@@ -53,7 +53,7 @@ KKey {
         Rectangle {
             anchors.fill: parent
             visible: root.boxed && !root.lit
-            radius: 8
+            radius: height / 2
             color: KodosiTheme.alpha(root.look.ink, 0.06)
         }
         Row {

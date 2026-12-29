@@ -51,9 +51,6 @@ Item {
         textFormat: Text.PlainText
         color: root.color
         elide: root.elide
-        // Words that can be cut shrink a little first.
-        fontSizeMode: root.elide === Text.ElideNone ? Text.FixedSize : Text.HorizontalFit
-        minimumPixelSize: font.pixelSize * 0.8
         verticalAlignment: Text.AlignVCenter
         font.family: KodosiTheme.fontFamily
         font.features: { "tnum": 1 }
@@ -69,8 +66,6 @@ Item {
         color: root.color
         font: current.font
         elide: root.elide
-        fontSizeMode: current.fontSizeMode
-        minimumPixelSize: current.minimumPixelSize
         verticalAlignment: Text.AlignVCenter
     }
     NumberAnimation {

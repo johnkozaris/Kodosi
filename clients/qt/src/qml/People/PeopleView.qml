@@ -71,7 +71,7 @@ Item {
                     RowLayout {
                         anchors.fill: parent
                         anchors.leftMargin: 14
-                        anchors.rightMargin: 5
+                        anchors.rightMargin: 7
                         spacing: 8
 
                         KIcon { size: KodosiTheme.scaled(14); name: "person-add"; color: KodosiTheme.inkFaint }
@@ -84,6 +84,7 @@ Item {
                         }
                         KButton {
                             compact: true
+                            radius: height / 2
                             variant: KButton.Primary
                             enabled: handle.text.trim().length > 0
                             text: qsTr("Add")

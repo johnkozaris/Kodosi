@@ -43,7 +43,6 @@ Item {
         color: root.tint
     }
     Initials {
-        anchors.centerIn: parent
         visible: root.text.length > 0
         circle: root.size
         text: root.text.toUpperCase()

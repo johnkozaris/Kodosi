@@ -23,7 +23,7 @@ Button {
     property string tip: ""
     property Look terminalLook: null
     readonly property Look look: terminalLook ?? KodosiTheme.look
-    readonly property real radius: compact ? KodosiTheme.radiusSm : large ? KodosiTheme.radiusTile : KodosiTheme.radiusMd
+    property real radius: compact ? KodosiTheme.radiusSm : large ? KodosiTheme.radiusTile : KodosiTheme.radiusMd
     readonly property bool lit: hovered && enabled
     readonly property color ink: look.ink
     readonly property color foreground: !enabled ? look.inkFaint

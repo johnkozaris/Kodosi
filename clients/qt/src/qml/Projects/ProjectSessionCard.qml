@@ -20,10 +20,12 @@ KKey {
     give: 0.98
     Accessible.name: session.name || ""
     background: Raised { radius: KodosiTheme.radiusLg; fill: root.hovered ? KodosiTheme.lifted : KodosiTheme.raised; elevation: root.hovered ? 2 : 1 }
+    leftPadding: 12
+    rightPadding: 12
     contentItem: RowLayout {
         spacing: 12
 
-        AgentMark { Layout.leftMargin: 12; program: root.session.program || ""; size: 32; session: root.session }
+        AgentMark { program: root.session.program || ""; size: 32; session: root.session }
         ColumnLayout {
             Layout.fillWidth: true
             spacing: 2
@@ -42,17 +44,13 @@ KKey {
             }
         }
         HelperMarks {
-            Layout.rightMargin: sign.visible || root.viewers.length > 0 ? 0 : 12
             session: root.session
         }
         StatusSign {
-            id: sign
-
-            Layout.rightMargin: root.viewers.length > 0 ? 0 : 12
             session: root.session
             size: 13
         }
-        AvatarStack { Layout.rightMargin: 12; visible: root.viewers.length > 0; userIds: root.viewers; size: 20; limit: 2; ring: KodosiTheme.raised }
+        AvatarStack { visible: root.viewers.length > 0; userIds: root.viewers; size: 20; limit: 2; ring: KodosiTheme.raised }
     }
     onClicked: Models.SessionOpener.activateInProject(modelData)
     T.ContextMenu.onRequested: position => {

@@ -206,6 +206,7 @@ Item {
                 KIconButton {
                     Layout.alignment: Qt.AlignBottom
                     size: 30
+                    radius: size / 2
                     glyph: "at"
                     Accessible.name: qsTr("Mention someone or a session")
                     onClicked: names.begin()
