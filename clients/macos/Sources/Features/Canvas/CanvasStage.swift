@@ -81,6 +81,7 @@ struct CanvasStage<Terminal: View>: View {
                 }
                 terminal
                     .environment(\.terminalJoined, open || always)
+                    .environment(\.canvasBeside, beside && !zoomed)
                     .transformEnvironment(\.terminalInteractionEnabled) { $0 = $0 && !zoomed }
                     .modifier(ZoomedOut(away: zoomed, look: look, zoom: zoom, radius: radius,
                                         offset: CGSize(width: size.width - Self.corner - tile.width, height: -Self.corner),

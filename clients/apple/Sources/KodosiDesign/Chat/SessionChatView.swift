@@ -33,8 +33,10 @@ public struct SessionChatView<ModelKey: View, BarKey: View>: View {
     let findingBinding: Binding<Bool>?
     #if os(macOS)
         @Environment(\.takesKeys) private var takesKeys
+        @Environment(\.chatTileCount) private var tileCount
         @State private var focused = false
         @State private var focusRequest = ComposerTextField.FocusRequest()
+        @State private var dockScrolls = false
     #else
         @BoxFocus private var box
     #endif
@@ -122,6 +124,9 @@ public struct SessionChatView<ModelKey: View, BarKey: View>: View {
                         // In a stacked tile even the smallest question and draft can exceed the available height.
                         SteadyScrollView(upTo: room) {
                             HeightLimit(room) { dock }
+                                .onGeometryChange(for: Bool.self) { $0.size.height > room } action: { dockScrolls = $0 }
+                                // The shadow of the message box is wider than the dock.
+                                .background { ScrollEdge(cuts: tileCount > 1 || dockScrolls) }
                         }
                         .defaultScrollAnchor(.bottom)
                         .scrollBounceBehavior(.basedOnSize)

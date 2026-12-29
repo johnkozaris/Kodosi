@@ -11,6 +11,7 @@ extension EnvironmentValues {
     @Entry var terminalTileVisible: Bool = true
     @Entry var terminalAlone: Bool = false
     @Entry var terminalJoined: Bool = false
+    @Entry var canvasBeside: Bool = false
     @Entry var tileRadius: CGFloat = Radius.tile
 }
 

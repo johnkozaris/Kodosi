@@ -159,6 +159,28 @@ private struct MoreHint: ViewModifier {
 }
 
 #if os(macOS)
+    /// Stands behind what a scroll view holds, and says whether the scroll view cuts it at its edge. SwiftUI's own setting
+    /// takes a change over one step late.
+    struct ScrollEdge: LayerRepresentable {
+        let cuts: Bool
+
+        func update(_ view: Edge, _: EnvironmentValues) {
+            view.cuts = cuts
+        }
+
+        final class Edge: LayerView {
+            var cuts = true {
+                didSet { surfaceChanged() }
+            }
+
+            override func surfaceChanged() {
+                guard let scroll = enclosingScrollView, scroll.clipsToBounds != cuts else { return }
+                scroll.clipsToBounds = cuts
+                scroll.contentView.clipsToBounds = cuts
+            }
+        }
+    }
+
     /// The width that a scroll bar takes from the content. None where bars come only while a person scrolls: they lie over it.
     @MainActor @Observable
     private final class ScrollBarRoom {

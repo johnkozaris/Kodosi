@@ -23,6 +23,7 @@ struct SessionTileView: View, Equatable {
     @Environment(\.theme) private var theme
     @Environment(\.terminalAlone) private var alone
     @Environment(\.terminalJoined) private var joinsCanvas
+    @Environment(\.canvasBeside) private var canvasBeside
     @Environment(\.canvasPlace) private var canvasPlace
     @Environment(\.terminalTileVisible) private var tileVisible
     @Environment(\.terminalStageVisible) private var stageVisible
@@ -147,6 +148,9 @@ struct SessionTileView: View, Equatable {
     private var chatView: some View {
         let chat = deps.chats.chat(session.id)
         let inUse = (projectEmbedded || isSelected) && chatInteractive
+        let inset = Self.terminalInsets.bottom
+        let tile = UnevenRoundedRectangle(bottomLeadingRadius: radius - inset, bottomTrailingRadius: radius - inset, style: .continuous)
+        let beyond: CGFloat = canvasBeside ? 40 : 0
         return SessionChatView(chat: chat, agent: session.agent, me: deps.account.userId,
                                links: deps.stageLinks(of: session), canvas: session.canvas,
                                openCanvas: { deps.openCanvas($0, of: session) },
@@ -163,6 +167,8 @@ struct SessionTileView: View, Equatable {
             }
         }
         .chatDrop(chat)
+        // The shadow of the message box ends with the tile. A canvas beside it belongs to the same body, so there it fades out.
+        .padding(.trailing, beyond).clipShape(tile.inset(by: -inset)).padding(.trailing, -beyond)
         .transformEnvironment(\.onScreen) { $0 = $0 && tileVisible && stageVisible }
         .environment(\.chatInUse, inUse)
         .transformEnvironment(\.takesKeys) { $0 = $0 && inUse }
