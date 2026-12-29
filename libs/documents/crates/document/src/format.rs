@@ -1,4 +1,5 @@
 use std::{
+    borrow::Cow,
     collections::{BTreeMap, HashMap},
     sync::Arc,
 };
@@ -102,6 +103,15 @@ pub trait Format: 'static {
     fn read(file: &[u8], assets: &mut Assets) -> Result<Self::Model, Unreadable>;
 
     fn snapshot(model: &Self::Model) -> Value;
+
+    /// The document with what follows from the changes since this file, such as the results of formulas.
+    fn with_results<'m>(
+        model: &'m Self::Model,
+        _file: impl FnOnce() -> Option<Cow<'m, Self::Model>>,
+        _since: &[Ordered<Self::Change>],
+    ) -> Cow<'m, Self::Model> {
+        Cow::Borrowed(model)
+    }
 
     /// Check a new submission against the current file. File imports and journal
     /// replay go straight to apply, so existing content survives stricter edit rules.

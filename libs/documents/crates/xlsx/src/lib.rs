@@ -11,7 +11,7 @@ mod read;
 mod table;
 mod write;
 
-use std::collections::HashSet;
+use std::{borrow::Cow, collections::HashSet};
 
 use document::{Assets, FileIds, Format, Ordered, Refused, Unreadable, Unwritable};
 
@@ -69,6 +69,14 @@ impl Format for Xlsx {
 
     fn snapshot(model: &Model) -> serde_json::Value {
         model.snapshot()
+    }
+
+    fn with_results<'m>(
+        model: &'m Model,
+        file: impl FnOnce() -> Option<Cow<'m, Model>>,
+        since: &[Ordered<Change>],
+    ) -> Cow<'m, Model> {
+        write::with_results(model, file, since, calculate::CALCULATION_TIME)
     }
 
     fn sendable(model: &Model, change: &Change) -> Result<(), String> {

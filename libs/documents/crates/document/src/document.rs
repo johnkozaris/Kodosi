@@ -1,7 +1,10 @@
 mod file;
 mod people;
 
-use std::collections::{BTreeMap, HashMap};
+use std::{
+    borrow::Cow,
+    collections::{BTreeMap, HashMap},
+};
 
 use serde_json::Value;
 
@@ -263,6 +266,20 @@ impl<F: Format> Document<F> {
 
     pub fn model(&self) -> &F::Model {
         &self.model
+    }
+
+    /// The document for someone who opens it now, with the results of the changes since it was opened first or
+    /// since another program wrote the file.
+    fn with_results(&self) -> Cow<'_, F::Model> {
+        let written = self.external.as_ref();
+        let since = written.and_then(|external| self.log_index(external.saved));
+        let file = || match written {
+            Some(external) => Some(Cow::Borrowed(&external.model)),
+            None => F::read(&self.original, &mut Assets::default())
+                .ok()
+                .map(Cow::Owned),
+        };
+        F::with_results(&self.model, file, &self.log[since.unwrap_or(0)..])
     }
 
     fn log_index(&self, rev: Rev) -> Option<usize> {

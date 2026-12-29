@@ -99,6 +99,35 @@ fn a_formula_over_a_table_has_the_right_result_everywhere() {
 }
 
 #[test]
+fn a_page_that_opens_after_an_edit_has_the_results_of_the_file() {
+    // The file says something else about A6 than the calculator, as another program can.
+    let known = [("SUM(C3:C4)", 5.0), ("B8*2", 10.0), ("LEN(A6)", 99.0)];
+    let file = book_with_results(&known);
+    let mut open = Open::<Xlsx>::new(&file);
+    let shown = |open: &mut Open<Xlsx>| {
+        let row = &open.opened()["sheets"][0]["cells"]["7"];
+        ["1", "2", "3"].map(|column| row[column]["value"].clone())
+    };
+    assert_eq!(shown(&mut open), [json!(5.0), json!(10.0), json!(99.0)]);
+    open.edit(ops(json!([set("C3", 9)])));
+    let results = [json!(12.0), json!(24.0), json!(99.0)];
+    assert_eq!(shown(&mut open), results);
+    let saved = open.save(&file);
+    assert_eq!(written(&saved, 3), results);
+    assert_eq!(shown(&mut open), results);
+    let sheet = part(&saved, SHEET).replace("<v>99</v>", "<v>98</v>");
+    let outside = with(&saved, &[(SHEET, &*sheet)]);
+    assert!(open.outside(&outside));
+    assert_eq!(shown(&mut open), [json!(12.0), json!(24.0), json!(98.0)]);
+    open.edit(ops(json!([set("C3", 10)])));
+    let results = [json!(13.0), json!(26.0), json!(98.0)];
+    assert_eq!(shown(&mut open), results);
+    let saved = open.save(&outside);
+    open.rotate(&saved);
+    assert_eq!(shown(&mut open), results);
+}
+
+#[test]
 fn text_positions_in_the_saved_file_match_the_sheet_after_an_edit() {
     let file = book_with_results(&[
         ("LEN(A6)", 0.0),

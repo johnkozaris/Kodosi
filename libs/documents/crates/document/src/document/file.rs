@@ -1,3 +1,5 @@
+use std::borrow::Cow;
+
 use super::{Document, External, send_to};
 use crate::{
     contract::{Rev, ToClient},
@@ -189,6 +191,10 @@ impl<F: Format> Document<F> {
     pub(super) fn rebased(&mut self, file: Vec<u8>, epoch: u64) -> Vec<Effect> {
         if let Some(hash) = F::base_asset(&self.model) {
             self.assets.retain_only(&hash);
+        }
+        // The new journal does not know what changed before it.
+        if let Cow::Owned(model) = self.with_results() {
+            self.model = model;
         }
         self.original = file;
         self.original_ids = self.file_ids();

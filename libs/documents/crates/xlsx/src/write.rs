@@ -21,7 +21,7 @@ use workbook::{
 };
 
 use crate::{
-    calculate::{Gap, calculated, without_results},
+    calculate::{Calculation, Gap, calculated, without_results},
     merge::compare,
     model::{Cell, Change, Model, Sheet, Value},
     read::{self, Words, without_prefix},
@@ -184,6 +184,47 @@ fn write_parts(
     package.finish()
 }
 
+/// Whether an edit from here can change the results of formulas.
+fn changes_results(since: &[Ordered<Change>]) -> bool {
+    let mut here = since.iter().filter(|ordered| !ordered.from_file());
+    here.any(|ordered| ordered.change.changes_results())
+}
+
+/// The workbook with the results of these changes. It has none when the time runs out, and then the page
+/// works them out itself.
+pub(crate) fn with_results<'m>(
+    model: &'m Model,
+    file: impl FnOnce() -> Option<Cow<'m, Model>>,
+    since: &[Ordered<Change>],
+    time: Duration,
+) -> Cow<'m, Model> {
+    if !changes_results(since) {
+        return Cow::Borrowed(model);
+    }
+    worked_out(model, file, since, time).map_or_else(
+        || Cow::Owned(without_results(model)),
+        |calculation| calculation.model,
+    )
+}
+
+/// A formula whose result is the same as in the file keeps the one that the file has.
+fn worked_out<'m, 'f>(
+    model: &'m Model,
+    file: impl FnOnce() -> Option<Cow<'f, Model>>,
+    since: &[Ordered<Change>],
+    time: Duration,
+) -> Option<Calculation<'m>> {
+    let started = Instant::now();
+    let mut calculation = calculated(model, time)?;
+    if let Cow::Owned(current) = &mut calculation.model
+        && let Some(saved) = file()
+    {
+        let left = time.saturating_sub(started.elapsed());
+        keep_saved_results(current, &saved, since, left);
+    }
+    Some(calculation)
+}
+
 /// `LibreOffice` ignores `fullCalcOnLoad`, so a timed-out evaluation also strips cached results.
 pub(crate) fn write(
     model: &Model,
@@ -191,29 +232,19 @@ pub(crate) fn write(
     since: &[Ordered<Change>],
     time: Duration,
 ) -> Result<Vec<u8>, Unwritable> {
-    let started = Instant::now();
     let mut package = Edits::open(file).map_err(failed)?;
     let tabs = tabs_of(&mut package).map_err(failed)?;
     let mut moves = Moves::since(model, &tabs, since);
     let model = with_headings(model, &mut moves, &mut package, true);
-    let (current, recalculation) = match calculated(&model, time) {
+    let saved = || read::read(file).ok().map(Cow::Owned);
+    let (current, recalculation) = match worked_out(&model, saved, since, time) {
         Some(calculation) => {
-            let mut current = calculation.model;
-            if let Cow::Owned(ref mut evaluated) = current
-                && let Ok(saved) = read::read(file)
-            {
-                let left = time.saturating_sub(started.elapsed());
-                keep_saved_results(evaluated, &saved, since, left);
-            }
-            let mut here = since.iter().filter(|ordered| !ordered.from_file());
             let recalculation = match calculation.gap {
                 None => Recalculation::NotAsked,
-                Some(Gap::Name) if here.any(|ordered| ordered.change.changes_results()) => {
-                    Recalculation::Asked
-                }
+                Some(Gap::Name) if changes_results(since) => Recalculation::Asked,
                 Some(_) => Recalculation::AsTheFileHasIt,
             };
-            (current, recalculation)
+            (calculation.model, recalculation)
         }
         None => (Cow::Owned(without_results(&model)), Recalculation::Asked),
     };

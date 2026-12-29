@@ -5,8 +5,8 @@
 use std::collections::HashMap;
 
 use document::{
-    CONTRACT, Document, Effect, Format, Frame, Input, Live as _, RefusedReason, Restored, Rev,
-    ToClient, ToDocument, Viewer, contract,
+    CONTRACT, Catchup, Document, Effect, Format, Frame, Input, Live as _, RefusedReason, Restored,
+    Rev, ToClient, ToDocument, Viewer, contract,
 };
 use serde_json::Value;
 
@@ -73,6 +73,42 @@ impl<F: Format> Open<F> {
 
     pub fn rev(&self) -> Rev {
         self.live.rev()
+    }
+
+    /// What Ben sees, who opens the document now.
+    pub fn opened(&mut self) -> Value {
+        self.live.step(Input::Connected {
+            pipe: 2,
+            viewer: Viewer {
+                id: "ben".to_owned(),
+                name: "Ben".to_owned(),
+                can_edit: false,
+            },
+            recovery: false,
+        });
+        let join = ToDocument::Join {
+            contract: CONTRACT,
+            client: "ben".to_owned(),
+            epoch: 0,
+            rev: 0,
+            fresh: true,
+        };
+        let effects = self.live.step(Input::Message {
+            pipe: 2,
+            frame: contract::encode_message(&join),
+        });
+        self.live.step(Input::Left { pipe: 2 });
+        let mut snapshots = effects.iter().filter_map(|effect| match effect {
+            Effect::Send { frame, .. } => match contract::decode(frame) {
+                Ok(Frame::Message(ToClient::Joined {
+                    catchup: Catchup::Snapshot { snapshot },
+                    ..
+                })) => Some(snapshot),
+                _ => None,
+            },
+            _ => None,
+        });
+        snapshots.next().unwrap()
     }
 
     pub fn needs_seal(&self) -> bool {

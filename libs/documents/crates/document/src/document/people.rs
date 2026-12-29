@@ -154,7 +154,7 @@ impl<F: Format> Document<F> {
             .filter(|_| epoch != 0 && epoch == self.epoch && rev >= self.sealed_rev);
         missed.map_or_else(
             || Catchup::Snapshot {
-                snapshot: F::snapshot(&self.model),
+                snapshot: F::snapshot(&self.with_results()),
             },
             |at| Catchup::Missed {
                 changes: self.log[at..].iter().map(changed_of).collect(),
