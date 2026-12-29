@@ -1,8 +1,7 @@
 #include "app/AppActivation.hpp"
+#include "runtime/Json.hpp"
 
-#include <QJsonDocument>
 #include <QJsonObject>
-#include <QJsonValue>
 #include <QMetaObject>
 #include <QUuid>
 
@@ -37,9 +36,8 @@ std::optional<QString> linkedSession(const QString& link)
 
 QByteArray AppActivation::toJson() const
 {
-    return QJsonDocument(QJsonObject { { u"notification"_s, sessionId.isEmpty() ? QString {} : notificationLink(sessionId) },
-                             { u"token"_s, token } })
-        .toJson(QJsonDocument::Compact);
+    return jsonBytes(QJsonObject { { u"notification"_s, sessionId.isEmpty() ? QString {} : notificationLink(sessionId) },
+        { u"token"_s, token } });
 }
 
 // Any program of the person can start the app with these words.

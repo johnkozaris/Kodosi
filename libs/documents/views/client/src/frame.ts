@@ -16,7 +16,10 @@ function hexOf(bytes: Uint8Array): string {
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-async function transformed(bytes: Uint8Array, stream: GenericTransformStream): Promise<Uint8Array> {
+async function transformed(
+  bytes: Uint8Array,
+  stream: GenericTransformStream,
+): Promise<Uint8Array<ArrayBuffer>> {
   const writer = stream.writable.getWriter();
   const [result] = await Promise.all([
     new Response(stream.readable).arrayBuffer(),
@@ -26,20 +29,20 @@ async function transformed(bytes: Uint8Array, stream: GenericTransformStream): P
   return new Uint8Array(result);
 }
 
-function prefixed(kind: number, body: Uint8Array): Uint8Array {
+function prefixed(kind: number, body: Uint8Array): Uint8Array<ArrayBuffer> {
   const frame = new Uint8Array(body.length + 1);
   frame[0] = kind;
   frame.set(body, 1);
   return frame;
 }
 
-export async function encodeMessage(message: ToDocument): Promise<Uint8Array> {
+export async function encodeMessage(message: ToDocument): Promise<Uint8Array<ArrayBuffer>> {
   const json = encoder.encode(JSON.stringify(message));
   if (json.length < GZIP_FROM) return prefixed(JSON_FRAME, json);
   return prefixed(GZIP_FRAME, await transformed(json, new CompressionStream("gzip")));
 }
 
-export function encodeAssetRequest(hash: string): Uint8Array {
+export function encodeAssetRequest(hash: string): Uint8Array<ArrayBuffer> {
   if (hash.length !== 2 * HASH_BYTES || /[^0-9a-f]/.test(hash)) {
     throw new Error("The frame is not valid.");
   }

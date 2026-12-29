@@ -48,10 +48,13 @@ const KINDS: [(ResourceType, &str); 18] = [
 
 /// Install the rules before Chromium can start the first navigation.
 pub(crate) fn load() -> Result<(), DeserializationError> {
-    let rules = include_bytes!(concat!(env!("OUT_DIR"), "/filters.dat"));
+    // The engine can read its index in place when it starts on an eight-byte boundary.
+    #[repr(C, align(8))]
+    struct Aligned<T>(T);
+    static RULES: &[u8] = &Aligned(*include_bytes!(concat!(env!("OUT_DIR"), "/filters.dat"))).0;
     let mut engine = Engine::default();
     // SAFETY: The bytes are part of this executable. They never change or move.
-    unsafe { engine.deserialize_from_owner(rules.as_slice()) }?;
+    unsafe { engine.deserialize_from_owner(RULES) }?;
     drop(FILTERS.set(engine));
     Ok(())
 }

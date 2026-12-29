@@ -1,5 +1,7 @@
 //! Packs the output of a terminal and the messages of a pipe, and unpacks them with an end to their size.
 
+use std::cell::RefCell;
+
 use flate2::{Decompress, FlushDecompress, Status};
 #[cfg(any(feature = "host", test))]
 use libdeflater::{CompressionLvl, Compressor};
@@ -13,7 +15,6 @@ pub(super) const PACK_FROM: usize = 256;
 #[cfg(any(feature = "host", test))]
 pub(super) fn pack_output(input: &[u8], output: &mut [u8]) -> Result<Option<usize>> {
     use libdeflater::CompressionError;
-    use std::cell::RefCell;
 
     thread_local! {
         static OUTPUT: RefCell<Option<Compressor>> = const { RefCell::new(None) };
@@ -60,8 +61,15 @@ pub(crate) fn pack(body: &[u8]) -> Result<Vec<u8>> {
 }
 
 pub(crate) fn unpack(packed: &[u8], limit: usize) -> Result<Vec<u8>> {
+    thread_local! {
+        static INPUT: RefCell<Decompress> = RefCell::new(Decompress::new(false));
+    }
     let mut output = Vec::new();
-    inflate(&mut Decompress::new(false), packed, &mut output, limit)?;
+    INPUT.with_borrow_mut(|stream| {
+        // Each frame starts a new stream even if the previous frame failed.
+        stream.reset(false);
+        inflate(stream, packed, &mut output, limit)
+    })?;
     Ok(output)
 }
 

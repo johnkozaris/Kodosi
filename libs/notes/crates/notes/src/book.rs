@@ -223,7 +223,7 @@ impl Unit {
             PLAIN if rest.len() <= MOST_UNPACKED => serde_json::from_slice(rest).ok(),
             PACKED => {
                 let mut plain = Vec::new();
-                flate2::read::DeflateDecoder::new(rest)
+                flate2::bufread::DeflateDecoder::new(rest)
                     .take(MOST_UNPACKED as u64 + 1)
                     .read_to_end(&mut plain)
                     .ok()?;

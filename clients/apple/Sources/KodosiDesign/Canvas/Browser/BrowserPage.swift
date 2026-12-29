@@ -99,8 +99,7 @@ struct BrowserPage: View {
         }
         if onScreen, showing == .live {
             BrowserPointersLayer(feed: feed)
-            AgentHighlightLayer(browser: browser, feed: feed)
-            AgentPointerLayer(browser: browser, feed: feed)
+            AgentPointerLayer(browser: browser, feed: feed, session: session)
         }
     }
 

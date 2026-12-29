@@ -239,11 +239,12 @@ set(KODOSI_LANGUAGES de el es fr it ja ko zh_CN)
 list(TRANSFORM KODOSI_LANGUAGES REPLACE "^(.+)$" "${CMAKE_CURRENT_SOURCE_DIR}/../i18n/kodosi_\\1.ts"
     OUTPUT_VARIABLE KODOSI_TS_FILES)
 set(KODOSI_PLURALS_TS_FILE "${CMAKE_CURRENT_SOURCE_DIR}/../i18n/kodosi_en.ts")
+set(translation_targets kodosi-qt kodosi-ui kodosi-application kodosi-qml-models kodosi-desktop-integration
+    kodosi-canvas-web kodosi-terminal-kernel kodosi-runtime)
 qt_add_lupdate(
     TS_FILES ${KODOSI_TS_FILES}
     PLURALS_TS_FILE "${KODOSI_PLURALS_TS_FILE}"
-    SOURCE_TARGETS kodosi-qt kodosi-ui kodosi-application kodosi-qml-models kodosi-desktop-integration
-        kodosi-canvas-web kodosi-terminal-kernel kodosi-runtime
+    SOURCE_TARGETS ${translation_targets}
     LUPDATE_TARGET kodosi-translations-update
     OPTIONS -no-obsolete -locations none
     NO_GLOBAL_TARGET
@@ -259,10 +260,9 @@ add_custom_target(kodosi-translations-check-copy
 qt_add_lupdate(
     TS_FILES ${KODOSI_TS_CHECK_FILES}
     PLURALS_TS_FILE "${KODOSI_TS_CHECK_DIR}/kodosi_en.ts"
-    SOURCE_TARGETS kodosi-qt kodosi-ui kodosi-application kodosi-qml-models kodosi-desktop-integration
-        kodosi-canvas-web kodosi-terminal-kernel kodosi-runtime
+    SOURCE_TARGETS ${translation_targets}
     LUPDATE_TARGET kodosi-translations-check
-    OPTIONS -no-obsolete -locations none
+    OPTIONS -no-obsolete -locations none -warnings-are-errors
     NO_GLOBAL_TARGET
 )
 add_dependencies(kodosi-translations-check kodosi-translations-check-copy)
@@ -287,13 +287,17 @@ qt_add_resources(kodosi-qt kodosi-fonts
         "${KODOSI_RUNTIME_ROOT}/clients/assets/fonts/KodosiNFMono-Italic.ttf"
         "${KODOSI_RUNTIME_ROOT}/clients/assets/fonts/KodosiNFMono-BoldItalic.ttf"
 )
+# Chromium runs these page scripts. They use browser JavaScript and contain no Qt translations.
+set(canvas_scripts
+    "${KODOSI_RUNTIME_ROOT}/clients/assets/canvas/selection.js"
+    "${KODOSI_RUNTIME_ROOT}/clients/assets/canvas/still.js"
+    "${KODOSI_RUNTIME_ROOT}/clients/assets/canvas/typing.js"
+)
+set_property(TARGET kodosi-qt APPEND PROPERTY QT_EXCLUDE_SOURCES_FROM_TRANSLATION ${canvas_scripts})
 qt_add_resources(kodosi-qt kodosi-canvas
     PREFIX /kodosi/canvas
     BASE "${KODOSI_RUNTIME_ROOT}/clients/assets/canvas"
-    FILES
-        "${KODOSI_RUNTIME_ROOT}/clients/assets/canvas/selection.js"
-        "${KODOSI_RUNTIME_ROOT}/clients/assets/canvas/still.js"
-        "${KODOSI_RUNTIME_ROOT}/clients/assets/canvas/typing.js"
+    FILES ${canvas_scripts}
 )
 qt_add_resources(kodosi-qt kodosi-translations
     PREFIX /i18n
@@ -319,26 +323,28 @@ foreach(target kodosi-runtime kodosi-application kodosi-desktop-integration kodo
 endforeach()
 
 add_custom_target(kodosi-qt-host-program ALL
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${KODOSI_RUNTIME_CLI}"
-        "$<TARGET_FILE_DIR:kodosi-qt>/${KODOSI_RUNTIME_CLI_NAME}"
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${KODOSI_SCREEN_HELPER}"
-        "$<TARGET_FILE_DIR:kodosi-qt>/${KODOSI_SCREEN_HELPER_NAME}"
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${KODOSI_DESKTOP_HELPER}" "${KODOSI_DESKTOP_DIGEST}"
-        "$<TARGET_FILE_DIR:kodosi-qt>"
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${KODOSI_AGENT_BROWSER}"
-        "$<TARGET_FILE_DIR:kodosi-qt>/${KODOSI_AGENT_BROWSER_NAME}"
-    # The same exact copy as in kodosi-views-build: a page file that is gone leaves the app's folder too.
-    COMMAND "${Python3_EXECUTABLE}" "${KODOSI_RUNTIME_ROOT}/scripts/dev/build-views.py" documents
-        --output-dir "$<TARGET_FILE_DIR:kodosi-qt>/DocumentViews"
-    COMMAND "${Python3_EXECUTABLE}" "${KODOSI_RUNTIME_ROOT}/scripts/dev/build-views.py" notes
-        --output-dir "$<TARGET_FILE_DIR:kodosi-qt>/NotesViews"
-    COMMAND "${Python3_EXECUTABLE}" "${KODOSI_RUNTIME_ROOT}/scripts/dev/build-views.py" code
-        --output-dir "$<TARGET_FILE_DIR:kodosi-qt>/CodeViews"
-    COMMENT "Placing the kodosi program, Kodosi Screen, agent-browser and the views next to the app"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different -t "$<TARGET_FILE_DIR:kodosi-qt>"
+        "${KODOSI_RUNTIME_CLI}" "${KODOSI_SCREEN_HELPER}" "${KODOSI_DESKTOP_HELPER}" "${KODOSI_DESKTOP_DIGEST}" "${KODOSI_AGENT_BROWSER}"
+    COMMENT "Placing Kodosi’s helpers next to the app"
     VERBATIM
 )
+
+set(view_libraries documents notes code)
+set(view_folders DocumentViews NotesViews CodeViews)
+foreach(library folder IN ZIP_LISTS view_libraries view_folders)
+    set(bundle "$<TARGET_FILE_DIR:kodosi-qt>/${folder}")
+    add_custom_target(kodosi-${library}-views ALL
+        COMMAND "${Python3_EXECUTABLE}" "${KODOSI_RUNTIME_ROOT}/scripts/dev/build-views.py" "${library}" --output-dir "${bundle}"
+        COMMENT "Building ${library} views"
+        VERBATIM
+    )
+    if(CMAKE_BUILD_TYPE STREQUAL "Release")
+        install(DIRECTORY "${bundle}" DESTINATION "${CMAKE_INSTALL_BINDIR}")
+    endif()
+endforeach()
+
 add_dependencies(kodosi-qt-host-program kodosi-qt kodosi-runtime-library-build kodosi-screen-helper-build
-    kodosi-desktop-helper-build kodosi-agent-browser-build kodosi-views-build)
+    kodosi-desktop-helper-build kodosi-agent-browser-build)
 
 kodosi_install(kodosi-qt)
 

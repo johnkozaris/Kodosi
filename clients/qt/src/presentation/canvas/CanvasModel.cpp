@@ -3,6 +3,7 @@
 #include "presentation/Link.hpp"
 #include "presentation/chat/UnsentWords.hpp"
 #include "runtime/CommandSink.hpp"
+#include "runtime/Json.hpp"
 #include "runtime/RuntimeCall.hpp"
 
 #include <kodosi_runtime.h>
@@ -12,7 +13,6 @@
 #include <QDir>
 #include <QJSValue>
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QPointer>
 #include <QSet>
 #include <QThreadPool>
@@ -110,7 +110,7 @@ CanvasModel::CodeState* CanvasModel::writableCode(const QString& sessionId, cons
 void CanvasModel::visitedCode(const QString& sessionId, const QString& run, const QVariantMap& route)
 {
     // The shared page owns the bookmark format. Keep the same size limit as the Mac app.
-    if (auto* state = writableCode(sessionId, run); state && QJsonDocument::fromVariant(route).toJson(QJsonDocument::Compact).size() <= 64 * 1024)
+    if (auto* state = writableCode(sessionId, run); state && jsonBytes(QJsonObject::fromVariantMap(route)).size() <= 64 * 1024)
         state->page.insert(u"route"_s, route);
 }
 

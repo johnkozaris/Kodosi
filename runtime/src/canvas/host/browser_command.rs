@@ -10,7 +10,7 @@ use super::{
     },
     cut,
 };
-use crate::{canvas::BrowserDoingKind, text::Text};
+use crate::{canvas::BrowserDoing, text::Text};
 
 const NOT_HERE_FLAGS: &[&str] = &[
     "--cdp",
@@ -191,12 +191,12 @@ pub(crate) struct BrowserCommand<'a> {
     pub(super) name: &'a str,
     pub(super) operand: Option<&'a str>,
     dialog_text: Option<&'a str>,
-    pub(super) doing: Option<(BrowserDoingKind, Option<&'a str>)>,
+    pub(super) doing: Option<(BrowserDoing, Option<&'a str>)>,
 }
 
 impl<'a> BrowserCommand<'a> {
     pub(crate) fn parse(arguments: &'a [String]) -> Self {
-        use BrowserDoingKind::{Click, Open, Other, Read, Scroll, Type, Wait};
+        use BrowserDoing::{Click, Open, Other, Read, Scroll, Type, Wait};
 
         let mut rest = positional(arguments);
         let name = rest.next().unwrap_or_default();
@@ -357,9 +357,8 @@ impl<'a> BrowserCommand<'a> {
     }
 
     pub(super) fn acting(&self) -> bool {
-        self.doing.is_some_and(|(kind, _)| {
-            !matches!(kind, BrowserDoingKind::Read | BrowserDoingKind::Wait)
-        })
+        self.doing
+            .is_some_and(|(kind, _)| !matches!(kind, BrowserDoing::Read | BrowserDoing::Wait))
     }
 
     pub(crate) fn opened(&self) -> Option<String> {
@@ -378,7 +377,7 @@ impl<'a> BrowserCommand<'a> {
         if (self.name == "highlight"
             || matches!(
                 self.doing,
-                Some((BrowserDoingKind::Click | BrowserDoingKind::Scroll, Some(_)))
+                Some((BrowserDoing::Click | BrowserDoing::Scroll, Some(_)))
             ))
             && let Some(target) = self.operand
             && let Some(number) = target

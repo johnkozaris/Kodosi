@@ -58,7 +58,7 @@ impl Work {
 
 const fn activity(op: &Operation) -> Option<Activity> {
     Some(match op {
-        Operation::Inspect { .. } => Activity::Inspect,
+        Operation::Inspect { .. } | Operation::Crop { .. } => Activity::Inspect,
         Operation::Wait { .. } => Activity::Wait,
         Operation::Act { change, .. } => match change {
             Action::Point { .. } => Activity::Point,
@@ -177,14 +177,18 @@ impl WindowRun {
         };
         self.inflight = true;
         self.state.activity = Some(activity);
-        self.state.marker = marker;
+        let reading = matches!(activity, Activity::Inspect | Activity::Wait);
+        if !reading || self.action_mark.is_none() {
+            self.state.marker = marker;
+            self.action_mark = None;
+        }
         self.state.result = None;
         Ok(Admitted::Work(Work {
             grant: self.grant(),
             source,
             point,
             live,
-            changes: !pointing && !matches!(activity, Activity::Inspect | Activity::Wait),
+            changes: !pointing && !reading,
         }))
     }
 
@@ -199,8 +203,10 @@ impl WindowRun {
             self.end(Code::TargetGone);
             return Err(work.lost(Code::TargetGone));
         };
-        let marker = self.state.marker.take();
         let stayed = Geometry::of(&source) == Geometry::of(&work.source);
+        if failed || !stayed {
+            self.clear_marker();
+        }
         let (code, reply) = match (answer, &work.point) {
             (Ok(Outcome::Checked), Some(point)) => {
                 if !stayed || self.view_of(&source).is_none() {
@@ -229,13 +235,18 @@ impl WindowRun {
                 }),
                 _,
             ) => {
-                self.forget_view();
+                self.view = None;
                 if let Some(after) = &observation {
                     self.remember(after, &source);
                 }
-                let verified = matches!(effect, Effect::Verified | Effect::Unchanged);
-                if stayed {
-                    self.state.marker = marker.map(|marker| Marker { verified, ..marker });
+                if work.changes
+                    && let Some(marker) = &mut self.state.marker
+                {
+                    marker.verified = matches!(effect, Effect::Verified | Effect::Unchanged);
+                    self.action_mark = Some((
+                        Instant::now() + crate::canvas::POINTER_DWELL,
+                        Geometry::of(&source),
+                    ));
                 }
                 let sent = work.changes && effect != Effect::Unchanged;
                 let reply = Reply::Applied {
@@ -250,7 +261,7 @@ impl WindowRun {
                 if failure == Failure::UserBusy {
                     self.state.activity = None;
                 } else {
-                    self.forget_view();
+                    self.view = None;
                 }
                 self.state.result = Some(code);
                 if matches!(failure, Failure::TargetGone | Failure::OutcomeUnknown) {

@@ -6,40 +6,51 @@
       "content": "inline*",
       "group": "block",
       "attrs": {
-        "id": { "default": null },
-        "style": { "default": null },
-        "align": { "default": null },
-        "numId": { "default": null },
-        "ilvl": { "default": null },
-        "line": { "default": null },
-        "indent": { "default": null },
-        "props": { "default": null },
-        "pageBreak": { "default": false },
-        "inserted": { "default": null },
-        "deleted": { "default": null }
+        "id": { "default": null, "validate": "string|null" },
+        "style": { "default": null, "validate": "string|null" },
+        "align": { "default": null, "validate": "string|null" },
+        "numId": { "default": null, "validate": "string|null" },
+        "ilvl": { "default": null, "validate": "string|null" },
+        "line": { "default": null, "validate": "string|null" },
+        "indent": { "default": null, "validate": "string|null" },
+        "props": { "default": null, "validate": "string|null" },
+        "pageBreak": { "default": false, "validate": "boolean" },
+        "inserted": { "default": null, "validate": "object|null" },
+        "deleted": { "default": null, "validate": "object|null" }
       }
     },
     {
       "name": "table",
       "content": "tableRow+",
       "group": "block",
-      "attrs": { "id": { "default": null }, "props": { "default": null } }
+      "attrs": {
+        "id": { "default": null, "validate": "string|null" },
+        "props": { "default": null, "validate": "string|null" }
+      }
     },
-    { "name": "tableRow", "content": "tableCell+", "attrs": { "props": { "default": null } } },
+    {
+      "name": "tableRow",
+      "content": "tableCell+",
+      "attrs": { "props": { "default": null, "validate": "string|null" } }
+    },
     {
       "name": "tableCell",
       "content": "block+",
       "attrs": {
-        "props": { "default": null },
-        "span": { "default": 1 },
-        "merged": { "default": false }
+        "props": { "default": null, "validate": "string|null" },
+        "span": { "default": 1, "validate": "number" },
+        "merged": { "default": false, "validate": "boolean" }
       }
     },
     {
       "name": "opaque",
       "group": "block",
       "atom": true,
-      "attrs": { "id": { "default": null }, "raw": { "default": null }, "text": { "default": "" } }
+      "attrs": {
+        "id": { "default": null, "validate": "string|null" },
+        "raw": { "default": null, "validate": "string|null" },
+        "text": { "default": "", "validate": "string" }
+      }
     },
     { "name": "text", "group": "inline" },
     { "name": "hardBreak", "group": "inline", "inline": true },
@@ -51,10 +62,10 @@
       "inline": true,
       "atom": true,
       "attrs": {
-        "asset": {},
-        "width": {},
-        "height": {},
-        "raw": { "default": null }
+        "asset": { "validate": "string" },
+        "width": { "validate": "number|null" },
+        "height": { "validate": "number|null" },
+        "raw": { "default": null, "validate": "string|null" }
       }
     },
     {
@@ -62,11 +73,14 @@
       "group": "inline",
       "inline": true,
       "atom": true,
-      "attrs": { "raw": {}, "text": { "default": "" } }
+      "attrs": {
+        "raw": { "validate": "string|null" },
+        "text": { "default": "", "validate": "string" }
+      }
     }
   ],
   "marks": [
-    { "name": "run", "excludes": "", "attrs": { "props": {} } },
+    { "name": "run", "excludes": "", "attrs": { "props": { "validate": "string" } } },
     { "name": "bold" },
     { "name": "italic" },
     { "name": "underline" },
@@ -76,17 +90,33 @@
     {
       "name": "textStyle",
       "attrs": {
-        "color": { "default": null },
-        "size": { "default": null },
-        "font": { "default": null },
-        "highlight": { "default": null }
+        "color": { "default": null, "validate": "string|null" },
+        "size": { "default": null, "validate": "string|null" },
+        "font": { "default": null, "validate": "string|null" },
+        "highlight": { "default": null, "validate": "string|null" }
       }
     },
     {
       "name": "link",
-      "attrs": { "href": {}, "relation": { "default": null }, "raw": { "default": null } }
+      "attrs": {
+        "href": { "validate": "string" },
+        "relation": { "default": null, "validate": "string|null" },
+        "raw": { "default": null, "validate": "string|null" }
+      }
     },
-    { "name": "insertion", "attrs": { "author": { "default": "" }, "date": { "default": "" } } },
-    { "name": "deletion", "attrs": { "author": { "default": "" }, "date": { "default": "" } } }
+    {
+      "name": "insertion",
+      "attrs": {
+        "author": { "default": "", "validate": "string" },
+        "date": { "default": "", "validate": "string" }
+      }
+    },
+    {
+      "name": "deletion",
+      "attrs": {
+        "author": { "default": "", "validate": "string" },
+        "date": { "default": "", "validate": "string" }
+      }
+    }
   ]
 }

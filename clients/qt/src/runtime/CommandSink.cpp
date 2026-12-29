@@ -1,9 +1,9 @@
 #include "runtime/CommandSink.hpp"
+#include "runtime/Json.hpp"
 
 #include <kodosi_runtime.h>
 
 #include <QDebug>
-#include <QJsonDocument>
 #include <QMetaObject>
 #include <QUuid>
 
@@ -32,7 +32,7 @@ CommandSink::Sent CommandSink::send(QLatin1StringView type, QJsonObject fields)
         fields.insert("requestId"_L1, newId());
     fields.insert("accountUserId"_L1, m_account.userId.isEmpty() ? QJsonValue() : QJsonValue(m_account.userId));
     fields.insert("accountEpoch"_L1, static_cast<qint64>(m_account.epoch));
-    return taken(post(QJsonDocument(fields).toJson(QJsonDocument::Compact)));
+    return taken(post(jsonBytes(std::move(fields))));
 }
 
 QString CommandSink::words(std::int32_t code)

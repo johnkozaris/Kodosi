@@ -75,7 +75,7 @@ def notices(folder: Path, target: str) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     for source in (SOURCE / "LICENSE.md", DRIVER / "THIRD_PARTY_NOTICES.md", PIN, PATCH):
         clone_or_copy(source, folder / source.name)
-    write_licenses(WORKER / "Cargo.toml", "kodosi-desktop", target, "desktop", folder / "rust")
+    write_licenses(WORKER / "Cargo.toml", "kodosi-desktop", target, folder / "rust")
 
 
 def main() -> None:

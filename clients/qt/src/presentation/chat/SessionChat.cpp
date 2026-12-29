@@ -1,9 +1,9 @@
 #include "presentation/chat/SessionChat.hpp"
 #include "presentation/Pipes.hpp"
 #include "presentation/chat/ChatDock.hpp"
+#include "runtime/Json.hpp"
 
 #include <QDebug>
-#include <QJsonDocument>
 
 #include <algorithm>
 #include <utility>
@@ -160,7 +160,7 @@ void SessionChat::set(const QString& key, const QString& value)
 
 bool SessionChat::request(const QJsonObject& request)
 {
-    if (m_pipes && m_pipes->sendFrame(m_pipe, QJsonDocument(request).toJson(QJsonDocument::Compact)))
+    if (m_pipes && m_pipes->sendFrame(m_pipe, jsonBytes(request)))
         return true;
     unlink();
     return false;
@@ -214,7 +214,7 @@ void SessionChat::unreadable()
 
 void SessionChat::receive(const QByteArray& frame)
 {
-    const auto value = QJsonDocument::fromJson(frame).object();
+    const auto value = QJsonValue::fromJson(frame).toObject();
     if (value.contains(u"answerRejected"_s)) {
         const auto id = text(value, "answerRejected");
         const auto reply = std::ranges::find_if(m_replies, [&id](const Reply& entry) { return text(entry.question, "id") == id; });

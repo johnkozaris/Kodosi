@@ -216,6 +216,33 @@ fn a_run_with_words_and_pictures_keeps_each_once_through_saves() {
     assert!(xml.contains(r#"<w:r w:rsidR="00AB"><w:rPr><w:b/></w:rPr><w:drawing>"#));
 }
 
+#[test]
+fn a_pasted_empty_cell_keeps_a_paragraph_when_saved() {
+    let file = docx("<w:p><w:r><w:t>ab</w:t></w:r></w:p>");
+    let mut open = Open::<Docx>::new(&file);
+    // A clipboard slice from another schema can leave its first cell without a block.
+    let paragraph =
+        |text: &str| json!({"type":"paragraph","content":[{"type":"text","text":text}]});
+    let row = json!({"type":"tableRow","content":[
+        {"type":"tableCell"}, {"type":"tableCell","content":[paragraph("two")]}
+    ]});
+    open.edit(steps(json!([{
+        "stepType":"replaceAround", "from":2, "to":4, "gapFrom":2, "gapTo":3, "insert":13,
+        "slice":{"openStart":1,"content":[paragraph("one"), {"type":"table","content":[row]}]}
+    }])));
+    let saved = open.save(&file);
+    let xml = part(&saved, MAIN);
+    let document = roxmltree::Document::parse(&xml).unwrap();
+    let empty = document
+        .descendants()
+        .find(|n| n.has_tag_name((WORD_MAIN, "tc")))
+        .unwrap();
+    assert!(empty.children().any(|n| n.has_tag_name((WORD_MAIN, "p"))));
+    let cells = &tree(&read(&saved))["content"][1]["content"][0]["content"];
+    assert_eq!(cells[0]["content"][0]["type"], "paragraph");
+    assert_eq!(cells[1]["content"][0]["content"][0]["text"], "twob");
+}
+
 const MERGED: &str = concat!(
     r#"<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="6000"/></w:tblGrid>"#,
     r#"<w:tr><w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/><w:vMerge w:val="restart"/></w:tcPr><w:p/></w:tc><w:tc><w:p/></w:tc></w:tr>"#,
@@ -322,6 +349,9 @@ fn a_change_that_the_file_cannot_hold_or_only_the_host_makes_is_refused_as_a_who
         steps(json!([raw(unknown.clone())])),
         steps(json!([{ "stepType": "addMark", "from": 1, "to": 5, "mark": link }])),
         steps(json!([{ "stepType": "attr", "pos": 0, "attr": "props", "value": unknown }])),
+        steps(
+            json!([put(1, text("fine ")), { "stepType": "attr", "pos": 0, "attr": "indent", "value": ["30"] }]),
+        ),
         steps(json!([put(0, wide)])),
         steps(json!([put(1, json!({ "type": "video" }))])),
         // These come only with a write of another program.

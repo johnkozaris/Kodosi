@@ -133,6 +133,16 @@ QtObject {
         return name === "light" ? lightLook : darkLook
     }
 
+    // Qt 6.12.1 scales the bottom edge of a mirrored software layer twice.
+    // Remove this and its three callers with qtdeclarative 45b281b080b5.
+    function softwareLayerRect(item: Item): rect {
+        if (!item.layer.enabled)
+            return Qt.rect(0, 0, 0, 0)
+        const ratio = item.Window.window?.devicePixelRatio ?? 1
+        const bottom = item.height / ratio
+        return Qt.rect(0, bottom - item.height, item.width, item.height)
+    }
+
     function squircle(x: real, y: real, width: real, height: real, radius: real): string {
         const r = Math.max(0, Math.min(radius, Math.min(width, height) / 3.05732966))
         const curve = [[1.52866483, 0], [1.08849323, 0], [0.86840689, 0.02189748], [0.66993427, 0.065496],

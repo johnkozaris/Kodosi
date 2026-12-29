@@ -9,10 +9,7 @@ use super::{
     browser::page_of,
     browser_agent::{AgentBrowser, QUICK_LIMIT, Run},
 };
-use crate::{
-    canvas::{BrowserPoint, MOST_SIDE},
-    text::Text,
-};
+use crate::{canvas::MOST_SIDE, text::Text};
 
 const FRAME_OFFSET_JS: &str = "(()=>{let x=0,y=0,w=window;try{while(w&&w!==w.top){const f=w.frameElement;if(!f)return{x:0,y:0,crossOrigin:true};const r=f.getBoundingClientRect(),s=w.parent.getComputedStyle(f);x+=r.left+(parseFloat(s.borderLeftWidth)||0)+(parseFloat(s.paddingLeft)||0);y+=r.top+(parseFloat(s.borderTopWidth)||0)+(parseFloat(s.paddingTop)||0);w=w.parent}return{x,y,crossOrigin:false,page:w.location.href}}catch{return{x:0,y:0,crossOrigin:true}}})()";
 
@@ -75,15 +72,17 @@ impl Page {
             .ok_or_else(|| nothing_visible(target)))
     }
 
-    /// The middle of an element, when it is in view.
-    pub(super) async fn point(&self, target: &str) -> Option<BrowserPoint> {
-        let ((left, top, width, height), _) = self.area(target).await.ok()?.ok()?;
-        let inside = |at: f64, most: u32| (0.0..f64::from(most)).contains(&at).then_some(at as u32);
-        let (across, down) = self.size();
-        Some(BrowserPoint {
-            x: inside(left + width / 2.0, across)?,
-            y: inside(top + height / 2.0, down)?,
-        })
+    /// Leave visible controls in place. The driver would scroll to an offscreen control on click.
+    pub(super) async fn target(&self, target: &str) -> Option<(u32, u32, u32, u32)> {
+        let (area, _) = self.area(target).await.ok()?.ok()?;
+        if let Some(bounds) = visible(area, self.size()) {
+            return Some(bounds);
+        }
+        let (_, _, width, height) = area;
+        if width < 1.0 || height < 1.0 {
+            return None;
+        }
+        self.mark(target).await.ok()?.ok().map(|(bounds, _)| bounds)
     }
 
     /// Brings an element into view, and says which part of the window it takes.

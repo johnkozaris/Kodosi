@@ -8,7 +8,11 @@ const schema = new Schema({
     doc: { content: "paragraph+" },
     paragraph: {
       content: "text*",
-      attrs: { id: { default: null }, align: { default: null }, indent: { default: null } },
+      attrs: {
+        id: { default: null },
+        align: { default: null },
+        indent: { default: null, validate: "string|null" },
+      },
     },
     text: {},
   },
@@ -48,6 +52,21 @@ function anaTyped(): LiveText {
   type(text, " B", planEnd + 2);
   return text;
 }
+
+test("a failed confirmation preserves the unsent part of an edit", () => {
+  const text = anaTyped();
+  const change = { rev: 1, author: "Ana", client: "ana", seq: 1, body: null };
+  const pos = plan.child(0).nodeSize;
+  const steps = [
+    { stepType: "attr", pos, attr: "indent", value: "720" },
+    { stepType: "attr", pos, attr: "indent", value: ["720"] },
+  ];
+  expect(() => text.received(steps, change, true)).toThrow();
+  expect(text.left("taken")).toBe(" B");
+  const file = docOf(["i", "Intro"], ["p", "Plan A"], ["e", "End"]);
+  expect(text.reopen(file, [], "taken")).toBeUndefined();
+  expect(shown(text)[1]).toEqual(["p", "Plan A B"]);
+});
 
 test("typing comes onto a snapshot in which others changed the blocks around it", () => {
   for (const [known, sent] of [

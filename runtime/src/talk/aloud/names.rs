@@ -71,53 +71,27 @@ fn has(words: &str, wanted: &str) -> bool {
 }
 
 pub(super) fn spell(letters: &str) -> String {
-    let said = letters.chars().map(|sign| match sign {
-        '0'..='9' => each_digit(sign.encode_utf8(&mut [0; 4])),
-        _ => sign.to_ascii_uppercase().to_string(),
-    });
-    said.collect::<Vec<_>>().join(" ")
+    let mut said = String::with_capacity(2 * letters.len());
+    for letter in letters.chars() {
+        if !said.is_empty() {
+            said.push(' ');
+        }
+        if let Some(value) = letter.to_digit(10) {
+            said.push_str(digit(value));
+        } else {
+            said.push(letter.to_ascii_uppercase());
+        }
+    }
+    said
 }
 
 /// How a short form is said, if the text is one.
-pub(super) fn term(text: &str) -> Option<String> {
-    let lower = text.to_lowercase();
-    if has(LETTERS, &lower) {
-        return Some(spell(&lower));
+pub(super) fn term(lower: &str) -> Option<String> {
+    if has(LETTERS, lower) {
+        return Some(spell(lower));
     }
     let known = TERMS.iter().find(|(term, _)| *term == lower);
     known.map(|(_, said)| (*said).to_owned())
-}
-
-fn name_parts(name: &str) -> Vec<String> {
-    let signs: Vec<char> = name.chars().collect();
-    let mut parts = Vec::new();
-    let mut part = String::new();
-    for (at, sign) in signs.iter().copied().enumerate() {
-        if !sign.is_alphanumeric() {
-            if !part.is_empty() {
-                parts.push(std::mem::take(&mut part));
-            }
-            continue;
-        }
-        let before = at.checked_sub(1).and_then(|at| signs.get(at)).copied();
-        let after = signs.get(at + 1).copied();
-        let starts = before.is_some_and(|before| {
-            (before.is_lowercase() && sign.is_uppercase())
-                || (before.is_alphabetic() && sign.is_ascii_digit())
-                || (before.is_ascii_digit() && sign.is_alphabetic())
-                || (before.is_uppercase()
-                    && sign.is_uppercase()
-                    && after.is_some_and(char::is_lowercase))
-        });
-        if starts && !part.is_empty() {
-            parts.push(std::mem::take(&mut part));
-        }
-        part.push(sign);
-    }
-    if !part.is_empty() {
-        parts.push(part);
-    }
-    parts
 }
 
 fn is_many(word: &str) -> Option<&str> {
@@ -156,10 +130,10 @@ fn word(word: &str) -> String {
             label(word)
         };
     }
-    if let Some(said) = term(word) {
+    let lower = word.to_lowercase();
+    if let Some(said) = term(&lower) {
         return said;
     }
-    let lower = word.to_lowercase();
     let letters = word.chars().all(|sign| sign.is_ascii_alphabetic());
     if let Some(one) = is_many(word) {
         return format!("{}'s", self::word(one));
@@ -183,11 +157,29 @@ fn name(name: &str) -> String {
     if is_many(name).is_some() {
         return word(name);
     }
-    name_parts(name)
-        .iter()
-        .map(|part| word(part))
-        .collect::<Vec<_>>()
-        .join(" ")
+    let mut parts = Vec::new();
+    for run in name.split(|sign: char| !sign.is_alphanumeric()) {
+        let mut signs = run.char_indices().peekable();
+        let Some((_, mut before)) = signs.next() else {
+            continue;
+        };
+        let mut start = 0;
+        while let Some((at, sign)) = signs.next() {
+            if (before.is_lowercase() && sign.is_uppercase())
+                || (before.is_alphabetic() && sign.is_ascii_digit())
+                || (before.is_ascii_digit() && sign.is_alphabetic())
+                || (before.is_uppercase()
+                    && sign.is_uppercase()
+                    && signs.peek().is_some_and(|(_, next)| next.is_lowercase()))
+            {
+                parts.push(word(&run[start..at]));
+                start = at;
+            }
+            before = sign;
+        }
+        parts.push(word(&run[start..]));
+    }
+    parts.join(" ")
 }
 
 pub(super) fn file(text: &str) -> Option<String> {
@@ -252,10 +244,12 @@ fn has_letter(text: &str) -> bool {
 }
 
 pub(super) fn pointed_letters(text: &str) -> Option<String> {
-    let letters: Vec<&str> = text.trim_end_matches('.').split('.').collect();
-    let single =
-        |letter: &&str| letter.len() == 1 && letter.chars().all(|sign| sign.is_ascii_alphabetic());
-    (letters.len() >= 2 && letters.iter().all(single)).then(|| spell(&letters.concat()))
+    let text = text.trim_end_matches('.');
+    (text.contains('.')
+        && text
+            .split('.')
+            .all(|letter| matches!(letter.as_bytes(), [sign] if sign.is_ascii_alphabetic())))
+    .then(|| spell(&text.replace('.', "")))
 }
 
 pub(super) fn written(text: &str, code: bool) -> String {
@@ -280,6 +274,9 @@ pub(super) fn written(text: &str, code: bool) -> String {
         || text.contains("::")
         || text.chars().any(|sign| sign.is_ascii_digit())
         || text.chars().skip(1).any(char::is_uppercase) && text.chars().any(char::is_lowercase);
+    if !named && text.chars().all(char::is_alphanumeric) {
+        return word(text);
+    }
     let mut parts = Vec::new();
     for (at, part) in text.split('.').enumerate() {
         if at > 0 && !part.is_empty() {
@@ -306,12 +303,21 @@ pub(super) fn written(text: &str, code: bool) -> String {
             }
         }
     }
-    parts
-        .join(" ")
-        .chars()
-        .filter(|sign| sign.is_alphanumeric() || matches!(sign, ' ' | '\'' | '-'))
-        .collect::<String>()
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
+    let mut said = String::new();
+    let mut space = false;
+    for sign in parts
+        .into_iter()
+        .flat_map(|part| part.into_chars().chain([' ']))
+    {
+        if sign == ' ' {
+            space = !said.is_empty();
+        } else if sign.is_alphanumeric() || matches!(sign, '\'' | '-') {
+            if space {
+                said.push(' ');
+                space = false;
+            }
+            said.push(sign);
+        }
+    }
+    said
 }

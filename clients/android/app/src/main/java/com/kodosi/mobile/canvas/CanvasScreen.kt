@@ -179,7 +179,7 @@ fun CanvasScreen(model: AppModel, sessionId: String, back: () -> Unit, ask: () -
 
                         browser != null -> BrowserScreen(
                             model,
-                            sessionId,
+                            session,
                             browser,
                             session.hostLabel,
                             session.hostOffline,

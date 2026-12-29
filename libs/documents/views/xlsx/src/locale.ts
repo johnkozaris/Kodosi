@@ -1,5 +1,4 @@
 import { language } from "@documents/words";
-import sheetsCoreEnUS from "@univerjs/preset-sheets-core/locales/en-US";
 import { LocaleType } from "@univerjs/presets";
 
 const LOCALES: Readonly<Record<string, [LocaleType, () => Promise<{ default: object }>]>> = {
@@ -17,4 +16,5 @@ const words = await choice?.[1]().catch(console.error);
 
 /** The words of the sheet library, in English where they could not load. */
 export const LOCALE = words && choice ? choice[0] : LocaleType.EN_US;
-export const WORDS = words ? words.default : sheetsCoreEnUS;
+export const WORDS =
+  words?.default ?? (await import("@univerjs/preset-sheets-core/locales/en-US")).default;

@@ -95,7 +95,7 @@ fn say(
 ) -> ptts::Result<()> {
     let began = Instant::now();
     let mut trim = Trim::default();
-    let mut held = Some(Vec::new());
+    let mut sound = Vec::with_capacity(AHEAD);
     let mut made = 0;
     let mut first = None;
     for part in parts {
@@ -105,19 +105,13 @@ fn say(
         }
         made += samples.len();
         first.get_or_insert_with(|| (Instant::now(), made));
-        let ready = trim.take(&samples);
-        let Some(sound) = &mut held else {
-            playing.part(&ready, String::new());
-            continue;
-        };
-        sound.extend(ready);
-        if !pace.slow && sound.len() >= AHEAD {
-            playing.part(sound, String::new());
-            held = None;
+        trim.take(&samples, &mut sound);
+        if !pace.slow && (playing.wave.is_some() || sound.len() >= AHEAD) {
+            playing.part(&sound, String::new());
+            sound.clear();
         }
     }
-    let mut sound = held.unwrap_or_default();
-    sound.extend(trim.end());
+    trim.end(&mut sound);
     playing.part(&sound, String::new());
     let rest = first.map(|(at, had)| (made - had, at.elapsed()));
     pace.made(made, began.elapsed(), rest);
@@ -133,28 +127,36 @@ struct Trim {
 }
 
 impl Trim {
-    fn take(&mut self, samples: &[f32]) -> Vec<f32> {
-        self.rest.extend_from_slice(samples);
-        let whole = self.rest.len() - self.rest.len() % PIECE;
-        let rest = self.rest.split_off(whole);
-        let pieces = std::mem::replace(&mut self.rest, rest);
-        let mut ready = Vec::new();
-        for piece in pieces.chunks(PIECE) {
-            self.piece(piece, &mut ready);
+    fn take(&mut self, mut samples: &[f32], ready: &mut Vec<f32>) {
+        // Only a piece that crosses two chunks needs a copy.
+        if !self.rest.is_empty() {
+            let missing = PIECE - self.rest.len();
+            let Some((head, tail)) = samples.split_at_checked(missing) else {
+                self.rest.extend_from_slice(samples);
+                return;
+            };
+            let mut piece = std::mem::take(&mut self.rest);
+            piece.extend_from_slice(head);
+            self.piece(&piece, ready);
+            piece.clear();
+            self.rest = piece;
+            samples = tail;
         }
-        ready
+        let (pieces, tail) = samples.as_chunks::<PIECE>();
+        for piece in pieces {
+            self.piece(piece, ready);
+        }
+        self.rest.extend_from_slice(tail);
     }
 
-    fn end(mut self) -> Vec<f32> {
-        let mut ready = Vec::new();
+    fn end(mut self, ready: &mut Vec<f32>) {
         let rest = std::mem::take(&mut self.rest);
         if !rest.is_empty() {
-            self.piece(&rest, &mut ready);
+            self.piece(&rest, ready);
         }
         if self.started {
             ready.extend_from_slice(&self.quiet[..self.quiet.len().min(PAUSE)]);
         }
-        ready
     }
 
     fn piece(&mut self, piece: &[f32], ready: &mut Vec<f32>) {

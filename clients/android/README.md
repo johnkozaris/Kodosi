@@ -7,14 +7,14 @@ See [PRODUCT.md](PRODUCT.md) for product behavior and [DESIGN.md](DESIGN.md) for
 
 ## Prerequisites and setup
 
-Use JDK 27 to run Gradle. The app targets Java 21 bytecode. The scripts use `JAVA_HOME` or
-`.tools/java/` in the main checkout. On macOS they also look for Homebrew JDKs 27, 25 and 21.
+Use JDK 27 or JDK 25 LTS to run Gradle. The app targets Java 21 bytecode. The scripts use
+`JAVA_HOME` or `.tools/java/` in the main checkout. On macOS they also look for Homebrew JDKs 27 and 25.
 
 Install the Android SDK with `platform-tools` and the `compileSdk`, `buildTools`, `ndk` and
-`cmake` versions in [libs.versions.toml](gradle/libs.versions.toml). The default SDK path is
-`~/Library/Android/sdk` on macOS or `.tools/android/sdk/` in the main checkout on Linux.
-Set `ANDROID_HOME` to use another directory. Install the pinned Rust toolchain with the Android
-target and `cargo-ndk` using `scripts/dev/install-rust-tools.sh --android`.
+`cmake` versions in [libs.versions.toml](gradle/libs.versions.toml). The scripts use `ANDROID_HOME`
+or `.tools/android/sdk/` in the main checkout.
+Install the pinned Rust toolchain with the Android target and `cargo-ndk` using
+`scripts/dev/install-rust-tools.sh --android`.
 
 Setup on macOS from the repository root:
 
@@ -22,7 +22,8 @@ Setup on macOS from the repository root:
 brew install openjdk@27
 brew install --cask android-commandlinetools
 pin() { sed -n "s/^$1 = \"\(.*\)\"\$/\1/p" clients/android/gradle/libs.versions.toml; }
-android --sdk="$HOME/Library/Android/sdk" sdk install platform-tools \
+main=$(python3 scripts/dev/worktree.py root)
+android --sdk="${ANDROID_HOME:-$main/.tools/android/sdk}" sdk install platform-tools \
   "platforms/android-$(pin compileSdk)" "build-tools/$(pin buildTools)" "ndk/$(pin ndk)" "cmake/$(pin cmake)"
 scripts/dev/install-rust-tools.sh --android
 ```
@@ -32,7 +33,7 @@ To use an emulator, also install `emulator` and an ARM64 system image.
 ## Building and running
 
 `clients/android/scripts/build.sh` compiles the Rust runtime with `cargo-ndk` and builds the Debug APK. Gradle
-stores its cache and daemons in `.tools/gradle/` inside the main checkout so worktrees share them.
+stores its cache and daemons in `clients/android/.tools/gradle/` inside the main checkout so worktrees share them.
 `clients/android/scripts/build.sh run` installs and launches the app on the connected device or emulator via `adb`.
 
 The app's icons come from [`clients/assets/icons/svg`](../assets/icons/README.md). After an icon changes there, or

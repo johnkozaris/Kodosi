@@ -99,22 +99,22 @@ fn a_formula_over_a_table_has_the_right_result_everywhere() {
 }
 
 #[test]
-fn joining_table_sections_never_counts_the_rows_between_them() {
+fn text_positions_in_the_saved_file_match_the_sheet_after_an_edit() {
     let file = book_with_results(&[
-        ("SUM(Table1[[#Headers],[#Totals],[Amount]])", 3.0),
-        ("SUM(Table1[[#Data],[#Totals],[Amount]])", 5.0),
-        ("SUM(Table1[[#Headers],[#Data],[Amount]])", 2.0),
+        ("LEN(A6)", 0.0),
+        ("LENB(A6)", 0.0),
+        (r#"SEARCH("!",A6)"#, 0.0),
+        (r#"SEARCHB("!",A6)"#, 0.0),
+        (r#"IFERROR(SEARCH("?!",A6),0)"#, 0.0),
+        (r#"MID(A6,FIND("!",A6,9),1)"#, 0.0),
+        (r#"REPLACE(A6,LEN(A6),1,".")"#, 0.0),
     ]);
-    let table = "xl/tables/table1.xml";
-    let totals = part(&file, table).replace(r#"totalsRowShown="0""#, r#"totalsRowCount="1""#);
-    let file = with(&file, &[(table, &totals)]);
     let mut open = Open::<Xlsx>::new(&file);
-    open.edit(ops(json!([set("C3", 9)])));
-    let kept = vec![json!(3.0), json!(12.0), json!(9.0)];
-    assert_eq!(told(&open), kept);
-    let edited = open.save(&file);
-    assert_eq!(written(&edited, 3), kept);
-    assert!(asks(&edited));
+    open.edit(ops(json!([set("A6", "Launch 🚀!")])));
+    // SEARCH counts characters. Its wildcard cannot start halfway through an emoji.
+    let expected = json!([9.0, 10.0, 9.0, 10.0, 0.0, "!", "Launch 🚀."]);
+    assert_eq!(json!(told(&open)), expected);
+    assert_eq!(json!(written(&open.save(&file), 7)), expected);
 }
 
 #[test]

@@ -439,7 +439,10 @@ impl Runtime {
                 }
                 answer = self.notes.said() => self.notes_answer(answer),
                 (stream, frame) = self.speech.next() => self.speech_frame(stream, frame),
-                heard = self.here.hear(&mut self.dosi) => self.heard_here(heard),
+                #[cfg(feature = "host")]
+                () = self.here.hear_agents(&mut self.dosi) => {}
+                #[cfg(feature = "phone")]
+                Some(()) = self.here.hear_talk() => {}
                 event = self.told.recv() => {
                     let Some(event) = event else { break false };
                     self.network_event(event);

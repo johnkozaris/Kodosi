@@ -24,6 +24,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.view.drawToBitmap
+import androidx.webkit.JavaScriptReplyProxy
+import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
@@ -125,6 +127,7 @@ internal abstract class ViewHost(
     private val name: String,
     bundle: String,
     sealed: Boolean = false,
+    private val binaryFrames: Boolean = false,
     private val zoom: Int? = null
 ) {
     enum class Problem { OUTDATED, UNAVAILABLE }
@@ -132,6 +135,7 @@ internal abstract class ViewHost(
     protected val context = MutableContextWrapper(context.applicationContext)
     protected var ready = false
         private set
+    private var channel: JavaScriptReplyProxy? = null
     protected var closed = false
         private set
     private var stable: Job? = null
@@ -171,6 +175,19 @@ internal abstract class ViewHost(
 
     protected abstract fun receive(message: JsonObject)
 
+    protected open fun receiveFrame(frame: ByteArray) {}
+
+    // listen() checks both message features before it can assign a channel.
+    @SuppressLint("RequiresFeature")
+    protected fun post(frame: ByteArray) {
+        channel?.postMessage(frame)
+    }
+
+    @SuppressLint("RequiresFeature")
+    protected fun post(operation: String) {
+        channel?.postMessage(operation)
+    }
+
     protected open fun request(message: JsonObject, reply: ViewReply) = reply.send("null")
 
     protected open fun booted() {}
@@ -197,6 +214,7 @@ internal abstract class ViewHost(
     /** Hears what the page tells and asks. An old web view cannot do that. */
     private fun listen(web: WebView): Boolean {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) return false
+        if (binaryFrames && !WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_ARRAY_BUFFER)) return false
         WebViewCompat.addWebMessageListener(web, "${name}Native", setOf(ORIGIN)) {
                 source,
                 message,
@@ -205,9 +223,18 @@ internal abstract class ViewHost(
                 proxy
             ->
             if (!main || origin.toString() != ORIGIN || !shows(source)) return@addWebMessageListener
-            val value =
-                runCatching { RuntimeJson.parseToJsonElement(message.data.orEmpty()) as? JsonObject }.getOrNull()
-                    ?: return@addWebMessageListener
+            if (message.type == WebMessageCompat.TYPE_ARRAY_BUFFER) {
+                if (proxy === channel) receiveFrame(message.arrayBuffer)
+                return@addWebMessageListener
+            }
+            val data = message.data ?: return@addWebMessageListener
+            if (binaryFrames && !ready && data == "bound") {
+                channel = proxy
+                opened()
+                return@addWebMessageListener
+            }
+            val value = runCatching { RuntimeJson.parseToJsonElement(data) as? JsonObject }.getOrNull()
+                ?: return@addWebMessageListener
             val id = value.number("request")
             if (id == null) {
                 receive(value)
@@ -262,7 +289,10 @@ internal abstract class ViewHost(
                 if (window.${name}Host) return true;
                 const pending = new Map();
                 let request = 0;
-                ${name}Native.onmessage = ({data}) => {
+                const native = ${name}Native;
+                native.onmessage = ({data}) => {
+                  if (data instanceof ArrayBuffer) return host.deliver(data);
+                  if (data === "attach" || data === "detach" || data === "leave") return host[data]();
                   const [id, result] = JSON.parse(data);
                   const resolve = pending.get(id);
                   pending.delete(id);
@@ -270,14 +300,15 @@ internal abstract class ViewHost(
                 };
                 const ask = (type, data) => new Promise(resolve => {
                   pending.set(++request, resolve);
-                  ${name}Native.postMessage(JSON.stringify({type, data, request}));
+                  native.postMessage(JSON.stringify({type, data, request}));
                 });
-                const tell = (type, data) => ${name}Native.postMessage(JSON.stringify({type, data}));
-                window.${name}Host = window.${name}View.hosted(
-                  {${options()}, theme: $theme, language: $language},
-                  frame => tell("frame", frame)
+                const tell = (type, data) => native.postMessage(JSON.stringify({type, data}));
+                const host = window.${name}Host = window.${name}View.hosted(
+                  {${options()}, theme: $theme, language: $language, binary: $binaryFrames},
+                  frame => $binaryFrames ? native.postMessage(frame) : tell("frame", frame)
                 );
-                return !!window.${name}Host;
+                if (host && $binaryFrames) native.postMessage("bound");
+                return !!host;
               } catch (_) { return false; }
             })()
             """.trimIndent()
@@ -287,18 +318,23 @@ internal abstract class ViewHost(
                 problem = Problem.UNAVAILABLE
                 return@evaluateJavascript
             }
-            ready = true
-            stable?.cancel()
-            stable = scope.launch {
-                delay(60_000L)
-                crashes = 0
-            }
-            booted()
+            if (!binaryFrames) opened()
         }
+    }
+
+    private fun opened() {
+        ready = true
+        stable?.cancel()
+        stable = scope.launch {
+            delay(60_000L)
+            crashes = 0
+        }
+        booted()
     }
 
     private fun drop(page: WebView) {
         ready = false
+        channel = null
         stable?.cancel()
         unloaded()
         (page.parent as? ViewGroup)?.removeView(page)
@@ -350,6 +386,7 @@ internal abstract class ViewHost(
     open fun close() {
         if (closed) return
         closed = true
+        channel = null
         stable?.cancel()
         unbind()
         if (!stopped) {

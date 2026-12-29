@@ -45,8 +45,8 @@ package struct ListenModels: @unchecked Sendable {
             .nemotron3Diarization, directory: folder,
             requiredFiles: [speakersFile, ModelNames.Nemotron3.silenceEmbeddingFile],
             variant: speakersFile,
-            config: DownloadConfig(maxFileBytes: speakersBytes, maxTotalBytes: speakersBytes),
-            progressHandler: { step in progress(from + step.fractionCompleted * (to - from)) },
+            config: DownloadConfig(maxTotalBytes: speakersBytes),
+            progressHandler: { progress(from + downloaded($0) * (to - from)) },
         ) {
             var config = speakersConfig
             config.modelFileName = speakersFile
@@ -64,11 +64,16 @@ package struct ListenModels: @unchecked Sendable {
         try await ModelHub.loadWithRecovery(
             .parakeetUltra, directory: folder,
             requiredFiles: ModelNames.ASR.requiredModelsV3().union([ModelNames.ASR.vocabularyFile]),
-            config: DownloadConfig(maxFileBytes: 600_000_000, maxTotalBytes: wordsBytes),
-            progressHandler: { progress($0.fractionCompleted) },
+            config: DownloadConfig(maxTotalBytes: wordsBytes),
+            progressHandler: { progress(downloaded($0)) },
         ) {
             try AsrModels.loadLocal(from: wordsFolder(in: folder), version: .ultra)
         }
+    }
+
+    /// FluidAudio reserves the second half for compilation. loadWithRecovery only reports downloads.
+    private static func downloaded(_ step: DownloadProgress) -> Double {
+        min(1, step.fractionCompleted * 2)
     }
 
     private static func current(_ repo: Repo, in folder: URL) -> Bool {

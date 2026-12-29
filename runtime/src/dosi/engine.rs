@@ -117,15 +117,12 @@ impl Engine {
 
     /// What follows from the work that ends next, or from what the agent says.
     pub(crate) async fn next(&mut self) -> Step<Self> {
-        let agent = async {
-            match &mut self.process {
-                Some(process) => process.next().await,
-                None => std::future::pending().await,
-            }
+        let Some(process) = &mut self.process else {
+            return self.jobs.next().await;
         };
         tokio::select! {
             step = self.jobs.next() => step,
-            step = agent => step,
+            step = process.next() => step,
         }
     }
 

@@ -24,6 +24,7 @@ import com.kodosi.mobile.canvas.CanvasBrowser
 import com.kodosi.mobile.canvas.video.CopiesToClipboard
 import com.kodosi.mobile.runtime.fields
 import com.kodosi.mobile.runtime.quietly
+import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.ui.ProgressCaption
 import com.kodosi.mobile.ui.compactIme
 import com.kodosi.mobile.ui.rememberHideKeyboard
@@ -35,7 +36,7 @@ import com.kodosi.mobile.ui.rememberHideKeyboard
 @Composable
 fun BrowserScreen(
     model: AppModel,
-    session: String,
+    session: RuntimeSession,
     browser: CanvasBrowser,
     computer: String,
     offline: Boolean,
@@ -45,7 +46,7 @@ fun BrowserScreen(
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
     val hideKeyboard = rememberHideKeyboard()
-    val feed = remember(session) { model.video.browser(session) }
+    val feed = remember(session.id) { model.video.browser(session.id) }
     val window by feed.window.collectAsStateWithLifecycle()
     val failure by feed.failure.collectAsStateWithLifecycle()
     val addressFocus = remember { FocusRequester() }
@@ -79,7 +80,7 @@ fun BrowserScreen(
     }
     val waking = browser.state == CanvasBrowser.State.ASLEEP && browser.problem == null && !offline
     LaunchedEffect(waking) {
-        if (waking) quietly { model.canvas.wakeOnce(session) }
+        if (waking) quietly { model.canvas.wakeOnce(session.id) }
     }
     val open: (String) -> Unit = {
         if (awake) {
@@ -126,5 +127,5 @@ fun BrowserScreen(
             }
         }
     }
-    BrowserQuestions(model, session, feed, browser.ownSignIns, help, { help = null }, pasteTooLarge, ask)
+    BrowserQuestions(model, session.id, feed, browser.ownSignIns, help, { help = null }, pasteTooLarge, ask)
 }

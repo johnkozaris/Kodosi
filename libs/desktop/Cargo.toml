@@ -23,7 +23,7 @@ schema = ["dep:specta"]
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
 specta = { version = "=2.0.0-rc.29", features = ["derive"], optional = true }
-tokio = { version = "1.55.0", features = ["io-util", "sync", "time", "macros"], optional = true }
+tokio = { version = "1.55.1", features = ["io-util", "sync", "time", "macros"], optional = true }
 
 [dev-dependencies]
-tokio = { version = "1.55.0", features = ["rt", "macros"] }
+tokio = { version = "1.55.1", features = ["rt", "macros"] }

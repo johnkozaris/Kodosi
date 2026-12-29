@@ -230,6 +230,10 @@ def check_links(root: Path) -> None:
     cli = root / PRIVATE / "bin/kodosi"
     if not re.search(r"^\s*Class:\s+ELF64$", run("readelf", "-h", str(cli)), re.MULTILINE):
         fail(f"{PRIVATE}/bin/kodosi is not a 64-bit ELF program")
+    # Only the NASM build of OpenH264 has this function.
+    symbols = run("readelf", "-Ws", str(root / PRIVATE / "bin/kodosi-screen"))
+    if "WelsCPUId" not in symbols:
+        fail("kodosi-screen has no OpenH264 assembly. Install NASM and rebuild openh264-sys2.")
     private = os.path.normpath(root / PRIVATE) + os.sep
     for name in (f"{PRIVATE}/bin/kodosi", f"{PRIVATE}/bin/kodosi-qt", f"{PRIVATE}/bin/kodosi-screen", f"{PRIVATE}/bin/kodosi-desktop", WEB_ENGINE_PROCESS, *(f"{PRIVATE}/{plugin}" for plugin in PLUGINS)):
         output = run("ldd", str(root / name))

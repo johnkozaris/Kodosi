@@ -144,16 +144,10 @@ data class CanvasBrowser(
     enum class State { STARTING, AWAKE, ASLEEP }
 
     @Serializable
-    data class Doing(val agent: String, val kind: Kind, val point: Point? = null) {
-        @Serializable
-        enum class Kind { OPEN, CLICK, TYPE, SCROLL, READ, WAIT, OTHER }
-    }
+    enum class Doing { OPEN, CLICK, TYPE, SCROLL, READ, WAIT, OTHER }
 
     @Serializable
-    data class Point(val x: Long, val y: Long)
-
-    @Serializable
-    data class Highlight(val agent: String, val x: Long, val y: Long, val width: Long, val height: Long, val at: Long)
+    data class Highlight(val x: Long, val y: Long, val width: Long, val height: Long, val at: Long)
 }
 
 /** What the browser tells the people who watch it. */

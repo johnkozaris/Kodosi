@@ -45,6 +45,7 @@ import com.kodosi.mobile.canvas.screen.RESTING
 import com.kodosi.mobile.canvas.video.VideoCover
 import com.kodosi.mobile.canvas.video.VideoShows
 import com.kodosi.mobile.canvas.video.VideoZoom
+import com.kodosi.mobile.sessions.RuntimeSession
 import com.kodosi.mobile.ui.AppSymbol
 import com.kodosi.mobile.ui.DarkColors
 import com.kodosi.mobile.ui.KodosiTheme
@@ -57,7 +58,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 @Composable
 internal fun BrowserPicture(
     model: AppModel,
-    session: String,
+    session: RuntimeSession,
     feed: BrowserFeed,
     browser: CanvasBrowser,
     tab: BrowserTab?,
@@ -88,7 +89,7 @@ internal fun BrowserPicture(
     val shows = VideoShows.of(instead, live = live && picture, kept = picture || still != null)
     val retry = {
         feed.retry()
-        if (browser.state == CanvasBrowser.State.ASLEEP) model.act { model.canvas.wake(session) }
+        if (browser.state == CanvasBrowser.State.ASLEEP) model.act { model.canvas.wake(session.id) }
     }
     Box(modifier.fillMaxWidth().clipToBounds().background(DarkColors.terminal)) {
         key(feed) {
@@ -109,7 +110,7 @@ internal fun BrowserPicture(
         }
         val lastPicture = still
         if (shows == VideoShows.Resting && !picture && lastPicture != null) LastPicture(lastPicture, page, zoom)
-        BrowserPointers(page, browser, feed, zoom.value)
+        BrowserPointers(page, browser, feed, session, zoom.value)
         KodosiTheme(dark = true) {
             if (shows == VideoShows.Resting && (picture || still == null)) {
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.5f)))

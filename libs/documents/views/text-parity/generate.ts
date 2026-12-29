@@ -10,6 +10,7 @@ import {
 } from "prosemirror-model";
 import {
   AddMarkStep,
+  AttrStep,
   canJoin,
   canSplit,
   RemoveMarkStep,
@@ -18,7 +19,7 @@ import {
   Transform,
 } from "prosemirror-transform";
 
-type Entry = { name: string; attrs?: Record<string, { default?: unknown }> };
+type Entry = { name: string; attrs?: Record<string, { default?: unknown; validate?: string }> };
 
 const WORDS = ["word", "été", "日本語", "😀 smile", "a", " ", "x😀y", "long text here"];
 
@@ -61,7 +62,18 @@ class Case {
     return Object.fromEntries(
       Object.entries(spec)
         .filter(([, { default: empty }]) => empty === undefined || this.random.below(4) === 0)
-        .map(([name]) => [name, this.random.pick(["a", "b", 1, 2])]),
+        .map(([name, { validate }]) => {
+          switch (validate?.split("|")[0]) {
+            case "boolean":
+              return [name, this.random.below(2) === 0];
+            case "number":
+              return [name, this.random.pick([1, 2])];
+            case "object":
+              return [name, { author: "Ana", date: "" }];
+            default:
+              return [name, this.random.pick(["a", "b"])];
+          }
+        }),
     );
   }
 
@@ -174,6 +186,12 @@ class Case {
         stepType: "markSet",
         steps: marks.map((step) => step.toJSON()),
       });
+    }
+    if (kind === 2) {
+      const names = Object.keys(doc.firstChild?.attrs ?? {});
+      if (names.length) {
+        return new AttrStep(0, this.random.pick(names), this.random.pick([true, 2, "c", null]));
+      }
     }
     return new ReplaceStep(...this.range(doc), this.slice(other), this.random.below(5) === 0);
   }

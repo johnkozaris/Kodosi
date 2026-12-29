@@ -7,7 +7,8 @@ cd "$(dirname "$0")/.."
 # shellcheck disable=SC1091
 source AndroidVtBuild.env
 
-NDK=${ANDROID_NDK_HOME:-${ANDROID_HOME:-$HOME/Library/Android/sdk}/ndk/$GHOSTTY_ANDROID_NDK_VERSION}
+SDK=${ANDROID_HOME:-$(python3 ../../scripts/dev/worktree.py root)/.tools/android/sdk}
+NDK=${ANDROID_NDK_HOME:-$SDK/ndk/$GHOSTTY_ANDROID_NDK_VERSION}
 REVISION=$(sed -n 's/^Pkg.Revision *= *//p' "$NDK/source.properties" 2>/dev/null || true)
 if [ "$REVISION" != "$GHOSTTY_ANDROID_NDK_VERSION" ]; then
     echo "[!] Android NDK $GHOSTTY_ANDROID_NDK_VERSION not found at $NDK. Run android sdk install ndk/$GHOSTTY_ANDROID_NDK_VERSION" >&2

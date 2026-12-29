@@ -9,7 +9,7 @@ Requires Linux x86-64 (Ubuntu 24.04 recommended), GCC 14+, the pinned Rust toolc
 an active desktop D-Bus session, and these system packages:
 
 ```sh
-sudo apt-get install build-essential g++-14 git curl unzip zstd pkg-config \
+sudo apt-get install build-essential g++-14 git curl unzip zstd pkg-config nasm \
   libgl1-mesa-dev libegl1-mesa-dev libxkbcommon-dev libfontconfig1-dev \
   libglib2.0-dev libdbus-1-3 dbus-x11 libxcb-cursor0 libxkbcommon-x11-0 \
   libnss3 libasound2t64 libgbm1 libxcb-dri3-0 libxcomposite1 libxdamage1 \

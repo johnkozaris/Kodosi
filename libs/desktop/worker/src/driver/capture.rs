@@ -7,7 +7,7 @@ use base64::{
     engine::{Simd, general_purpose::PAD},
 };
 use cua_driver_sdk::ImageContent;
-use desktop::{Failure, Image, MAX_REPLY, Rect};
+use desktop::{Failure, Image, ImageFrame, MAX_REPLY, Rect, Region};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -16,10 +16,14 @@ use super::controls::rect;
 pub(super) const IMAGE_EDGE: u32 = 2048;
 const LIFE: Duration = Duration::from_secs(30);
 
+pub(super) enum Picture {
+    None,
+    Window,
+    Crop { id: String, region: Region },
+}
+
 pub(super) struct Capture {
-    pub(super) view: String,
-    pub(super) width: u32,
-    pub(super) height: u32,
+    pub(super) frame: ImageFrame,
     pub(super) id: String,
     bounds: Rect,
     at: Instant,
@@ -27,6 +31,22 @@ pub(super) struct Capture {
 }
 
 impl Capture {
+    /// Ask the SDK for the same pixels again, including the origin of a crop on a scaled display.
+    pub(super) fn recheck(&self) -> Picture {
+        if self.frame.region.is_none() {
+            return Picture::Window;
+        }
+        Picture::Crop {
+            id: self.id.clone(),
+            region: Region {
+                x: 0,
+                y: 0,
+                width: self.frame.width,
+                height: self.frame.height,
+            },
+        }
+    }
+
     /// Reads the one picture of an answer. A picture that is taken to check an `earlier` one is as old as that one.
     pub(super) fn read(
         body: &Value,
@@ -65,20 +85,39 @@ impl Capture {
             .as_str()
             .filter(|id| !id.is_empty())
             .ok_or(Failure::Unsupported)?;
-        let capture = Self {
-            view: view.to_owned(),
-            width,
-            height,
-            bounds,
-            id: id.to_owned(),
-            at: earlier.map_or_else(Instant::now, |earlier| earlier.at),
-            digest: Sha256::digest(bytes).into(),
+        let region = if body["screenshot_region"].is_null() {
+            None
+        } else {
+            let r = rect(&body["screenshot_region"]).ok_or(Failure::Refused)?;
+            let w = body["screenshot_original_width"]
+                .as_f64()
+                .ok_or(Failure::Refused)?;
+            let h = body["screenshot_original_height"]
+                .as_f64()
+                .ok_or(Failure::Refused)?;
+            if r.x < 0.0 || r.y < 0.0 || r.x + r.width > w || r.y + r.height > h {
+                return Err(Failure::Refused);
+            }
+            Some(Rect {
+                x: r.x / w,
+                y: r.y / h,
+                width: r.width / w,
+                height: r.height / h,
+            })
         };
         let image = Image {
             width,
             height,
+            region,
             mime: picture.mime_type,
             data: picture.data_base64,
+        };
+        let capture = Self {
+            frame: image.frame(view),
+            bounds,
+            id: id.to_owned(),
+            at: earlier.map_or_else(Instant::now, |earlier| earlier.at),
+            digest: Sha256::digest(bytes).into(),
         };
         Ok((capture, image))
     }
@@ -88,17 +127,15 @@ impl Capture {
     }
 
     pub(super) fn matches(&self, fresh: &Self) -> bool {
-        self.view == fresh.view
+        self.frame == fresh.frame
             && !self.is_old()
-            && self.width == fresh.width
-            && self.height == fresh.height
             && self.bounds == fresh.bounds
             && self.digest == fresh.digest
     }
 }
 
-/// Whether the answer shows all of the window, as it is now.
-pub(super) fn is_whole(body: &Value) -> bool {
+/// A crop also requires an exact window and a complete control tree.
+pub(super) fn is_complete(body: &Value) -> bool {
     !(body["screenshot_composited"] == true
         || body["screenshot_frame_valid"] == false
         || body["screenshot_file_path"].is_string()

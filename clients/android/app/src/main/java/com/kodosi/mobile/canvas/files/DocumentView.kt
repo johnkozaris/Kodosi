@@ -37,17 +37,13 @@ import com.kodosi.mobile.ui.answer
 import com.kodosi.mobile.ui.seen
 import com.kodosi.mobile.ui.words
 import java.io.IOException
-import java.util.Base64
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -178,7 +174,7 @@ internal class DocumentPage(
     private val link: PipeLink,
     private val kind: CanvasItem.View,
     private val failure: (String) -> Unit
-) : ViewHost(context, scope, name = "document", bundle = "documents", sealed = true),
+) : ViewHost(context, scope, name = "document", bundle = "documents", sealed = true, binaryFrames = true),
     MarksCamera {
     private var openLink: (String) -> Unit = {}
     var openFailed by mutableStateOf(false)
@@ -189,35 +185,26 @@ internal class DocumentPage(
     private var left = CompletableDeferred<Unit>()
     private var preferences: JsonObject = fields()
 
-    // A large file takes long to encode. The page gets what comes after it in the same order.
-    private val scripts = Channel<suspend () -> String>(Channel.UNLIMITED)
-    private val writing = scope.launch { for (script in scripts) call(script()) }
+    private val lifetime = Job(scope.coroutineContext[Job])
 
     /** The file is there to see. */
-    private var shown = CompletableDeferred<Unit>(writing)
+    private var shown = CompletableDeferred<Unit>(lifetime)
 
     init {
-        link.onFrame = { frame ->
-            scripts.trySend {
-                withContext(Dispatchers.Default) { "deliver('${Base64.getEncoder().encodeToString(frame)}')" }
-            }
-        }
+        // The same port carries the file, edits and the request to finish typing.
+        link.onFrame = ::post
         link.onNews = { news ->
             when (news) {
-                PipeLink.News.Open -> if (live) inOrder("attach()")
+                PipeLink.News.Open -> if (live) post("attach")
 
-                is PipeLink.News.Lost -> inOrder("detach()")
+                is PipeLink.News.Lost -> post("detach")
 
                 is PipeLink.News.Closed -> {
-                    inOrder("detach()")
+                    post("detach")
                     openFailed = live
                 }
             }
         }
-    }
-
-    private fun inOrder(script: String) {
-        scripts.trySend { script }
     }
 
     override fun options() = "kind: '${kind.name.lowercase()}', preferences: $preferences, " +
@@ -226,16 +213,17 @@ internal class DocumentPage(
     override fun receive(message: JsonObject) {
         if (message.string("type") == "ready") shown.complete(Unit)
         if (message.string("type") == "left") left.complete(Unit)
-        if (message.string("type") != "frame") return
-        message.string("data")?.takeIf { it.length <= 90_000_000 }?.let {
-            runCatching { Base64.getDecoder().decode(it) }.getOrNull()?.let(link::send)
-        }
+    }
+
+    override fun receiveFrame(frame: ByteArray) {
+        link.send(frame)
     }
 
     override fun booted() = join()
 
     override fun unloaded() {
-        shown = CompletableDeferred(writing)
+        shown.cancel()
+        shown = CompletableDeferred(lifetime)
         joining?.cancel()
         link.detach()
     }
@@ -281,7 +269,7 @@ internal class DocumentPage(
         leaving = scope.launch {
             save()
             link.detach()
-            inOrder("detach()")
+            post("detach")
             if (!stopped) web.onPause()
         }
     }
@@ -289,7 +277,7 @@ internal class DocumentPage(
     /** What was typed last is still on its way to the file. */
     private suspend fun save() {
         left = CompletableDeferred()
-        inOrder("leave()")
+        post("leave")
         if (ready) withTimeoutOrNull(LEAVING_MILLIS) { left.await() }
     }
 
@@ -308,7 +296,7 @@ internal class DocumentPage(
         }
     }
 
-    suspend fun selected(): String? = if (ready && !closed) web.words("documentHost.selection()", writing) else null
+    suspend fun selected(): String? = if (ready && !closed) web.words("documentHost.selection()", lifetime) else null
 
     override suspend fun top(): Int {
         shown.await()
@@ -319,18 +307,18 @@ internal class DocumentPage(
         val top = top()
         // What the person typed last is in the picture, and no caret.
         save()
-        web.answer("document.activeElement?.blur()", writing)
+        web.answer("document.activeElement?.blur()", lifetime)
         return web.seen(from = top)?.sight(number("devicePixelRatio"))
     }
 
     private suspend fun number(script: String) =
-        (web.answer(script, writing) as? JsonPrimitive)?.doubleOrNull ?: throw IOException("the page is gone")
+        (web.answer(script, lifetime) as? JsonPrimitive)?.doubleOrNull ?: throw IOException("the page is gone")
 
     override fun close() {
         if (closed) return
         joining?.cancel()
         leaving?.cancel()
-        writing.cancel()
+        lifetime.cancel()
         link.close()
         super.close()
     }

@@ -1,6 +1,5 @@
 import { type Area, Client, type Editor, type Pictures, type Pipe } from "@documents/client";
 import { say, useLanguage } from "@documents/words";
-import { base64Of, bytesOf } from "./base64";
 import "./base.css";
 import "./fonts.css";
 
@@ -23,6 +22,8 @@ type Theme = Record<string, string>;
 
 interface Options {
   kind: Kind;
+  /** The host accepts an ArrayBuffer for each frame. */
+  binary?: boolean;
   theme?: Theme;
   preferences?: Preferences;
   language?: string;
@@ -71,7 +72,7 @@ function setTheme(element: HTMLElement, theme: Theme | undefined): void {
   }
 }
 
-function hosted(options: Options, post: (frame: string) => void) {
+function hosted(options: Options, post: (frame: string | ArrayBuffer) => void) {
   const element = document.body.appendChild(document.createElement("div"));
   element.classList.add("document-view");
   if (options.render) element.dataset.render = "";
@@ -107,10 +108,11 @@ function hosted(options: Options, post: (frame: string) => void) {
     options.left?.();
   };
   return {
-    deliver: (data: string) => void receive(bytesOf(data)),
+    deliver: (data: string | ArrayBuffer) =>
+      void receive(typeof data === "string" ? Uint8Array.fromBase64(data) : new Uint8Array(data)),
     attach() {
       const pipe: Pipe = {
-        send: (frame) => post(base64Of(frame)),
+        send: (frame) => post(options.binary ? frame.buffer : frame.toBase64()),
         onMessage: (handler) => {
           receive = handler;
         },

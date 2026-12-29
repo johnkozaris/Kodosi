@@ -22,7 +22,6 @@ pub(crate) struct Show {
     pub(crate) screen: Option<ScreenShown>,
     pub(crate) folder: PathBuf,
     pub(crate) session: String,
-    pub(crate) agent: Option<String>,
 }
 
 pub(crate) struct ShowResult {

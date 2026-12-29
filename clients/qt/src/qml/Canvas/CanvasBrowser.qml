@@ -10,7 +10,8 @@ Item {
     id: root
 
     required property bool local
-    required property string sessionId
+    required property var session
+    readonly property string sessionId: session.id
     required property var browser
     required property string computer
     required property bool offline
@@ -299,10 +300,16 @@ Item {
                 visible: !!root.browser.last
                 spacing: 5
 
-                AgentMark { kind: Models.Agents.kindNamed(root.browser.last ? root.browser.last.agent : ""); size: 14 }
+                AgentMark {
+                    visible: !root.session.dosi
+                    program: root.session.program || ""
+                    session: root.session
+                    size: 14
+                }
+                DosiFace { visible: !!root.session.dosi; size: 14; mood: "resting"; still: true }
                 Caption {
                     Layout.fillWidth: true
-                    text: root.browser.last ? root.browser.last.agent + " · " + root.browser.last.words : ""
+                    text: root.browser.last ? root.session.name + " · " + root.browser.last : ""
                     color: KodosiTheme.inkMuted
                     elide: Text.ElideMiddle
                 }
@@ -421,8 +428,8 @@ Item {
 
                 anchors.fill: parent
                 browser: root.browser
+                session: root.session
                 feed: video
-                address: root.shownAddress
                 pictured: root.pictured
             }
             Timer {

@@ -5,13 +5,6 @@
   "license": "Apache-2.0",
   "type": "module",
   "trustedDependencies": [],
-  "workspaces": {
-    "packages": [
-      "contract",
-      "kit",
-      "words"
-    ]
-  },
   "scripts": {
     "build": "bun check && vite build",
     "test": "bun test kit",

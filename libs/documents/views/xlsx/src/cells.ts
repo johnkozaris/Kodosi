@@ -7,7 +7,6 @@ import {
 } from "@univerjs/presets";
 import type { Cell, CellChange, Change } from "./change";
 import { toUniver } from "./look";
-import { isKnown } from "./tables";
 
 export type CellUpdate = Extract<Change, { kind: "cells" | "clear" | "format" | "columnStyle" }>;
 type Matrix = IObjectMatrixPrimitiveType<Nullable<ICellData>>;
@@ -49,11 +48,10 @@ function formulaOf(cell: Nullable<ICellData>): ICellData {
   return formula;
 }
 
-/** Whether a result stays as it came: the library cannot work it out, or its formula stays what it was. */
+/** Whether a result stays as it came, because its formula stays what it was. */
 export function keepsResult({ row, column, formula, value }: CellChange, matrix: Matrix): boolean {
-  if (value == null) return false;
-  if (formula === undefined) return Object.keys(formulaOf(matrix[row]?.[column])).length > 0;
-  return Boolean(formula?.includes("[")) && !isKnown(formula ?? "");
+  if (value == null || formula !== undefined) return false;
+  return Object.keys(formulaOf(matrix[row]?.[column])).length > 0;
 }
 
 export function wholeColumns(change: CellUpdate): boolean {

@@ -86,14 +86,11 @@ impl Table {
         for piece in pieces(brackets)? {
             let item: String = piece.iter().collect();
             match &*item.trim().to_lowercase() {
-                "#all" => rows.push((top, bottom)),
-                "#data" => rows.push((first, last)),
-                "#headers" if self.has_headings => rows.push((top, top)),
-                "#totals" if self.has_totals => rows.push((bottom, bottom)),
-                "#this row" | "@" => {
-                    let row = row.filter(|row| (first..=last).contains(row))?;
-                    rows.push((row, row));
-                }
+                "#all" => rows.extend([top, bottom]),
+                "#data" => rows.extend([first, last]),
+                "#headers" if self.has_headings => rows.push(top),
+                "#totals" if self.has_totals => rows.push(bottom),
+                "#this row" | "@" => rows.push(row.filter(|row| (first..=last).contains(row))?),
                 _ => {
                     let name = unescaped(piece);
                     let mut names = self.columns.iter();
@@ -102,18 +99,12 @@ impl Table {
                 }
             }
         }
-        // A single rectangle for just the heading and total would count the data rows too.
-        rows.sort_unstable();
-        let mut rows = rows.into_iter();
-        let (from, mut to) = rows.next().unwrap_or((first, last));
-        for (start, end) in rows {
-            if start > to + 1 {
-                return None;
-            }
-            to = to.max(end);
-        }
-        let start = columns.iter().copied().min().unwrap_or(left);
-        let end = columns.into_iter().max().unwrap_or(right);
+        let within = |lines: &[u32], from: u32, to: u32| {
+            let ends = lines.iter().min().zip(lines.iter().max());
+            ends.map_or((from, to), |(from, to)| (*from, *to))
+        };
+        let (from, to) = within(&rows, first, last);
+        let (start, end) = within(&columns, left, right);
         (from <= to).then_some([from, start, to, end])
     }
 }

@@ -6,7 +6,7 @@ use std::{
     time::Duration,
 };
 
-use ::desktop::{Action, Observation, Operation, Rect};
+use ::desktop::{Action, ImageFrame, Observation, Operation, Rect};
 use kodosi_os::process::Identity;
 use screen::{Binding, link::Window as Source};
 use tokio::time::Instant;
@@ -69,6 +69,7 @@ pub(super) struct WindowRun {
     /// The requests that were already carried out. None is carried out twice.
     pub(super) ledger: HashSet<String>,
     pub(super) view: Option<View>,
+    pub(super) action_mark: Option<(Instant, Geometry)>,
     pub(super) offered: Option<Offered>,
     pub(super) active: Instant,
     pub(super) ends: Option<Code>,
@@ -81,7 +82,7 @@ pub(super) struct WindowRun {
 pub(super) struct View {
     pub(super) geometry: Geometry,
     pub(super) controls: HashMap<String, Option<Rect>>,
-    image: Option<(String, u32, u32)>,
+    image: Option<ImageFrame>,
     /// What the control began with, for the next one who asks.
     pub(super) handoff: Option<(Instant, Observation)>,
     pub(super) proposal: Option<Proposal>,
@@ -121,6 +122,7 @@ impl WindowRun {
             inflight: false,
             ledger: HashSet::new(),
             view: None,
+            action_mark: None,
             offered: None,
             active: now,
             ends: None,
@@ -176,12 +178,21 @@ impl WindowRun {
 
     pub(super) fn forget_view(&mut self) {
         self.view = None;
+        self.clear_marker();
+    }
+
+    pub(super) fn clear_marker(&mut self) {
         self.state.marker = None;
+        self.action_mark = None;
     }
 
     pub(super) fn invalidate(&mut self) {
         self.offered = None;
-        self.forget_view();
+        self.view = None;
+        // A repaint invalidates input references, but the last action is still worth seeing.
+        if self.action_mark.is_none() {
+            self.state.marker = None;
+        }
         if self.state.phase == Phase::Agent && !self.inflight {
             self.state.activity = None;
             self.state.result = Some(Code::StaleView);
@@ -194,7 +205,7 @@ impl WindowRun {
         self.view = Some(View {
             geometry: Geometry::of(source),
             controls: controls.map(|c| (c.reference.clone(), c.frame)).collect(),
-            image: image.map(|image| (observed.view.clone(), image.width, image.height)),
+            image: image.map(|image| image.frame(&observed.view)),
             handoff: None,
             proposal: None,
         });
@@ -281,24 +292,29 @@ impl WindowRun {
                     None => return Ok(None),
                 }
             }
-            Operation::ClickAt { view: basis, at }
-            | Operation::Drag {
+            Operation::Crop {
                 view: basis,
-                from: at,
-                ..
+                region,
             } => {
-                let shown = view()?.image.as_ref();
-                let (shown, width, height) = shown.ok_or(Code::StaleView)?;
-                if basis != shown
-                    || at.x >= *width
-                    || at.y >= *height
-                    || matches!(op, Operation::Drag { to, .. } if to.x >= *width || to.y >= *height)
+                if !view()?
+                    .image
+                    .as_ref()
+                    .is_some_and(|image| image.contains(basis, *region))
                 {
                     return Err(Code::StaleView);
                 }
+                return Ok(None);
+            }
+            Operation::ClickAt { .. } | Operation::Drag { .. } => {
+                let image = view()?.image.as_ref().ok_or(Code::StaleView)?;
+                let at = op
+                    .pixels_in(image)
+                    .and_then(|path| path.first())
+                    .ok_or(Code::StaleView)?;
+                let (x, y) = image.window_point(*at);
                 Rect {
-                    x: source.x + f64::from(at.x) * source.width / f64::from(*width),
-                    y: source.y + f64::from(at.y) * source.height / f64::from(*height),
+                    x: source.x + x * source.width,
+                    y: source.y + y * source.height,
                     width: 1.0,
                     height: 1.0,
                 }

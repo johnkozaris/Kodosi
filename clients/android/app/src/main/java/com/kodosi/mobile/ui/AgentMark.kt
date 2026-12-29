@@ -59,7 +59,7 @@ internal fun AgentKind.tint(account: Int? = null): Color {
 }
 
 @DrawableRes
-private fun AgentKind.glyph(): Int? = when (this) {
+internal fun AgentKind.glyph(): Int? = when (this) {
     AgentKind.CLAUDE -> R.drawable.provider_claude
     AgentKind.CODEX -> R.drawable.provider_codex
     AgentKind.COPILOT -> R.drawable.provider_copilot

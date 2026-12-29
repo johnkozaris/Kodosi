@@ -264,8 +264,11 @@ A click on a dimmed picture does nothing, because it could hit something that is
 The page receives typed input unless a click on the dimmed picture came first.
 A screen that takes no input has one `caution` line between its bar and its picture.
 
-The browser and native windows use the same copper arrow. Open corners mark the target without
-covering its label. A click lands at the tip, then the arrow moves aside to reveal the result.
+In the browser and native windows, an agent points with a flat arrow in the colour of its account.
+The arrow carries the agent's white logo. A capsule beside it names the session.
+A line in the same colour frames the control. All three have crisp edges and one sharp shadow.
+The tip lands on the click point. After the click it moves aside to show the result.
+Other people have the same arrow at two thirds of the size in their own colour.
 The Takeover command uses the window icon. The copper K lives in the active bar, where it
 responds to speech and shows the working light while a command is being resolved.
 

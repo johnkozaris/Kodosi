@@ -1,6 +1,6 @@
 //! What of an answer is spoken, and in which sentences: no code blocks, no tables.
 
-use super::aloud::{self, Piece};
+use super::aloud;
 use crate::prose::{self, Body, Run};
 
 /// The first words of an answer do not wait for the whole sentence, once there are this many signs.
@@ -42,10 +42,7 @@ impl Spoken {
         if visible.is_empty() {
             return Vec::new();
         }
-        let mut sentences = self.sentences.feed(&visible);
-        if sentences.is_empty() && !self.said_any {
-            sentences.extend(self.sentences.first_clause());
-        }
+        let sentences = self.sentences.feed(&visible, !self.said_any);
         self.lines(&sentences)
     }
 
@@ -56,9 +53,9 @@ impl Spoken {
 
     pub(super) fn end(&mut self) -> Vec<Line> {
         let tail = self.tables.feed(&self.fences.end());
-        let mut sentences = self.sentences.feed(&tail);
+        let mut sentences = self.sentences.feed(&tail, false);
         let rest = self.tables.end();
-        sentences.extend(self.sentences.feed(&rest));
+        sentences.extend(self.sentences.feed(&rest, false));
         sentences.extend(self.sentences.end());
         self.fences = Fences::default();
         self.tables = Tables::default();
@@ -93,26 +90,23 @@ fn line(sentence: &Sentence, multilingual: bool) -> Option<Line> {
     } else {
         prose::inline(&sentence.text, &[])
     };
-    let written = runs
-        .iter()
-        .map(|run| run.text.as_str())
-        .collect::<String>()
-        .split_whitespace()
-        .map(|word| word.replace(char::is_control, ""))
-        .filter(|word| !word.is_empty())
-        .collect::<Vec<_>>()
-        .join(" ");
-    let pieces: Vec<Piece<'_>> = runs
-        .iter()
-        .map(|run| Piece {
-            text: &run.text,
-            code: run.code,
-        })
-        .collect();
+    let mut written = String::new();
+    let mut space = false;
+    for sign in runs.iter().flat_map(|run| run.text.chars()) {
+        if sign.is_whitespace() {
+            space = !written.is_empty();
+        } else if !sign.is_control() {
+            if space {
+                written.push(' ');
+                space = false;
+            }
+            written.push(sign);
+        }
+    }
     let said = if multilingual {
         written.clone()
     } else {
-        aloud::say(&pieces)
+        aloud::say(&runs)
     };
     said.chars()
         .any(char::is_alphanumeric)
@@ -226,6 +220,8 @@ struct Sentence {
 #[derive(Debug)]
 struct Sentences {
     waiting: String,
+    /// Byte offset of the first possible boundary that needs more text.
+    scanned: usize,
     starts_line: bool,
     multilingual: bool,
 }
@@ -234,6 +230,7 @@ impl Default for Sentences {
     fn default() -> Self {
         Self {
             waiting: String::new(),
+            scanned: 0,
             starts_line: true,
             multilingual: false,
         }
@@ -248,26 +245,35 @@ enum Boundary {
 }
 
 impl Sentences {
-    fn feed(&mut self, text: &str) -> Vec<Sentence> {
+    fn feed(&mut self, text: &str, first: bool) -> Vec<Sentence> {
+        // A comma at the end of the previous piece was waiting for the next character.
+        let from = self
+            .waiting
+            .floor_char_boundary(self.scanned.saturating_sub(1));
         self.waiting.push_str(text);
-        self.release(false)
+        let mut sentences = self.release(false);
+        if first && sentences.is_empty() {
+            sentences.extend(self.first_clause(from));
+        }
+        sentences
     }
 
     fn settle(&mut self) -> Vec<Sentence> {
         self.release(true)
     }
 
-    fn sentence(&self, signs: &[char]) -> Sentence {
-        let mut before = signs.iter().take_while(|sign| sign.is_whitespace());
+    fn sentence(&self, text: &str) -> Sentence {
+        let trimmed = text.trim_start();
         Sentence {
-            text: signs.iter().collect::<String>().trim().to_owned(),
-            starts_line: self.starts_line || before.any(|sign| *sign == '\n'),
+            text: trimmed.trim_end().to_owned(),
+            starts_line: self.starts_line || text[..text.len() - trimmed.len()].contains('\n'),
         }
     }
 
     fn end(&mut self) -> Vec<Sentence> {
-        let rest = std::mem::take(&mut self.waiting);
-        let last = self.sentence(&rest.chars().collect::<Vec<_>>());
+        let last = self.sentence(&self.waiting);
+        self.waiting.clear();
+        self.scanned = 0;
         self.starts_line = true;
         Some(last)
             .filter(|last| !last.text.is_empty())
@@ -275,126 +281,119 @@ impl Sentences {
             .collect()
     }
 
-    fn first_clause(&mut self) -> Option<Sentence> {
+    fn first_clause(&mut self, from: usize) -> Option<Sentence> {
         let shortest = if self.multilingual {
             FIRST_CLAUSE_MULTILINGUAL
         } else {
             FIRST_CLAUSE
         };
-        let signs: Vec<char> = self.waiting.chars().collect();
-        let at = (shortest..signs.len().saturating_sub(1)).find(|&at| match signs[at] {
-            '，' => self.multilingual,
-            ',' => signs[at + 1].is_whitespace() && !signs[at - 1].is_ascii_digit(),
-            _ => false,
-        })?;
-        let clause = self.sentence(&signs[..=at]);
+        let text = &self.waiting;
+        let end = text[from..]
+            .match_indices([',', '，'])
+            .find_map(|(offset, comma)| {
+                let at = from + offset;
+                let end = at + comma.len();
+                let before = &text[..at];
+                let after = &text[end..];
+                let separates = if comma == "，" {
+                    self.multilingual && !after.is_empty()
+                } else {
+                    after.starts_with(char::is_whitespace)
+                        && !before.ends_with(|sign: char| sign.is_ascii_digit())
+                };
+                (separates && before.chars().take(shortest).count() == shortest).then_some(end)
+            })?;
+        let clause = self.sentence(&text[..end]);
+        let start = text.len() - text[end..].trim_start().len();
+        self.waiting.drain(..start);
+        self.scanned = 0;
         self.starts_line = false;
-        let rest: String = signs[at + 1..].iter().collect();
-        rest.trim_start().clone_into(&mut self.waiting);
         Some(clause)
     }
 
     fn release(&mut self, paused: bool) -> Vec<Sentence> {
-        let signs: Vec<char> = self.waiting.chars().collect();
+        let text = &self.waiting;
         let mut sentences = Vec::new();
-        let (mut start, mut at) = (0, 0);
-        while at < signs.len() {
-            let sign = signs[at];
-            if sign == '\n' && signs[start..at].iter().any(|sign| sign.is_alphanumeric()) {
-                sentences.push(self.sentence(&signs[start..at]));
+        let mut start = 0;
+        let mut scanned = text.len();
+        for (offset, sign) in text[self.scanned..].char_indices() {
+            let at = self.scanned + offset;
+            if at < start {
+                continue;
+            }
+            let next = at + sign.len_utf8();
+            if sign == '\n' && text[start..at].chars().any(char::is_alphanumeric) {
+                sentences.push(self.sentence(&text[start..at]));
                 self.starts_line = true;
-                at += 1;
-                while signs.get(at).is_some_and(|sign| sign.is_whitespace()) {
-                    at += 1;
-                }
-                start = at;
+                start = text.len() - text[next..].trim_start().len();
                 continue;
             }
             let closes_here = self.multilingual
                 && matches!(sign, '。' | '！' | '？' | '\u{037e}' | '؟' | '।' | '॥');
             if !closes_here && !matches!(sign, '.' | '!' | '?' | ';') {
-                at += 1;
                 continue;
             }
-            let mut end = at;
-            while signs.get(end + 1).is_some_and(|sign| closes(*sign)) {
-                end += 1;
+            let rest = text[next..].trim_start_matches(closes);
+            if !closes_here {
+                match boundary_after(rest, self.multilingual) {
+                    Boundary::Undecided if !paused => {
+                        scanned = at;
+                        break;
+                    }
+                    Boundary::None => continue,
+                    Boundary::Undecided | Boundary::Here => {}
+                }
             }
-            match if closes_here {
-                Boundary::Here
-            } else {
-                boundary_after(signs.get(end + 1..).unwrap_or_default(), self.multilingual)
-            } {
-                Boundary::Undecided if !paused => break,
-                Boundary::None => {
-                    at += 1;
+            if sign == '.' {
+                let segment = &text[start..next];
+                if ends_with_short_form(&segment.to_lowercase()) || is_list_mark(segment.trim()) {
                     continue;
                 }
-                Boundary::Undecided | Boundary::Here => {}
             }
-            let segment: String = signs[start..=at].iter().collect();
-            if sign == '.'
-                && (ends_with_short_form(&segment.to_lowercase()) || is_list_mark(segment.trim()))
-            {
-                at += 1;
-                continue;
-            }
-            sentences.push(self.sentence(&signs[start..=end]));
-            at = end + 1;
-            self.starts_line = false;
-            while signs.get(at).is_some_and(|sign| sign.is_whitespace()) {
-                self.starts_line |= signs[at] == '\n';
-                at += 1;
-            }
-            start = at;
+            let end = text.len() - rest.len();
+            sentences.push(self.sentence(&text[start..end]));
+            start = text.len() - rest.trim_start().len();
+            self.starts_line = text[end..start].contains('\n');
         }
-        self.waiting = signs[start..].iter().collect();
+        self.waiting.drain(..start);
+        // A line of punctuation can be silent. The rest can still contain the first clause.
+        self.scanned = if start == 0 { scanned } else { 0 };
         sentences
     }
 }
 
-fn boundary_after(rest: &[char], multilingual: bool) -> Boundary {
-    let Some(first) = rest.first() else {
+fn boundary_after(rest: &str, multilingual: bool) -> Boundary {
+    if rest.is_empty() {
         return Boundary::Undecided;
-    };
-    if !first.is_whitespace() {
+    }
+    let next = rest.trim_start();
+    if next.len() == rest.len() {
         return Boundary::None;
     }
-    let mut at = 0;
-    while let Some(sign) = rest.get(at) {
-        if *sign == '\n' {
-            return Boundary::Here;
-        }
-        if !sign.is_whitespace() {
-            break;
-        }
-        at += 1;
+    if rest[..rest.len() - next.len()].contains('\n') {
+        return Boundary::Here;
     }
-    while rest
-        .get(at)
-        .is_some_and(|sign| matches!(sign, '*' | '_' | '`' | '[' | '('))
-    {
-        at += 1;
-    }
-    let Some(next) = rest.get(at) else {
+    let next = next.trim_start_matches(['*', '_', '`', '[', '(']);
+    let Some(first) = next.chars().next() else {
         return Boundary::Undecided;
     };
-    if next.is_uppercase()
-        || (multilingual && next.is_alphabetic() && !next.is_lowercase())
-        || matches!(next, '"' | '\'' | '\u{201c}' | '\u{2018}')
+    if first.is_uppercase()
+        || (multilingual && first.is_alphabetic() && !first.is_lowercase())
+        || matches!(first, '"' | '\'' | '\u{201c}' | '\u{2018}')
     {
         return Boundary::Here;
     }
-    if !next.is_ascii_digit() {
+    if !first.is_ascii_digit() {
         return Boundary::None;
     }
-    let digits = rest[at..]
-        .iter()
-        .take_while(|sign| sign.is_ascii_digit())
-        .count();
-    match (rest.get(at + digits), rest.get(at + digits + 1)) {
-        (None, _) | (Some('.'), None) => Boundary::Undecided,
-        (Some('.'), Some(after)) if after.is_whitespace() && digits <= LIST_MARK_DIGITS => {
+    let digits = next.bytes().take_while(u8::is_ascii_digit).count();
+    match &next[digits..] {
+        "" | "." => Boundary::Undecided,
+        tail if digits <= LIST_MARK_DIGITS
+            && tail
+                .strip_prefix('.')
+                .is_some_and(|s| s.starts_with(char::is_whitespace)) =>
+        {
             Boundary::Here
         }
         _ => Boundary::None,

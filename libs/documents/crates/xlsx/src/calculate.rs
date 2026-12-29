@@ -50,7 +50,6 @@ pub(crate) fn calculated(model: &Model, time: Duration) -> Option<Calculation<'_
     }
     let (book, kept) = workbook(model, time)?;
     let mut current = model.clone();
-    let dates = date_system(model);
     let mut gap = kept.values().copied().max();
     for (index, sheet) in current.sheets.iter_mut().enumerate() {
         for (&(row, column), cell) in &mut sheet.cells {
@@ -61,8 +60,7 @@ pub(crate) fn calculated(model: &Model, time: Duration) -> Option<Calculation<'_
             match book
                 .engine()
                 .get_stored_cell_value(&sheet.name, row + 1, column + 1)
-                .filter(|value| !matches!(value, LiteralValue::Empty))
-                .and_then(|value| value_of(value, dates))
+                .and_then(value_of)
             {
                 Some(value) => {
                     cell.value = Some(value);
@@ -215,21 +213,11 @@ fn literal(cell: &Cell, dates: DateSystem) -> Option<LiteralValue> {
     })
 }
 
-fn value_of(value: LiteralValue, dates: DateSystem) -> Option<Value> {
+fn value_of(value: LiteralValue) -> Option<Value> {
     Some(match value.finite_or_num_error() {
-        LiteralValue::Int(number) => Value::Number(number as f64),
         LiteralValue::Number(number) => Value::Number(number),
         LiteralValue::Text(text) => Value::Text(text),
         LiteralValue::Boolean(on) => Value::Bool(on),
-        LiteralValue::Empty => Value::Number(0.0),
-        LiteralValue::Array(rows) => {
-            return rows
-                .into_iter()
-                .next()?
-                .into_iter()
-                .next()
-                .and_then(|value| value_of(value, dates));
-        }
         LiteralValue::Error(error)
             if matches!(
                 error.kind,
@@ -241,7 +229,6 @@ fn value_of(value: LiteralValue, dates: DateSystem) -> Option<Value> {
         LiteralValue::Error(error) => Value::Error {
             error: error.kind.to_string(),
         },
-        LiteralValue::Pending => return None,
-        temporal => Value::Number(temporal.as_serial_number_for(dates)?),
+        _ => return None,
     })
 }

@@ -1,8 +1,4 @@
-import {
-  RemoveSuperTableMutation,
-  SetSuperTableMutation,
-  SetTriggerFormulaCalculationStartMutation,
-} from "@univerjs/engine-formula";
+import { RemoveSuperTableMutation, SetSuperTableMutation } from "@univerjs/engine-formula";
 import type { Workbook } from "@univerjs/presets";
 import { type Bounds, type Change, moveBounds, moveLine } from "./change";
 import { mergeRange, WORKBOOK } from "./workbook";
@@ -15,13 +11,6 @@ export interface Table {
   columns: string[];
   hasHeadings: boolean;
   hasTotals: boolean;
-}
-
-/** Keep cached results for external files and disjoint table sections. */
-const BEYOND = /\[[^[\]]+\][\w .'-]*!|\[#(?:Headers|Totals)\]\s*,\s*\[#(?:Headers|Totals)\]/i;
-
-export function isKnown(formula: string): boolean {
-  return !BEYOND.test(formula);
 }
 
 /** The tables after lines or a sheet came or went. A new column has no name yet. */
@@ -67,19 +56,10 @@ export function nameColumns(tables: readonly Table[], book: Workbook): readonly 
   return isNamed ? named : tables;
 }
 
-/** Tells the library where the tables are now, and has it work out the formulas over them. */
-export function tableMutations(book: Workbook, old: readonly Table[], tables: readonly Table[]) {
+/** Tells the library where the tables are now. It works out the formulas over them itself. */
+export function tableMutations(old: readonly Table[], tables: readonly Table[]) {
   const gone = old.filter(({ name }) => !tables.some((table) => table.name === name));
   const place = (name: string) => ({ unitId: WORKBOOK, tableName: name });
-  const dirtyRanges = book.getSheets().flatMap((sheet) => {
-    const formulas: object[] = [];
-    sheet.getCellMatrix().forValue((row, column, cell) => {
-      if (!cell?.f?.includes("[") || !isKnown(cell.f)) return;
-      const range = mergeRange([row, column, row, column]);
-      formulas.push({ unitId: WORKBOOK, sheetId: sheet.getSheetId(), range });
-    });
-    return formulas;
-  });
   return [
     ...gone.map(({ name }) => ({ id: RemoveSuperTableMutation.id, params: place(name) })),
     ...tables.map(({ name, sheet, cells, columns, hasHeadings, hasTotals }) => {
@@ -89,6 +69,5 @@ export function tableMutations(book: Workbook, old: readonly Table[], tables: re
       const reference = { sheetId: sheet, range, titleMap, ...facts };
       return { id: SetSuperTableMutation.id, params: { ...place(name), reference } };
     }),
-    { id: SetTriggerFormulaCalculationStartMutation.id, params: { dirtyRanges } },
   ];
 }

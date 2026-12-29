@@ -8,7 +8,7 @@ use std::{
 use tokio::{sync::mpsc, time::Instant};
 use uuid::Uuid;
 
-use super::Runtime;
+use super::{Here, Runtime};
 use crate::{
     Command, Error, Result,
     dosi::{DosiComputer, DosiItem, DosiVoice},
@@ -116,17 +116,6 @@ impl Talks {
         })
     }
 
-    pub(super) async fn message(&mut self) -> talk::Message {
-        let next = match self.open.as_mut() {
-            Some(open) => open.messages.recv().await,
-            None => None,
-        };
-        match next {
-            Some(message) => message,
-            None => std::future::pending().await,
-        }
-    }
-
     pub(super) fn snapshot(&self) -> Option<EventBody> {
         if self.open.as_ref().is_some_and(|open| !open.announced) {
             return None;
@@ -145,6 +134,15 @@ impl Talks {
 
     pub(super) const fn is_open(&self) -> bool {
         self.open.is_some()
+    }
+}
+
+impl Here {
+    pub(in crate::runtime) async fn hear_talk(&mut self) -> Option<()> {
+        let open = self.talk.open.as_mut()?;
+        let message = open.messages.recv().await?;
+        open.talk.message(message, Instant::now());
+        Some(())
     }
 }
 
@@ -245,12 +243,6 @@ impl Runtime {
                     open.talk.sounded(sentence, ended, now);
                 }
             }
-        }
-    }
-
-    pub(super) fn talk_message(&mut self, message: talk::Message) {
-        if let Some(open) = self.here.talk.open.as_mut() {
-            open.talk.message(message, Instant::now());
         }
     }
 

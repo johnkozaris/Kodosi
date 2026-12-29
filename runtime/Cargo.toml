@@ -51,9 +51,9 @@ socket2 = "0.6.7"
 specta = "=2.0.0-rc.29"
 stream = { path = "../libs/stream/crates/stream" }
 tempfile = "3.27.0"
-thiserror = "2.0.24"
+thiserror = "2.0.27"
 time = "0.3.55"
-tokio = "1.55.0"
+tokio = "1.55.1"
 tokio-tungstenite = { version = "0.30.0", features = ["rustls-tls-native-roots"] }
 tokio-util = "0.7.20"
 tracing = "0.1.45"
@@ -92,7 +92,7 @@ aws-lc-rs = { workspace = true }
 base64 = { workspace = true }
 bytes = { workspace = true }
 fast_image_resize = { version = "6.2.0", features = ["image"], optional = true }
-flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs", "runtime_detection"] }
+flate2 = { version = "1.2.0", default-features = false, features = ["zlib-rs", "runtime_detection"] }
 futures-util = { workspace = true }
 image = { version = "0.25.10", default-features = false, features = ["gif", "jpeg", "png", "webp"], optional = true }
 noq = { version = "1.7.0", default-features = false, features = ["runtime-tokio", "rustls-aws-lc-rs"] }

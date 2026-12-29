@@ -11,7 +11,8 @@ import type { Status } from "./status";
 const PLACE_EVERY = 100;
 
 export interface Pipe {
-  send(frame: Uint8Array): void;
+  /** The frame fills its whole buffer. */
+  send(frame: Uint8Array<ArrayBuffer>): void;
   onMessage(handler: (frame: Uint8Array) => Promise<void> | void): void;
 }
 
@@ -57,7 +58,7 @@ export class Client {
   private refused = false;
   private readonly peers = new Map<string, Peer>();
   private readonly assets = new Map<string, Uint8Array>();
-  private readonly assetWaiters = new Map<string, ((bytes?: Uint8Array) => void)[]>();
+  private readonly assetRequests = new Map<string, PromiseWithResolvers<Uint8Array>>();
   private placeTimer: ReturnType<typeof setTimeout> | undefined;
   private nextPlace: { rev: number; body: ToDocumentBody } | undefined;
   private placeSentAt = Number.NEGATIVE_INFINITY;
@@ -85,7 +86,7 @@ export class Client {
       return connection.incoming;
     });
     const sending = this.join();
-    for (const hash of this.assetWaiters.keys()) pipe.send(encodeAssetRequest(hash));
+    for (const hash of this.assetRequests.keys()) pipe.send(encodeAssetRequest(hash));
     return sending;
   }
 
@@ -139,11 +140,11 @@ export class Client {
     const decoded = await decodeFrame(frame);
     if (this.connection !== connection) return;
     if (decoded.kind === "asset") {
-      const waiters = this.assetWaiters.get(decoded.hash);
-      if (!waiters) return;
+      const request = this.assetRequests.get(decoded.hash);
+      if (!request) return;
+      this.assetRequests.delete(decoded.hash);
       this.assets.set(decoded.hash, decoded.bytes);
-      for (const waiter of waiters) waiter(decoded.bytes);
-      this.assetWaiters.delete(decoded.hash);
+      request.resolve(decoded.bytes);
       return;
     }
     const { message } = decoded;
@@ -339,30 +340,28 @@ export class Client {
   asset(hash: string): Promise<Uint8Array> {
     const known = this.assets.get(hash);
     if (known) return Promise.resolve(known);
-    return new Promise((resolve, reject) => {
-      const deliver = (bytes?: Uint8Array) => {
-        if (bytes) resolve(bytes);
-        else reject(new DOMException("Replaced document", "AbortError"));
-      };
-      const waiters = this.assetWaiters.get(hash);
-      if (waiters) {
-        waiters.push(deliver);
-        return;
-      }
-      const request = encodeAssetRequest(hash);
-      this.assetWaiters.set(hash, [deliver]);
-      this.connection?.pipe.send(request);
-    });
+    const pending = this.assetRequests.get(hash);
+    if (pending) return pending.promise;
+    const request = Promise.withResolvers<Uint8Array>();
+    try {
+      const frame = encodeAssetRequest(hash);
+      this.assetRequests.set(hash, request);
+      this.connection?.pipe.send(frame);
+    } catch (error) {
+      this.assetRequests.delete(hash);
+      request.reject(error);
+    }
+    return request.promise;
   }
 
   retainAssets(held: ReadonlySet<string>): void {
     for (const hash of this.assets.keys()) {
       if (!held.has(hash)) this.assets.delete(hash);
     }
-    for (const [hash, waiters] of this.assetWaiters) {
+    for (const [hash, request] of this.assetRequests) {
       if (held.has(hash)) continue;
-      this.assetWaiters.delete(hash);
-      for (const waiter of waiters) waiter();
+      this.assetRequests.delete(hash);
+      request.reject(new DOMException("Replaced document", "AbortError"));
     }
   }
 

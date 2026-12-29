@@ -49,7 +49,6 @@ async fn notes_can_only_pick_a_current_picture_from_the_owners_canvas() {
                 screen: None,
                 folder: root.path().to_owned(),
                 session: id.to_string(),
-                agent: None,
             })
             .await
             .unwrap();

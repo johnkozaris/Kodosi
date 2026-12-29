@@ -251,12 +251,7 @@ pub(super) fn describe(output: &IDXGIOutput) -> Option<DXGI_OUTPUT_DESC> {
 }
 
 pub(super) fn device(described: &DXGI_OUTPUT_DESC) -> String {
-    let name = &described.DeviceName;
-    let end = name
-        .iter()
-        .position(|unit| *unit == 0)
-        .unwrap_or(name.len());
-    String::from_utf16_lossy(&name[..end])
+    super::wide_name(&described.DeviceName)
 }
 
 pub(super) fn scale(monitor: HMONITOR) -> f64 {

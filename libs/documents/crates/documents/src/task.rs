@@ -127,17 +127,11 @@ impl Task {
                 }
             }
             let deadline = self.next_deadline();
+            let mut batch = Vec::new();
             work = tokio::select! {
-                first = commands.recv() => Some(match first {
-                    Some(command) => {
-                        let mut batch = vec![command];
-                        while batch.len() < BATCH {
-                            let Ok(command) = commands.try_recv() else { break };
-                            batch.push(command);
-                        }
-                        Work::Batch(batch)
-                    }
-                    None => Work::Close,
+                count = commands.recv_many(&mut batch, BATCH) => Some(match count {
+                    0 => Work::Close,
+                    _ => Work::Batch(batch),
                 }),
                 () = sleep_until(deadline) => Some(Work::Deadline),
                 () = watch.changed() => self.inspect(&mut watch).await,
@@ -252,12 +246,12 @@ impl Task {
     }
 
     fn run_effects(&mut self, effects: Vec<Effect>) -> io::Result<()> {
+        // Make the whole batch durable before any viewer sees it.
         let mut appended = false;
-        let mut sends = Vec::new();
-        for effect in effects {
+        for effect in &effects {
             match effect {
                 Effect::Append(record) => {
-                    self.writable_log()?.append(&record)?;
+                    self.writable_log()?.append(record)?;
                     appended = true;
                 }
                 Effect::Unsaved => {
@@ -265,13 +259,13 @@ impl Task {
                     let first = self.unsaved.map_or(now, |(first, _)| first);
                     self.unsaved = Some((first, now));
                 }
-                other => sends.push(other),
+                _ => {}
             }
         }
         if appended {
             self.writable_log()?.sync()?;
         }
-        for effect in sends {
+        for effect in effects {
             match effect {
                 Effect::Send { to, frame, catchup } => self.send(&to, &frame, catchup),
                 Effect::Drop { pipe } => {

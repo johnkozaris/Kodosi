@@ -7,8 +7,8 @@
 #include <QCoreApplication>
 #include <QDesktopServices>
 #include <QFileInfo>
-#include <QJsonDocument>
 #include <QJsonObject>
+#include <QJsonValue>
 #include <QMimeDatabase>
 #include <QSet>
 #include <QStringList>
@@ -99,7 +99,7 @@ QJsonObject runtimeDecision(const QString& value, const QString& otherComputer)
         return kodosi_link_decision(
             runtimeBytes(link), runtimeSize(link), runtimeBytes(computer), runtimeSize(computer), out, capacity);
     });
-    return QJsonDocument::fromJson(decision.value_or(QByteArray {})).object();
+    return decision ? QJsonValue::fromJson(*decision).toObject() : QJsonObject {};
 }
 
 }

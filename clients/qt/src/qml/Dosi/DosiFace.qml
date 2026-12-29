@@ -77,6 +77,7 @@ Item {
     implicitHeight: size
     // As in KShape. One layer for the whole face keeps the eyes sharp.
     layer.enabled: GraphicsInfo.api === GraphicsInfo.Software
+    layer.sourceRect: KodosiTheme.softwareLayerRect(root)
     Accessible.role: Accessible.Graphic
     Accessible.name: "Dosi"
     Accessible.description: Models.Dosi.moodLabel(mood)

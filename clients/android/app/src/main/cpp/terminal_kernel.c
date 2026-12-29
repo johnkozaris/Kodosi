@@ -325,10 +325,7 @@ typedef struct {
 
 static uint8_t *reserve(Output *output, size_t bytes) {
     size_t at = output->used;
-    if (ckd_add(&output->used, at, bytes)) {
-        output->used = SIZE_MAX;
-        return NULL;
-    }
+    output->used += bytes;
     return output->used <= output->capacity ? output->start + at : NULL;
 }
 
@@ -889,10 +886,8 @@ NATIVE(jlongArray, Images, jlong handle) {
             static_assert(fields == 16, "TerminalKernel reads 16 values per image placement");
             if (length == capacity) {
                 jsize next = fields * 16;
-                size_t bytes;
                 if (capacity != 0 && ckd_mul(&next, capacity, 2)) break;
-                if (ckd_mul(&bytes, next, sizeof(*placements))) break;
-                jlong *grown = realloc(placements, bytes);
+                jlong *grown = realloc(placements, (size_t)next * sizeof(*placements));
                 if (grown == NULL) break;
                 placements = grown;
                 capacity = next;

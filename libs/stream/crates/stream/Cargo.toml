@@ -15,7 +15,7 @@ host = ["dep:tokio"]
 sound = ["dep:opus1"]
 
 [dependencies]
-tokio = { version = "1.55.0", features = ["macros", "rt", "sync"], optional = true }
+tokio = { version = "1.55.1", features = ["macros", "rt", "sync"], optional = true }
 bytes = { workspace = true }
 opus1 = { version = "=0.3.0", default-features = false, features = ["std", "heap"], optional = true }
 reed-solomon-simd = "3.1.0"

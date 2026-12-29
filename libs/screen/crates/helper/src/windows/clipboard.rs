@@ -94,9 +94,8 @@ fn text() -> Option<String> {
         }
         let all = std::slice::from_raw_parts(locked, units);
         let text = all
-            .iter()
-            .position(|unit| *unit == 0)
-            .and_then(|end| String::from_utf16(&all[..end]).ok());
+            .split_once(|&unit| unit == 0)
+            .and_then(|(text, _)| String::from_utf16(text).ok());
         drop(GlobalUnlock(memory));
         text.filter(|text| !text.is_empty() && text.len() <= MOST_CLIPBOARD)
     }

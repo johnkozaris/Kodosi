@@ -641,9 +641,11 @@ window nor operating it calls another model.
 
 While the agent decides, the destination checks the selected window's accessibility data.
 These checks take no screenshots, send no control text and do not extend the session.
-A change invalidates the agent's references even if the window later looks the same.
-The worker checks again before input. A pixel click or drag also requires a fresh image
-that matches the window image the agent requested.
+A change to a control invalidates the agent's references even if the window later looks
+the same. Keyboard focus alone does not. The worker checks again before input.
+A pixel click or drag requires a fresh image of the same window that matches the
+requested area. For a crop, only the pixels inside it must match. The worker checks
+every point in a drag against that image before pressing the button.
 
 On macOS the agent waits briefly for the user before a pixel gesture, a menu action or input
 to the front app. It can still operate controls in the background without taking focus.

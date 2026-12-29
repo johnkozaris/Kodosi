@@ -675,11 +675,9 @@
     "BlockedEntry": {"displayName":"string","handle":"string","userId":"string"},
     "BlockedKind": "'permission' | 'question' | 'auth'",
     "BrowserAct": {"by do":{"wake":{}}},
-    "BrowserAction": {"agent":"string","words":"string"},
     "BrowserCopyScope": {"oneOf":[{"site":"string"},"'all'"]},
-    "BrowserDoing": {"agent":"string","kind":"BrowserDoingKind","point?":{"orNull":{"x":"u32","y":"u32"}}},
-    "BrowserDoingKind": "'open' | 'click' | 'type' | 'scroll' | 'read' | 'wait' | 'other'",
-    "BrowserHighlight": {"agent":"string","at":"u64","height":"u32","width":"u32","x":"u32","y":"u32"},
+    "BrowserDoing": "'open' | 'click' | 'type' | 'scroll' | 'read' | 'wait' | 'other'",
+    "BrowserHighlight": {"at":"u64","height":"u32","width":"u32","x":"u32","y":"u32"},
     "BrowserSource": {"browser":"string","name":"string","protected":"boolean"},
     "BrowserState": "'starting' | 'awake' | 'asleep'",
     "BrowserStatus": {
@@ -720,7 +718,7 @@
       "doing?": "BrowserDoing | null",
       "getting?": "u8 | null",
       "highlight?": "BrowserHighlight | null",
-      "last?": "BrowserAction | null",
+      "last?": "string | null",
       "ownSignIns?": "boolean",
       "problem?": "string | null",
       "state": "BrowserState",
@@ -1242,7 +1240,7 @@
     "FriendRequestEntry": {"createdAt":"string","displayName":"string","handle":"string","userId":"string"},
     "FromNote": {"name":"string","text?":"string"},
     "GitHubState": "'ready' | 'signedOut' | 'missing'",
-    "Image": {"data":"string","height":"u32","mime":"string","width":"u32"},
+    "Image": {"data":"string","height":"u32","mime":"string","region?":"Rect | null","width":"u32"},
     "Issue": {
       "assignees": "[string]",
       "body": "string",
@@ -1285,12 +1283,13 @@
       "text": "string"
     },
     "ModelContext": {"costsMore":"boolean","id":"string","label":"string"},
-    "Observation": {"controls":"[Control]","image?":"Image | null","partial":"boolean","view":"string"},
+    "Observation": {"controls":"[Control]","focused?":"string | null","image?":"Image | null","partial":"boolean","view":"string"},
     "Operation": {
       "by operation": {
         "act": {"change":"ActionInput","control":"string","expect?":"string | null"},
-        "click_at": {"at":{"x":"u32","y":"u32"},"view":"string"},
-        "drag": {"from":{"x":"u32","y":"u32"},"to":{"x":"u32","y":"u32"},"view":"string"},
+        "click_at": {"at":"Point","view":"string"},
+        "crop": {"region":"RegionInput","view":"string"},
+        "drag": {"path":"[Point]","view":"string"},
         "inspect": {"find?":"string | null","image?":"boolean"},
         "stop": {},
         "wait": {"control":"string","expect":"string","seconds":"u32"}
@@ -1302,6 +1301,7 @@
     "PlaceKind": "'remote' | 'container' | 'vm'",
     "PlanChoice": "'go' | 'ask' | 'edits' | 'auto' | 'alone' | 'helpers' | 'leave'",
     "PlanUsage": {"limits":"[UsageLimit]","readAtMs":"u64"},
+    "Point": {"x":"u32","y":"u32"},
     "PowerBusy": "'waking' | 'testing'",
     "Presence": "'away' | 'idle' | 'here' | 'kodosi'",
     "ProgramState": "'idle' | 'working' | 'done' | 'blocked' | 'error'",
@@ -1336,6 +1336,7 @@
     "PushPlatform": "'apns' | 'fcm'",
     "Rect": {"height":"number","width":"number","x":"number","y":"number"},
     "Region": "'us' | 'eu' | 'jp' | 'in'",
+    "RegionInput": {"height":"u32","width":"u32","x":"u32","y":"u32"},
     "ReportTarget": {
       "by kind": {
         "agentReply": {},

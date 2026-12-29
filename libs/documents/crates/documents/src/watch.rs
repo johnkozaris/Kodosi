@@ -1,7 +1,10 @@
 use std::{io, path::Path, sync::Arc, time::Duration};
 
 use notify::{Config, Event, EventKindMask, RecommendedWatcher, RecursiveMode, Watcher};
-use tokio::{sync::Notify, time::Instant};
+use tokio::{
+    sync::Notify,
+    time::{Instant, Interval, MissedTickBehavior, interval_at},
+};
 
 use crate::disk::Stamp;
 
@@ -18,7 +21,7 @@ pub(super) enum State {
 pub(super) struct Watch {
     _watcher: Option<RecommendedWatcher>,
     notice: Arc<Notify>,
-    check: Instant,
+    check: Interval,
     pending: bool,
     missing: bool,
 }
@@ -32,10 +35,12 @@ impl Watch {
             .await
             .ok()
             .flatten();
+        let mut check = interval_at(Instant::now() + POLL, POLL);
+        check.set_missed_tick_behavior(MissedTickBehavior::Delay);
         Self {
             _watcher: watcher,
             notice,
-            check: Instant::now() + POLL,
+            check,
             pending: false,
             missing: false,
         }
@@ -52,7 +57,7 @@ impl Watch {
                     return State::Removed;
                 }
                 self.missing = true;
-                self.check = Instant::now() + REPLACE;
+                self.check.reset_after(REPLACE);
                 self.pending = true;
                 State::Waiting
             }
@@ -65,11 +70,10 @@ impl Watch {
             tokio::select! {
                 () = self.notice.notified(), if !self.pending => {
                     self.pending = true;
-                    self.check = Instant::now() + SETTLE;
+                    self.check.reset_after(SETTLE);
                 }
-                () = tokio::time::sleep_until(self.check) => {
+                _ = self.check.tick() => {
                     self.pending = false;
-                    self.check = Instant::now() + POLL;
                     return;
                 }
             }

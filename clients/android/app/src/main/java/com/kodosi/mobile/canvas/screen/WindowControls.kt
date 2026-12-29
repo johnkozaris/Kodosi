@@ -7,15 +7,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.res.stringResource
@@ -42,8 +37,6 @@ import com.kodosi.mobile.ui.KodosiTheme
 import com.kodosi.mobile.ui.KodosiType
 import com.kodosi.mobile.ui.SpacedRow
 import com.kodosi.mobile.ui.agentLabel
-import com.kodosi.mobile.ui.bezel
-import kotlinx.coroutines.delay
 
 @Composable
 internal fun WindowControls(model: AppModel, session: RuntimeSession, microphoneBusy: Boolean = false) {
@@ -132,11 +125,7 @@ private fun WindowActions(
 @Composable
 private fun DesktopMark(session: RuntimeSession) {
     if (session.dosi) {
-        DosiFace(
-            DosiMood.RESTING,
-            18.dp,
-            still = true
-        )
+        DosiFace(DosiMood.RESTING, 18.dp, still = true)
     } else {
         AgentMark(session, 18.dp)
     }
@@ -150,15 +139,6 @@ internal fun WindowPointer(
     area: IntSize,
     directed: Boolean
 ) {
-    var visible by remember(marker.step) { mutableStateOf(true) }
-    LaunchedEffect(marker.step) {
-        if (marker.action != DesktopState.Marker.Action.POINT) {
-            delay(1600)
-            visible = false
-        }
-    }
-    if (!visible) return
-    val colors = KodosiTheme.colors
     val x = placement.sourceWidth / 10000
     val y = placement.sourceHeight / 10000
     val rect = placement.viewRect(
@@ -171,30 +151,9 @@ internal fun WindowPointer(
     CanvasPointer(
         Rect(rect.x, rect.y, rect.x + rect.width, rect.y + rect.height),
         area,
-        pointing = marker.action == DesktopState.Marker.Action.POINT,
+        session = session.takeUnless { directed },
         clicks = if (clicking) marker.step else 0,
-        verified = marker.verified
-    ) {
-        if (directed) return@CanvasPointer
-        val caption = marker.note != null || marker.verified
-        SpacedRow(
-            5.dp,
-            Modifier.widthIn(max = 212.dp)
-                .then(
-                    if (caption) {
-                        Modifier.bezel(colors, RoundedCornerShape(8.dp), colors.lifted, quiet = true)
-                    } else {
-                        Modifier
-                    }
-                )
-                .padding(3.dp).padding(end = if (caption) 5.dp else 0.dp)
-        ) {
-            DesktopMark(session)
-            if (marker.note != null) {
-                Text(marker.note, style = KodosiType.footnote, maxLines = 3, overflow = TextOverflow.Ellipsis)
-            } else if (marker.verified) {
-                AppIcon(AppSymbol.CHECK, Modifier.size(12.dp), tint = colors.ready)
-            }
-        }
-    }
+        verified = marker.verified,
+        note = marker.note
+    )
 }

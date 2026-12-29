@@ -273,7 +273,6 @@ impl CanvasHandle {
 
     pub(crate) async fn show(&self, show: Show) -> Result<ShowResult, Text> {
         let (folder, session) = (show.folder.clone(), show.session.clone());
-        let agent = show.agent.clone();
         let mut shown = self.ask(move |canvas| Box::pin(canvas.show(show))).await?;
         let mut code = 0;
         for (index, address) in shown.addresses.into_iter().enumerate() {
@@ -282,7 +281,7 @@ impl CanvasHandle {
             } else {
                 &["tab".to_owned(), "new".to_owned(), address]
             };
-            let opened = self.drive(false, folder.clone(), arguments, &session, agent.clone());
+            let opened = self.drive(false, folder.clone(), arguments, &session);
             if let CanvasAnswer::Text { text, code: run } = opened.await? {
                 shown.lines.push(text.trim_end().to_owned());
                 code = code.max(run);

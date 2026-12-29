@@ -326,8 +326,11 @@ test("a replaced PDF cannot return through a late asset or reconnection", async 
   const hash = "b7".repeat(32);
   client.attach(pipe);
   const old = client.asset(hash);
+  const second = client.asset(hash);
+  expect(pipe.requested).toHaveLength(1);
   client.retainAssets(new Set());
   await expect(old).rejects.toMatchObject({ name: "AbortError" });
+  await expect(second).rejects.toMatchObject({ name: "AbortError" });
   await pipe.deliverAsset(hash, [1]);
   expect(client.heldAsset(hash)).toBeUndefined();
   const next = attach(client);

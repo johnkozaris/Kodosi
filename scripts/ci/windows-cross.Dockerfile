@@ -6,10 +6,10 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 ARG RUST_VERSION
-RUN rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy,rustfmt,llvm-tools-preview \
+RUN rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy,rustfmt,llvm-tools \
         --target x86_64-pc-windows-msvc \
     && rustup default "$RUST_VERSION" \
-    && cargo install cargo-xwin --version 0.25.0
+    && cargo install cargo-xwin --locked --version 0.25.0
 
 ENV XWIN_VERSION=18 \
     XWIN_SDK_VERSION=10.0.28000 \

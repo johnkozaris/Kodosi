@@ -5,11 +5,11 @@
       "name": "paragraph",
       "content": "inline*",
       "attrs": {
-        "align": { "default": null },
-        "level": { "default": 0 },
-        "bullet": { "default": false },
-        "props": { "default": null },
-        "end": { "default": null }
+        "align": { "default": null, "validate": "string|null" },
+        "level": { "default": 0, "validate": "number" },
+        "bullet": { "default": false, "validate": "boolean" },
+        "props": { "default": null, "validate": "string|null" },
+        "end": { "default": null, "validate": "string|null" }
       }
     },
     { "name": "text", "group": "inline" },
@@ -19,28 +19,28 @@
       "group": "inline",
       "inline": true,
       "atom": true,
-      "attrs": { "raw": {}, "text": { "default": "" } }
+      "attrs": { "raw": { "validate": "string" }, "text": { "default": "", "validate": "string" } }
     }
   ],
   "marks": [
-    { "name": "run", "excludes": "", "attrs": { "props": {} } },
+    { "name": "run", "excludes": "", "attrs": { "props": { "validate": "string|null" } } },
     { "name": "bold" },
     { "name": "italic" },
     { "name": "underline" },
     {
       "name": "link",
       "attrs": {
-        "href": { "default": null },
-        "slide": { "default": null },
-        "jump": { "default": null }
+        "href": { "default": null, "validate": "string|null" },
+        "slide": { "default": null, "validate": "string|null" },
+        "jump": { "default": null, "validate": "string|null" }
       }
     },
     {
       "name": "textStyle",
       "attrs": {
-        "color": { "default": null },
-        "size": { "default": null },
-        "font": { "default": null }
+        "color": { "default": null, "validate": "string|null" },
+        "size": { "default": null, "validate": "string|null" },
+        "font": { "default": null, "validate": "string|null" }
       }
     }
   ]

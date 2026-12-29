@@ -30,21 +30,11 @@ public struct BrowserTab: Decodable, Equatable, Identifiable, Sendable {
     public let active: Bool
 }
 
-public struct BrowserDoing: Decodable, Equatable, Sendable {
-    public enum Kind: String, Decodable, Sendable { case open, click, type, scroll, read, wait, other }
-
-    public struct Point: Decodable, Equatable, Sendable {
-        public let x: Int
-        public let y: Int
-    }
-
-    public let agent: String
-    public let kind: Kind
-    public let point: Point?
+public enum BrowserDoing: String, Decodable, Sendable {
+    case open, click, type, scroll, read, wait, other
 }
 
 public struct BrowserHighlight: Decodable, Equatable, Sendable {
-    public let agent: String
     public let x: Int
     public let y: Int
     public let width: Int

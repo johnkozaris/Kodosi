@@ -364,6 +364,11 @@ impl WindowRun {
         }
         self.state.watchable = watchable;
         self.watched_by(&now.watchers);
+        if let Some((until, geometry)) = self.action_mark
+            && (Instant::now() >= until || source.as_ref().map(Geometry::of) != Some(geometry))
+        {
+            self.clear_marker();
+        }
         self.offered.take_if(|offered| offered.expired());
         if let Some(view) = &mut self.view {
             view.handoff.take_if(|(at, _)| at.elapsed() > HANDOFF_FRESH);

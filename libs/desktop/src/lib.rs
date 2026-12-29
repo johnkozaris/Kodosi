@@ -11,7 +11,7 @@ mod client;
 #[cfg(feature = "client")]
 pub use client::Client;
 
-pub const VERSION: u32 = 6;
+pub const VERSION: u32 = 7;
 pub const MAX_REQUEST: usize = 64 * 1024;
 pub const MAX_REPLY: usize = 8 * 1024 * 1024;
 pub const MAX_CONTROLS: usize = 256;
@@ -51,6 +51,17 @@ pub struct Point {
     pub y: u32,
 }
 
+/// A selection measured in pixels of the last image.
+#[cfg_attr(feature = "schema", derive(specta::Type))]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Region {
+    pub x: u32,
+    pub y: u32,
+    pub width: u32,
+    pub height: u32,
+}
+
 #[cfg_attr(feature = "schema", derive(specta::Type))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -82,6 +93,10 @@ pub enum Operation {
         #[serde(default)]
         image: bool,
     },
+    Crop {
+        view: String,
+        region: Region,
+    },
     Act {
         control: String,
         change: Action,
@@ -93,8 +108,7 @@ pub enum Operation {
     },
     Drag {
         view: String,
-        from: Point,
-        to: Point,
+        path: Vec<Point>,
     },
     Wait {
         control: String,
@@ -141,7 +155,9 @@ impl Operation {
                         Action::Scroll { amount, .. } => (1..=100).contains(amount),
                     }
             }
-            Self::ClickAt { view, .. } | Self::Drag { view, .. } => reference(view),
+            Self::Crop { view, region } => reference(view) && region.width > 0 && region.height > 0,
+            Self::ClickAt { view, .. } => reference(view),
+            Self::Drag { view, path } => reference(view) && (2..=400).contains(&path.len()),
             Self::Wait {
                 control,
                 expect,
@@ -149,6 +165,17 @@ impl Operation {
             } => reference(control) && bounded(expect) && (1..=30).contains(seconds),
             Self::Stop {} => true,
         }
+    }
+
+    /// The host draws the marker and the worker sends input from the same checked points.
+    pub fn pixels_in(&self, frame: &ImageFrame) -> Option<&[Point]> {
+        let (basis, path) = match self {
+            Self::ClickAt { view, at } => (view, std::slice::from_ref(at)),
+            Self::Drag { view, path } if self.valid() => (view, path.as_slice()),
+            _ => return None,
+        };
+        (*basis == frame.view && path.iter().all(|p| p.x < frame.width && p.y < frame.height))
+            .then_some(path)
     }
 }
 
@@ -238,8 +265,48 @@ pub fn control_ref(view: &str, row: usize, previous: Option<&Control>) -> String
 pub struct Image {
     pub width: u32,
     pub height: u32,
+    /// The area shown, in fractions of the full window. Absent for the whole window.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub region: Option<Rect>,
     pub mime: String,
     pub data: String,
+}
+
+/// Geometry that outlives the PNG. The worker and host use it to check the same view.
+#[derive(Debug, PartialEq)]
+pub struct ImageFrame {
+    pub view: String,
+    pub width: u32,
+    pub height: u32,
+    pub region: Option<Rect>,
+}
+
+impl Image {
+    pub fn frame(&self, view: &str) -> ImageFrame {
+        ImageFrame {
+            view: view.to_owned(),
+            width: self.width,
+            height: self.height,
+            region: self.region,
+        }
+    }
+}
+
+impl ImageFrame {
+    pub fn contains(&self, view: &str, region: Region) -> bool {
+        self.view == view
+            && (1..=self.width.saturating_sub(region.x)).contains(&region.width)
+            && (1..=self.height.saturating_sub(region.y)).contains(&region.height)
+    }
+
+    pub fn window_point(&self, at: Point) -> (f64, f64) {
+        let x = f64::from(at.x) / f64::from(self.width);
+        let y = f64::from(at.y) / f64::from(self.height);
+        match self.region {
+            Some(r) => (r.x + x * r.width, r.y + y * r.height),
+            None => (x, y),
+        }
+    }
 }
 
 #[cfg_attr(feature = "schema", derive(specta::Type))]
@@ -248,6 +315,9 @@ pub struct Image {
 pub struct Observation {
     pub view: String,
     pub controls: Vec<Control>,
+    /// The reference with keyboard focus, when the platform reports it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub focused: Option<String>,
     pub partial: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub image: Option<Image>,
@@ -346,6 +416,44 @@ mod tests {
         assert!(click("v1-2", Some("1")).valid());
         assert!(!click("v1-2", None).valid());
         assert!(!click("pid:123/window:4", Some("1")).valid());
+    }
+
+    #[test]
+    fn a_drag_cannot_leave_its_image_between_the_press_and_release() {
+        let frame = ImageFrame {
+            view: "run-2".into(),
+            width: 1600,
+            height: 600,
+            region: Some(Rect {
+                x: 0.25,
+                y: 0.125,
+                width: 0.5,
+                height: 0.75,
+            }),
+        };
+        let drag = |view: &str, x| Operation::Drag {
+            view: view.into(),
+            path: vec![
+                Point { x: 0, y: 0 },
+                Point { x, y: 300 },
+                Point { x: 40, y: 50 },
+            ],
+        };
+        assert!(drag("run-1", 800).pixels_in(&frame).is_none());
+        assert!(drag("run-2", 1600).pixels_in(&frame).is_none());
+        let within = drag("run-2", 800);
+        assert_eq!(
+            frame.window_point(within.pixels_in(&frame).unwrap()[1]),
+            (0.5, 0.5)
+        );
+
+        let crop = Region {
+            x: u32::MAX,
+            y: 0,
+            width: 5,
+            height: 10,
+        };
+        assert!(!frame.contains("run-2", crop));
     }
 
     #[test]

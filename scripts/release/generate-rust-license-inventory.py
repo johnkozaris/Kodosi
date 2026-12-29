@@ -13,6 +13,7 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+OVERRIDES = ROOT / "scripts/licenses/rust-license-overrides.json"
 NOTICE = re.compile(r"^(?:licen[cs]e|copying|notice)", re.I)
 
 
@@ -52,7 +53,6 @@ def main() -> None:
     parser.add_argument("--no-default-features", action="store_true")
     parser.add_argument("--features", help="additional Cargo features")
     parser.add_argument("--output-dir", required=True, type=Path)
-    parser.add_argument("--overrides", type=Path, default=ROOT / "scripts/licenses/rust-license-overrides.json")
     parser.add_argument(
         "--root",
         action="append",
@@ -62,7 +62,7 @@ def main() -> None:
     root_names = sorted(arguments.root or ["kodosi-ffi-c", "kodosi-runtime"])
     overrides = {
         identity(override): override
-        for override in json.loads(arguments.overrides.read_text(encoding="utf-8"))["overrides"]
+        for override in json.loads(OVERRIDES.read_text(encoding="utf-8"))["overrides"]
     }
     command = ["cargo", "metadata", "--locked", "--format-version", "1", "--filter-platform", arguments.target,
                "--manifest-path", str(arguments.manifest)]
@@ -82,7 +82,8 @@ def main() -> None:
         texts = {
             path.relative_to(crate): path
             for path in sorted(crate.rglob("*"))
-            if NOTICE.match(path.name) and path.is_file() and not path.is_symlink()
+            # objc2-foundation implements NSCopying in copying.rs.
+            if NOTICE.match(path.name) and path.suffix != ".rs" and path.is_file() and not path.is_symlink()
         }
         if not texts:
             override = overrides.get(identity(package))
@@ -90,7 +91,7 @@ def main() -> None:
                 fail(f"{about} has no LICENSE, COPYING or NOTICE text")
             if override["license"] != package["license"]:
                 fail(f"{about} has another license than its override")
-            source = arguments.overrides.parent / override["file"]
+            source = OVERRIDES.parent / override["file"]
             if hashlib.sha256(source.read_bytes()).hexdigest() != override["sha256"]:
                 fail(f"The license text for {about} differs from its recorded SHA-256")
             texts = {Path(source.name): source}

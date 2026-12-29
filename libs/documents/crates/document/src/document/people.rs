@@ -96,17 +96,13 @@ impl<F: Format> Document<F> {
             let closed = ToClient::Closed { reason };
             return vec![send_to(vec![pipe], &closed), Effect::Drop { pipe }];
         }
-        let mut effects: Vec<Effect> = self
+        let mut effects: Vec<_> = self
             .seats
-            .iter()
-            .filter(|(other, seat)| **other != pipe && seat.client.as_ref() == Some(&client))
-            .map(|(pipe, _)| Effect::Drop { pipe: *pipe })
+            .extract_if(.., |other, seat| {
+                *other != pipe && seat.client.as_ref() == Some(&client)
+            })
+            .map(|(pipe, _)| Effect::Drop { pipe })
             .collect();
-        for effect in &effects {
-            if let Effect::Drop { pipe } = effect {
-                self.seats.remove(pipe);
-            }
-        }
         let catchup = self.catchup(epoch, rev);
         let peers = self.peers(pipe);
         let Some(seat) = self.seats.get_mut(&pipe) else {

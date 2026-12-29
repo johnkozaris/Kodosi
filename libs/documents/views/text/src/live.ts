@@ -3,7 +3,7 @@ import type { Changed } from "@documents/contract";
 import { collab, receiveTransaction, sendableSteps } from "prosemirror-collab";
 import type { Node as ProseNode } from "prosemirror-model";
 import { EditorState, type Plugin, type Transaction } from "prosemirror-state";
-import { Step } from "prosemirror-transform";
+import { Step, Transform } from "prosemirror-transform";
 import { carry } from "./carry";
 
 /** What the host took, for who follows the transaction that shows it. */
@@ -79,10 +79,15 @@ export class LiveText {
   received(json: readonly unknown[], { rev, read, client }: Changed, own: boolean): Transaction {
     const steps = json.map((step) => Step.fromJSON(this.state.schema, step));
     const taken: Taken = { steps, before: this.confirmed, own, rev, read };
-    if (own) this.onTheWay = 0;
-    for (const step of steps) this.confirmed = step.apply(this.confirmed).doc ?? this.confirmed;
     const clients = steps.map(() => (own ? this.client : client));
-    const options = { mapSelectionBackward: true };
-    return receiveTransaction(this.state, steps, clients, options).setMeta(TAKEN, taken);
+    const transaction = receiveTransaction(this.state, steps, clients, {
+      mapSelectionBackward: true,
+    });
+    // Keep the old base until every step of the batch succeeds.
+    const accepted = new Transform(this.confirmed);
+    for (const step of steps) accepted.step(step);
+    this.confirmed = accepted.doc;
+    if (own) this.onTheWay = 0;
+    return transaction.setMeta(TAKEN, taken);
   }
 }

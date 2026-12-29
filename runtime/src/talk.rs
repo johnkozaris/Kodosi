@@ -453,9 +453,9 @@ impl Talk {
                     self.voice.say(sentence, text, language, emotion);
                 }
                 Action::Fill { text } => {
-                    let words = aloud::say(&[aloud::Piece {
-                        text: &text,
-                        code: false,
+                    let words = aloud::say(&[crate::prose::Run {
+                        text,
+                        ..Default::default()
                     }]);
                     self.voice.say(voice::LINE, words, None, None);
                     self.active = now;

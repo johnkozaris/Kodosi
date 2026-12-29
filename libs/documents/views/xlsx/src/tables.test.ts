@@ -98,7 +98,7 @@ function open(formulas = FORMULAS, heading = "Count") {
   };
   /** The tables are these from now on. */
   const learned = (now: readonly Table[]) => {
-    const mutations = tableMutations(book, tables, now);
+    const mutations = tableMutations(tables, now);
     tables = now;
     return mutations;
   };
@@ -116,7 +116,7 @@ function open(formulas = FORMULAS, heading = "Count") {
       const now = moveTables(tables, { kind: "columns", sheet: "1", at, count });
       return run(learned(nameColumns(now, book)));
     },
-    set(row: number, column: number, value: number) {
+    set(row: number, column: number, value: number | string) {
       const cellValue = { [row]: { [column]: { v: value } } };
       const params = { unitId: WORKBOOK, subUnitId: "1", cellValue };
       return run([{ id: SetRangeValuesMutation.id, params }]);
@@ -148,6 +148,21 @@ test("a total over a table or a name follows its amounts, and the table its rows
   await sheet.moveColumn(2, 1);
   expect(totals().slice(0, 3)).toEqual(["2480", "2480", "460"]);
 }, 30_000);
+
+test("text positions after an edit match the saved workbook", async () => {
+  const sheet = open({
+    "LEN(A6)": "0",
+    "LENB(A6)": "0",
+    'SEARCH("!",A6)': "0",
+    'SEARCHB("!",A6)': "0",
+    'IFERROR(SEARCH("?!",A6),0)': "0",
+    'MID(A6,FIND("!",A6,9),1)': "0",
+    'REPLACE(A6,LEN(A6),1,".")': "0",
+  });
+  await sheet.opened();
+  await sheet.set(5, 0, "Launch 🚀!");
+  expect(sheet.results()).toEqual(["9", "10", "9", "10", "0", "!", "Launch 🚀."]);
+});
 
 test("escaped table headings recalculate instead of returning a saved value or the IFERROR fallback", async () => {
   for (const [heading, column] of [

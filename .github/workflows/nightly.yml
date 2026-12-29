@@ -13,18 +13,16 @@ jobs:
     name: Apple packages and iOS simulator
     runs-on: xcode-27
     timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_27.2.app/Contents/Developer
     steps:
       - &checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - id: xcode
-        name: Select Xcode 27.2
-        run: |
-          if [ -d /Applications/Xcode_27.2.app ]; then
-            sudo xcode-select -s /Applications/Xcode_27.2.app
-          fi
-          xcodebuild -version
+        name: Check Xcode
+        run: xcodebuild -version
       - name: Apple packages
         timeout-minutes: 30
         run: |
@@ -94,7 +92,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - *checkout
-      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
           tool: uv
           fallback: none

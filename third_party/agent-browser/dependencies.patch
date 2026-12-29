@@ -1,0 +1,24 @@
+zip 8 has RUSTSEC-2026-0367 to 0369, 0429 and 0545 to 0548. Remove its line once upstream uses zip 9.0.5 or later.
+The image line is upstream commit 9e068c86. Remove it with the first release that contains this commit.
+
+diff --git a/cli/Cargo.toml b/cli/Cargo.toml
+index 5d3f04e..980cd6e 100644
+--- a/cli/Cargo.toml
++++ b/cli/Cargo.toml
+@@ -26,3 +26,3 @@ url = "2"
+ uuid = { version = "1", features = ["v4"] }
+-image = "0.25"
++image = { version = "0.25", default-features = false, features = ["bmp", "gif", "jpeg", "png"] }
+ reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls-webpki-roots", "stream"] }
+@@ -33,3 +33,3 @@ socket2 = "0.6"
+ similar = "2"
+-zip = { version = "8.2.0", default-features = false, features = ["deflate"] }
++zip = { version = "9.10.1", default-features = false, features = ["deflate"] }
+ time = { version = "0.3", features = ["formatting"] }
+diff --git a/cli/deny.exceptions.toml b/cli/deny.exceptions.toml
+new file mode 100644
+--- /dev/null
++++ b/cli/deny.exceptions.toml
+@@ -0,0 +1,2 @@
++# The browser CLI ships Mozilla's trust roots with their license text.
++exceptions = [{ crate = "webpki-roots", allow = ["CDLA-Permissive-2.0"] }]

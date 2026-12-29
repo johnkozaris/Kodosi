@@ -3,6 +3,7 @@ package com.kodosi.mobile.ui
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.util.Log
 import android.util.Size
 import androidx.camera.compose.CameraXViewfinder
 import androidx.camera.core.CameraSelector
@@ -44,6 +45,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.GrayscaleLuminanceSource
@@ -52,8 +54,11 @@ import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
 import com.kodosi.mobile.R
 import com.kodosi.mobile.account.ScannedCode
-import java.util.concurrent.Executors
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.asExecutor
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.launch
 
 fun canScanCodes(context: Context): Boolean = context.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA_ANY)
 
@@ -83,7 +88,12 @@ fun CodeScanDialog(words: CodeScanWords, accepts: ScannedCode, found: (String) -
         }
     }
 
-    Dialog(dismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    fun close() {
+        done = true
+        dismiss()
+    }
+
+    Dialog(::close, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Column(
             Modifier.fillMaxSize().background(colors.surface).systemBarsPadding().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -95,7 +105,7 @@ fun CodeScanDialog(words: CodeScanWords, accepts: ScannedCode, found: (String) -
                     color = colors.ink,
                     modifier = Modifier.weight(1f).semantics { heading() }
                 )
-                ActionIcon(AppSymbol.CLOSE, R.string.close, dismiss)
+                ActionIcon(AppSymbol.CLOSE, R.string.close, ::close)
             }
             when {
                 !camera.granted && (asked || camera.permanentlyDenied) ->
@@ -154,66 +164,66 @@ private fun CameraReader(read: (String) -> Unit, failed: () -> Unit, modifier: M
     val failing by rememberUpdatedState(failed)
     var request by remember { mutableStateOf<SurfaceRequest?>(null) }
     LaunchedEffect(owner) {
-        val provider = runCatching { ProcessCameraProvider.awaitInstance(context) }.getOrNull()
-        val selector = listOf(CameraSelector.DEFAULT_BACK_CAMERA, CameraSelector.DEFAULT_FRONT_CAMERA)
-            .firstOrNull { provider?.hasCamera(it) == true }
-        if (provider == null || selector == null) {
-            failing()
-            return@LaunchedEffect
-        }
-        val main = context.mainExecutor
-        val decoding = Executors.newSingleThreadExecutor()
-        val reader = QrReader()
-        val preview = preview {}.apply { setSurfaceProvider { request = it } }
-        val analysis = imageAnalysis {
-            backpressureStrategy = ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST
-            resolutionSelector = ResolutionSelector.Builder()
-                .setResolutionStrategy(
-                    ResolutionStrategy(Size(1280, 720), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)
-                )
-                .build()
-        }.apply {
-            setAnalyzer(decoding) { image ->
-                image.use(reader::read)?.let { code -> main.execute { reading(code) } }
-            }
-        }
         try {
-            provider.bindToLifecycle(owner, selector, preview, analysis)
-            awaitCancellation()
-        } catch (failure: IllegalArgumentException) {
+            val provider = ProcessCameraProvider.awaitInstance(context)
+            val selector = listOf(CameraSelector.DEFAULT_BACK_CAMERA, CameraSelector.DEFAULT_FRONT_CAMERA)
+                .firstOrNull(provider::hasCamera) ?: return@LaunchedEffect failing()
+            val reader = QrReader()
+            val preview = preview {}.apply { setSurfaceProvider { request = it } }
+            val analysis = imageAnalysis {
+                backpressureStrategy = ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST
+                resolutionSelector = ResolutionSelector.Builder()
+                    .setResolutionStrategy(
+                        ResolutionStrategy(Size(1280, 720), ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER)
+                    )
+                    .build()
+            }
+            analysis.setAnalyzer(Dispatchers.Default.limitedParallelism(1).asExecutor()) { image ->
+                val code = image.use(reader::read) ?: return@setAnalyzer
+                launch {
+                    if (owner.lifecycle.currentState == Lifecycle.State.RESUMED) reading(code)
+                }
+            }
+            try {
+                provider.bindToLifecycle(owner, selector, preview, analysis)
+                awaitCancellation()
+            } finally {
+                analysis.clearAnalyzer()
+                provider.unbind(preview, analysis)
+            }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Log.w("Kodosi", "Could not start the camera.", error)
             failing()
-        } catch (failure: IllegalStateException) {
-            failing()
-        } finally {
-            provider.unbind(preview, analysis)
-            analysis.clearAnalyzer()
-            decoding.shutdown()
         }
     }
     request?.let { CameraXViewfinder(surfaceRequest = it, modifier = modifier) }
 }
 
-/** Only the camera's single decoding thread uses this buffer. ZXing reads it in place. */
+/** The camera analyzes one frame at a time. ZXing reads this buffer in place. */
 private class QrReader {
     private val reader = QRCodeReader()
     private var pixels = ByteArray(0)
 
     fun read(image: ImageProxy): String? {
-        val plane = image.planes.firstOrNull() ?: return null
+        // CameraX's YUV_420_888 format stores one luminance byte per pixel in the first plane.
+        val plane = image.planes[0]
         val width = image.width
         val height = image.height
         val stride = plane.rowStride
-        val buffer = plane.buffer
-        if (width <= 0 || height <= 0 || plane.pixelStride != 1 || stride < width) return null
-        // CameraX may omit the padding after the last row.
+        // Relative bulk reads also use the fast path on Android 15.
+        val buffer = plane.buffer.duplicate()
+        // Skip a truncated frame. The last row has no guaranteed padding.
         if ((height - 1L) * stride + width > buffer.remaining()) return null
         if (pixels.size != width * height) pixels = ByteArray(width * height)
-        val start = buffer.position()
         if (stride == width) {
-            buffer.get(start, pixels)
+            buffer.get(pixels)
         } else {
+            val start = buffer.position()
             repeat(height) { row ->
-                buffer.get(start + row * stride, pixels, row * width, width)
+                buffer.position(start + row * stride)
+                buffer.get(pixels, row * width, width)
             }
         }
         val source = GrayscaleLuminanceSource(width, height, pixels)

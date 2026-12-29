@@ -2,7 +2,8 @@ import { colorOf, element } from "@documents/client";
 import type { Peer } from "@documents/contract";
 import { sendableSteps } from "prosemirror-collab";
 import type { Node as ProseNode } from "prosemirror-model";
-import { type EditorState, Plugin, PluginKey } from "prosemirror-state";
+import { Plugin, PluginKey } from "prosemirror-state";
+import { Mapping } from "prosemirror-transform";
 import { Decoration, DecorationSet, type EditorView } from "prosemirror-view";
 
 interface Place {
@@ -23,16 +24,9 @@ function placeOf(body: unknown): Place | null {
   return { from: place.from, to: place.to };
 }
 
-function shownPlace(state: EditorState, place: Place): Place {
-  let { from, to } = place;
-  for (const step of sendableSteps(state)?.steps ?? []) {
-    const map = step.getMap();
-    from = map.map(from, 1);
-    to = map.map(to, 1);
-  }
-  const size = state.doc.content.size;
-  from = Math.max(0, Math.min(from, size));
-  return { from, to: Math.min(Math.max(from, to), size) };
+function shownPlace(mapping: Mapping, place: Place, size: number): Place {
+  const from = Math.max(0, Math.min(mapping.map(place.from, 1), size));
+  return { from, to: Math.min(Math.max(from, mapping.map(place.to, 1)), size) };
 }
 
 interface Shown extends Place {
@@ -79,7 +73,7 @@ export function peersPlugin(): Plugin<Peers> {
       init: () => ({ shown: [], marks: DecorationSet.empty }),
       apply(transaction, current, _old, state) {
         const peers = transaction.getMeta(peerKey) as readonly Peer[] | undefined;
-        if (!peers && !transaction.docChanged) return current;
+        if (!peers && (!transaction.docChanged || current.shown.length === 0)) return current;
         const moved = transaction.docChanged
           ? current.shown.map((place) => ({
               ...place,
@@ -88,14 +82,21 @@ export function peersPlugin(): Plugin<Peers> {
             }))
           : current.shown;
         const knownPlaces = peers ? new Map(moved.map((place) => [place.peer, place])) : undefined;
+        let pending: Mapping | undefined;
         const shown = peers
           ? peers.flatMap((peer) => {
               const known = knownPlaces?.get(peer);
               if (known) return [known];
               const place = placeOf(peer.place);
-              return place
-                ? [{ peer, color: colorOf(peer.person), ...shownPlace(state, place) }]
-                : [];
+              if (!place) return [];
+              pending ??= new Mapping(sendableSteps(state)?.steps.map((step) => step.getMap()));
+              return [
+                {
+                  peer,
+                  color: colorOf(peer.person),
+                  ...shownPlace(pending, place, state.doc.content.size),
+                },
+              ];
             })
           : moved;
         return { shown, marks: peerMarks(state.doc, shown) };

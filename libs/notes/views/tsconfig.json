@@ -12,6 +12,9 @@
     "verbatimModuleSyntax": true,
     "erasableSyntaxOnly": true,
     "noEmit": true,
+    "paths": {
+      "@notes/*": ["./*/src/index.ts"]
+    },
     "types": ["bun", "vite/client"]
   },
   "include": ["contract", "kit", "words"],

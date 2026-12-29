@@ -279,60 +279,15 @@ Item {
                 targetRect: Qt.rect(frame.x + frame.width * (box?.x || 0) / 10000,
                     frame.y + frame.height * (box?.y || 0) / 10000,
                     frame.width * (box?.width || 0) / 10000, frame.height * (box?.height || 0) / 10000)
-                pointing: box?.action === "point"
-                reveal: box?.action === "click" || box?.action === "set"
+                Behavior on targetRect {
+                    enabled: marker.visible
+                    PropertyAnimation { duration: KodosiTheme.motionSnappy; easing.type: Easing.OutCubic }
+                }
+                session: directed ? null : root.session
                 verified: box?.verified === true
-                visible: !!box && root.live && (pointing || dwell.running)
-                onStepChanged: {
-                    if (!box)
-                        return;
-                    dwell.restart();
-                    if (reveal)
-                        click();
-                }
-                Timer { id: dwell; interval: 1600 }
-                badge: Rectangle {
-                    readonly property bool caption: !!marker.box?.note || marker.verified
-                    visible: !marker.directed
-                    width: contents.implicitWidth + (caption ? 11 : 6)
-                    height: contents.implicitHeight + 6
-                    color: caption ? KodosiTheme.lifted : "transparent"
-                    border.color: KodosiTheme.hairline
-                    border.width: caption ? 1 : 0
-                    radius: KodosiTheme.radiusSm
-                    RowLayout {
-                        id: contents
-                        x: 3
-                        y: 3
-                        spacing: 5
-                        AgentMark {
-                            visible: !root.session?.dosi
-                            program: root.session?.program || ""
-                            session: root.session
-                            size: 18
-                        }
-                        DosiFace {
-                            visible: !!root.session?.dosi
-                            size: 18
-                            mood: "resting"
-                            still: true
-                        }
-                        Footnote {
-                            visible: !!marker.box?.note
-                            Layout.maximumWidth: Math.max(0, Math.min(172, surface.width - 70))
-                            text: marker.box?.note || ""
-                            color: KodosiTheme.ink
-                            wrapMode: Text.Wrap
-                            maximumLineCount: 3
-                        }
-                        KIcon {
-                            visible: marker.verified && !marker.box?.note
-                            size: 12
-                            name: "check"
-                            color: KodosiTheme.ready
-                        }
-                    }
-                }
+                note: box?.note || ""
+                visible: !!box && root.live
+                onStepChanged: if (box?.action === "click" || box?.action === "set") click()
             }
             VideoCover {
                 anchors.fill: parent

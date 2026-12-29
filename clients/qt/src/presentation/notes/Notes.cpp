@@ -1,11 +1,11 @@
 #include "presentation/notes/Notes.hpp"
+#include "runtime/Json.hpp"
 
 #include <QCoreApplication>
 #include <QDate>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QMimeDatabase>
 #include <QPointer>
 #include <QStringDecoder>
@@ -91,7 +91,7 @@ void Notes::add(const QString& words)
         return;
     const QJsonObject frame { { u"type"_s, u"add"_s },
         { u"day"_s, QDate::currentDate().toString(Qt::ISODate) }, { u"text"_s, words } };
-    send(*m_notebook, QString::fromUtf8(QJsonDocument(frame).toJson(QJsonDocument::Compact)));
+    send(*m_notebook, QString::fromUtf8(jsonBytes(frame)));
 }
 
 void Notes::read(const bool markdown, const int most, const QList<QUrl>& files)
@@ -102,7 +102,8 @@ void Notes::read(const bool markdown, const int most, const QList<QUrl>& files)
             paths.append(file.toLocalFile());
     }
     QThreadPool::globalInstance()->start([owner = QPointer(this), markdown, most, paths] {
-        const auto read = QString::fromUtf8(QJsonDocument(markdown ? written(paths, most) : attached(paths, most)).toJson(QJsonDocument::Compact));
+        const auto contents = markdown ? written(paths, most) : attached(paths, most);
+        const auto read = QString::fromUtf8(jsonBytes(contents));
         QMetaObject::invokeMethod(QCoreApplication::instance(), [owner, read] {
             if (owner)
                 emit owner->filesRead(read);

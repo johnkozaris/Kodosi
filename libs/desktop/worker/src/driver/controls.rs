@@ -8,6 +8,7 @@ use serde_json::Value;
 
 pub(super) struct Element {
     pub(super) control: Control,
+    pub(super) focused: bool,
     pub(super) token: String,
     identifier: Option<String>,
 }
@@ -43,6 +44,7 @@ impl Element {
                 value,
                 frame: rect(&row["frame"]),
             },
+            focused: !read_only && row["focused"] == true,
             token: token.to_owned(),
             identifier: text(&row["automation_id"]).filter(|id| !id.trim().is_empty()),
         }
@@ -300,6 +302,8 @@ mod tests {
                 .matches(&current.surface, &current.elements)
         };
         body["elements"][0]["element_token"] = json!("fresh");
+        assert!(same(&body));
+        body["elements"][0]["focused"] = json!(true);
         assert!(same(&body));
         for (field, value) in [
             ("label", json!("Delete")),

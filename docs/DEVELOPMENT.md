@@ -108,12 +108,16 @@ and leaves Copilot CLI's settings alone. Starting Copilot CLI still adds Kodosi'
 - **Protocol / FFI**: `cargo run --manifest-path runtime/Cargo.toml --locked --bin protocol-gen` → `protocol/desktop-runtime.json`; copy generated `kodosi_runtime.h` → `clients/apple/Sources/KodosiKit/kodosi_runtime.h`.
 - **Ghostty**: `scripts/ci/check-ghostty.sh` ([PROVENANCE.md](../third_party/ghostty/PROVENANCE.md)); `clients/macos/scripts/build.sh working-tree` for uncommitted native deps.
 - **Pins**: [TalkModels.lock](../clients/assets/talk/TalkModels.lock), [AgentBrowser.lock](../third_party/AgentBrowser.lock) (`python3 scripts/dev/build-agent-browser.py --target "$(rustc -vV | sed -n 's/^host: //p')" --output-dir runtime/target/debug`).
+  To update the [CLI lockfile](../third_party/agent-browser/Cargo.lock), run
+  `python3 scripts/dev/build-agent-browser.py --cargo update`. The script applies
+  [Kodosi's patch](../third_party/agent-browser/dependencies.patch) to a temporary copy of the source.
 - **Browser** builds with `python3 libs/browser/packaging/build-engine.py --debug --output-dir .tools/kodosi-browser`.
   Point `KODOSI_BROWSER_ENGINE` at the resulting engine. For a wire change, bump the
   [link version](../libs/browser/crate/src/link.rs) and [engine version](../libs/browser/engine/Cargo.toml)
   together. Publish a matching engine feed before shipping the client. An engine-only change
   needs just the engine version bump.
 - **Screen**: `libs/screen/scripts/build-helper.py` (`KODOSI_SCREEN_HELPER`). Linux needs `libpipewire-0.3-dev` and `libclang-dev`.
+  On x86-64, install NASM before building Screen or the browser engine. OpenH264 uses it for faster software encoding.
 - **DB**: `dotnet ef migrations add <Name>` in `server/backend/`.
 
 ### Updating rustls for direct connections

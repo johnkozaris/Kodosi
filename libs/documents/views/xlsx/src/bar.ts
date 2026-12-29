@@ -31,7 +31,6 @@ import { element } from "@documents/client";
 import { say } from "@documents/words";
 import {
   ALargeSmall,
-  AlignHorizontalSpaceBetween,
   AlignVerticalJustifyCenter,
   AlignVerticalJustifyEnd,
   AlignVerticalJustifyStart,
@@ -46,7 +45,6 @@ import {
   TableCellsSplit,
   TextAlignCenter,
   TextAlignEnd,
-  TextAlignJustify,
   TextAlignStart,
   TextWrap,
   Trash,
@@ -87,8 +85,6 @@ const ALIGNS: readonly Choice<Align>[] = [
   { value: "left", label: say("Align left"), icon: TextAlignStart },
   { value: "center", label: say("Center"), icon: TextAlignCenter },
   { value: "right", label: say("Align right"), icon: TextAlignEnd },
-  { value: "justify", label: say("Justify"), icon: TextAlignJustify },
-  { value: "distributed", label: say("Distribute text"), icon: AlignHorizontalSpaceBetween },
 ];
 const VERTICALS: readonly Choice<Vertical>[] = [
   { value: "top", label: say("Top"), icon: AlignVerticalJustifyStart },

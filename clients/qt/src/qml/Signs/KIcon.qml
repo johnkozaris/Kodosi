@@ -16,6 +16,7 @@ Item {
     implicitHeight: size
     // As in KShape, but the drawing is larger than the icon.
     layer.enabled: GraphicsInfo.api === GraphicsInfo.Software
+    layer.sourceRect: KodosiTheme.softwareLayerRect(root)
 
     Shape {
         width: 24

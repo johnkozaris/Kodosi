@@ -80,7 +80,6 @@ impl Branch {
                         screen: None,
                         folder: tree.path,
                         session,
-                        agent: None,
                     })
                     .await
                     .map_err(Error::Text)?;

@@ -21,8 +21,6 @@ if(NOT X11_Xext_FOUND)
 endif()
 set(KODOSI_RUST_TARGET "x86_64-unknown-linux-gnu")
 set(KODOSI_RUNTIME_ARCHIVE_NAME "libkodosi_ffi_c.a")
-set(KODOSI_RUNTIME_CLI_NAME "kodosi")
-set(KODOSI_AGENT_BROWSER_NAME "agent-browser")
 set(KODOSI_GHOSTTY_REF "LinuxGhostty.ref")
 set(KODOSI_GHOSTTY_LAYOUT "linux-x86_64")
 set(KODOSI_GHOSTTY_VT_ARCHIVE_NAME "libghostty-vt.a")
@@ -150,19 +148,6 @@ file(REMOVE \${locales})
             "${PROJECT_SOURCE_DIR}/packaging/linux/kodosi-qt"
         DESTINATION bin
     )
-    if(CMAKE_BUILD_TYPE STREQUAL "Release")
-        install(
-            PROGRAMS "${KODOSI_RUNTIME_CLI}" "${KODOSI_AGENT_BROWSER}"
-            DESTINATION lib/kodosi/bin
-        )
-        install(DIRECTORY "${KODOSI_DOCUMENT_VIEWS}/" DESTINATION lib/kodosi/bin/DocumentViews)
-        install(DIRECTORY "${KODOSI_NOTES_VIEWS}/" DESTINATION lib/kodosi/bin/NotesViews)
-        install(DIRECTORY "${KODOSI_CODE_VIEWS}/" DESTINATION lib/kodosi/bin/CodeViews)
-        install(
-            DIRECTORY "${KODOSI_AGENT_BROWSER_DIR}/notices/"
-            DESTINATION share/doc/kodosi/agent-browser
-        )
-    endif()
 endfunction()
 
 set(CPACK_PACKAGE_NAME "kodosi")

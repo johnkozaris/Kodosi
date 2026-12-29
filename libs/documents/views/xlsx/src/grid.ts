@@ -225,10 +225,9 @@ export class Grid {
   /** Lets the library know the tables, so that it works out the formulas over them. */
   learnTables(tables: readonly Table[]): void {
     const old = this.tables;
-    const book = this.workbook?.getWorkbook();
-    if (tables === old || !book || tables.length + old.length === 0) return;
+    if (tables === old || !this.workbook || tables.length + old.length === 0) return;
     this.tables = tables;
-    this.run(tableMutations(book, old, tables));
+    this.run(tableMutations(old, tables));
   }
 
   /** Lets the library know what the names mean now. With lines and sheets it lets them go along itself. */

@@ -121,7 +121,7 @@ impl Out<'_> {
                 }
                 if blocks
                     .last()
-                    .is_some_and(|block| schema().node_name(block.kind()) == "table")
+                    .is_none_or(|block| schema().node_name(block.kind()) == "table")
                 {
                     xml.push_str("<w:p/>");
                 }

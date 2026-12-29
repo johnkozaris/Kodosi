@@ -211,11 +211,12 @@ private struct WindowOutline: View {
     var body: some View {
         GeometryReader { area in
             let phase = control.state?.phase
-            let tint = phase == .paused ? theme.colors.caution : phase == .human ? theme.colors.inkMuted : theme.colors.accent
+            let tint = phase == .paused ? theme.colors.caution : theme.colors.inkMuted
+            let active = phase == .agent || phase == .live
             ZStack {
-                RoundedRectangle(cornerRadius: 13, style: .continuous)
-                    .strokeBorder(tint.opacity(0.78), lineWidth: 1)
-                if phase == .agent || phase == .live, let marker = control.state?.marker {
+                RoundedRectangle(cornerRadius: Radius.lg, style: .continuous)
+                    .strokeBorder(active ? (phase == .live ? AppTheme.light.colors.accent : session.pointerTint) : tint, lineWidth: 2)
+                if active, let marker = control.state?.marker {
                     DesktopPointer(session: session, marker: marker, frame: marker.frame(in: area.size), directed: phase == .live)
                 }
             }

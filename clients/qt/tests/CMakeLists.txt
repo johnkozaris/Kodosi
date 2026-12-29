@@ -1,3 +1,7 @@
+# Each test can pull in the full Rust runtime. Keep compilation parallel while limiting peak linker memory.
+set_property(GLOBAL APPEND PROPERTY JOB_POOLS kodosi_test_links=2)
+set(CMAKE_JOB_POOL_LINK kodosi_test_links)
+
 function(kodosi_test name source)
     qt_add_executable(${name} ${source})
     target_link_libraries(${name} PRIVATE

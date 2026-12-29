@@ -109,6 +109,7 @@ jobs:
             server/backend/NuGet.Config server/backend/global.json server/backend/scripts/verify-sdk-pin.py \
             protocol/backend-api.json protocol/terminal-connections.json protocol/crypto-domains.json
           changed advisories ':(glob)**/Cargo.lock' ':(glob)**/bun.lock' scripts/dev/rust-tools.env .github/workflows/ci.yml \
+            third_party/AgentBrowser.lock third_party/agent-browser scripts/dev/build-agent-browser.py \
             server/backend/Directory.Packages.props ':(glob)server/backend/**/packages.lock.json' deny.toml
           changed windows_vt .github/workflows/ghostty-windows.yml scripts/dev/windows-env.sh \
             third_party/ghostty/Patches third_party/ghostty/Toolchain.env third_party/ghostty/VERSION \
@@ -156,7 +157,7 @@ jobs:
           source scripts/dev/rust-tools.env
           echo "pins=cargo-deny@${CARGO_DENY_VERSION},cargo-machete@${CARGO_MACHETE_VERSION}" >> "$GITHUB_OUTPUT"
       - if: *nightly-tools
-        uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
+        uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
           tool: ${{ steps.tools.outputs.pins }}
           fallback: none
@@ -228,7 +229,7 @@ jobs:
         run: |
           source scripts/dev/rust-tools.env
           echo "tool=cargo-deny@${CARGO_DENY_VERSION}" >> "$GITHUB_OUTPUT"
-      - uses: taiki-e/install-action@b36b4e6350e00acc48a8ae693c5e5a637a0b4786 # v2.91.11
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
           tool: ${{ steps.version.outputs.tool }}
           fallback: none
@@ -243,6 +244,11 @@ jobs:
           while IFS= read -r -d '' lock; do
             echo "Checking $lock"
             case "$lock" in
+              third_party/agent-browser/Cargo.lock)
+                # Upstream still uses chrono and rustls-pemfile, which nobody maintains.
+                python3 scripts/dev/build-agent-browser.py --cargo deny --locked \
+                  check --warn unmaintained --hide-inclusion-graph advisories || failed=1
+                ;;
               *Cargo.lock)
                 cargo deny --manifest-path "${lock%Cargo.lock}Cargo.toml" --workspace --locked \
                   check --hide-inclusion-graph advisories || failed=1

@@ -20,7 +20,6 @@ use crate::{
     local_host::{HostDescription, HostLock, LocalServer},
     network::{BackendClient, RemoteSession},
     protocol::SessionEntry,
-    steps::Step,
 };
 use local::{Local, remove_files};
 
@@ -130,17 +129,14 @@ impl Here {
     }
 
     /// What Dosi's agent does, and what is new of the agents here.
-    pub(super) async fn hear(&mut self, dosi: &mut Dosi) -> Step<Dosi> {
+    pub(super) async fn hear_agents(&mut self, dosi: &mut Dosi) {
         tokio::select! {
-            step = dosi.next() => step,
+            step = dosi.next() => step(dosi),
             Ok(()) = self.agents_news.changed() => {
                 self.power.installs(self.launcher.sets_up());
-                let catalog = self.launcher.last_catalog();
-                Box::new(move |dosi| {
-                    if let Some(catalog) = catalog {
-                        dosi.learn(&catalog);
-                    }
-                })
+                if let Some(catalog) = self.launcher.last_catalog() {
+                    dosi.learn(&catalog);
+                }
             }
         }
     }
@@ -313,10 +309,6 @@ impl Runtime {
                 .details
                 .send_if_modified(|version| version.take().is_some());
         }
-    }
-
-    pub(super) fn heard_here(&mut self, step: Step<Dosi>) {
-        step(&mut self.dosi);
     }
 
     pub(super) fn waits_here(&mut self, _session: &str, _wait: crate::terminal::Waiting) {}

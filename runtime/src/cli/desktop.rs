@@ -7,7 +7,7 @@ use std::{
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use clap::{Subcommand, ValueEnum};
-use desktop::{Action as Change, Batch, Direction, Failure, MAX_TEXT, Operation, Point};
+use desktop::{Action as Change, Batch, Direction, Failure, MAX_TEXT, Operation, Point, Region};
 use serde_json::{Value, json};
 
 use super::{
@@ -62,6 +62,12 @@ pub(super) enum Action {
         /// Include a PNG of the current window. Requires --json.
         #[arg(long)]
         image: bool,
+        /// Read X,Y,WIDTH,HEIGHT in the previous image at native detail.
+        #[arg(long, requires_all = ["image", "view"], value_parser = region)]
+        region: Option<Region>,
+        /// The view that supplied the image for --region.
+        #[arg(long, requires = "region")]
+        view: Option<String>,
         /// Write the PNG to a new file here and return its path instead of base64.
         #[arg(long, requires = "image", value_name = "FILE")]
         out: Option<PathBuf>,
@@ -116,12 +122,15 @@ pub(super) enum Action {
         #[arg(default_value_t = 3, value_parser = clap::value_parser!(u32).range(1..=100))]
         amount: u32,
     },
-    /// Recheck the window image and drag between X,Y positions in it.
+    /// Drag from one point to another in the same window image.
     Drag {
         #[arg(long)]
         view: String,
         #[arg(long, value_parser = point)]
         from: Point,
+        /// Pass through X,Y. Repeat in order for a curved path.
+        #[arg(long, value_parser = point)]
+        via: Vec<Point>,
         #[arg(long, value_parser = point)]
         to: Point,
     },
@@ -152,6 +161,25 @@ fn point(value: &str) -> std::result::Result<Point, &'static str> {
     })
 }
 
+fn region(value: &str) -> std::result::Result<Region, &'static str> {
+    let mut parts = value.split(',').map(str::parse::<u32>);
+    match std::array::from_fn(|_| parts.next()) {
+        [
+            Some(Ok(x)),
+            Some(Ok(y)),
+            Some(Ok(width)),
+            Some(Ok(height)),
+            None,
+        ] if width > 0 && height > 0 => Ok(Region {
+            x,
+            y,
+            width,
+            height,
+        }),
+        _ => Err("Use X,Y,WIDTH,HEIGHT in image pixels with positive width and height."),
+    }
+}
+
 fn tool(action: Action) -> Result<DesktopTool> {
     let act = |control, change, expect| Operation::Act {
         control,
@@ -174,6 +202,11 @@ fn tool(action: Action) -> Result<DesktopTool> {
         }
         Action::Status => return Ok(DesktopTool::Status {}),
         Action::WaitResume => return Ok(DesktopTool::WaitResume {}),
+        Action::Inspect {
+            view: Some(view),
+            region: Some(region),
+            ..
+        } => Operation::Crop { view, region },
         Action::Inspect { find, image, .. } => Operation::Inspect { find, image },
         Action::Point { control, note } => act(control, Change::Point { note }, None),
         Action::Click {
@@ -218,7 +251,15 @@ fn tool(action: Action) -> Result<DesktopTool> {
             };
             act(control, Change::Scroll { direction, amount }, None)
         }
-        Action::Drag { view, from, to } => Operation::Drag { view, from, to },
+        Action::Drag {
+            view,
+            from,
+            via,
+            to,
+        } => Operation::Drag {
+            view,
+            path: std::iter::once(from).chain(via).chain([to]).collect(),
+        },
         Action::Wait {
             control,
             expect,
@@ -398,7 +439,7 @@ const fn advice(code: Option<Code>) -> &'static str {
         Some(Code::RecordingRequired | Code::AccessibilityRequired) => {
             "Check the host's Screen Recording and Accessibility settings."
         }
-        Some(Code::Busy) => "Another action or session is using this computer.",
+        Some(Code::Busy) => "The app is busy or another session has control. Try again later.",
         Some(Code::UserBusy) => "No input sent. Let the user finish, then inspect again.",
         Some(Code::Paused) => {
             "Input paused. Run desktop wait-resume once, then use the new controls."
@@ -414,7 +455,9 @@ const fn advice(code: Option<Code>) -> &'static str {
         }
         Some(Code::StaleView) => "Inspect again. This reference or image is out of date.",
         Some(Code::Offline) => "The selected computer is unavailable. No other computer was used.",
-        Some(Code::Unsupported) => "Open Kodosi on the host and check native window access.",
+        Some(Code::Unsupported) => {
+            "That action is unavailable. If control won't start, open Kodosi on the selected computer."
+        }
         Some(Code::OutcomeUnknown) => {
             "An event may have landed. Inspect before deciding what to do."
         }
@@ -457,7 +500,7 @@ fn shown(result: &Value) -> Vec<String> {
         let (app, title) = (text(window, "app"), text(window, "title"));
         format!("{}  {app}  {title}", text(window, "ref"))
     }));
-    for key in ["state", "delivery", "effect", "view"] {
+    for key in ["state", "delivery", "effect", "view", "focused"] {
         lines.extend(result[key].as_str().map(|value| format!("{key}: {value}")));
     }
     lines.extend(rows(result, "controls").map(control));

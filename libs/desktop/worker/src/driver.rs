@@ -4,16 +4,14 @@ use std::{
     time::{Duration, Instant},
 };
 
-use cua_driver_contract::{
-    ActionCommit, ActionDeliveryMode, ActionEffect, ActionResult, ActionRoute,
-};
+use cua_driver_contract::{ActionDeliveryMode, ActionEffect, ActionRoute};
 use cua_driver_sdk::{
     ConfiguredDriverOptions, CuaDriver, CuaDriverSession, RuntimeAuthorizationOptions,
     SessionPermissionMode::Bounded, ToolResult, TrustedSessionOptions,
 };
 use desktop::{
     Action, Command, Effect, Failure, Image, MAX_CONTROLS, Observation, Open, Operation, Outcome,
-    Point, Window, is_toggle,
+    Window, is_toggle,
 };
 use serde_json::{Value, json};
 
@@ -22,7 +20,7 @@ mod activity;
 mod capture;
 mod controls;
 
-use capture::{Capture, IMAGE_EDGE};
+use capture::{Capture, IMAGE_EDGE, Picture};
 use controls::{Element, Projection, Surface, checked, matches_value, project, unique};
 
 const VERIFY_FOR: Duration = Duration::from_millis(750);
@@ -87,28 +85,35 @@ impl Request {
     }
 }
 
+fn failure(result: &ToolResult) -> Failure {
+    let details: Value = result
+        .structured_json
+        .as_deref()
+        .and_then(|s| serde_json::from_str(s).ok())
+        .unwrap_or_default();
+    // A failed operation may have sent part of the input. Only a refusal rules that out.
+    if details["status"] != "refused" {
+        return Failure::OutcomeUnknown;
+    }
+    match result.error_code.as_deref().unwrap_or_default() {
+        "user_busy" => Failure::UserBusy,
+        "input_busy" | "app_unresponsive" => Failure::Busy,
+        _ if details["reason"] == "windowserver_busy" => Failure::Busy,
+        "window_not_found" | "window_pid_mismatch" => Failure::TargetGone,
+        "stale_element_token"
+        | "stale_revision"
+        | "capture_expired"
+        | "capture_not_found"
+        | "capture_frame_mismatch" => Failure::StaleView,
+        "permission_denied" | "security_prompt_protected" | "invalid_arguments" => Failure::Refused,
+        _ => Failure::Unsupported,
+    }
+}
+
 struct View {
     id: String,
     partial: bool,
     image: Option<Image>,
-}
-
-fn delivered(action: &ActionResult) -> Result<Effect, Failure> {
-    if action.route == ActionRoute::GlobalInput
-        || action
-            .delivery
-            .as_ref()
-            .is_some_and(|d| d.mode == ActionDeliveryMode::Foreground)
-    {
-        return Err(Failure::OutcomeUnknown);
-    }
-    // Accessibility can echo a value the app rejected. A second read cannot prove that edit.
-    match (action.effect, action.committed) {
-        (ActionEffect::Refused, _) => Err(Failure::Refused),
-        (ActionEffect::Partial | ActionEffect::SuspectedNoop, _)
-        | (_, Some(ActionCommit::NotCommitted | ActionCommit::Unproven)) => Ok(Effect::NotObserved),
-        (ActionEffect::Confirmed | ActionEffect::Unverifiable, _) => Ok(Effect::Sent),
-    }
 }
 
 pub struct Driver {
@@ -192,23 +197,7 @@ impl Driver {
             .await
             .map_err(|_| Failure::OutcomeUnknown)?;
         if result.is_error {
-            return Err(match result.error_code.as_deref() {
-                Some("user_busy") => Failure::UserBusy,
-                Some("desktop_busy") => Failure::Busy,
-                Some(
-                    "stale_element_token"
-                    | "stale_snapshot"
-                    | "stale_target"
-                    | "stale_revision"
-                    | "stale_capture",
-                ) => Failure::StaleView,
-                Some("window_id_not_found" | "window_owner_pid_mismatch") => Failure::TargetGone,
-                Some("background_unavailable" | "background_occluded" | "unsupported") => {
-                    Failure::Unsupported
-                }
-                Some("permission_denied" | "invalid_arguments") => Failure::Refused,
-                _ => Failure::OutcomeUnknown,
-            });
+            return Err(failure(&result));
         }
         Ok(result)
     }
@@ -220,10 +209,24 @@ impl Driver {
             args["post_action_wait"] = json!("none");
         }
         let result = self.call(name, args).await?;
-        delivered(result.action().ok_or(Failure::OutcomeUnknown)?)
+        let action = result.action().ok_or(Failure::OutcomeUnknown)?;
+        let mode = action.delivery.as_ref().map(|delivery| delivery.mode);
+        // A dedicated background pointer can also use the system input queue.
+        if mode == Some(ActionDeliveryMode::Foreground)
+            || (action.route == ActionRoute::GlobalInput
+                && mode != Some(ActionDeliveryMode::Background))
+        {
+            return Err(Failure::OutcomeUnknown);
+        }
+        // The driver reports end-of-edit separately. We check the requested value in a fresh view.
+        match action.effect {
+            ActionEffect::Refused => Err(Failure::Refused),
+            ActionEffect::Partial | ActionEffect::SuspectedNoop => Ok(Effect::NotObserved),
+            ActionEffect::Confirmed | ActionEffect::Unverifiable => Ok(Effect::Sent),
+        }
     }
 
-    async fn read(&mut self, find: Option<String>, image: bool) -> Result<View, Failure> {
+    async fn read(&mut self, find: Option<String>, image: Picture) -> Result<View, Failure> {
         self.revision = self.revision.checked_add(1).ok_or(Failure::StaleView)?;
         self.surface = None;
         self.last_sent = None;
@@ -235,9 +238,14 @@ impl Driver {
     }
 
     async fn check(&mut self, image: bool) -> Result<(), Failure> {
-        if self.surface.is_none() || image && self.image.is_none() {
+        if self.surface.is_none() {
             return Err(Failure::StaleView);
         }
+        let image = if image {
+            self.image.as_ref().ok_or(Failure::StaleView)?.recheck()
+        } else {
+            Picture::None
+        };
         if let Err(code) = self.sample(image).await {
             self.surface = None;
             self.image = None;
@@ -256,12 +264,17 @@ impl Driver {
         Ok(())
     }
 
-    async fn sample(&mut self, image: bool) -> Result<View, Failure> {
+    async fn sample(&mut self, picture: Picture) -> Result<View, Failure> {
+        let image = !matches!(picture, Picture::None);
         let mut args = json!({
             "include_screenshot":image, "tree_format":"elements", "max_elements":MAX_CONTROLS,
         });
         if image {
             args["max_image_dimension"] = json!(IMAGE_EDGE);
+            if let Picture::Crop { id, region } = &picture {
+                args["capture_id"] = json!(id);
+                args["region"] = json!(region);
+            }
         } else if let Some(query) = &self.query {
             args["query"] = json!(query);
         }
@@ -307,10 +320,13 @@ impl Driver {
         }
         let Projection { elements, surface } = projection;
         let image = if image {
-            if surface.protected || result.degraded || !capture::is_whole(&body) {
+            if surface.protected || result.degraded || !capture::is_complete(&body) {
                 return Err(Failure::Refused);
             }
             let (capture, image) = Capture::read(&body, result.images, &view, self.image.as_ref())?;
+            if image.region.is_some() != matches!(picture, Picture::Crop { .. }) {
+                return Err(Failure::Refused);
+            }
             if self
                 .image
                 .as_ref()
@@ -334,9 +350,16 @@ impl Driver {
     }
 
     fn observation(&self, view: View) -> Observation {
+        // A selected row and an editable field can both report focus.
+        let mut focused = self.elements.iter().filter(|e| e.focused);
+        let focused = match (focused.next(), focused.next()) {
+            (Some(one), None) => Some(one.control.reference.clone()),
+            _ => None,
+        };
         Observation {
             view: view.id,
             controls: self.elements.iter().map(|e| e.control.clone()).collect(),
+            focused,
             image: view.image,
             partial: view.partial,
         }
@@ -355,7 +378,27 @@ impl Driver {
                 if self.surface.is_none() {
                     self.elements.clear();
                 }
-                let view = self.read(find, image).await?;
+                let picture = if image {
+                    Picture::Window
+                } else {
+                    Picture::None
+                };
+                let view = self.read(find, picture).await?;
+                Ok(Outcome::Observed {
+                    observation: self.observation(view),
+                })
+            }
+            Operation::Crop { view, region } => {
+                let basis = self
+                    .image
+                    .as_ref()
+                    .filter(|c| !c.is_old() && c.frame.contains(&view, region))
+                    .ok_or(Failure::StaleView)?;
+                let picture = Picture::Crop {
+                    id: basis.id.clone(),
+                    region,
+                };
+                let view = self.read(None, picture).await?;
                 Ok(Outcome::Observed {
                     observation: self.observation(view),
                 })
@@ -365,8 +408,7 @@ impl Driver {
                 change,
                 expect,
             } => self.act(&control, change, expect).await,
-            Operation::ClickAt { view, at } => self.pixels(&view, at, None).await,
-            Operation::Drag { view, from, to } => self.pixels(&view, from, Some(to)).await,
+            Operation::ClickAt { .. } | Operation::Drag { .. } => self.pixels(&operation).await,
             Operation::Wait {
                 control,
                 expect,
@@ -474,7 +516,7 @@ impl Driver {
         value: &str,
         expect: Option<&str>,
     ) -> Result<Outcome, Failure> {
-        let view = self.read(self.query.clone(), false).await?;
+        let view = self.read(self.query.clone(), Picture::None).await?;
         let current = self.current(reference).ok_or(Failure::StaleView)?;
         if current.control.enabled == Some(false)
             || !matches_value(&current.control, value)
@@ -490,7 +532,7 @@ impl Driver {
 
     async fn after(&mut self) -> Result<Observation, Failure> {
         let view = self
-            .read(self.query.clone(), false)
+            .read(self.query.clone(), Picture::None)
             .await
             .map_err(|_| Failure::OutcomeUnknown)?;
         Ok(self.observation(view))
@@ -506,7 +548,7 @@ impl Driver {
         let mut delay = Duration::from_millis(40);
         let max_delay = Duration::from_millis(if limit <= VERIFY_FOR { 80 } else { 400 });
         loop {
-            let view = self.read(self.query.clone(), false).await?;
+            let view = self.read(self.query.clone(), Picture::None).await?;
             let current = self.current(before);
             let verified = current.is_some_and(|e| matches_value(&e.control, expected));
             if verified || current.is_none() || started.elapsed() >= limit {
@@ -528,70 +570,30 @@ impl Driver {
         self.elements.iter().find(|e| e.control.follows(before))
     }
 
-    async fn pixels(
-        &mut self,
-        view: &str,
-        at: Point,
-        end: Option<Point>,
-    ) -> Result<Outcome, Failure> {
+    async fn pixels(&mut self, operation: &Operation) -> Result<Outcome, Failure> {
         let basis = self.image.as_ref().ok_or(Failure::StaleView)?;
-        let within = |point: Point| point.x < basis.width && point.y < basis.height;
-        if basis.view != view || !within(at) || !end.is_none_or(within) || basis.is_old() {
+        if basis.is_old() {
             return Err(Failure::StaleView);
         }
+        let path = operation
+            .pixels_in(&basis.frame)
+            .ok_or(Failure::StaleView)?;
         self.prepare(Input::Pixels).await?;
         let current = self.image.take().ok_or(Failure::StaleView)?;
         self.elements.clear();
-        let mut args = json!({"delivery_mode":"background"});
-        let name = if let Some(to) = end {
-            args["from_x"] = json!(at.x);
-            args["from_y"] = json!(at.y);
-            args["to_x"] = json!(to.x);
-            args["to_y"] = json!(to.y);
-            "drag"
-        } else {
-            args["capture_id"] = json!(current.id);
+        let mut args = json!({"delivery_mode":"background", "capture_id":current.id});
+        let name = if let [at] = path {
             args["x"] = json!(at.x);
             args["y"] = json!(at.y);
             "click"
+        } else {
+            args["path"] = json!(path.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>());
+            "drag"
         };
         let effect = self.dispatch(name, args).await?;
         Ok(Outcome::Applied {
             effect,
             observation: Some(self.after().await?),
         })
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use cua_driver_core::action_record::{
-        ActionExecutionRecord, ActionTransport, RequestedDelivery,
-    };
-
-    use super::*;
-
-    #[test]
-    fn an_unconfirmed_edit_cannot_advance_a_batch_on_an_accessibility_echo() {
-        let mut edit = ActionExecutionRecord::new(
-            ActionEffect::Unverifiable,
-            ActionTransport::MacosAxValue,
-            RequestedDelivery::Background,
-        );
-        edit.actual_delivery = Some(ActionDeliveryMode::Background);
-        for verdict in [ActionCommit::Unproven, ActionCommit::NotCommitted] {
-            edit.committed = Some(verdict);
-            assert_eq!(
-                delivered(&edit.public_result().unwrap()),
-                Ok(Effect::NotObserved)
-            );
-        }
-        edit.committed = Some(ActionCommit::Committed);
-        assert_eq!(delivered(&edit.public_result().unwrap()), Ok(Effect::Sent));
-        edit.actual_delivery = Some(ActionDeliveryMode::Foreground);
-        assert_eq!(
-            delivered(&edit.public_result().unwrap()),
-            Err(Failure::OutcomeUnknown)
-        );
     }
 }

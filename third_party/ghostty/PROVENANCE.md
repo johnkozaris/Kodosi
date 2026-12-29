@@ -9,6 +9,7 @@ distribution.
 
 - `MacOSGhostty.ref`, `LinuxGhostty.ref`, `WindowsGhostty.ref`, and `AndroidGhostty.ref` pin the
   upstream Ghostty commit per platform (iOS shares the macOS ref).
+- Check upstream's `vt-<version>` tags for libghostty-vt releases. The `v<version>` tags track the Ghostty app.
 - `Ghostty.lock` records those commits and the archive digests of prebuilt artifacts in
   `Vendor/`, while each artifact's `.version` file logs its exact build inputs and outputs.
 - Build flags live in `NativeBuild.env` (Apple), `LinuxVtBuild.env`, `WindowsVtBuild.env`, and

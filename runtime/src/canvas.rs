@@ -27,6 +27,9 @@ const MOST_SIDE: u32 = 4096;
 const MOST_TEXT: usize = 1024 * 1024;
 /// One request to another computer holds so many numbers.
 pub(crate) const MOST_ERASED: usize = 1024;
+/// Keep the last action in view while the agent reads the result.
+#[cfg(feature = "host")]
+pub(crate) const POINTER_DWELL: std::time::Duration = std::time::Duration::from_secs(10);
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type, Checked)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -245,14 +248,13 @@ pub struct CanvasBrowser {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub getting: Option<u8>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[check]
     pub doing: Option<BrowserDoing>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[check]
     pub highlight: Option<BrowserHighlight>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[check]
-    pub last: Option<BrowserAction>,
+    #[check(bounded(256))]
+    pub last: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[check(words_for_people(MOST_PROBLEM))]
     pub problem: Option<crate::text::Text>,
@@ -281,30 +283,9 @@ pub struct BrowserTab {
     pub active: bool,
 }
 
-/// What an agent did last in the browser.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type, Checked)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct BrowserAction {
-    #[check(bounded(MOST_ID))]
-    pub agent: String,
-    #[check(bounded(256))]
-    pub words: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type, Checked)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct BrowserDoing {
-    #[check(bounded(MOST_ID))]
-    pub agent: String,
-    pub kind: BrowserDoingKind,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    #[check]
-    pub point: Option<BrowserPoint>,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "lowercase")]
-pub enum BrowserDoingKind {
+pub enum BrowserDoing {
     Open,
     Click,
     Type,
@@ -314,20 +295,9 @@ pub enum BrowserDoingKind {
     Other,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type, Checked)]
-#[serde(deny_unknown_fields)]
-pub struct BrowserPoint {
-    #[check(up_to(MOST_SIDE))]
-    pub x: u32,
-    #[check(up_to(MOST_SIDE))]
-    pub y: u32,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, specta::Type, Checked)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct BrowserHighlight {
-    #[check(bounded(MOST_ID), given)]
-    pub agent: String,
     #[check(up_to(MOST_SIDE))]
     pub x: u32,
     #[check(up_to(MOST_SIDE))]

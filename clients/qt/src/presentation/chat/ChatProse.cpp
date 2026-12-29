@@ -1,4 +1,5 @@
 #include "presentation/chat/ChatProse.hpp"
+#include "runtime/Json.hpp"
 #include "runtime/RuntimeCall.hpp"
 
 #include <kodosi_runtime.h>
@@ -6,7 +7,6 @@
 #include <QByteArray>
 #include <QDebug>
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QJsonObject>
 #include <QStringList>
 #include <QStringView>
@@ -46,7 +46,7 @@ QJsonArray runtimeBlocks(const QString& text, const QString& folder, const QStri
         qWarning().noquote() << u"The words of an agent could not be read: error %1"_s.arg(blocks.error());
         return {};
     }
-    return QJsonDocument::fromJson(*blocks).array();
+    return QJsonValue::fromJson(*blocks).toArray();
 }
 
 struct Written {
@@ -70,7 +70,7 @@ std::optional<Written> runtimeWritten(const QByteArray& words, const QString& fo
         qWarning().noquote() << u"The words that an agent writes could not be read: error %1"_s.arg(read.error());
         return std::nullopt;
     }
-    const auto written = QJsonDocument::fromJson(*read).object();
+    const auto written = QJsonValue::fromJson(*read).toObject();
     return Written { .blocks = written.value(u"blocks"_s).toArray(),
         .settled = static_cast<qsizetype>(written.value(u"settled"_s).toInteger()),
         .from = static_cast<qsizetype>(written.value(u"from"_s).toInteger()),
@@ -89,7 +89,7 @@ QJsonArray runtimeRuns(const QByteArray& words, const QByteArray& named)
         qWarning().noquote() << u"The words of a person could not be read: error %1"_s.arg(runs.error());
         return { QJsonObject { { u"text"_s, QString::fromUtf8(words) } } };
     }
-    return QJsonDocument::fromJson(*runs).array();
+    return QJsonValue::fromJson(*runs).toArray();
 }
 
 QString fileAddress(const QString& path)
@@ -343,7 +343,7 @@ void ChatTranscript::closeAllBut(const QSet<QString>& ids)
 QVariantList ChatProse::said(const QString& text, const QJsonArray& names)
 {
     const auto message = text.toUtf8();
-    const auto named = QJsonDocument(names).toJson(QJsonDocument::Compact);
+    const auto named = jsonBytes(names);
     const auto key = named + message;
     if (const auto* kept = m_said.object(key))
         return *kept;

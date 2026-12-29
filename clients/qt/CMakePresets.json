@@ -49,7 +49,8 @@
       "cacheVariables": {
         "CMAKE_MAKE_PROGRAM": "${sourceDir}/.tools/ninja/ninja.exe",
         "CMAKE_PREFIX_PATH": "${sourceDir}/.tools/Qt/$env{KODOSI_QT_ARCH}",
-        "CMAKE_CXX_COMPILER": "clang-cl"
+        "CMAKE_CXX_COMPILER": "clang-cl",
+        "CMAKE_INTERMEDIATE_DIR_STRATEGY": "SHORT"
       }
     },
     {
@@ -116,54 +117,43 @@
     },
     {
       "name": "windows-store",
-      "inherits": "windows-release",
       "configurePreset": "windows-store"
     }
   ],
   "testPresets": [
     {
-      "name": "dev",
-      "configurePreset": "dev",
+      "name": "base",
+      "hidden": true,
       "output": {
         "outputOnFailure": true
       },
       "execution": {
         "noTestsAction": "error"
       }
+    },
+    {
+      "name": "dev",
+      "inherits": "base",
+      "configurePreset": "dev"
     },
     {
       "name": "release",
-      "configurePreset": "release",
-      "output": {
-        "outputOnFailure": true
-      },
-      "execution": {
-        "noTestsAction": "error"
-      }
+      "inherits": "base",
+      "configurePreset": "release"
     },
     {
       "name": "windows-dev",
-      "configurePreset": "windows-dev",
-      "output": {
-        "outputOnFailure": true
-      },
-      "execution": {
-        "noTestsAction": "error"
-      }
+      "inherits": "base",
+      "configurePreset": "windows-dev"
     },
     {
       "name": "windows-release",
-      "configurePreset": "windows-release",
-      "output": {
-        "outputOnFailure": true
-      },
-      "execution": {
-        "noTestsAction": "error"
-      }
+      "inherits": "base",
+      "configurePreset": "windows-release"
     },
     {
       "name": "windows-store",
-      "inherits": "windows-release",
+      "inherits": "base",
       "configurePreset": "windows-store"
     }
   ]

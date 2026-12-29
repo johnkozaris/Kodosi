@@ -3,7 +3,7 @@ diff --git a/lib/es/plugin-CXnW7LQG.js b/lib/es/plugin-CXnW7LQG.js
 +++ b/lib/es/plugin-CXnW7LQG.js
 @@ -1791 +1791 @@
 -const TABLE_CONTENT_REGEX = "\\[[^#]*#?\\]";
-+const TABLE_CONTENT_REGEX = "\\[(?:'.|\\](?!\\[)|[^#'\\]])*#?\\]";
++const TABLE_CONTENT_REGEX = "\\[(?:'.|\\](?!\\[)|[^#'\\]])*#?\\]"; // Remove when Univer reads quotes inside table brackets.
 @@ -4504,0 +4505,6 @@
 +			} else if (currentString === "'" && !this.isSquareBracketClose() && cur + 1 < charsCount) {
 +				this._pushSegment(currentString);
@@ -19,3 +19,67 @@ diff --git a/lib/es/plugin-CXnW7LQG.js b/lib/es/plugin-CXnW7LQG.js
 -			if (ch === "[") depth++;
 +			if (ch === "'") i++;
 +			else if (ch === "[") depth++;
+@@ -54504 +54512,9 @@
+-function midText([value, startValue, countValue]) {
++// Match Formualizer's character positions. The B functions use UTF-16 offsets. Remove when Univer counts characters in LEN, MID, FIND, SEARCH and REPLACE.
++function characters(text, bytes) {
++	return !bytes && /[\uD800-\uDBFF]/.test(text) ? Array.from(text) : text;
++}
++function textSlice(units, start, end) {
++	const part = units.slice(start, end);
++	return typeof part === "string" ? part : part.join("");
++}
++function midText([value, startValue, countValue], bytes) {
+@@ -54508,3 +54524,3 @@
+-	return StringValueObject.create(asText(value).slice(start - 1, start - 1 + count));
+-}
+-function replaceText$1([value, startValue, countValue, replacement]) {
++	return StringValueObject.create(textSlice(characters(asText(value), bytes), start - 1, start - 1 + count));
++}
++function replaceText$1([value, startValue, countValue, replacement], bytes) {
+@@ -54514,2 +54530,2 @@
+-	const text = asText(value);
+-	const result = text.slice(0, start - 1) + asText(replacement) + text.slice(start - 1 + count);
++	const text = characters(asText(value), bytes);
++	const result = textSlice(text, 0, start - 1) + asText(replacement) + textSlice(text, start - 1 + count);
+@@ -54530 +54546 @@
+-function wildcardStart(text, pattern, start) {
++function wildcardStart(text, pattern, start, bytes) {
+@@ -54545 +54561 @@
+-		const segment = new RegExp(expression, "gs");
++		const segment = new RegExp(!bytes && first === undefined ? "(?![\uDC00-\uDFFF])" + expression : expression, "gs");
+@@ -54554 +54570 @@
+-function findText([needleValue, textValue, startValue], search) {
++function findText([needleValue, textValue, startValue], search, bytes) {
+@@ -54558 +54574,3 @@
+-	if (!(start >= 1 && start <= text.length + (search ? 0 : 1))) return valueError();
++	const units = characters(text, bytes);
++	if (!(start >= 1 && start <= units.length + (search ? 0 : 1))) return valueError();
++	const offset = typeof units === "string" ? start - 1 : textSlice(units, 0, start - 1).length;
+@@ -54563,2 +54581,3 @@
+-	const index = search && /[*?~]/.test(needle) ? wildcardStart(text, needle, start - 1) : text.indexOf(needle, start - 1);
+-	return index < 0 ? valueError() : NumberValueObject.create(index + 1);
++	const index = search && /[*?~]/.test(needle) ? wildcardStart(text, needle, offset, bytes) : text.indexOf(needle, offset);
++	if (index < 0) return valueError();
++	return NumberValueObject.create(1 + (typeof units === "string" ? index : characters(text.slice(0, index)).length));
+@@ -54578 +54597 @@
+-function textSearchFunction(search) {
++function textSearchFunction(search, bytes = false) {
+@@ -54592 +54611 @@
+-			return mapFinancialScalars(values, (cells) => cells.find((cell) => cell.isError()) ?? findText(cells, search), true);
++			return mapFinancialScalars(values, (cells) => cells.find((cell) => cell.isError()) ?? findText(cells, search, bytes), true);
+@@ -54604 +54623 @@
+-const Findb = textSearchFunction(false);
++const Findb = textSearchFunction(false, true);
+@@ -54613 +54632 @@
+-const Len = byteTextFunction(1, 1, ([value]) => NumberValueObject.create(asText(value).length));
++const Len = byteTextFunction(1, 1, ([value]) => NumberValueObject.create(characters(asText(value)).length));
+@@ -54642 +54661 @@
+-const Midb = byteTextFunction(3, 3, midText);
++const Midb = byteTextFunction(3, 3, (args) => midText(args, true));
+@@ -56740 +56759 @@
+-const Replaceb = byteTextFunction(4, 4, replaceText$1);
++const Replaceb = byteTextFunction(4, 4, (args) => replaceText$1(args, true));
+@@ -56800 +56819 @@
+-const Searchb = textSearchFunction(true);
++const Searchb = textSearchFunction(true, true);

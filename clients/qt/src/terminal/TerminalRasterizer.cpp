@@ -383,12 +383,19 @@ int scrollOf(const TerminalFrame& earlier, const TerminalFrame& frame)
             count += frame.lines[static_cast<std::size_t>(row)] == earlier.lines[static_cast<std::size_t>(row + shift)] ? 1 : 0;
         return count;
     };
-    std::pair best { kept(0) + minimumScrollGain - 1, 0 };
-    for (int shift = 1 - frame.rows; shift < frame.rows; ++shift) {
-        if (const auto count = shift == 0 ? 0 : kept(shift); count > best.first)
-            best = { count, shift };
+    int best = 0;
+    int needed = kept(0) + minimumScrollGain;
+    // At most rows - distance lines overlap. Try short scrolls first and keep the lower shift on a tie.
+    for (int distance = 1; distance + needed <= frame.rows; ++distance) {
+        for (const int shift : { -distance, distance }) {
+            const int count = kept(shift);
+            if (count > needed || (count == needed && (best == 0 || shift < best))) {
+                best = shift;
+                needed = count;
+            }
+        }
     }
-    return best.second;
+    return best;
 }
 
 void moveRows(QImage& image, int shift, int rowPixels)
@@ -436,8 +443,10 @@ std::vector<bool> changedRows(const TerminalFrame& earlier, const Options& earli
             markGlyphs(options.overlay.row);
     }
     auto moved = earlier.images;
-    for (auto& image : moved)
-        image.bounds.translate(0, -shift);
+    if (shift != 0) {
+        for (auto& image : moved)
+            image.bounds.translate(0, -shift);
+    }
     if (moved != frame.images) {
         for (const auto* images : { &std::as_const(moved), &frame.images }) {
             for (const auto& image : *images) {

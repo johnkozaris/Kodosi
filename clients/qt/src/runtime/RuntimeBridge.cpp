@@ -3,7 +3,8 @@
 #include <kodosi_runtime.h>
 
 #include <QDebug>
-#include <QJsonDocument>
+#include <QJsonParseError>
+#include <QJsonValue>
 #include <QMetaObject>
 #include <QThread>
 #include <algorithm>
@@ -245,9 +246,13 @@ void RuntimeBridge::readEvents()
 void RuntimeBridge::deliverEvent(const QByteArray& payload)
 {
     QJsonParseError error;
-    const auto event = QJsonDocument::fromJson(payload, &error).object();
-    if (event.isEmpty()) {
+    const auto event = QJsonValue::fromJson(payload, &error).toObject();
+    if (error.error != QJsonParseError::NoError) {
         unreadable({}, u"%1 at byte %2"_s.arg(error.errorString()).arg(error.offset));
+        return;
+    }
+    if (event.isEmpty()) {
+        unreadable({}, u"expected a nonempty JSON object"_s);
         return;
     }
     if (event["type"_L1] == "system.ready"_L1) {

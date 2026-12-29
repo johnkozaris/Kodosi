@@ -112,7 +112,7 @@ Item {
 
         CanvasBrowser {
             local: root.local
-            sessionId: root.sessionId
+            session: root.session
             browser: root.canvas.browser
             computer: root.session.hostLabel || ""
             offline: root.hostOffline

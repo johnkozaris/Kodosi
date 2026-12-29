@@ -44,10 +44,9 @@ def place(built: Path, destination: Path) -> None:
         clone_or_copy(built, destination)
 
 
-def write_licenses(manifest: Path, package: str, target: str, overrides: str, output: Path) -> None:
+def write_licenses(manifest: Path, package: str, target: str, output: Path) -> None:
     subprocess.run(
         [sys.executable, str(ROOT / "scripts/release/generate-rust-license-inventory.py"),
          "--manifest", str(manifest), "--target", target, "--root", package,
-         "--overrides", str(ROOT / "scripts/licenses" / f"{overrides}-license-overrides.json"),
          "--output-dir", str(output)],
         cwd=ROOT, check=True, stdout=subprocess.DEVNULL)

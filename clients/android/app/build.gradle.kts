@@ -524,13 +524,11 @@ androidComponents {
                 }
                 modules to parentPoms(resolver, modules)
             }
-            // Let the classpath carry task dependencies. Only the files go into the configuration cache.
-            val artifacts = files(configurations).elements.zip(metadataFiles) { files, (modules, inherited) ->
-                Triple(files, modules, inherited)
-            }
-            archives.from(artifacts.map { it.first })
-            poms.set(artifacts.map { it.second })
-            parents.set(artifacts.map { it.third })
+            archives.from(configurations)
+            // Carry the archive task dependencies without resolving the POMs during task discovery.
+            val metadata = archives.elements.zip(metadataFiles) { _, files -> files }
+            poms.set(metadata.map { it.first })
+            parents.set(metadata.map { it.second })
             rustNotices = layout.buildDirectory.dir("rust-notices")
             additionalNotices = layout.projectDirectory.dir("../notices")
             output = layout.buildDirectory.dir("generated/jvm-notices/${variant.name}")

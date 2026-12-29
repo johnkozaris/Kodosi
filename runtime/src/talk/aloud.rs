@@ -4,45 +4,34 @@
 mod names;
 mod numbers;
 
+use std::{iter::Peekable, ops::Range, str::SplitWhitespace};
+
+use crate::prose::Run;
 use names::*;
 use numbers::*;
-
-const APART_UNITS: [&str; 19] = [
-    "ms", "s", "sec", "secs", "min", "mins", "h", "hr", "hrs", "KB", "kB", "MB", "GB", "TB", "Hz",
-    "kHz", "MHz", "GHz", "px",
-];
 
 const BEFORE_A_YEAR: [&str; 9] = [
     "in", "since", "of", "by", "during", "until", "from", "year", "early",
 ];
 
-#[derive(Debug, Clone, Copy)]
-pub(super) struct Piece<'a> {
-    pub(super) text: &'a str,
-    pub(super) code: bool,
-}
+type Words<'a> = Peekable<SplitWhitespace<'a>>;
 
-pub(super) fn say(pieces: &[Piece<'_>]) -> String {
+pub(super) fn say(pieces: &[Run]) -> String {
     let mut said = Said::default();
     for piece in pieces {
-        let tokens: Vec<&str> = piece.text.split_whitespace().collect();
-        let mut at = 0;
-        while at < tokens.len() {
-            at += said.token(&tokens[at..], piece.code);
+        let mut words = piece.text.split_whitespace().peekable();
+        while let Some(word) = words.next() {
+            said.token(word, &mut words, piece.code);
         }
     }
-    let ended = pieces
+    if let Some(ended) = pieces
         .last()
         .and_then(|piece| piece.text.trim_end().chars().next_back())
-        .filter(|sign| matches!(sign, '.' | '!' | '?'));
-    let mut said = said.finish();
-    if let Some(ended) = ended
-        && !said.is_empty()
-        && !said.ends_with(ends)
+        .filter(|sign| matches!(sign, '.' | '!' | '?'))
     {
-        said.push(ended);
+        said.mark(ended);
     }
-    said
+    said.text
 }
 
 fn list_mark(token: &str) -> Option<String> {
@@ -66,63 +55,76 @@ const fn ends(sign: char) -> bool {
 }
 
 /// A token without the signs around it.
-fn plain<'a>(token: &&'a str) -> &'a str {
+fn plain(token: &str) -> &str {
     token.trim_matches(|sign: char| wraps(sign) || ends(sign))
 }
 
 #[derive(Default)]
 struct Said {
-    words: Vec<String>,
+    text: String,
+    last: Range<usize>,
     asides: usize,
 }
 
 impl Said {
-    fn finish(self) -> String {
-        let mut text = String::new();
-        for word in self.words {
-            let mark_only = word.chars().all(ends);
-            if mark_only {
-                if text.ends_with(ends) || text.is_empty() {
-                    continue;
-                }
-            } else if !text.is_empty() {
-                text.push(' ');
-            }
-            text.push_str(&word);
-        }
-        text
-    }
-
     fn last_word(&self) -> Option<&str> {
-        self.words
-            .iter()
-            .rev()
-            .find(|word| !word.chars().all(ends))
-            .map(String::as_str)
+        (!self.last.is_empty()).then(|| &self.text[self.last.clone()])
     }
 
     fn follows_a_mark(&self) -> bool {
-        self.words.last().is_none_or(|word| word.ends_with(ends))
+        self.text.is_empty() || self.text.ends_with(ends)
     }
 
-    fn push(&mut self, said: impl Into<String>) {
-        let said = said.into();
-        if !said.is_empty() {
-            self.words.push(said);
+    fn mark(&mut self, sign: char) {
+        if !self.follows_a_mark() {
+            self.text.push(sign);
         }
     }
 
-    fn token(&mut self, tokens: &[&str], code: bool) -> usize {
-        let Some(token) = tokens.first() else {
-            return 0;
-        };
-        if let Some(mark) = list_mark(token) {
+    fn push(&mut self, word: impl AsRef<str>) {
+        let word = word.as_ref();
+        if word.chars().all(ends) {
             if !self.follows_a_mark() {
-                self.push(",");
+                self.text.push_str(word);
             }
+            return;
+        }
+        if !self.text.is_empty() {
+            self.text.push(' ');
+        }
+        let start = self.text.len();
+        self.text.push_str(word);
+        self.last = start..self.text.len();
+    }
+
+    fn token(&mut self, mut token: &str, next: &mut Words<'_>, code: bool) {
+        // Angle brackets around a name are decoration. Before a number they change its meaning.
+        if matches!(token, "<" | ">")
+            && !next.peek().is_some_and(|word| {
+                word.trim_start_matches(['+', '-', '−'])
+                    .starts_with(|c: char| c.is_ascii_digit())
+            })
+        {
+            return;
+        }
+        if let Some(symbol) = sign(token) {
+            self.push(symbol);
+            return;
+        }
+        if token.starts_with(['<', '>', '≤', '≥'])
+            && !token.trim_end_matches(ends).ends_with('>')
+            && let Some(at) = token.find(|sign: char| sign.is_ascii_digit())
+            && let operator = token[..at].trim_end_matches(['+', '-', '−'])
+            && let Some(symbol) = sign(operator)
+        {
+            self.push(symbol);
+            token = &token[operator.len()..];
+        }
+        if let Some(mark) = list_mark(token) {
+            self.mark(',');
             self.push(mark);
-            self.push(",");
-            return 1;
+            self.mark(',');
+            return;
         }
         let opened = token.trim_start_matches(|sign: char| wraps(sign) && sign != '~');
         let aside = token.len() > opened.len() && token.starts_with(['(', '[']);
@@ -132,117 +134,120 @@ impl Said {
             wraps(sign) || matches!(sign, ',' | '!' | '?' | ';' | ':')
         });
         if pointed.len() > bare.len()
-            && (term(pointed).is_some() || pointed_letters(pointed).is_some())
+            && (term(&pointed.to_lowercase()).is_some() || pointed_letters(pointed).is_some())
         {
             bare = pointed;
         }
-        let mark = called[bare.len()..]
-            .chars()
-            .find(|sign| ends(*sign))
-            .or_else(|| opened[called.len()..].chars().find(|sign| ends(*sign)))
-            .map(|sign| if sign == '\u{2026}' { '.' } else { sign });
         if aside {
             self.asides += 1;
-            if !self.follows_a_mark() {
-                self.push(",");
-            }
+            self.mark(',');
         }
-        let rest = opened[bare.len()..].trim_start_matches("()");
+        self.core(bare, next, code);
+        self.punctuate(opened[bare.len()..].trim_start_matches("()"));
+    }
+
+    fn punctuate(&mut self, rest: &str) {
         let aside_ends = self.asides > 0 && rest.contains([')', ']']);
-        let said = self.core(bare, tokens.get(1..).unwrap_or_default(), code);
         if aside_ends {
             self.asides -= 1;
         }
-        if let Some(mark) = mark {
-            self.push(mark.to_string());
+        if let Some(mark) = rest.chars().find(|sign| ends(*sign)) {
+            self.mark(if mark == '…' { '.' } else { mark });
         } else if aside_ends {
-            self.push(",");
+            self.mark(',');
         }
-        said
     }
 
-    /// Says one word, or a few that belong together. Answers with how many tokens it said.
-    fn core(&mut self, bare: &str, next: &[&str], code: bool) -> usize {
+    /// Consume the following words only when they belong to the same date, time or quantity.
+    fn core(&mut self, bare: &str, next: &mut Words<'_>, code: bool) {
         if bare.is_empty() {
-            return 1;
+            return;
         }
         self.known(bare)
             .or_else(|| self.time(bare, next))
             .or_else(|| self.number(bare, next, code))
-            .unwrap_or_else(|| {
-                self.anything(bare, code);
-                1
-            })
+            .unwrap_or_else(|| self.anything(bare, code));
     }
 
     /// Sites and terms that have a way to say them.
-    fn known(&mut self, bare: &str) -> Option<usize> {
+    fn known(&mut self, bare: &str) -> Option<()> {
         let lower = bare.to_lowercase();
         if let Some(site) = site(&lower) {
             self.push(written(site, false));
-            return Some(1);
+            return Some(());
         }
-        if let Some(said) = term(bare) {
+        if let Some(said) = term(&lower) {
             let pronoun =
                 bare == "am" || bare == "AM" && !self.last_word().is_some_and(ends_a_time);
-            self.push(if pronoun { bare.to_owned() } else { said });
-            return Some(1);
+            self.push(if pronoun { bare } else { &said });
+            return Some(());
         }
         None
     }
 
-    fn time(&mut self, bare: &str, next: &[&str]) -> Option<usize> {
-        let peek = |at: usize| next.get(at).map(plain);
+    fn time(&mut self, bare: &str, next: &mut Words<'_>) -> Option<()> {
         if let Some((day_part, time)) = bare.split_once('T')
             && let Some(date) = date(day_part)
         {
-            let time = time.get(..5).and_then(|time| clock(time, None));
-            self.push(time.map_or_else(|| date.clone(), |time| format!("{date}, at {time}")));
-            return Some(1);
+            if let Some(time) = time.get(..5).and_then(|time| clock(time, None)) {
+                self.push(format!("{date}, at {time}"));
+            } else {
+                self.push(date);
+            }
+            return Some(());
         }
         if let Some(date) = date(bare) {
-            self.dated(date, next.first().copied());
-            return Some(1);
+            self.dated(date, next);
+            return Some(());
         }
-        if let Some(month) = month(bare)
-            && let Some(day) = peek(0).and_then(day)
-        {
-            return Some(2 + self.month_day(month, day, peek(1), next.get(2).copied()));
-        }
-        if let Some(day) = day(bare)
-            && let Some(month) = peek(0).and_then(month)
-        {
-            return Some(2 + self.month_day(month, day, peek(1), next.get(2).copied()));
-        }
-        let half = peek(0)
-            .filter(|half| matches!(&*half.to_ascii_lowercase(), "am" | "pm" | "a.m" | "p.m"));
-        if let Some(time) = clock(bare, half) {
-            self.push(time);
-            let mark = half.and_then(|_| next.first()).and_then(|token| {
-                token
-                    .chars()
-                    .next_back()
-                    .filter(|sign| ends(*sign) && !token.to_ascii_lowercase().ends_with(".m."))
-            });
-            if let Some(mark) = mark {
-                self.push(mark.to_string());
+        let date = next.next_if_map(|token| {
+            let other = plain(token);
+            month(bare)
+                .zip(day(other))
+                .or_else(|| month(other).zip(day(bare)))
+                .ok_or(token)
+        });
+        if let Some((month, day)) = date {
+            let date = format!("{month} {}", ordinal(day));
+            if let Some(number) = next.next_if_map(|token| calendar_year(plain(token)).ok_or(token))
+            {
+                self.dated(format!("{date}, {}", year(number)), next);
+            } else {
+                self.push(date);
             }
-            return Some(1 + usize::from(half.is_some()));
+            return Some(());
         }
-        None
+        if !bare.contains(':') {
+            return None;
+        }
+        let half = next.peek().copied().map(plain).filter(|half| {
+            ["am", "pm", "a.m", "p.m"]
+                .iter()
+                .any(|ending| half.eq_ignore_ascii_case(ending))
+        });
+        self.push(clock(bare, half)?);
+        if half.is_some()
+            && let Some(token) = next.next()
+            && let Some(mark) = token.chars().next_back()
+            && ends(mark)
+            && !token.to_ascii_lowercase().ends_with(".m.")
+        {
+            self.mark(mark);
+        }
+        Some(())
     }
 
-    fn number(&mut self, bare: &str, next: &[&str], code: bool) -> Option<usize> {
+    fn number(&mut self, bare: &str, next: &mut Words<'_>, code: bool) -> Option<()> {
         if let Some(said) = money(bare).or_else(|| percent(bare)) {
             self.push(said);
-            return Some(1);
+            return Some(());
         }
         if let Some(digits) = bare.strip_prefix('#').filter(|digits| all_digits(digits)) {
             if self.follows_a_mark() {
                 self.push("number");
             }
             self.push(label(digits));
-            return Some(1);
+            return Some(());
         }
         if let Some(nth) = ["st", "nd", "rd", "th"]
             .iter()
@@ -251,18 +256,21 @@ impl Said {
             .and_then(|digits| digits.parse().ok())
         {
             self.push(ordinal(nth));
-            return Some(1);
+            return Some(());
         }
         if let Some(year) = calendar_year(bare).filter(|_| {
-            self.last_word()
-                .is_some_and(|word| BEFORE_A_YEAR.contains(&&*word.to_lowercase()))
+            self.last_word().is_some_and(|word| {
+                BEFORE_A_YEAR
+                    .iter()
+                    .any(|before| before.eq_ignore_ascii_case(word))
+            })
         }) {
             self.push(self::year(year));
-            return Some(1);
+            return Some(());
         }
-        if let Some(version) = version(bare) {
-            self.push(version);
-            return Some(1);
+        if let Some(read) = version(bare) {
+            self.push(read);
+            return Some(());
         }
         if let Some(signed) = bare
             .strip_prefix(['-', '\u{2212}'])
@@ -270,43 +278,39 @@ impl Said {
             .filter(|_| self.follows_a_mark() || !self.last_word().is_some_and(all_digits))
         {
             self.push(format!("minus {}", signed.said()));
-            return Some(1);
+            return Some(());
         }
         if let Some(more) = bare
             .strip_prefix('+')
             .filter(|more| more.starts_with(|sign: char| sign.is_ascii_digit()))
         {
             self.push("plus");
-            return Some(self.core(more, next, code));
+            self.core(more, next, code);
+            return Some(());
         }
         if let Some(about) = bare
             .strip_prefix('~')
             .filter(|about| about.starts_with(|sign: char| sign.is_ascii_digit()))
         {
             self.push("about");
-            return Some(self.core(about, next, code));
+            self.core(about, next, code);
+            return Some(());
         }
-        if let Some(number) = Number::read(bare) {
-            let unit = next.first().map(plain).and_then(|unit| {
-                APART_UNITS
-                    .contains(&unit)
-                    .then(|| JOINED_UNITS.iter().find(|(known, _, _)| *known == unit))
-                    .flatten()
-            });
+        let number = Number::read(bare);
+        if let Some(number) = &number
+            && let Some(&token) = next.peek()
+            && let symbol = token.trim_end_matches(|sign| ends(sign) || wraps(sign))
+            && let Some(unit) = number.unit(symbol, true)
+        {
+            next.next();
             self.push(number.said());
-            if let Some((_, one, many)) = unit {
-                self.push(if number.is_one() { *one } else { *many });
-                let mark = next
-                    .first()
-                    .and_then(|token| token.chars().rev().find(|sign| ends(*sign)));
-                if let Some(mark) = mark {
-                    self.push(mark.to_string());
-                }
-                return Some(2);
-            }
-            return Some(1);
+            self.push(unit);
+            self.punctuate(&token[symbol.len()..]);
+            return Some(());
         }
-        None
+        let read = phonon_number(bare).or_else(|| number.map(|n| n.said()))?;
+        self.push(read);
+        Some(())
     }
 
     fn anything(&mut self, bare: &str, code: bool) {
@@ -321,27 +325,10 @@ impl Said {
         self.push(said.unwrap_or_else(|| written(bare, code)));
     }
 
-    fn dated(&mut self, date: String, next: Option<&str>) {
+    fn dated(&mut self, date: String, next: &mut Words<'_>) {
         self.push(date);
-        if next.is_some() {
-            self.push(",");
-        }
-    }
-
-    fn month_day(
-        &mut self,
-        month: &str,
-        day: u64,
-        year_token: Option<&str>,
-        after: Option<&str>,
-    ) -> usize {
-        let said = format!("{month} {}", ordinal(day));
-        if let Some(year) = year_token.and_then(calendar_year) {
-            self.dated(format!("{said}, {}", self::year(year)), after);
-            1
-        } else {
-            self.push(said);
-            0
+        if next.peek().is_some() {
+            self.mark(',');
         }
     }
 }

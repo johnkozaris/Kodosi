@@ -10,22 +10,6 @@
         "vite": "8.4.6",
       },
     },
-    "contract": {
-      "name": "@notes/contract",
-      "version": "0.1.0",
-    },
-    "kit": {
-      "name": "@notes/kit",
-      "version": "0.1.0",
-      "dependencies": {
-        "@notes/contract": "workspace:*",
-        "@notes/words": "workspace:*",
-      },
-    },
-    "words": {
-      "name": "@notes/words",
-      "version": "0.1.0",
-    },
   },
   "trustedDependencies": [],
   "packages": {
@@ -50,12 +34,6 @@
     "@biomejs/cli-win32-arm64": ["@biomejs/cli-win32-arm64@2.6.12", "", { "os": "win32", "cpu": "arm64" }, "sha512-1vENcqyuHk6T7BhHofv5WwEjqJe4l2GFYEsSuWdLPqeliWMuS4/DLJ7tE759KlVukKcX9W1+u22Wngfr/7w5lQ=="],
 
     "@biomejs/cli-win32-x64": ["@biomejs/cli-win32-x64@2.6.12", "", { "os": "win32", "cpu": "x64" }, "sha512-qhKrlRlhBo0gnkcWEgewBMBnq9Czv79vZvywR6PtVPO72KLdLF5pjsL+tOSSxXeCtHCCjObsEg+RLjF3L33sNw=="],
-
-    "@notes/contract": ["@notes/contract@workspace:contract"],
-
-    "@notes/kit": ["@notes/kit@workspace:kit"],
-
-    "@notes/words": ["@notes/words@workspace:words"],
 
     "@oxc-project/types": ["@oxc-project/types@0.164.0", "", {}, "sha512-1JjEcP70HexWwqyVcprAljkmeuPuX455ayiUrqnbXEt3NeN/N0+qxCkln3Gywccyd625TfmrqY3nwoLyKO6r6g=="],
 

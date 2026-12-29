@@ -51,7 +51,7 @@ ENTITLEMENTS = {
         "com.apple.security.cs.disable-library-validation": True,
     },
 }
-MINIMUM_MAC = "13.0"
+MINIMUM_MAC = tomllib.loads((ROOT / ".cargo/config.toml").read_text("utf-8"))["env"]["MACOSX_DEPLOYMENT_TARGET"]["value"]
 CEF_LEFT_OUT = {
     "include",
     "cmake",
@@ -157,7 +157,7 @@ def notices(cef: Path, folder: Path) -> None:
     (folder / "CEF-LICENSE.txt").write_bytes(cef_license(cef))
     shutil.copy2(ROOT / "LICENSE", folder / "LICENSE.txt")
     shutil.copy2(HERE / "filter-lists.txt", folder / "filter-lists.txt")
-    write_licenses(ENGINE / "Cargo.toml", "kodosi-browser", host_target(), "browser", folder / "crates")
+    write_licenses(ENGINE / "Cargo.toml", "kodosi-browser", host_target(), folder / "crates")
 
 
 def version_of(cef: Path) -> str:
@@ -190,9 +190,12 @@ def filter_lists(folder: Path) -> None:
     limit = 16 * 1024 * 1024
     for name, url in FILTER_LISTS.items():
         with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "kodosi-build"}), timeout=60) as answer:
+            length = answer.headers.get("Content-Length")
             text = answer.read(limit + 1)
         if len(text) > limit or not text.startswith(b"[Adblock Plus"):
             raise SystemExit(f"{url} gave no filter list")
+        if length is not None and len(text) != int(length):
+            raise SystemExit(f"{url} returned an incomplete filter list")
         (folder / name).write_bytes(text)
 
 

@@ -11,17 +11,17 @@ publish = false
 
 [dependencies]
 base64 = "0.23.1"
-cua-driver-contract = { path = ".tools/sdk-1b8b24662217/crates/cua-driver-contract" }
-cua-driver-core = { path = ".tools/sdk-1b8b24662217/crates/cua-driver-core", default-features = false, features = ["yaml"] }
-cua-driver-sdk = { path = ".tools/sdk-1b8b24662217/crates/cua-driver-sdk" }
+cua-driver-contract = { path = ".tools/sdk-50a645dfbd34/crates/cua-driver-contract" }
+cua-driver-core = { path = ".tools/sdk-50a645dfbd34/crates/cua-driver-core" }
+cua-driver-sdk = { path = ".tools/sdk-50a645dfbd34/crates/cua-driver-sdk" }
 desktop = { path = ".." }
 serde_json = "1.0.157"
 sha2 = "0.11.3"
 tempfile = "3.27.0"
-tokio = { version = "1.55.0", features = ["rt-multi-thread", "macros", "sync", "time"] }
+tokio = { version = "1.55.1", features = ["rt-multi-thread", "macros", "sync", "time"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-platform-macos = { path = ".tools/sdk-1b8b24662217/crates/platform-macos" }
+platform-macos = { path = ".tools/sdk-50a645dfbd34/crates/platform-macos" }
 
 [profile.dev]
 debug = false

@@ -1,143 +1,189 @@
+import KodosiBridge
 import SwiftUI
 
-private struct ArrowShape: Shape {
-    func path(in rect: CGRect) -> Path {
-        let p = { (x: CGFloat, y: CGFloat) in CGPoint(x: rect.minX + x * rect.width / 16, y: rect.minY + y * rect.height / 21) }
-        var path = Path()
-        path.move(to: p(0, 0))
-        path.addLine(to: p(0.7, 15.3))
-        path.addQuadCurve(to: p(2.6, 16.1), control: p(0.8, 17.6))
-        path.addLine(to: p(5.7, 13.5))
-        path.addLine(to: p(8.6, 19.7))
-        path.addQuadCurve(to: p(10.6, 20.4), control: p(9.2, 21.1))
-        path.addLine(to: p(12.5, 19.5))
-        path.addQuadCurve(to: p(13.2, 17.5), control: p(13.9, 18.9))
-        path.addLine(to: p(10.3, 11.6))
-        path.addLine(to: p(14.8, 11.4))
-        path.addQuadCurve(to: p(15.1, 9.6), control: p(17.2, 11.3))
-        path.closeSubpath()
-        path.move(to: p(5.7, 13.5))
-        path.addQuadCurve(to: p(10.3, 11.6), control: p(7.6, 11.7))
-        return path
+public extension RuntimeSession {
+    var pointerTint: Color {
+        isDosi ? AppTheme.light.colors.accent : agent.tint(account: programAccount)
     }
 }
 
-private struct FocusCorners: Shape {
-    func path(in rect: CGRect) -> Path {
-        let w = min(rect.width / 3, 12)
-        let h = min(rect.height / 3, 12)
-        let radius = min(Radius.xs, w, h)
-        var path = Path()
-        for dx: CGFloat in [-1, 1] {
-            for dy: CGFloat in [-1, 1] {
-                let x = dx > 0 ? rect.minX : rect.maxX
-                let y = dy > 0 ? rect.minY : rect.maxY
-                path.move(to: CGPoint(x: x + w * dx, y: y))
-                path.addLine(to: CGPoint(x: x + radius * dx, y: y))
-                path.addQuadCurve(to: CGPoint(x: x, y: y + radius * dy), control: CGPoint(x: x, y: y))
-                path.addLine(to: CGPoint(x: x, y: y + h * dy))
-            }
-        }
-        return path
-    }
+private struct PointerSize {
+    let scale: CGFloat
+    let beside, below: CGPoint
+    let line, start, end, font: CGFloat
+    let arrowShadow, nameShadow: CGPoint
+
+    static let agent = PointerSize(
+        scale: 1, beside: CGPoint(x: 15.5, y: 21), below: CGPoint(x: 11, y: 30.5),
+        line: 22, start: 12.5, end: 10, font: 12, arrowShadow: CGPoint(x: 1.9, y: 3.7), nameShadow: CGPoint(x: 1.2, y: 2.4),
+    )
+    static let person = PointerSize(
+        scale: 0.66, beside: CGPoint(x: 10.5, y: 14.5), below: CGPoint(x: 7, y: 20),
+        line: 19, start: 11, end: 9, font: 11, arrowShadow: CGPoint(x: 1.2, y: 2.4), nameShadow: CGPoint(x: 1, y: 2),
+    )
 }
 
-private struct PointerPlacement {
-    let viewport: CGSize
-    let box: CGRect
-    let tip: CGPoint
-    let left: Bool
-    let up: Bool
-
-    init(target: CGRect, viewport: CGSize, pointing: Bool) {
-        self.viewport = viewport
-        let bounds = CGRect(origin: .zero, size: viewport).insetBy(dx: 2, dy: 2)
-        box = min(target.width, target.height) > 4 ? target.insetBy(dx: -4, dy: -4).intersection(bounds) : .null
-        var point = CGPoint(x: target.midX, y: target.midY)
-        if pointing, !box.isEmpty {
-            let below = viewport.height - box.maxY >= 30
-            let above = !below && box.minY >= 30
-            point.x = viewport.width - box.maxX >= 26 ? box.maxX : box.minX >= 26 ? box.minX : box.midX
-            point.y = below ? box.maxY : above ? box.minY : box.midY
-        }
-        tip = point
-        left = (pointing && !box.isEmpty && point.x == box.minX) || point.x + 22 > viewport.width
-        up = (pointing && !box.isEmpty && point.y == box.minY) || point.y + 24 > viewport.height
-    }
-
-    func badge(_ size: CGSize) -> CGSize {
-        let right = max(tip.x + 19, box.isEmpty ? 0 : box.maxX + 7)
-        let before = min(tip.x - 19, box.isEmpty ? viewport.width : box.minX - 7) - size.width
-        var x = right
-        var y = tip.y + (up ? -11 : 11) - size.height / 2
-        if (left && before >= 4) || right + size.width > viewport.width - 4 {
-            x = before
-            if before < 4 {
-                x = tip.x - size.width / 2
-                let below = max(tip.y + 24, box.isEmpty ? 0 : box.maxY + 6)
-                y = below + size.height <= viewport.height - 4 ? below : min(tip.y - 24, box.isEmpty ? viewport.height : box.minY - 6) - size.height
-            }
-        }
-        if !box.isEmpty, size.width > 64, x > box.maxX || x + size.width < box.minX {
-            y = box.midY - size.height / 2
-        }
-        return CGSize(width: max(4, min(x, viewport.width - size.width - 4)), height: max(4, min(y, viewport.height - size.height - 4)))
-    }
-}
-
-struct CanvasPointer<Badge: View>: View {
+struct CanvasPointer: View {
     @Environment(\.theme) private var theme
     let target: CGRect
     let viewport: CGSize
-    var pointing = false
+    var session: RuntimeSession?
+    var person: BrowserWindow.Pointer?
     var clicks = 0
     var pressed = false
     var verified = false
-    var color: Color?
-    var showArrow = true
-    @ContentBuilder var badge: Badge
+    var note: String?
     @State private var released = 0
 
     var body: some View {
-        let contact = clicks > 0 && released != clicks
-        let rest = pointing || (clicks > 0 && (!contact || theme.motion.reduced))
-        let place = PointerPlacement(target: target, viewport: viewport, pointing: rest)
-        let tint = color ?? theme.colors.accent
-        let edge = AppTheme.dark.colors.onAccent
-        let down = contact || pressed
-        ZStack(alignment: .topLeading) {
-            if !place.box.isEmpty {
-                FocusCorners().stroke(edge, lineWidth: 3.5)
-                    .overlay { FocusCorners().stroke(verified && !contact ? theme.colors.ready : tint, lineWidth: 2) }
-                    .frame(width: place.box.width, height: place.box.height)
-                    .offset(x: place.box.minX, y: place.box.minY)
-            }
-            if CGRect(origin: .zero, size: viewport).contains(place.tip) {
-                Circle().stroke(tint, lineWidth: 2)
-                    .frame(width: 26, height: 26)
-                    .scaleEffect(contact || theme.motion.reduced ? 1 : 1.24)
-                    .opacity(contact ? 1 : 0)
-                    .animation(contact ? nil : theme.motion.fade, value: contact)
-                    .offset(x: target.midX - 13, y: target.midY - 13)
-                if showArrow {
-                    ArrowShape().fill(down && color == nil ? theme.colors.accentStrong : tint)
-                        .overlay { ArrowShape().stroke(edge, style: StrokeStyle(lineWidth: 1.25, lineJoin: .round)) }
-                        .frame(width: 16, height: 21)
-                        .scaleEffect(down && !theme.motion.reduced ? 0.95 : 1, anchor: .topLeading)
-                        .scaleEffect(x: place.left ? -1 : 1, y: place.up ? -1 : 1, anchor: .topLeading)
-                        .shadow(color: theme.colors.shadow.opacity(0.28), radius: 1, x: 0.75, y: 1.5)
-                        .offset(x: place.tip.x, y: place.tip.y)
-                        .animation(contact ? nil : theme.motion.snappy, value: down)
-                }
-                badge.visualEffect { content, proxy in content.offset(place.badge(proxy.size)) }
+        let moving = !theme.motion.reduced
+        let contact = moving && clicks != 0 && released != clicks
+        let point = target.isEmpty
+        let visible = target.intersection(CGRect(origin: .zero, size: viewport))
+        if !visible.isNull {
+            let metrics: PointerSize = session == nil ? .person : .agent
+            let x = axis(visible.minX, visible.maxX, min(16, visible.width * 0.25), 28 * metrics.scale, viewport.width)
+            let y = axis(visible.minY, visible.maxY, min(12, visible.height * 0.3), 47 * metrics.scale, viewport.height)
+            let exact = point || contact || (moving && pressed)
+            let tip = exact ? CGPoint(x: visible.midX, y: visible.midY) : CGPoint(x: x.at, y: y.at)
+            let color = session?.pointerTint ?? person.map { PersonTint.color(for: $0.person) } ?? AppTheme.light.colors.accent
+            PointerArt(
+                tip: tip, box: point ? .zero : visible, pressure: contact ? 1 : 0,
+                dx: x.sign, dy: y.sign, metrics: metrics, tint: color, session: session, name: session?.name ?? person?.name,
+                verified: verified, note: note,
+            )
+            .frame(width: viewport.width, height: viewport.height)
+            .animation(theme.motion.snappy, value: exact)
+            .animation(theme.motion.snappy, value: contact)
+            .accessibilityHidden(true).allowsHitTesting(false)
+            .task(id: clicks) {
+                guard contact else { return }
+                try? await Task.sleep(for: .milliseconds(160))
+                if !Task.isCancelled { released = clicks }
             }
         }
-        .frame(width: viewport.width, height: viewport.height, alignment: .topLeading)
-        .accessibilityHidden(true).allowsHitTesting(false)
-        .task(id: clicks) {
-            guard clicks > 0 else { return }
-            try? await Task.sleep(for: .milliseconds(100))
-            if !Task.isCancelled { released = clicks }
+    }
+
+    /// Keep the tip on the control. Turn the arrow over if the control is too close to an edge.
+    private func axis(_ near: CGFloat, _ far: CGFloat, _ inset: CGFloat, _ room: CGFloat, _ size: CGFloat) -> (at: CGFloat, sign: CGFloat) {
+        let at = min(far - inset, size - room)
+        if at < near + inset, near + inset >= room { return (near + inset, -1) }
+        return (max(at, 0), 1)
+    }
+}
+
+@Animatable
+private struct PointerArt: View {
+    var tip: CGPoint
+    var box: CGRect
+    var pressure: CGFloat
+    let dx: CGFloat
+    let dy: CGFloat
+    let metrics: PointerSize
+    let tint: Color
+    let session: RuntimeSession?
+    let name: String?
+    let verified: Bool
+    let note: String?
+
+    private static let arrow = Path { path in
+        let a = CGPoint(x: -1.9, y: -3)
+        let b = CGPoint(x: 31.3, y: 18.4)
+        let c = CGPoint(x: 15, y: 22.9)
+        let d = CGPoint(x: 4.1, y: 36.1)
+        path.move(to: CGPoint(x: 1.1, y: 16.55))
+        path.addArc(tangent1End: a, tangent2End: b, radius: 2.5)
+        path.addArc(tangent1End: b, tangent2End: c, radius: 5)
+        path.addArc(tangent1End: c, tangent2End: d, radius: 5.75)
+        path.addArc(tangent1End: d, tangent2End: a, radius: 5)
+        path.closeSubpath()
+    }
+
+    var body: some View {
+        SwiftUI.Canvas { context, size in
+            let arrow = Self.arrow.applying(CGAffineTransform(a: dx * metrics.scale, b: 0, c: 0, d: dy * metrics.scale, tx: tip.x, ty: tip.y))
+            let hand = arrow.offsetBy(dx: 0.8 * pressure, dy: 1.7 * pressure)
+            let shadow = GraphicsContext.Shading.color(.black.opacity(0.38))
+            if !box.isEmpty {
+                let edge = CGRect(origin: .zero, size: size).insetBy(dx: 2, dy: 2)
+                let rect = box.insetBy(dx: -5.25, dy: -5.25).intersection(edge)
+                let frame = Path(roundedRect: rect, cornerRadius: min(20, min(rect.width, rect.height) * 0.36))
+                var layer = context
+                layer.clip(to: hand.strokedPath(.init(lineWidth: 4)), options: .inverse)
+                layer.stroke(frame.offsetBy(dx: 0.8, dy: 1.6), with: shadow, lineWidth: 2.5)
+                let press = 1 - pressure * 0.015
+                layer.translateBy(x: rect.midX * (1 - press), y: rect.midY * (1 - press))
+                layer.scaleBy(x: press, y: press)
+                layer.stroke(frame, with: .color(tint), lineWidth: 2.5)
+            }
+            context.fill(arrow.offsetBy(dx: metrics.arrowShadow.x, dy: metrics.arrowShadow.y), with: shadow)
+            if let text = context.resolveSymbol(id: 1) {
+                let rect = label(text.size, in: size)
+                let tag = Path(roundedRect: rect, cornerRadius: min(11, rect.height / 2))
+                context.fill(tag.offsetBy(dx: metrics.nameShadow.x, dy: metrics.nameShadow.y), with: shadow)
+                solid(tag, in: context)
+                var clipped = context
+                clipped.clip(to: tag)
+                clipped.fill(arrow.offsetBy(dx: 1.5, dy: 2.9), with: .color(.black.opacity(0.32)))
+                context.draw(text, in: rect)
+            }
+            solid(hand, in: context)
+            if let logo = context.resolveSymbol(id: 2) {
+                context.draw(logo, at: CGPoint(x: tip.x + dx * 9.7 + 0.8 * pressure, y: tip.y + dy * 14.9 + 1.7 * pressure))
+            }
+        } symbols: {
+            if let name {
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(spacing: 4) {
+                        Text(verbatim: name).font(scaled: metrics.font, weight: .semibold).lineLimit(1)
+                        if verified { Image(icon: .check).font(.system(size: 10, weight: .bold)) }
+                    }
+                    .frame(height: metrics.line)
+                    if let note {
+                        Text(verbatim: note).font(scaled: 11.5).lineLimit(3)
+                            .frame(width: 160, alignment: .leading).fixedSize(horizontal: false, vertical: true).padding(.bottom, 3)
+                    }
+                }
+                .frame(maxWidth: verified ? 174 : 160, alignment: .leading).fixedSize()
+                .padding(.leading, metrics.start).padding(.trailing, metrics.end)
+                .foregroundStyle(.white).tag(1)
+            }
+            if let session {
+                Group {
+                    if session.isDosi {
+                        HStack(spacing: 1.7) {
+                            Ellipse().frame(width: 3.7, height: 5.8)
+                            Ellipse().frame(width: 3.7, height: 5.8)
+                        }
+                    } else if let asset = session.agent.asset {
+                        Image(asset, bundle: .module).renderingMode(.template).resizable().scaledToFit().frame(width: 12.5, height: 12.5)
+                    } else {
+                        Image(icon: .prompt).font(.system(size: 12))
+                    }
+                }.foregroundStyle(.white).tag(2)
+            }
+        }
+    }
+
+    private func label(_ size: CGSize, in view: CGSize) -> CGRect {
+        var x = tip.x + dx * metrics.beside.x - (dx < 0 ? size.width : 0)
+        var y = tip.y + dy * metrics.beside.y - (dy < 0 ? size.height : 0)
+        if x < 4 || x + size.width > view.width - 4 {
+            x = tip.x + dx * metrics.below.x - (dx > 0 ? size.width : 0)
+            y = tip.y + dy * metrics.below.y - (dy < 0 ? size.height : 0)
+        }
+        let origin = CGPoint(x: max(4, min(x, view.width - 4 - size.width)), y: max(4, min(y, view.height - 4 - size.height)))
+        return CGRect(origin: origin, size: size)
+    }
+
+    private func solid(_ shape: Path, in context: GraphicsContext) {
+        context.fill(shape, with: .color(tint))
+        var layer = context
+        layer.clip(to: shape)
+        for (offset, ink) in [(CGFloat(1), Color.white.opacity(0.24)), (-1, Color.black.opacity(0.2))] {
+            var edge = shape
+            edge.addPath(shape.offsetBy(dx: offset, dy: offset))
+            layer.fill(edge, with: .color(ink), style: FillStyle(eoFill: true))
         }
     }
 }

@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 4.1)
+cmake_minimum_required(VERSION 4.4)
 project(kodosi_android C)
 
 set(KODOSI_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../../../../../..")

@@ -117,6 +117,27 @@ fn an_edit_changes_its_shapes_and_nothing_else() {
 }
 
 #[test]
+fn undo_restores_the_words_of_a_box_after_the_file_reopened() {
+    let file = deck();
+    let body = r#"<p:txBody><a:bodyPr/><a:p><a:r><a:rPr lang="fr"/><a:t>Bonjour</a:t></a:r></a:p></p:txBody>"#;
+    let slide =
+        part(&file, SLIDE).replacen("</p:spPr></p:sp>", &format!("</p:spPr>{body}</p:sp>"), 1);
+    let file = with(&file, &[(SLIDE, &slide)]);
+    let mut open = Open::<Pptx>::new(&file);
+    let shape = Pptx::snapshot(open.model())["slides"][0]["shapes"][1].clone();
+    open.edit(json!({ "kind": "removeShape", "slide": "256", "shape": "3" }));
+    let without = open.save(&file);
+    let mut reopened = Open::<Pptx>::new(&without);
+    reopened.edit(json!({ "kind": "addShape", "slide": "256", "shape": shape }));
+    let back = reopened.save(&without);
+    assert!(
+        words(&Open::<Pptx>::new(&back))[0]
+            .1
+            .contains(&"Bonjour".to_owned())
+    );
+}
+
+#[test]
 fn a_new_slide_has_its_parts_and_a_removed_one_leaves_none() {
     let file = deck();
     let mut open = Open::<Pptx>::new(&file);

@@ -6,9 +6,9 @@
 #include "canvas/VideoStream.hpp"
 #include "presentation/Pipes.hpp"
 #include "presentation/canvas/CanvasModel.hpp"
+#include "runtime/Json.hpp"
 
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QPainter>
 #include <QQuickWindow>
 #include <QSGTransformNode>
@@ -272,7 +272,7 @@ void StreamVideo::received(quint64 generation, const QByteArray& message)
 {
     if (!m_stream->current(generation))
         return;
-    auto state = QJsonDocument::fromJson(message).object();
+    auto state = QJsonValue::fromJson(message).toObject();
     if (windowOnly() && state.contains(u"control"_s)) {
         const auto writer = state.value(u"generation"_s).toInteger();
         if (writer != m_generation) {
@@ -477,7 +477,7 @@ void StreamVideo::post(const QJsonObject& message, bool motion)
     if (!m_pipes || m_pipe.isEmpty())
         return;
     QByteArray bytes(1, messageTag);
-    bytes += QJsonDocument(message).toJson(QJsonDocument::Compact);
+    bytes += jsonBytes(message);
     m_pipes->sendFrame(m_pipe, bytes, motion);
 }
 

@@ -203,7 +203,6 @@ public struct DesktopPointer: View {
     let marker: DesktopState.Marker
     let frame: CGRect
     let directed: Bool
-    @State private var visible = true
 
     public init(session: RuntimeSession, marker: DesktopState.Marker, frame: CGRect, directed: Bool) {
         self.session = session
@@ -213,43 +212,11 @@ public struct DesktopPointer: View {
     }
 
     public var body: some View {
-        let pointing = marker.action == .point
         let click = marker.action == .click || marker.action == .set
         GeometryReader { area in
-            CanvasPointer(target: frame, viewport: area.size, pointing: pointing, clicks: click ? marker.step : 0,
-                          verified: marker.verified)
-            {
-                if !directed {
-                    HStack(spacing: 5) {
-                        DesktopMark(session: session)
-                        if let note = marker.note {
-                            Text(verbatim: note).appTextStyle(.footnote).foregroundStyle(theme.colors.ink)
-                                .lineLimit(3).fixedSize(horizontal: false, vertical: true)
-                                .frame(maxWidth: min(172, max(0, area.size.width - 70)), alignment: .leading)
-                        } else if marker.verified {
-                            Image(icon: .check).font(scaled: 11, weight: .bold).foregroundStyle(theme.colors.ready)
-                        }
-                    }
-                    .fixedSize()
-                    .padding(3).padding(.trailing, marker.verified || marker.note != nil ? 5 : 0)
-                    .background {
-                        if marker.note != nil || marker.verified {
-                            BezelBackground(shape: RoundedRectangle(cornerRadius: Radius.sm, style: .continuous),
-                                            fill: theme.colors.lifted, bezel: .quiet)
-                        }
-                    }
-                }
-            }
-            .animation(theme.motion.snappy, value: marker.step)
-        }
-        .opacity(visible ? 1 : 0)
-        .animation(visible ? nil : theme.motion.fade, value: visible)
-        .task(id: marker.step) {
-            visible = true
-            if !pointing {
-                try? await Task.sleep(for: .seconds(1.6))
-                if !Task.isCancelled { visible = false }
-            }
+            CanvasPointer(target: frame, viewport: area.size, session: directed ? nil : session,
+                          clicks: click ? marker.step : 0, verified: marker.verified, note: marker.note)
+                .animation(theme.motion.snappy, value: marker.step)
         }
         .accessibilityHidden(true).allowsHitTesting(false)
     }

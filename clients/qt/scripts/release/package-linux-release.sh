@@ -13,7 +13,6 @@ packages=(
 rm -rf build/release build/second-packages
 SOURCE_DATE_EPOCH="$source_date_epoch" "$cmake" --preset release
 SOURCE_DATE_EPOCH="$source_date_epoch" "$cmake" --build --preset release
-"$cmake" --build build/release --target test_prep/all
 "$ctest" --preset release
 ./scripts/release/package-linux.sh build/release build/release
 ./scripts/release/package-linux.sh build/release build/second-packages

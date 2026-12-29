@@ -24,6 +24,7 @@ engine="$root/libs/browser/engine/Cargo.toml"
 cargo deny --manifest-path "$engine" --locked check --hide-inclusion-graph bans sources
 # download-cef is a build tool, not part of the browser distributed to users.
 cargo deny --manifest-path "$engine" --locked --exclude download-cef check --hide-inclusion-graph licenses
+python3 "$root/scripts/dev/build-agent-browser.py" --cargo deny --locked check --hide-inclusion-graph bans licenses sources
 cargo machete --skip-target-dir "$root/runtime" "$root/libs"
 
 inventory() {
@@ -36,9 +37,9 @@ inventory() {
 
 for target in x86_64-unknown-linux-gnu aarch64-apple-darwin x86_64-pc-windows-msvc aarch64-pc-windows-msvc; do
     inventory "$target" runtime
-    inventory "$target" libs/desktop/worker --root kodosi-desktop --overrides "$root/scripts/licenses/desktop-license-overrides.json"
-    inventory "$target" libs/screen --root screen-helper --overrides "$root/scripts/licenses/screen-license-overrides.json"
-    inventory "$target" libs/browser/engine --root kodosi-browser --overrides "$root/scripts/licenses/browser-license-overrides.json"
+    inventory "$target" libs/desktop/worker --root kodosi-desktop
+    inventory "$target" libs/screen --root screen-helper
+    inventory "$target" libs/browser/engine --root kodosi-browser
 done
 
 for target in aarch64-apple-ios aarch64-linux-android; do

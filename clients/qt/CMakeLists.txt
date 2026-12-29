@@ -10,7 +10,7 @@ project(
     LANGUAGES CXX
 )
 
-set(CMAKE_CXX_STANDARD 26)
+set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_DISABLE_FIND_PACKAGE_WrapVulkanHeaders TRUE)
@@ -53,7 +53,7 @@ set(KODOSI_RUNTIME_BUNDLE
     "${KODOSI_RUNTIME_BUNDLE_ROOT}/${KODOSI_RUST_TARGET}/${KODOSI_RUST_PROFILE}")
 set(KODOSI_RUNTIME_HEADER_DIR "${KODOSI_RUNTIME_BUNDLE}/include")
 set(KODOSI_RUNTIME_ARCHIVE "${KODOSI_RUNTIME_BUNDLE}/${KODOSI_RUNTIME_ARCHIVE_NAME}")
-set(KODOSI_RUNTIME_CLI "${KODOSI_RUNTIME_BUNDLE}/${KODOSI_RUNTIME_CLI_NAME}")
+set(KODOSI_RUNTIME_CLI "${KODOSI_RUNTIME_BUNDLE}/kodosi${CMAKE_EXECUTABLE_SUFFIX}")
 file(MAKE_DIRECTORY "${KODOSI_RUNTIME_BUNDLE_ROOT}")
 set(KODOSI_GHOSTTY_VT_ROOT "${KODOSI_GHOSTTY_ROOT}/Vendor/GhosttyVt/${KODOSI_GHOSTTY_LAYOUT}")
 set(KODOSI_CARGO_ENVIRONMENT "KODOSI_GHOSTTY_DIR=${KODOSI_GHOSTTY_ROOT}")
@@ -122,27 +122,11 @@ set_target_properties(kodosi-rust-runtime PROPERTIES
 add_dependencies(kodosi-rust-runtime kodosi-runtime-library-build)
 
 set(KODOSI_AGENT_BROWSER_DIR "${PROJECT_BINARY_DIR}/generated/agent-browser")
-set(KODOSI_AGENT_BROWSER "${KODOSI_AGENT_BROWSER_DIR}/bin/${KODOSI_AGENT_BROWSER_NAME}")
+set(KODOSI_AGENT_BROWSER "${KODOSI_AGENT_BROWSER_DIR}/bin/agent-browser${CMAKE_EXECUTABLE_SUFFIX}")
 set(agent_browser_notices "")
 if(CMAKE_BUILD_TYPE STREQUAL "Release")
     set(agent_browser_notices --notices "${KODOSI_AGENT_BROWSER_DIR}/notices")
 endif()
-set(KODOSI_DOCUMENT_VIEWS "${PROJECT_BINARY_DIR}/generated/DocumentViews")
-set(KODOSI_NOTES_VIEWS "${PROJECT_BINARY_DIR}/generated/NotesViews")
-set(KODOSI_CODE_VIEWS "${PROJECT_BINARY_DIR}/generated/CodeViews")
-add_custom_target(kodosi-views-build ALL
-    COMMAND
-        "${Python3_EXECUTABLE}" "${KODOSI_RUNTIME_ROOT}/scripts/dev/build-views.py" documents
-        --output-dir "${KODOSI_DOCUMENT_VIEWS}"
-    COMMAND
-        "${Python3_EXECUTABLE}" "${KODOSI_RUNTIME_ROOT}/scripts/dev/build-views.py" notes
-        --output-dir "${KODOSI_NOTES_VIEWS}"
-    COMMAND
-        "${Python3_EXECUTABLE}" "${KODOSI_RUNTIME_ROOT}/scripts/dev/build-views.py" code
-        --output-dir "${KODOSI_CODE_VIEWS}"
-    COMMENT "Building document, notes and code views"
-    VERBATIM
-)
 add_custom_target(kodosi-agent-browser-build ALL
     COMMAND
         "${CMAKE_COMMAND}" -E env ${KODOSI_CARGO_ENVIRONMENT}
@@ -157,8 +141,7 @@ add_custom_target(kodosi-agent-browser-build ALL
 )
 
 set(KODOSI_SCREEN_HELPER_DIR "${PROJECT_BINARY_DIR}/generated/screen-helper")
-set(KODOSI_SCREEN_HELPER_NAME "kodosi-screen${CMAKE_EXECUTABLE_SUFFIX}")
-set(KODOSI_SCREEN_HELPER "${KODOSI_SCREEN_HELPER_DIR}/bin/${KODOSI_SCREEN_HELPER_NAME}")
+set(KODOSI_SCREEN_HELPER "${KODOSI_SCREEN_HELPER_DIR}/bin/kodosi-screen${CMAKE_EXECUTABLE_SUFFIX}")
 set(screen_helper_args "")
 if(CMAKE_BUILD_TYPE STREQUAL "Release")
     set(screen_helper_args --notices "${KODOSI_SCREEN_HELPER_DIR}/notices")
@@ -177,18 +160,12 @@ add_custom_target(kodosi-screen-helper-build ALL
     WORKING_DIRECTORY "${KODOSI_RUNTIME_ROOT}"
     VERBATIM
 )
-if(CMAKE_BUILD_TYPE STREQUAL "Release")
-    install(PROGRAMS "${KODOSI_SCREEN_HELPER}" DESTINATION "${CMAKE_INSTALL_BINDIR}")
-endif()
 
 set(KODOSI_DESKTOP_DIR "${PROJECT_BINARY_DIR}/generated/desktop-helper")
-set(KODOSI_DESKTOP_NAME "kodosi-desktop${CMAKE_EXECUTABLE_SUFFIX}")
-set(KODOSI_DESKTOP_HELPER "${KODOSI_DESKTOP_DIR}/bin/${KODOSI_DESKTOP_NAME}")
+set(KODOSI_DESKTOP_HELPER "${KODOSI_DESKTOP_DIR}/bin/kodosi-desktop${CMAKE_EXECUTABLE_SUFFIX}")
 set(KODOSI_DESKTOP_DIGEST "${KODOSI_DESKTOP_DIR}/bin/kodosi-desktop.sha256")
 if(CMAKE_BUILD_TYPE STREQUAL "Release")
     set(desktop_args --notices "${KODOSI_DESKTOP_DIR}/notices")
-    install(PROGRAMS "${KODOSI_DESKTOP_HELPER}" DESTINATION "${CMAKE_INSTALL_BINDIR}")
-    install(FILES "${KODOSI_DESKTOP_DIGEST}" DESTINATION "${CMAKE_INSTALL_BINDIR}")
 else()
     set(desktop_args --debug)
 endif()
@@ -204,6 +181,12 @@ add_custom_target(kodosi-desktop-helper-build ALL
 )
 
 if(CMAKE_BUILD_TYPE STREQUAL "Release")
+    install(
+        PROGRAMS "${KODOSI_RUNTIME_CLI}" "${KODOSI_AGENT_BROWSER}" "${KODOSI_SCREEN_HELPER}" "${KODOSI_DESKTOP_HELPER}"
+        DESTINATION "${CMAKE_INSTALL_BINDIR}"
+    )
+    install(FILES "${KODOSI_DESKTOP_DIGEST}" DESTINATION "${CMAKE_INSTALL_BINDIR}")
+
     set(KODOSI_SOURCE_IDENTITY
         "${CMAKE_CURRENT_BINARY_DIR}/generated/source-identity.json"
     )

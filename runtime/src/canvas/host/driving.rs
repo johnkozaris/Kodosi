@@ -14,20 +14,19 @@ use super::{
     measure::Page,
 };
 use crate::{
-    canvas::{BrowserAction, BrowserDoing, CanvasAnswer},
+    canvas::{BrowserDoing, CanvasAnswer},
     text::Text,
 };
 
 const COMMAND_LIMIT: Duration = Duration::from_mins(2);
 /// People see the pointer of the agent arrive before the page answers.
-const POINTER_LEAD: Duration = Duration::from_millis(280);
+const POINTER_LEAD: Duration = Duration::from_millis(500);
 
 struct Turn<'a> {
     canvas: &'a CanvasHandle,
     browser: Uuid,
     page: Page,
     command: BrowserCommand<'a>,
-    agent: String,
 }
 
 impl CanvasHandle {
@@ -36,9 +35,8 @@ impl CanvasHandle {
         folder: PathBuf,
         arguments: &[String],
         session: &str,
-        agent: Option<String>,
     ) -> Result<CanvasAnswer, Text> {
-        self.drive(true, folder, arguments, session, agent).await
+        self.drive(true, folder, arguments, session).await
     }
 
     pub(super) async fn drive(
@@ -47,7 +45,6 @@ impl CanvasHandle {
         folder: PathBuf,
         arguments: &[String],
         session: &str,
-        agent: Option<String>,
     ) -> Result<CanvasAnswer, Text> {
         let command = BrowserCommand::parse(arguments);
         if let Some(refused) = command.refused() {
@@ -72,7 +69,6 @@ impl CanvasHandle {
                 folder,
             },
             command,
-            agent: agent.unwrap_or_else(|| "The agent".to_owned()),
         };
         tokio::select! {
             biased;
@@ -122,23 +118,17 @@ impl Turn<'_> {
         let (window, command) = (&self.page.window, &self.command);
         let acting = command.acting();
         if let Some((kind, target)) = command.doing {
-            let point = match target.filter(|_| window.is_watched()) {
-                Some(target) => self.page.point(target).await,
+            let area = match target.filter(|_| window.is_watched() && kind != BrowserDoing::Scroll)
+            {
+                Some(target) => self.page.target(target).await,
                 None => None,
             };
-            let doing = BrowserDoing {
-                agent: self.agent.clone(),
-                kind,
-                point,
-            };
-            self.change(move |browser| {
-                if acting {
-                    browser.clear_highlight();
-                }
-                browser.listed.doing = Some(doing);
-            })
-            .await;
-            if point.is_some() {
+            let browser = self.browser;
+            let keep = !acting || (kind == BrowserDoing::Type && target.is_none());
+            self.canvas
+                .step(move |canvas| canvas.agent_started(browser, kind, keep, area))
+                .await;
+            if area.is_some() {
                 tokio::time::sleep(POINTER_LEAD).await;
             }
         }
@@ -147,10 +137,11 @@ impl Turn<'_> {
             Some(dialog) => Ok(command.answer(window, dialog).await),
             None => self.page.run(command.arguments, COMMAND_LIMIT).await,
         };
-        let action = acting.then(|| self.action());
+        let action = acting.then(|| self.command.words());
+        let success = run.as_ref().is_ok_and(|result| result.code == 0);
         let browser = self.browser;
         self.canvas
-            .step(move |canvas| canvas.agent_did(browser, action))
+            .step(move |canvas| canvas.agent_did(browser, action, success))
             .await;
         self.noticed(run).await
     }
@@ -171,7 +162,7 @@ impl Turn<'_> {
             page,
             measuring: None,
         };
-        let (browser, action) = (self.browser, self.action());
+        let (browser, action) = (self.browser, self.command.words());
         self.canvas
             .step(move |canvas| canvas.highlight(browser, marked, area, action))
             .await;
@@ -179,13 +170,6 @@ impl Turn<'_> {
         Ok(Ok(json!({
             "target": target, "x": x, "y": y, "width": width, "height": height
         })))
-    }
-
-    fn action(&self) -> BrowserAction {
-        BrowserAction {
-            agent: self.agent.clone(),
-            words: self.command.words(),
-        }
     }
 
     async fn change(&self, change: impl FnOnce(&mut Browser) + Send + 'static) {

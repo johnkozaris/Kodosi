@@ -1,10 +1,56 @@
 //! Numbers, dates, times and amounts as words.
 
-const ONES: &str = "zero one two three four five six seven eight nine ten eleven twelve thirteen \
-    fourteen fifteen sixteen seventeen eighteen nineteen";
-const TENS: &str = "twenty thirty forty fifty sixty seventy eighty ninety";
-const NTH: &str = "zeroth first second third fourth fifth sixth seventh eighth ninth tenth eleventh \
-    twelfth thirteenth fourteenth fifteenth sixteenth seventeenth eighteenth nineteenth";
+use std::borrow::Cow;
+
+use ptts::preprocess::{Lang, Rules, rewrite_word};
+
+const ONES: &[&str] = &[
+    "zero",
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "ten",
+    "eleven",
+    "twelve",
+    "thirteen",
+    "fourteen",
+    "fifteen",
+    "sixteen",
+    "seventeen",
+    "eighteen",
+    "nineteen",
+];
+const TENS: &[&str] = &[
+    "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
+];
+const NTH: &[&str] = &[
+    "zeroth",
+    "first",
+    "second",
+    "third",
+    "fourth",
+    "fifth",
+    "sixth",
+    "seventh",
+    "eighth",
+    "ninth",
+    "tenth",
+    "eleventh",
+    "twelfth",
+    "thirteenth",
+    "fourteenth",
+    "fifteenth",
+    "sixteenth",
+    "seventeenth",
+    "eighteenth",
+    "nineteenth",
+];
 
 const SCALES: [(u64, &str); 4] = [
     (1_000_000_000_000, "trillion"),
@@ -13,44 +59,25 @@ const SCALES: [(u64, &str); 4] = [
     (1_000, "thousand"),
 ];
 
-const MONTHS: &str = "January February March April May June July August September October November \
-    December";
+const MONTHS: &[&str] = &[
+    "January",
+    "February",
+    "March",
+    "April",
+    "May",
+    "June",
+    "July",
+    "August",
+    "September",
+    "October",
+    "November",
+    "December",
+];
 
 pub(super) const LONGEST_AMOUNT: usize = 15;
 
-pub(super) const JOINED_UNITS: [(&str, &str, &str); 27] = [
-    ("ms", "millisecond", "milliseconds"),
-    ("s", "second", "seconds"),
-    ("sec", "second", "seconds"),
-    ("secs", "second", "seconds"),
-    ("m", "minute", "minutes"),
-    ("min", "minute", "minutes"),
-    ("mins", "minute", "minutes"),
-    ("h", "hour", "hours"),
-    ("hr", "hour", "hours"),
-    ("hrs", "hour", "hours"),
-    ("d", "day", "days"),
-    ("KB", "kilobyte", "kilobytes"),
-    ("kB", "kilobyte", "kilobytes"),
-    ("MB", "megabyte", "megabytes"),
-    ("GB", "gigabyte", "gigabytes"),
-    ("TB", "terabyte", "terabytes"),
-    ("Hz", "hertz", "hertz"),
-    ("kHz", "kilohertz", "kilohertz"),
-    ("MHz", "megahertz", "megahertz"),
-    ("GHz", "gigahertz", "gigahertz"),
-    ("px", "pixel", "pixels"),
-    ("fps", "frame per second", "frames per second"),
-    ("x", "times", "times"),
-    ("k", "thousand", "thousand"),
-    ("K", "thousand", "thousand"),
-    ("M", "million", "million"),
-    ("B", "billion", "billion"),
-];
-
-fn word_at(words: &'static str, at: u64) -> &'static str {
-    let at = usize::try_from(at).unwrap_or(usize::MAX);
-    words.split(' ').nth(at).unwrap_or_default()
+fn word_at(words: &[&'static str], at: u64) -> &'static str {
+    words.get(at as usize).copied().unwrap_or_default()
 }
 
 fn tens(number: u64) -> String {
@@ -102,10 +129,13 @@ pub(super) fn ordinal(number: u64) -> String {
     }
 }
 
-pub(super) fn each_digit(digits: &str) -> String {
-    let digits = digits.chars().filter_map(|digit| digit.to_digit(10));
-    let said = digits.map(|digit| word_at(ONES, digit.into()));
-    said.collect::<Vec<_>>().join(" ")
+pub(super) fn digit(value: u32) -> &'static str {
+    word_at(ONES, value.into())
+}
+
+fn each_digit(digits: &str) -> String {
+    let digits = digits.chars().filter_map(|sign| sign.to_digit(10));
+    digits.map(digit).collect::<Vec<_>>().join(" ")
 }
 
 pub(super) fn amount(digits: &str) -> String {
@@ -148,13 +178,13 @@ pub(super) fn all_digits(text: &str) -> bool {
     !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit())
 }
 
-pub(super) struct Number {
-    whole: String,
-    fraction: Option<String>,
+pub(super) struct Number<'a> {
+    whole: Cow<'a, str>,
+    fraction: Option<&'a str>,
 }
 
-impl Number {
-    pub(super) fn read(text: &str) -> Option<Self> {
+impl<'a> Number<'a> {
+    pub(super) fn read(text: &'a str) -> Option<Self> {
         let (whole, fraction) = match text.split_once('.') {
             Some((whole, fraction)) => (whole, Some(fraction)),
             None => (text, None),
@@ -165,33 +195,59 @@ impl Number {
         let whole = if whole.contains(',') {
             let mut groups = whole.split(',');
             let first = groups.next()?;
-            let rest: Vec<&str> = groups.collect();
             let grouped = all_digits(first)
                 && first.len() <= 3
-                && rest
-                    .iter()
-                    .all(|group| group.len() == 3 && all_digits(group));
+                && groups.all(|group| group.len() == 3 && all_digits(group));
             if !grouped {
                 return None;
             }
-            whole.replace(',', "")
+            Cow::Owned(whole.replace(',', ""))
         } else if whole.is_empty() && fraction.is_some() {
-            "0".to_owned()
+            Cow::Borrowed("0")
+        } else if all_digits(whole) {
+            Cow::Borrowed(whole)
         } else {
-            whole.to_owned()
+            return None;
         };
-        all_digits(&whole).then(|| Self {
-            whole,
-            fraction: fraction.map(str::to_owned),
-        })
+        Some(Self { whole, fraction })
     }
 
-    pub(super) fn is_one(&self) -> bool {
-        self.fraction.is_none() && self.whole.trim_start_matches('0') == "1"
+    pub(super) fn unit(&self, symbol: &str, separate: bool) -> Option<&'static str> {
+        let (one, many) = match symbol {
+            "ms" => ("millisecond", "milliseconds"),
+            "s" | "sec" | "secs" => ("second", "seconds"),
+            "m" if !separate => ("minute", "minutes"),
+            "min" | "mins" => ("minute", "minutes"),
+            "h" | "hr" | "hrs" => ("hour", "hours"),
+            "KB" | "kB" => ("kilobyte", "kilobytes"),
+            "MB" => ("megabyte", "megabytes"),
+            "GB" => ("gigabyte", "gigabytes"),
+            "TB" => ("terabyte", "terabytes"),
+            "Hz" => return Some("hertz"),
+            "kHz" => return Some("kilohertz"),
+            "MHz" => return Some("megahertz"),
+            "GHz" => return Some("gigahertz"),
+            "px" => ("pixel", "pixels"),
+            "fps" => ("frame per second", "frames per second"),
+            "hp" => return Some("horsepower"),
+            "mAh" => ("milliamp hour", "milliamp hours"),
+            "kWh" => ("kilowatt hour", "kilowatt hours"),
+            "ml" | "mL" => ("milliliter", "milliliters"),
+            "L" => ("liter", "liters"),
+            _ if separate => return None,
+            "d" => ("day", "days"),
+            "x" => return Some("times"),
+            "k" | "K" => return Some("thousand"),
+            "M" => return Some("million"),
+            "B" => return Some("billion"),
+            _ => return None,
+        };
+        let single = self.fraction.is_none() && self.whole.trim_start_matches('0') == "1";
+        Some(if single { one } else { many })
     }
 
     pub(super) fn said(&self) -> String {
-        self.fraction.as_ref().map_or_else(
+        self.fraction.map_or_else(
             || amount(&self.whole),
             |fraction| format!("{} point {}", amount(&self.whole), each_digit(fraction)),
         )
@@ -203,7 +259,7 @@ pub(super) fn month(name: &str) -> Option<&'static str> {
     if !name.starts_with(|sign: char| sign.is_ascii_uppercase()) || name.len() < 3 {
         return None;
     }
-    MONTHS.split(' ').find(|month| {
+    MONTHS.iter().copied().find(|month| {
         *month == name
             || (name.len() <= 4 && month.starts_with(name))
             || name == "Sept" && *month == "September"
@@ -233,7 +289,7 @@ pub(super) fn date(text: &str) -> Option<String> {
         return None;
     }
     let month = month_part.parse::<usize>().ok()?.checked_sub(1)?;
-    let month = MONTHS.split(' ').nth(month)?;
+    let month = MONTHS.get(month)?;
     let day = day(day_part)?;
     Some(format!(
         "{month} {}, {}",
@@ -325,7 +381,7 @@ pub(super) fn money(text: &str) -> Option<String> {
     }
     let whole = number.whole.parse::<u64>().ok()?;
     let name = if whole == 1 { one } else { many };
-    let cents = match number.fraction.as_deref() {
+    let cents = match number.fraction {
         None => return Some(format!("{} {name}", amount(&number.whole))),
         Some(cents) if cents.len() == 2 => cents.parse::<u64>().ok()?,
         Some(_) => return Some(format!("{} {many}", number.said())),
@@ -351,14 +407,8 @@ pub(super) fn measure(text: &str) -> Option<String> {
         let letters = rest
             .find(|sign: char| sign.is_ascii_digit())
             .unwrap_or(rest.len());
-        let (_, one, many) = JOINED_UNITS
-            .iter()
-            .find(|(unit, _, _)| *unit == &rest[..letters])?;
-        parts.push(format!(
-            "{} {}",
-            number.said(),
-            if number.is_one() { one } else { many }
-        ));
+        let unit = number.unit(&rest[..letters], false)?;
+        parts.push(format!("{} {unit}", number.said()));
         rest = &rest[letters..];
     }
     (!parts.is_empty()).then(|| parts.join(" "))
@@ -391,16 +441,39 @@ pub(super) fn two_numbers(text: &str) -> Option<String> {
     range(text).or_else(part).or_else(size)
 }
 
+/// Phonon distinguishes ratios from times, unambiguous dates from fractions
+/// and long digit codes from round quantities. Keep grouped amounts as amounts.
+pub(super) fn phonon_number(text: &str) -> Option<String> {
+    let code = (text.starts_with('0') || text.len() >= 7) && all_digits(text);
+    // A score such as 12/12 is not a date. Only give Phonon dates with a year.
+    let pair = (text.contains(':') || text.matches('/').count() == 2)
+        && text
+            .bytes()
+            .all(|b| b.is_ascii_digit() || matches!(b, b':' | b'/' | b','));
+    if !code && !pair {
+        return None;
+    }
+    let read = rewrite_word(text, Lang::En, Rules::DEFAULT)?;
+    if code && read.starts_with(|sign: char| sign.is_ascii_digit()) {
+        return None;
+    }
+    Some(read)
+}
+
 pub(super) fn version(text: &str) -> Option<String> {
     let numbers = text.strip_prefix(['v', 'V']);
-    let parts: Vec<&str> = numbers.unwrap_or(text).split('.').collect();
+    let digits = numbers.unwrap_or(text);
+    if !digits.starts_with(|sign: char| sign.is_ascii_digit()) {
+        return None;
+    }
+    let parts: Vec<&str> = digits.split('.').collect();
     if !parts.iter().all(|part| all_digits(part)) || (numbers.is_none() && parts.len() < 3) {
         return None;
     }
     let said = parts
         .iter()
         .map(|part| {
-            if part.len() <= 2 {
+            if part.len() <= 2 && !part.starts_with('0') {
                 amount(part)
             } else {
                 each_digit(part)
@@ -415,7 +488,7 @@ pub(super) fn version(text: &str) -> Option<String> {
 }
 
 pub(super) fn ends_a_time(word: &str) -> bool {
-    let mut numbers = ONES.split(' ').chain(TENS.split(' '));
+    let mut numbers = ONES.iter().chain(TENS).copied();
     word.ends_with(|sign: char| sign.is_ascii_digit())
         || word.ends_with("o'clock")
         || numbers.any(|number| word.ends_with(number))

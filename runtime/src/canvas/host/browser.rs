@@ -20,8 +20,8 @@ use super::{
 };
 use crate::{
     canvas::{
-        BrowserAction, BrowserHighlight, BrowserState, BrowserTab, CanvasBrowser, MOST_ID,
-        MOST_TABS, MOST_TITLE, MOST_URL, opens,
+        BrowserDoing, BrowserHighlight, BrowserState, BrowserTab, CanvasBrowser, MOST_ID,
+        MOST_TABS, MOST_TITLE, MOST_URL, POINTER_DWELL, opens,
     },
     pipe::{BROWSER_PIPE, Viewed},
     text::Text,
@@ -47,6 +47,7 @@ pub(super) struct Browser {
     opening: Option<Vec<Reply<Opened>>>,
     size: (u32, u32),
     marked: Option<Marked>,
+    clear_at: Option<Instant>,
     delivered: HashSet<String>,
     closed: CancellationToken,
 }
@@ -75,7 +76,7 @@ pub(super) struct Opened {
 
 pub(super) enum News {
     Changed,
-    Used,
+    ClearHighlight,
     Ended(WindowEnd),
 }
 
@@ -96,14 +97,20 @@ pub(super) fn stopped() -> Text {
 }
 
 pub(super) async fn news(browser: &mut Option<Browser>) -> News {
-    let Some(shown) = browser.as_mut().and_then(|browser| browser.window.as_mut()) else {
+    let Some(Browser {
+        window: Some(shown),
+        clear_at,
+        ..
+    }) = browser
+    else {
         return std::future::pending().await;
     };
     tokio::select! {
         biased;
         end = shown.window.closed() => News::Ended(end),
         Ok(()) = shown.state.changed() => News::Changed,
-        Ok(()) = shown.used.changed() => News::Used,
+        Ok(()) = shown.used.changed() => News::ClearHighlight,
+        () = tokio::time::sleep_until(clear_at.unwrap_or_else(Instant::now)), if clear_at.is_some() => News::ClearHighlight,
     }
 }
 
@@ -141,15 +148,31 @@ impl Browser {
         }
         let size = (state.width, state.height);
         drop(state);
-        let page = active_page(&tabs);
-        let marked = self.marked.as_ref().and_then(|mark| mark.page.as_deref());
-        if active_page(&self.listed.tabs) != page && (marked.is_none() || marked != page) {
+        let resized = std::mem::replace(&mut self.size, size) != size;
+        if self.listed.highlight.is_some() && self.target_moved(&tabs, resized) {
             self.clear_highlight();
         }
         self.listed.state = BrowserState::Awake;
         self.listed.tabs = tabs;
         self.listed.problem = None;
-        std::mem::replace(&mut self.size, size) != size && self.listed.highlight.is_some()
+        resized && self.marked.is_some()
+    }
+
+    /// Whether the marked place may no longer show what it did.
+    fn target_moved(&self, tabs: &[BrowserTab], resized: bool) -> bool {
+        let Some(now) = active(tabs) else {
+            return true;
+        };
+        let before = active(&self.listed.tabs);
+        let Some(mark) = &self.marked else {
+            return resized || before.is_none_or(|tab| tab.id != now.id || tab.url != now.url);
+        };
+        // A mark can already belong to the page that just opened.
+        let page = page_of(&now.url);
+        match before.filter(|tab| page_of(&tab.url) == page) {
+            Some(tab) => tab.id != now.id,
+            None => mark.page.as_deref() != Some(page),
+        }
     }
 
     /// The files that came down since the last look.
@@ -166,9 +189,21 @@ impl Browser {
             .collect()
     }
 
-    pub(super) fn clear_highlight(&mut self) {
+    fn clear_highlight(&mut self) {
         self.marked = None;
+        self.clear_at = None;
         self.listed.highlight = None;
+    }
+
+    fn show_target(&mut self, (x, y, width, height): (u32, u32, u32, u32), at: u64) {
+        self.clear_at = None;
+        self.listed.highlight = Some(BrowserHighlight {
+            x,
+            y,
+            width,
+            height,
+            at,
+        });
     }
 
     /// Shows why the browser does not work, until its window has news.
@@ -353,7 +388,7 @@ impl Task {
         let Some(browser) = &mut self.browser else {
             return;
         };
-        if matches!(news, News::Used) {
+        if matches!(news, News::ClearHighlight) {
             browser.clear_highlight();
             return self.publish();
         }
@@ -466,11 +501,35 @@ impl Task {
         }
     }
 
-    pub(super) fn agent_did(&mut self, id: Uuid, action: Option<BrowserAction>) {
+    pub(super) fn agent_started(
+        &mut self,
+        id: Uuid,
+        doing: BrowserDoing,
+        keep: bool,
+        area: Option<(u32, u32, u32, u32)>,
+    ) {
+        let target = area.map(|area| (area, self.files.stamp.next()));
+        self.change_browser(id, |browser| {
+            if !keep {
+                browser.clear_highlight();
+            }
+            if let Some((area, at)) = target {
+                browser.show_target(area, at);
+            }
+            browser.listed.doing = Some(doing);
+        });
+    }
+
+    pub(super) fn agent_did(&mut self, id: Uuid, action: Option<String>, success: bool) {
         let changed = self.files.stamp.next();
         self.change_browser(id, |browser| {
             browser.listed.doing = None;
             if let Some(action) = action {
+                if !success {
+                    browser.clear_highlight();
+                } else if browser.marked.is_none() && browser.listed.highlight.is_some() {
+                    browser.clear_at = Some(Instant::now() + POINTER_DWELL);
+                }
                 browser.listed.last = Some(action);
                 browser.listed.changed = changed;
             }
@@ -482,8 +541,8 @@ impl Task {
         &mut self,
         id: Uuid,
         marked: Marked,
-        (x, y, width, height): (u32, u32, u32, u32),
-        action: BrowserAction,
+        area: (u32, u32, u32, u32),
+        action: String,
     ) {
         let at = self.files.stamp.next();
         let browser = self.browser.as_mut().filter(|browser| browser.id == id);
@@ -494,16 +553,9 @@ impl Task {
             return;
         };
         browser.marked = Some(marked);
-        browser.listed.highlight = Some(BrowserHighlight {
-            agent: cut(&action.agent, MOST_ID),
-            x,
-            y,
-            width,
-            height,
-            at,
-        });
+        browser.show_target(area, at);
         self.open = Some(self.mark(BROWSER_PIPE.to_owned()));
-        self.agent_did(id, Some(action));
+        self.agent_did(id, Some(action), true);
         self.jobs
             .start(seen(watched), move |canvas: &mut Self, ()| {
                 canvas.change_highlight(at, None);
@@ -591,9 +643,8 @@ fn kept_pages(tabs: &[shared_browser::Tab]) -> Option<Pages> {
     Some(pages)
 }
 
-fn active_page(tabs: &[BrowserTab]) -> Option<&str> {
-    let active = tabs.iter().find(|tab| tab.active);
-    active.map(|tab| page_of(&tab.url))
+fn active(tabs: &[BrowserTab]) -> Option<&BrowserTab> {
+    tabs.iter().find(|tab| tab.active)
 }
 
 pub(super) fn page_of(address: &str) -> &str {

@@ -111,11 +111,7 @@ fn shows_default_desktop() -> bool {
     };
     // SAFETY: `desktop` was opened above and is closed once.
     drop(unsafe { CloseDesktop(desktop) });
-    let end = name
-        .iter()
-        .position(|unit| *unit == 0)
-        .unwrap_or(name.len());
-    read.is_ok() && String::from_utf16_lossy(&name[..end]).eq_ignore_ascii_case("Default")
+    read.is_ok() && super::wide_name(&name).eq_ignore_ascii_case("Default")
 }
 
 pub(super) fn wake() {

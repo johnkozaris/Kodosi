@@ -76,7 +76,6 @@ impl Runtime {
                     screen: screen.clone(),
                     folder: PathBuf::from(folder),
                     session,
-                    agent,
                 };
                 let showing = async move {
                     let link = match &chat {
@@ -101,7 +100,7 @@ impl Runtime {
             } => {
                 let (folder, arguments) = (PathBuf::from(folder), arguments.clone());
                 self.canvas_job(command, async move {
-                    Ok(canvas.browse(folder, &arguments, &session, agent).await?)
+                    Ok(canvas.browse(folder, &arguments, &session).await?)
                 });
             }
             Command::CanvasDocument {

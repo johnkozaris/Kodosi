@@ -185,10 +185,10 @@ private struct WindowPointer: View {
                            frame: placement.viewRect(marker.frame(in: placement.source), in: size), directed: phase == .live)
         }
         let pointer = phase == .human ? feed.pointer.map { CGPoint(x: $0.x, y: $0.y) } : nil
-        if let point = phase == .human || feed.trackpad ? feed.aiming ?? pointer : nil {
+        if showArrow, let point = phase == .human || feed.trackpad ? feed.aiming ?? pointer : nil {
             let at = placement.viewPoint(point, in: size)
             CanvasPointer(target: CGRect(origin: at, size: .zero), viewport: size,
-                          clicks: feed.windowClicks, showArrow: showArrow) { EmptyView() }
+                          clicks: feed.windowClicks)
         }
     }
 }

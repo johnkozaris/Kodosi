@@ -57,8 +57,6 @@ function(kodosi_install_evidence doc_dir)
             --manifest "${KODOSI_RUNTIME_MANIFEST}"
             --target "${KODOSI_RUST_TARGET}"
             --output-dir "${rust_license_dir}"
-            --overrides
-            "${KODOSI_RUNTIME_ROOT}/scripts/licenses/rust-license-overrides.json"
         BYPRODUCTS
             "${rust_license_dir}/rust-dependency-licenses.json"
         COMMENT "Generating the locked ${KODOSI_RUST_TARGET} Rust dependency license inventory"
@@ -73,6 +71,10 @@ function(kodosi_install_evidence doc_dir)
     install(
         DIRECTORY "${rust_license_dir}/"
         DESTINATION "${doc_dir}/rust"
+    )
+    install(
+        DIRECTORY "${KODOSI_AGENT_BROWSER_DIR}/notices/"
+        DESTINATION "${doc_dir}/agent-browser"
     )
     install(
         DIRECTORY "${KODOSI_SCREEN_HELPER_DIR}/notices/"

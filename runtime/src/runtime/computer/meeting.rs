@@ -186,7 +186,6 @@ impl Runtime {
             screen: None,
             folder,
             session,
-            agent: None,
         };
         if target.is_none() {
             self.dosi.transcript = Some(listening.name().to_owned());

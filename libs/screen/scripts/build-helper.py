@@ -42,10 +42,15 @@ def main() -> None:
     subprocess.run(command, cwd=ROOT, check=True, env=cargo_environment(arguments.target))
     name = EXECUTABLE + (".exe" if arguments.target.endswith("-windows-msvc") else "")
     built = (target_dir / profile / name) if use_host_dir else (target_dir / arguments.target / profile / name)
+    if not arguments.debug and arguments.target == "x86_64-unknown-linux-gnu":
+        # NASM records absolute source paths outside Cargo's trim-paths. Keep function names.
+        stripped = built.with_suffix(".stripped")
+        subprocess.run(["strip", "--strip-debug", "-o", stripped, built], check=True)
+        built = stripped
     program = arguments.output_dir.resolve() / name
     place(built, program)
     if arguments.notices:
-        write_licenses(WORKSPACE / "Cargo.toml", "screen-helper", arguments.target, "screen", arguments.notices)
+        write_licenses(WORKSPACE / "Cargo.toml", "screen-helper", arguments.target, arguments.notices)
     print(program)
 
 

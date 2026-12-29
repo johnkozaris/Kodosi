@@ -41,6 +41,7 @@ struct MarkSpec {
 struct Attribute {
     name: String,
     default: Option<Value>,
+    validate: Option<String>,
 }
 
 #[derive(Debug)]
@@ -73,6 +74,10 @@ fn attributes(spec: &Map<String, Value>) -> Vec<Attribute> {
         .map(|(name, attribute)| Attribute {
             name: name.clone(),
             default: attribute.get("default").cloned(),
+            validate: attribute
+                .get("validate")
+                .and_then(Value::as_str)
+                .map(str::to_owned),
         })
         .collect()
 }
@@ -221,6 +226,22 @@ fn compute_attrs(attrs: &[Attribute], given: Option<&Value>) -> Result<Attrs, Fa
                 attribute.name
             ));
         };
+        if let Some(types) = &attribute.validate {
+            // ProseMirror uses JavaScript's typeof with a separate type for null.
+            let kind = match value {
+                Value::Null => "null",
+                Value::Bool(_) => "boolean",
+                Value::Number(_) => "number",
+                Value::String(_) => "string",
+                Value::Array(_) | Value::Object(_) => "object",
+            };
+            if !types.split('|').any(|allowed| allowed == kind) {
+                return failed(format!(
+                    "Expected {types} for attribute {}, got {kind}",
+                    attribute.name
+                ));
+            }
+        }
         built.insert(attribute.name.clone(), value.clone());
     }
     Ok(built.into())

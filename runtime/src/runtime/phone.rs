@@ -43,10 +43,6 @@ impl Here {
         (Self { talk }, Chat::load(&config.data_root))
     }
 
-    pub(super) async fn hear(&mut self, _dosi: &mut Dosi) -> crate::talk::Message {
-        self.talk.message().await
-    }
-
     pub(super) fn due(&self) -> Option<tokio::time::Instant> {
         self.talk.due()
     }
@@ -130,10 +126,6 @@ impl Runtime {
 
     pub(super) fn catch_up_here(&mut self) {
         self.tend_talk();
-    }
-
-    pub(super) fn heard_here(&mut self, heard: crate::talk::Message) {
-        self.talk_message(heard);
     }
 
     pub(super) fn waits_here(&mut self, session: &str, wait: crate::terminal::Waiting) {

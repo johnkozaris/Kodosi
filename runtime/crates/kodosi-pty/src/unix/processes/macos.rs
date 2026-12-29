@@ -186,35 +186,30 @@ fn process_strings(pid: u32, include_environment: bool) -> Option<(Vec<String>, 
         return None;
     }
     bytes.truncate(length);
-    let count = i32::from_ne_bytes(bytes[..4].try_into().ok()?);
+    let (count, data) = bytes.split_first_chunk::<4>()?;
+    let count = i32::from_ne_bytes(*count);
     if !(1..=4096).contains(&count) {
         return None;
     }
-    let mut cursor = 4 + bytes[4..].iter().position(|byte| *byte == 0)?;
-    while bytes.get(cursor) == Some(&0) {
-        cursor += 1;
+    // The executable path and its padding precede argv. Empty arguments after argv[0] count.
+    let (_, mut rest) = data.split_once(|&byte| byte == 0)?;
+    while let [0, tail @ ..] = rest {
+        rest = tail;
     }
     let mut arguments = Vec::with_capacity(usize::try_from(count).ok()?);
     for _ in 0..count {
-        let end = cursor + bytes.get(cursor..)?.iter().position(|byte| *byte == 0)?;
-        arguments.push(String::from_utf8_lossy(&bytes[cursor..end]).into_owned());
-        cursor = end + 1;
+        let (argument, tail) = rest.split_once(|&byte| byte == 0)?;
+        arguments.push(String::from_utf8_lossy(argument).into_owned());
+        rest = tail;
     }
     if !include_environment {
         return Some((arguments, Vec::new()));
     }
-    let mut environment = Vec::new();
-    while let Some(rest) = bytes.get(cursor..) {
-        let length = rest
-            .iter()
-            .position(|byte| *byte == 0)
-            .unwrap_or(rest.len());
-        if length == 0 {
-            break;
-        }
-        environment.push(String::from_utf8_lossy(&rest[..length]).into_owned());
-        cursor += length + 1;
-    }
+    let environment = rest
+        .split(|&byte| byte == 0)
+        .take_while(|entry| !entry.is_empty())
+        .map(|entry| String::from_utf8_lossy(entry).into_owned())
+        .collect();
     Some((arguments, environment))
 }
 

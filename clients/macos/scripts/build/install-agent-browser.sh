@@ -7,8 +7,6 @@ if [[ $# -ne 3 ]]; then
 fi
 repository=$(cd "$(dirname "${BASH_SOURCE[0]}")/../../../.." && pwd)
 export PATH="$HOME/.cargo/bin:$PATH"
-MACOSX_DEPLOYMENT_TARGET=$(<"$repository/clients/macos/Config/macOSDeploymentTarget")
-export MACOSX_DEPLOYMENT_TARGET
 notices=()
 if [[ $1 != Debug ]]; then
     notices=(--notices "$3/AgentBrowserNotices")
