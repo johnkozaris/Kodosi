@@ -77,6 +77,7 @@ impl AgentSettings {
                 .clone()
                 .or_else(|| self.context.clone().filter(|_| same_model)),
             permissions: runs.permissions.or(self.permissions),
+            fast: runs.fast.or(self.fast),
             ..self.clone()
         }
     }

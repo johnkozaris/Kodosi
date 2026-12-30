@@ -140,6 +140,7 @@ impl Codex {
                 self.reset_transcript(chat, &before);
                 self.reverted_turns.clear();
                 self.default_mode = None;
+                self.fast = None;
                 chat.change_facts(|facts| {
                     *facts = ChatFacts {
                         agent: facts.agent.take(),

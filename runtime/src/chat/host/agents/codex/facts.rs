@@ -35,6 +35,9 @@ impl Codex {
     }
 
     pub(super) fn saw_settings(&mut self, settings: &Value) {
+        if let Some(tier) = settings.get("serviceTier") {
+            self.fast = Some(tier == "priority");
+        }
         if text(&settings["collaborationMode"], "mode") == "plan" {
             return;
         }

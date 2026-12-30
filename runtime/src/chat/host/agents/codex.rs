@@ -66,6 +66,7 @@ pub(super) struct Codex {
     handed: Option<Handed>,
     command_tail: Option<String>,
     default_mode: Option<(String, Option<String>)>,
+    fast: Option<bool>,
     plan_mode: Option<Value>,
     loading_modes: bool,
     plan: Option<String>,
@@ -198,6 +199,7 @@ impl Adapter for Codex {
             effort: facts.effort.clone(),
             // Its line does not tell them once it came back to a conversation.
             permissions: facts.mode.and_then(ChatMode::permissions),
+            fast: self.fast,
             ..AgentSettings::default()
         }
     }
