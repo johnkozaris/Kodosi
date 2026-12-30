@@ -217,7 +217,7 @@ struct MainTabView: View {
             paths[key] = next
         })
         return NavigationStack(path: navigation) {
-            first().navigationDestination(for: MainTab.self) { home($0) }
+            first().navigationDestination(for: MainTab.self) { home($0).environment(\.hasWayBack, true) }
         }
         .environment(\.openRoute, OpenRouteAction(in: key) { navigation.wrappedValue.append($0) })
         .tint(theme.colors.ink)

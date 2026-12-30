@@ -5,6 +5,9 @@ extension EnvironmentValues {
     var wideLayout: Bool {
         ThisDevice.isPad && horizontalSizeClass == .regular
     }
+
+    /// Another page opened this one, and its bar has a way back.
+    @Entry var hasWayBack = false
 }
 
 extension View {
@@ -27,6 +30,7 @@ extension View {
 
 private struct TabPage: ViewModifier {
     @Environment(\.wideLayout) private var namedByTabBar
+    @Environment(\.hasWayBack) private var hasWayBack
     let title: LocalizedStringKey
     let inline: Bool
     let facts: String?
@@ -34,8 +38,8 @@ private struct TabPage: ViewModifier {
     func body(content: Content) -> some View {
         content
             .navigationTitle(title)
-            // Popping back to a list scrolled to the end can hang the app with collapsing bars.
-            .toolbarTitleDisplayMode(inline || namedByTabBar ? .inline : .inlineLarge)
+            // Going back to a page with a collapsing bar can hang the app. A large title beside a way back collapses.
+            .toolbarTitleDisplayMode(inline || namedByTabBar || hasWayBack ? .inline : .inlineLarge)
             .toolbar(removing: namedByTabBar ? .title : nil)
             .pageFacts(namedByTabBar ? nil : facts)
     }

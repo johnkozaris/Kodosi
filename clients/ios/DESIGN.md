@@ -6,8 +6,9 @@ navigation:
 - Text scales with Dynamic Type. All touch targets are at least 44 pt.
 - Navigation uses the tab bar of the system on iPhone, with icons alone, and switches to a sidebar on
   iPad; navigation stacks use large titles, sheets use detents, and lists support swipe actions and
-  context menus. The bar keeps its size while a page scrolls, because a list that is scrolled to its
-  end can hang the app with bars that collapse.
+  context menus. The bar keeps its size while a page scrolls, because going back to a page with a bar
+  that collapses can hang the app. A page with a way back has a small title, because iOS collapses a
+  large one there.
 - Terminals sit inside a rounded tile matching their host computer's light or dark theme, rendered
   in JetBrains Mono at a user-selected font size in Settings (independent of Dynamic Type). The
   accessory key row above the keyboard adopts the terminal's theme, while the chat view follows
