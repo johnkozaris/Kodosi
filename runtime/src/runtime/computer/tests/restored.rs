@@ -376,12 +376,13 @@ async fn a_restored_agent_continues_its_conversation_or_lists_them() {
     ];
     assert_eq!(
         back(Agent::Codex, &codex, None).await,
-        "codex -m gpt-5.6-sol -c model_reasoning_effort=high --no-daemon -c \"developer_instructions=$KODOSI_AGENT_CONTEXT\" resume"
+        "codex --no-daemon -c \"developer_instructions=$KODOSI_AGENT_CONTEXT\" resume",
+        "it keeps the model of a conversation itself"
     );
 }
 
 #[tokio::test]
-async fn a_codex_that_comes_back_through_its_server_keeps_the_permissions_of_its_conversation() {
+async fn a_codex_that_comes_back_through_its_server_keeps_the_settings_of_its_conversation() {
     use crate::agents::{Agent, AgentSettings, Permissions};
     let id = "019f0000-0000-7000-8000-000000000001";
     let (launcher, _root) = agents_of_ana();
@@ -394,6 +395,8 @@ async fn a_codex_that_comes_back_through_its_server_keeps_the_permissions_of_its
         "on-request",
         "-s",
         "read-only",
+        "-c",
+        "model_reasoning_effort=high",
     ];
     let mut front = front(&words, Some(id));
     front.changed = AgentSettings {
@@ -402,19 +405,7 @@ async fn a_codex_that_comes_back_through_its_server_keeps_the_permissions_of_its
     };
     assert_eq!(
         launcher.line_back(Agent::Codex, front).await.unwrap().line,
-        format!("codex -m gpt-5.6-sol --remote \"$KODOSI_CODEX_SERVER\" resume {id}")
-    );
-    let high = [&words[..], &["-c", "model_reasoning_effort=high"]].concat();
-    assert_eq!(
-        launcher
-            .line_back(Agent::Codex, self::front(&high, Some(id)))
-            .await
-            .unwrap()
-            .line,
-        format!(
-            "KODOSI_CODEX_SETTINGS='model_reasoning_effort=high' codex -m gpt-5.6-sol --remote \"$KODOSI_CODEX_SERVER\" resume {id}"
-        ),
-        "its terminal warns about the effort"
+        format!("codex --remote \"$KODOSI_CODEX_SERVER\" resume {id}")
     );
     let silent = crate::agents::Front {
         silent: true,
@@ -422,7 +413,7 @@ async fn a_codex_that_comes_back_through_its_server_keeps_the_permissions_of_its
     };
     assert_eq!(
         launcher.line_back(Agent::Codex, silent).await.unwrap().line,
-        "codex -m gpt-5.6-sol -s read-only -a on-request --remote \"$KODOSI_CODEX_SERVER\"",
-        "a new conversation has no permissions of its own"
+        "KODOSI_CODEX_SETTINGS='model_reasoning_effort=high' codex -m gpt-5.6-sol -s read-only -a on-request --remote \"$KODOSI_CODEX_SERVER\"",
+        "a new conversation has no settings of its own"
     );
 }

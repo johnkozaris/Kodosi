@@ -85,7 +85,7 @@ pub(crate) struct Known {
     pub(super) keeps: fn(&Path, &str) -> bool,
     /// Whether it knows the permissions of a conversation by itself.
     pub(super) keeps_permissions: fn(&Notes) -> bool,
-    /// Whether it knows the model of a conversation by itself, with its effort and its context window.
+    /// Whether it knows the model of a conversation by itself, with its effort, context window and speed.
     pub(super) keeps_model: bool,
 
     pub(super) chat: Chat,

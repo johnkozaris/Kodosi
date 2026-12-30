@@ -154,6 +154,7 @@ pub(super) static KNOWN: Known = Known {
     shown,
     keeps: codex_keeps,
     keeps_permissions: |notes| notes.codex_servers.is_some(),
+    keeps_model: true,
     chat: Chat::Linked,
     model_named: |name| Some(name),
     noted,

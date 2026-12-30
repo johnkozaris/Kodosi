@@ -405,8 +405,8 @@ friends and projects if you lose all your devices.
 Reconnecting restores current state without disrupting other viewers and without replaying input
 whose delivery is uncertain. A stale connection cannot control a replacement session.
 Going offline doesn't alter sharing permissions. After you quit and reopen the app, your
-sessions come back with their previous screen contents. Copilot CLI restores the model, effort,
-context window and permissions of its conversation. Kodosi leaves them out of its command. An agent
+sessions come back with their previous screen contents. Codex and Copilot CLI restore the model
+settings and permissions of a conversation. Kodosi leaves them out of its command. An agent
 that a restart stopped in the middle of a task goes on by itself only after a recent update, when
 the saved sessions match that update and the agent is ready in time. Otherwise the session waits for
 someone to continue it.

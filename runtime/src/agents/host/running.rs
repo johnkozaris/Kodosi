@@ -139,10 +139,12 @@ impl Agent {
             .output
             .map(|now| known.output.start(now).unwrap_or_default());
         chosen.extend(words(now, known.output.said(arguments)));
-        let now = changed
-            .fast
-            .map(|now| known.fast.start(now).unwrap_or_default());
-        chosen.extend(words(now, known.fast.said(arguments)));
+        if with_model {
+            let now = changed
+                .fast
+                .map(|now| known.fast.start(now).unwrap_or_default());
+            chosen.extend(words(now, known.fast.said(arguments)));
+        }
         chosen
     }
 
