@@ -15,7 +15,7 @@ use super::{
 };
 use crate::{
     Error, Result,
-    agents::AgentSettings,
+    agents::{Agent, AgentSettings},
     chat::Change,
     terminal::{ProgramState, ProgramStatus},
 };
@@ -226,7 +226,10 @@ impl Runtime {
             let Some(line) = self.here.agent_changes.take(id) else {
                 continue;
             };
-            let typed = rests && agent.is_none_or(|agent| agent.types(&line.1));
+            // Copilot's terminal asks before a compaction, hidden behind the chat. Its link asks in both. The
+            // line waits while the link reads the history again.
+            let waits = linked && agent == Some(Agent::Copilot) && line.1.model.is_some();
+            let typed = rests && !waits && agent.is_none_or(|agent| agent.types(&line.1));
             let words = line.0.clone();
             let typing = async move {
                 if let Some(change) = chat.change(words.clone()).await {

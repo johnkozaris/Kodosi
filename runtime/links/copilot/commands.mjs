@@ -33,6 +33,7 @@ export function turnEnded() {
   turns += 1
   steered.clear()
   rested?.()
+  rested = undefined
 }
 
 const DOES = {
@@ -172,19 +173,23 @@ async function changeTo({ text }) {
   }
 }
 
-// Says what kept Copilot from that model, if something did. When the conversation does not fit into it, Copilot
-// changes nothing until a person decides.
+// Says in Copilot's words what changed, or what kept Copilot from it. When the conversation does not fit into the
+// model, Copilot changes nothing until a person decides.
 async function switchTo(wanted) {
   const { model } = copilot.session.rpc
   for (;;) {
     const running = turns
-    const { status, confirmation, deferred } = await model.switchTo(wanted)
+    const { status, message, confirmation, deferred } = await model.switchTo(wanted)
+    const said = display(message ?? '')
     if (deferred) {
-      // A turn began meanwhile, and Copilot changes the model at its end.
+      // A turn began meanwhile. Copilot changes the model at its end. A stop takes the change back.
       if (running === turns) await new Promise(resolve => { rested = resolve })
-      return { refused: (await model.getCurrent())?.modelId !== wanted.modelId }
+      const runs = await model.getCurrent()
+      const took = ['modelId', 'reasoningEffort', 'contextTier'].every(key => !wanted[key] || runs?.[key] === wanted[key])
+      return took ? { said } : { refused: true }
     }
-    if (status !== 'confirmation_required') return { unavailable: status === 'cancelled' }
+    if (status !== 'cancelled' && status !== 'confirmation_required') return { said }
+    if (!confirmation) return said ? { error: said } : { unavailable: true }
     const decision = await fitting(confirmation)
     if (decision === 'compact') {
       wanted = { ...wanted, compactionDecision: decision }
