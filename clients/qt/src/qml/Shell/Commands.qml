@@ -97,7 +97,7 @@ Item {
             machines: () => Ask.machines(""),
             friends: () => Models.Workbench.togglePage(Models.Workbench.People),
             settings: () => Models.Workbench.togglePage(Models.Workbench.Settings),
-            fullScreen: () => window.visibility = window.visibility === Window.FullScreen ? Window.Windowed : Window.FullScreen
+            fullScreen: () => Models.Windows.setState(window, Qt.WindowFullScreen, window.visibility !== Window.FullScreen)
         };
         commands[command]();
     }

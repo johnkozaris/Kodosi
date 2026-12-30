@@ -11,6 +11,7 @@
 
 class QSettings;
 class QWindow;
+Q_MOC_INCLUDE("QWindow")
 
 namespace kodosi {
 
@@ -22,7 +23,6 @@ class AppWindows final : public QObject {
 
 public:
     explicit AppWindows(QSettings& settings);
-    ~AppWindows() override;
 
     [[nodiscard]] QWindow* main() const;
     void attachMain(QWindow* window, std::optional<QSize> size);
@@ -34,6 +34,9 @@ public:
     [[nodiscard]] bool watching() const;
     /// The person can see the main window.
     [[nodiscard]] bool onScreen() const;
+    /// Minimizes a window or gives it the full screen, or ends that. It stays maximized, unlike with
+    /// `showMinimized`, `showNormal` or `show`.
+    Q_INVOKABLE static void setState(QWindow* window, Qt::WindowState state, bool on);
     Q_INVOKABLE void bringToFront(const QString& activationToken = {});
     /// Tells someone who is elsewhere that the main window needs them.
     void askForAttention();

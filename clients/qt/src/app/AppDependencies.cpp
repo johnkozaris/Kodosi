@@ -217,7 +217,7 @@ bool AppDependencies::open(std::optional<QSize> size, bool minimized)
     m_windows.attachNotes(notes);
     m_files.setNotesWindow(notes);
     if (minimized)
-        window->showMinimized();
+        AppWindows::setState(window, Qt::WindowMinimized, true);
     return true;
 }
 

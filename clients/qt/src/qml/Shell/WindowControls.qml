@@ -1,6 +1,7 @@
 import Kodosi 1.0
 import QtQuick
 import QtQuick.Controls.Basic
+import Kodosi.Models 1.0 as Models
 
 Row {
     id: root
@@ -21,7 +22,7 @@ Row {
     Control {
         glyph: "minimize"
         label: qsTr("Minimize")
-        onClicked: root.host.showMinimized()
+        onClicked: Models.Windows.setState(root.host, Qt.WindowMinimized, true)
     }
     Control {
         glyph: root.maximized ? "restore" : "maximize"

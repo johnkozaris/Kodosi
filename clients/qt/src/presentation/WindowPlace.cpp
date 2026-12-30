@@ -18,6 +18,7 @@ WindowPlace::WindowPlace(QSettings& settings, QString group)
     m_soon.setSingleShot(true);
     m_soon.setInterval(500);
     connect(&m_soon, &QTimer::timeout, this, &WindowPlace::save);
+    connect(qApp, &QCoreApplication::aboutToQuit, this, &WindowPlace::save);
 }
 void WindowPlace::attach(QWindow* window, const Start& start, std::optional<QSize> size)
 {
@@ -39,36 +40,52 @@ void WindowPlace::attach(QWindow* window, const Start& start, std::optional<QSiz
     geometry.moveLeft(std::clamp(geometry.left(), available.left(), available.right() - geometry.width() + 1));
     geometry.moveTop(std::clamp(geometry.top(), available.top(), available.bottom() - geometry.height() + 1));
     window->setGeometry(geometry);
+    m_geometry = geometry;
     window->installEventFilter(this);
-    if (!size && m_settings.value(m_group + u"/maximized"_s, false).toBool())
+    m_maximized = !size && m_settings.value(m_group + u"/maximized"_s, false).toBool();
+    if (m_maximized)
         window->setWindowState(Qt::WindowMaximized);
 }
+// Qt reports the size and the state of a window one after the other, so this reads them once both are there.
 void WindowPlace::save()
 {
     m_soon.stop();
-    if (!std::exchange(m_unsaved, false))
+    if (!m_window || !std::exchange(m_unsaved, false))
         return;
+    m_maximized = m_window->windowStates().testFlag(Qt::WindowMaximized);
+    if (m_window->windowState() == Qt::WindowNoState)
+        m_geometry = m_window->geometry();
     m_settings.setValue(m_group + u"/maximized"_s, m_maximized);
-    if (m_geometry.isValid())
-        m_settings.setValue(m_group + u"/geometry"_s, m_geometry);
+    m_settings.setValue(m_group + u"/geometry"_s, m_geometry);
     m_settings.sync();
     if (m_settings.status() != QSettings::NoError)
         qWarning() << "The place of a window was not saved:" << m_settings.status();
 }
 bool WindowPlace::eventFilter(QObject* object, QEvent* event)
 {
-    const auto type = event->type();
-    if (object == m_window
-        && (type == QEvent::Move || type == QEvent::Resize || type == QEvent::WindowStateChange
-            || type == QEvent::Close)) {
-        m_maximized = m_window->windowState() == Qt::WindowMaximized;
-        if (m_window->windowState() == Qt::WindowNoState)
-            m_geometry = m_window->geometry();
-        m_unsaved = true;
-        if (type == QEvent::Close)
-            save();
-        else
+    if (object != m_window)
+        return QObject::eventFilter(object, event);
+    switch (event->type()) {
+    case QEvent::Move:
+    case QEvent::Resize:
+    case QEvent::WindowStateChange:
+        if (m_window->isVisible()) {
+            m_unsaved = true;
             m_soon.start();
+        }
+        break;
+    case QEvent::Hide:
+        save();
+        break;
+    case QEvent::Show:
+        // On X11 a window that hides is no longer maximized, and it takes the size that it shows with as its own.
+        if (m_maximized && !m_window->windowStates().testFlag(Qt::WindowMaximized)) {
+            m_window->setGeometry(m_geometry);
+            m_window->setWindowState(Qt::WindowMaximized);
+        }
+        break;
+    default:
+        break;
     }
     return QObject::eventFilter(object, event);
 }

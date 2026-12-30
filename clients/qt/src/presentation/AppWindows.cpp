@@ -19,12 +19,6 @@ AppWindows::AppWindows(QSettings& settings)
 {
 }
 
-AppWindows::~AppWindows()
-{
-    m_mainPlace.save();
-    m_notesPlace.save();
-}
-
 QWindow* AppWindows::main() const
 {
     return m_main;
@@ -64,12 +58,17 @@ bool AppWindows::onScreen() const
     return m_main && m_main->visibility() != QWindow::Hidden && m_main->visibility() != QWindow::Minimized;
 }
 
+void AppWindows::setState(QWindow* window, Qt::WindowState state, bool on)
+{
+    if (window)
+        window->setWindowStates(window->windowStates().setFlag(state, on));
+}
+
 void AppWindows::bringToFront(const QString& activationToken)
 {
     if (!m_main)
         return;
-    if (m_main->windowStates() & Qt::WindowMinimized)
-        m_main->setWindowStates(m_main->windowStates() & ~Qt::WindowMinimized);
+    setState(m_main, Qt::WindowMinimized, false);
     m_main->setVisible(true);
     withActivationToken(activationToken, [this] {
         m_main->raise();

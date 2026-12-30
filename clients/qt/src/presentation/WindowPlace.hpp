@@ -20,12 +20,13 @@ public:
     };
     WindowPlace(QSettings& settings, QString group);
     void attach(QWindow* window, const Start& start, std::optional<QSize> size = std::nullopt);
-    void save();
 
 protected:
     bool eventFilter(QObject*, QEvent*) override;
 
 private:
+    void save();
+
     QSettings& m_settings;
     const QString m_group;
     QPointer<QWindow> m_window;

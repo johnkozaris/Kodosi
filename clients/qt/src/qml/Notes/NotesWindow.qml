@@ -13,10 +13,8 @@ Window {
         if (!root.offered)
             return;
         page.active = true;
-        if (root.visibility === Window.Minimized)
-            root.showNormal();
-        else
-            root.show();
+        Models.Windows.setState(root, Qt.WindowMinimized, false);
+        root.visible = true;
         root.raise();
         root.requestActivate();
     }
