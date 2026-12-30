@@ -14,7 +14,7 @@ use crate::{
         facts::{ChatFacts, draft_key},
         host::{
             MOST_TARGET,
-            agents::items::Items,
+            agents::{Change, items::Items},
             json::{text, words},
             state::Chat,
         },
@@ -197,6 +197,7 @@ impl Codex {
         self.summary_part = None;
         self.handed = None;
         self.command_tail = None;
+        self.changed = Some(Change::Refused);
         self.plan = None;
         self.now = None;
     }

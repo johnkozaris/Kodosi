@@ -16,7 +16,7 @@ use std::collections::VecDeque;
 use serde_json::{Value, json};
 
 use super::{
-    Adapter, Route,
+    Adapter, Change, Route,
     bodies::{failed_note, own_words, tasks},
     calls::{Calls, outcome},
     items::Items,
@@ -67,6 +67,10 @@ pub(super) struct Codex {
     command_tail: Option<String>,
     default_mode: Option<(String, Option<String>)>,
     fast: Option<bool>,
+    /// Codex tells first which models it has. What people write meanwhile waits for the chosen one.
+    choosing: usize,
+    /// What became of the line that changed how it works last.
+    changed: Option<Change>,
     plan_mode: Option<Value>,
     loading_modes: bool,
     plan: Option<String>,
@@ -227,6 +231,7 @@ impl Adapter for Codex {
         self.plan = None;
         self.asks_there = false;
         self.handed = None;
+        self.choosing = 0;
         self.children.clear();
         chat.leave();
     }
@@ -258,7 +263,7 @@ impl Adapter for Codex {
     fn route(&self, text: &str, literal: bool) -> Result<Route, crate::text::Text> {
         Ok(match Input::parse(text, literal)? {
             Input::Message | Input::Plan(_) => Route::Message,
-            Input::Call(..) => Route::Command,
+            Input::Call(..) | Input::Settings(_) => Route::Command,
             Input::Terminal => Route::Terminal,
         })
     }
@@ -267,6 +272,7 @@ impl Adapter for Codex {
         if let Some(thread) = self.thread.clone()
             && chat.asks.is_empty()
             && !chat.queue.any_out()
+            && self.choosing == 0
         {
             if self.turn.is_some() {
                 self.steer(chat, &thread);
@@ -287,6 +293,10 @@ impl Adapter for Codex {
         } else {
             Vec::new()
         }
+    }
+
+    fn changed(&mut self) -> Option<Change> {
+        self.changed.take()
     }
 
     fn stop(&mut self, chat: &mut Chat) -> Option<Value> {

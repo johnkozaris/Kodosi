@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 
-use super::{Codex, messages::refusal};
+use super::{Codex, facts::changed_settings, messages::refusal};
 use crate::chat::{
     facts::{ChatCommand, ChatControl},
     host::{
@@ -103,6 +103,7 @@ pub(super) fn offer_commands(chat: &mut Chat) {
 pub(super) enum Input<'a> {
     Message,
     Plan(&'a str),
+    Settings(Value),
     Call(&'static str, Value),
     Terminal,
 }
@@ -136,6 +137,9 @@ impl<'a> Input<'a> {
                 )
             }
             ("goal", "") => Self::Call("thread/goal/get", json!({})),
+            ("model", words) if !words.is_empty() => {
+                changed_settings(line).map_or(Self::Terminal, Self::Settings)
+            }
             ("skills", "") => Self::Call("skills/list", json!({})),
             _ if name.bytes().all(|letter| {
                 letter.is_ascii_lowercase()
@@ -178,6 +182,29 @@ impl Codex {
                 codex.ran(chat, &queued, method, at, reply);
             });
         true
+    }
+
+    pub(super) fn pick(&mut self, chat: &mut Chat, queued: &str, settings: Value) {
+        chat.queue.goes_out(queued);
+        chat.give(queued, ChatGiven::Turn);
+        let queued = queued.to_owned();
+        self.choose(settings, false, move |codex, chat, at, chosen| {
+            if !chat.queue.is_out(&queued) {
+                return;
+            }
+            let chosen = match chosen {
+                Ok(chosen) => chosen,
+                Err(error) => return chat.queue.give_back(&queued, error),
+            };
+            chat.ran(&queued, at);
+            let chosen = ["model", "effort"].map(|key| words(&chosen, key));
+            let chosen = chosen.into_iter().flatten().collect::<Vec<_>>();
+            codex.command_tail = Some(if chosen.is_empty() {
+                queued
+            } else {
+                chat.push(at, answer(&chosen.join(" · "), false))
+            });
+        });
     }
 
     /// Codex ran a command that it has a call for.

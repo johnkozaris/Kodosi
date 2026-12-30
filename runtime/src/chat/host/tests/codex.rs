@@ -377,6 +377,55 @@ fn a_command_to_codex_runs_once_and_a_refused_one_does_not_go_again() {
     assert_eq!(play.waiting().last(), Some(&("/review --base main", true)));
 }
 
+fn models() -> Value {
+    let model = |name: &str, usual: &str, others: &[&str]| {
+        let levels = others.iter().map(|level| json!({"reasoningEffort":level}));
+        json!({"model":name, "defaultReasoningEffort":usual,
+            "supportedReasoningEfforts":levels.collect::<Vec<_>>()})
+    };
+    json!({"data":[model("small", "low", &["low", "high"]), model("large", "medium", &["medium", "high"])]})
+}
+
+/// The server of Codex takes any name, and only the next message would fail.
+#[test]
+fn codex_gets_only_a_model_and_an_effort_of_its_list_and_then_the_next_message() {
+    let mut play = Play::new("codex");
+    let updates = |play: &Play| calls(play, "thread/settings/update");
+    for unknown in ["/model nonsense", "/model --reasoning=nonsense"] {
+        play.says(unknown);
+        play.reply("model/list", models());
+        assert_eq!(play.waiting().last(), Some(&(unknown, true)));
+    }
+    assert!(updates(&play).is_empty());
+
+    play.says("/model large");
+    play.reply("model/list", models());
+    let large = |effort: &str| json!({"threadId":"first","model":"large","effort":effort});
+    assert_eq!(updates(&play), [large("medium")], "as in its terminal");
+    play.reply("thread/settings/update", json!({}));
+    assert_eq!(play.words(), ["/model large", "large · medium"]);
+
+    play.note(
+        "thread/settings/updated",
+        json!({"threadSettings":{"model":"small","effort":"high","serviceTier":"priority"}}),
+    );
+    let commands = play.agent.change("/model large");
+    play.goes(commands);
+    play.says("For the large one");
+    assert!(
+        calls(&play, "turn/start").is_empty(),
+        "it waits for the model"
+    );
+    play.reply("model/list", models());
+    assert_eq!(updates(&play)[1], large("high"), "the menu keeps an effort");
+    assert_eq!(play.command()["m"], "turn/start");
+    play.reply("thread/settings/update", json!({}));
+    assert_eq!(play.agent.changed(), Some(agents::Change::Done));
+    let runs = play.agent.runs(play.chat.facts());
+    let runs = (runs.model.as_deref(), runs.effort.as_deref());
+    assert_eq!(runs, (Some("large"), Some("high")), "also before the news");
+}
+
 #[test]
 fn joining_codex_in_the_middle_shows_each_word_once_and_in_order() {
     let command =
@@ -495,6 +544,7 @@ fn only_the_complete_plan_of_codex_is_offered_and_an_approval_starts_the_work() 
         );
         let commands = play.agent.change("/model --reasoning=high");
         play.goes(commands);
+        play.reply("model/list", models());
         assert_eq!(calls(&play, "thread/settings/update")[0]["effort"], "high");
         assert!(!play.agent.leaves_question(&play.chat), "it is open");
         play.answer(&answer);

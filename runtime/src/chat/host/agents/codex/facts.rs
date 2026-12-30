@@ -2,14 +2,18 @@
 
 use serde_json::{Value, json};
 
-use super::{Codex, refused};
-use crate::chat::{
-    facts::{ChatContext, ChatMode},
-    host::{
-        command::slash,
-        json::{text, words},
-        state::Chat,
+use super::{Codex, messages::refusal};
+use crate::{
+    chat::{
+        facts::{ChatContext, ChatFacts, ChatMode},
+        host::{
+            agents::{Change, bodies::failed_note},
+            command::slash,
+            json::{list, text, words},
+            state::Chat,
+        },
     },
+    text::Text,
 };
 
 impl Codex {
@@ -50,36 +54,134 @@ impl Codex {
     /// A new model, effort or permission for the conversation, from the line that says it. `false` when
     /// the line says something else, or when no conversation is there yet.
     pub(super) fn change_settings(&mut self, line: &str) -> bool {
-        let (Some(thread), Some(mut settings)) = (&self.thread, changed_settings(line)) else {
+        let Some(settings) = changed_settings(line).filter(|_| self.thread.is_some()) else {
             return false;
         };
+        self.changed = None;
+        self.choose(settings, true, |codex, chat, at, chosen| {
+            codex.changed = Some(match chosen {
+                // The line names no effort for another model. The chat knows it.
+                Ok(chosen) if chosen.get("model").is_some() => Change::Done,
+                Ok(_) => Change::Went,
+                Err(error) => {
+                    chat.push(at, failed_note(error, ""));
+                    Change::Refused
+                }
+            });
+        });
+        true
+    }
+
+    /// Has Codex work with these settings from now on. Its server takes any model and effort, and then the
+    /// next message fails. So its list decides first. `keeps_effort` is for an effort that another model
+    /// has too.
+    pub(super) fn choose(
+        &mut self,
+        settings: Value,
+        keeps_effort: bool,
+        then: impl FnOnce(&mut Self, &mut Chat, u64, Result<Value, Text>) + Send + 'static,
+    ) {
+        if settings.get("model").is_none() && settings.get("effort").is_none() {
+            return self.update(settings, then);
+        }
+        self.choosing += 1;
+        let thread = self.thread.clone();
+        let params = json!({"includeHidden": true});
+        self.calls
+            .ask("model/list", params, move |codex, chat, at, models| {
+                codex.choosing -= 1;
+                if codex.thread != thread {
+                    return;
+                }
+                let Ok(models) = models else {
+                    return codex.update(settings, then);
+                };
+                match offered(models, settings, chat.facts(), keeps_effort) {
+                    Ok(settings) => codex.update(settings, then),
+                    Err(error) => then(codex, chat, at, Err(error)),
+                }
+            });
+    }
+
+    fn update(
+        &mut self,
+        settings: Value,
+        then: impl FnOnce(&mut Self, &mut Chat, u64, Result<Value, Text>) + Send + 'static,
+    ) {
         // It counts for the work after a plan too.
         if let Some((model, effort)) = &mut self.default_mode {
             *model = words(&settings, "model").unwrap_or_else(|| std::mem::take(model));
             *effort = words(&settings, "effort").or_else(|| effort.take());
         }
-        settings["threadId"] = json!(thread);
+        let thread = self.thread.clone();
+        let mut params = settings.clone();
+        params["threadId"] = json!(thread);
         let method = "thread/settings/update";
-        self.calls.ask(method, settings, |_, chat, at, reply| {
-            if let Err(error) = reply {
-                chat.push(at, refused(error));
-            }
-        });
-        true
+        self.calls
+            .ask(method, params, move |codex, chat, at, reply| {
+                if codex.thread != thread {
+                    return;
+                }
+                if reply.is_ok() {
+                    chat.change_facts(|facts| {
+                        facts.model = words(&settings, "model").or_else(|| facts.model.take());
+                        facts.effort = words(&settings, "effort").or_else(|| facts.effort.take());
+                    });
+                }
+                let chosen = reply.map(|_| settings).map_err(refusal);
+                then(codex, chat, at, chosen);
+            });
     }
+}
+
+/// These settings, if the list of Codex has them. Another model comes with an effort that it has.
+fn offered(
+    models: &Value,
+    mut settings: Value,
+    facts: &ChatFacts,
+    keeps_effort: bool,
+) -> Result<Value, Text> {
+    let unknown = || text!("Choose one of the values offered by this agent.");
+    let named = words(&settings, "model");
+    let model = named.clone().or_else(|| facts.model.clone());
+    let Some(model) = list(models, "data").find(|row| words(row, "model") == model) else {
+        return if named.is_none() {
+            Ok(settings)
+        } else {
+            Err(unknown())
+        };
+    };
+    let usual = words(model, "defaultReasoningEffort");
+    let has = |effort: &String| {
+        let mut levels = list(model, "supportedReasoningEfforts");
+        usual.as_ref() == Some(effort)
+            || levels.any(|level| text(level, "reasoningEffort") == effort)
+    };
+    match words(&settings, "effort") {
+        Some(effort) if !has(&effort) => return Err(unknown()),
+        None if named.is_some() => {
+            let kept = facts.effort.clone();
+            let kept = kept.filter(|effort| keeps_effort && has(effort));
+            settings["effort"] = json!(kept.or(usual));
+        }
+        _ => {}
+    }
+    Ok(settings)
 }
 
 /// The settings of a line that changes how Codex works. Typed into its terminal, the line would go to
 /// whatever stands there: a message that somebody left half-written, or an open question.
-fn changed_settings(line: &str) -> Option<Value> {
+pub(super) fn changed_settings(line: &str) -> Option<Value> {
     let (name, args) = slash(line)?;
     let mut settings = json!({});
     for word in args.split_whitespace() {
         let (key, value) = match (name, word.split_once('=')) {
-            ("model", None) => ("model", word),
+            ("model", None) if !word.starts_with('-') && settings.get("model").is_none() => {
+                ("model", word)
+            }
             ("model", Some(("--reasoning", effort))) => ("effort", effort),
             ("model", Some(("--speed", "fast"))) => ("serviceTier", "priority"),
-            ("model", Some(("--speed", _))) => ("serviceTier", "default"),
+            ("model", Some(("--speed", "standard"))) => ("serviceTier", "default"),
             ("permissions", None) => ("permissions", word),
             ("permissions", Some(("--approval-policy", policy))) => ("approvalPolicy", policy),
             ("permissions", Some(("--reviewer", reviewer))) => ("approvalsReviewer", reviewer),
