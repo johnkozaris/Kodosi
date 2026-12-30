@@ -13,7 +13,7 @@ use std::collections::{HashMap, VecDeque};
 
 use serde_json::Value;
 
-use super::{Adapter, Route, bodies::tasks, items::Items};
+use super::{Adapter, Change, Route, bodies::tasks, items::Items};
 use crate::{
     agents::{Agent, AgentSettings},
     chat::{
@@ -61,7 +61,9 @@ pub(super) struct Copilot {
     planning: bool,
     permissions: Option<ChatMode>,
     tier: Option<String>,
-    changes: VecDeque<u64>,
+    /// The change that Copilot has not finished, and whether it took the last one.
+    changing: Option<u64>,
+    took_change: bool,
 }
 
 impl Copilot {
@@ -115,7 +117,7 @@ impl Copilot {
             // last activity. A steer stays in that turn.
             let fresh = match text(earlier, "type") {
                 "user.message" => text(&earlier["data"], "delivery") != "steering",
-                "session.compaction_start" => text(&earlier["data"], "trigger") == "manual",
+                "session.compaction_start" => turn::is_asked_for(&earlier["data"]),
                 "session.resume" => true,
                 _ => false,
             };
@@ -219,6 +221,7 @@ impl Adapter for Copilot {
         self.compacting = None;
         self.now = None;
         self.handed = None;
+        self.changing = None;
         self.stopping = false;
         self.helpers.clear();
         self.requests.clear();
@@ -253,5 +256,11 @@ impl Adapter for Copilot {
 
     fn change(&mut self, line: &str) -> Vec<Value> {
         self.change_to(line).into_iter().collect()
+    }
+
+    fn changed(&mut self) -> Option<Change> {
+        let took = std::mem::take(&mut self.took_change);
+        let change = if took { Change::Done } else { Change::Refused };
+        self.changing.is_none().then_some(change)
     }
 }

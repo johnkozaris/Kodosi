@@ -2,6 +2,7 @@
 import { display, optional } from '../chat.mjs'
 import { offered } from './facts.mjs'
 import { copilot, tell } from './link.mjs'
+import { fitting } from './questions.mjs'
 
 const STOP_MS = 5000
 const LATE = new Error()
@@ -15,6 +16,8 @@ const SHOWN = new Set([
   'session.compaction_start', 'session.compaction_complete', 'session.error',
 ])
 const SHOWN_MS = 10_000
+// Copilot's words after somebody stopped the compaction for another model.
+const STOPPED = /compaction cancelled|aborted/i
 const BEGINS_MS = 500
 
 // The messages into a running turn, which Copilot may not have read yet.
@@ -22,10 +25,13 @@ const steered = new Map()
 let turns = 0
 // The command that went into the queue last, until something shows what became of it.
 let queued
+// Goes on with a change that waits for the end of the turn.
+let rested
 
 export function turnEnded() {
   turns += 1
   steered.clear()
+  rested?.()
 }
 
 const DOES = {
@@ -126,7 +132,8 @@ export function follow({ type, agentId, data }) {
   else if (type === 'session.idle' && queued.done) queued.resolve()
 }
 
-// `/rename name`, or `/model name --effort=… --context=…` with at least one of the three.
+// `/rename name`, or `/model` with at least one of a name, `--effort=…` and `--context=…`. Kodosi sends the next
+// one after the end of this one, so a line without a name is for the model that the last one chose.
 async function change({ text }) {
   const { name, model } = copilot.session.rpc
   const [command, ...words] = text.split(/\s+/)
@@ -141,12 +148,41 @@ async function change({ text }) {
     await model.setReasoningEffort({ reasoningEffort })
     return
   }
-  const result = await model.switchTo({
+  const wanted = {
     modelId: modelId ?? (await model.getCurrent())?.modelId,
     ...(reasoningEffort ? { reasoningEffort } : modelId && { reasoningEffort: await usualEffort(modelId) }),
     ...(contextTier && { contextTier }),
-  })
-  if (result?.status === 'confirmation_required') throw new Error(result.message || result.status)
+  }
+  try {
+    return { refused: !await switchTo(wanted) }
+  } catch (error) {
+    if (STOPPED.test(reason(error))) return { refused: true }
+    throw error
+  }
+}
+
+// Says whether Copilot works with that model now. When the conversation does not fit into it, Copilot changes
+// nothing until a person decides.
+async function switchTo(wanted) {
+  const { model } = copilot.session.rpc
+  for (;;) {
+    const running = turns
+    const { status, confirmation, deferred } = await model.switchTo(wanted)
+    if (deferred) {
+      // A turn began meanwhile, and Copilot changes the model at its end.
+      if (running === turns) await new Promise(resolve => { rested = resolve })
+      return (await model.getCurrent())?.modelId === wanted.modelId
+    }
+    if (status !== 'confirmation_required') return status !== 'cancelled'
+    const decision = await fitting(confirmation)
+    if (decision === 'compact') {
+      wanted = { ...wanted, compactionDecision: decision }
+      continue
+    }
+    await model.switchTo({ ...wanted, compactionDecision: 'cancel' })
+    if (decision !== 'long_context') return false
+    wanted = { ...wanted, contextTier: decision, compactionDecision: undefined }
+  }
 }
 
 // The effort that a model has when nobody chose one. Copilot's own `/model` names it too, and so the chat can say it.
@@ -157,7 +193,7 @@ async function usualEffort(modelId) {
 
 // Copilot's abort drops the messages that it has not read, so they are taken back first. Kodosi sends them again.
 async function stop({ back }) {
-  const { session, shown } = copilot
+  const { shown } = copilot
   const running = turns
   let timer
   const late = new Promise((_, reject) => { timer = setTimeout(reject, STOP_MS, LATE) })
@@ -165,7 +201,7 @@ async function stop({ back }) {
   try {
     let ended = false
     for (const n of back) if (await takeBack(n, late)) ended = true
-    if (!ended && running === turns) await Promise.race([session.abort(), late])
+    if (!ended && running === turns) await Promise.race([abort(), late])
   } catch (error) {
     became = error === LATE ? { timedOut: true } : { error: reason(error) }
   } finally {
@@ -173,6 +209,13 @@ async function stop({ back }) {
   }
   // The end of a stop from before a rewind would end a stop from after it.
   if (shown === copilot.shown) tell('did', { stop: true, ...became })
+}
+
+// A compaction that a person asked for has a stop of its own, as in Copilot's terminal.
+async function abort() {
+  const { session } = copilot
+  const compaction = await optional(() => session.rpc.history.abortManualCompaction())
+  if (!compaction?.aborted) await session.abort()
 }
 
 // Takes a message back that Copilot has not read. Says whether its turn ended with that.

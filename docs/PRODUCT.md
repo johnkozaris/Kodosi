@@ -346,6 +346,11 @@ Messages, answers, and stops travel back the same way. Chat works without scrapi
 screen or simulating keypresses. This keeps chat working when the agent's UI changes.
 Answering in chat answers the agent's real prompt. Permissions stay with the provider.
 
+A new model, effort or context window stays marked as waiting until Copilot CLI has it. If the
+conversation is too long for the new model, the chat and the terminal both ask whether to compact
+it first. Messages wait for the outcome, so the chosen model answers them. If the person keeps the
+current model or stops the compaction, the conversation stays as it was.
+
 When the agent is busy, Kodosi sends your message as soon as the agent's interface accepts it.
 The provider can accept it in the current turn or queue it for the next turn. Otherwise the
 message waits in Kodosi's queue. A question from a note waits for a separate turn to keep

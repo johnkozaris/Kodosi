@@ -7,7 +7,9 @@ import path from 'node:path'
 import test from 'node:test'
 import { MOST_BATCH, batches, brief, commandList, display, eventQueue } from './chat.mjs'
 import { earlier } from './claude/history.mjs'
+import { run } from './copilot/commands.mjs'
 import { pictureJournal, restoredHistory } from './copilot/history.mjs'
+import { copilot } from './copilot/link.mjs'
 
 test('duplicate provider commands cannot displace a later plugin command or change its first definition', () => {
   const first = { name: 'plan', description: 'Plan' }
@@ -205,4 +207,32 @@ test('a message that waits for the Enter goes into no later conversation of Clau
   await new Promise(setImmediate)
   assert.deepEqual(sent, [['second', 'For the second']])
   assert.equal(box, 'A draft of the second')
+})
+
+test('Copilot compacts a conversation for another model only after a person agrees', async () => {
+  const wants = { modelId: 'small', reasoningEffort: null }
+  const no = { ...wants, compactionDecision: 'cancel' }
+  for (const [answer, asked] of [
+    [{ action: 'accept', content: { decision: 'compact' } }, [wants, { ...wants, compactionDecision: 'compact' }]],
+    [{ action: 'accept', content: { decision: 'long_context' } }, [wants, no, { ...wants, contextTier: 'long_context' }]],
+    [{ action: 'accept', content: { decision: 'cancel' } }, [wants, no]],
+    [{ action: 'cancel' }, [wants, no]],
+  ]) {
+    const calls = []
+    const confirmation = { targetModelDisplayName: 'Small', currentTokens: 500, targetLimit: 100, longContextLimit: 900 }
+    await new Promise(resolve => {
+      const switchTo = async wanted => {
+        calls.push(JSON.parse(JSON.stringify(wanted)))
+        if (calls.length === asked.length) setImmediate(resolve)
+        if (wanted.compactionDecision === 'cancel') return { status: 'cancelled' }
+        return calls.length === 1 ? { status: 'confirmation_required', confirmation } : { status: 'applied' }
+      }
+      copilot.session = {
+        rpc: { model: { switchTo, getSelectionPolicy: async () => ({ models: [] }) } },
+        ui: { elicitation: async () => answer },
+      }
+      run({ do: 'change', n: 1, text: '/model small' })
+    })
+    assert.deepEqual(calls, asked)
+  }
 })

@@ -90,11 +90,20 @@ impl Program {
     }
 
     /// What the program says about itself. It waits for a person too while its chat or its screen
-    /// shows a question that it does not report.
+    /// shows a question that it does not report, and it works while its chat says that it makes room
+    /// in its context.
     pub(super) fn status(&self) -> Option<ProgramStatus> {
         let mut status = self.status.summary()?;
-        let in_chat = self.chat.borrow().as_ref().is_some_and(|agent| agent.asks);
-        if (in_chat || self.question.is_some()) && status.state.is_rest() {
+        if !status.state.is_rest() {
+            return Some(status);
+        }
+        let chat = self.chat.borrow();
+        let (asks, compacts) = chat
+            .as_ref()
+            .map_or((false, false), |agent| (agent.asks, agent.compacts));
+        if compacts {
+            status.state = ProgramState::Working;
+        } else if asks || self.question.is_some() {
             status.state = ProgramState::Blocked;
             status.kind = Some(BlockedKind::Question);
             status.message = status.message.or(self.question.map(str::to_owned));

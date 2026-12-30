@@ -52,12 +52,25 @@ pub(crate) struct ChatAgent {
     pub plan: Option<Arc<GroupedPlan>>,
     /// It rests, and its chat shows a question that its program does not report.
     pub asks: bool,
+    /// It makes room in its context, which its program does not report either.
+    pub compacts: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct AgentRuns {
     pub agent: Agent,
     pub settings: AgentSettings,
+}
+
+/// What became of a line that changes how an agent works.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum Change {
+    /// It went to the agent, which does not say what came of it.
+    Went,
+    /// The agent works so now, and its chat says how.
+    Done,
+    /// The agent works as before.
+    Refused,
 }
 
 /// The translation of an agent's words into its chat, and of what people do there into words for it.
@@ -121,6 +134,11 @@ pub(super) trait Adapter: Send {
     /// takes that line.
     fn change(&mut self, _line: &str) -> Vec<Value> {
         Vec::new()
+    }
+
+    /// What became of the line that went to it last. Nothing while that is open.
+    fn changed(&mut self) -> Option<Change> {
+        Some(Change::Went)
     }
 
     fn settings(&mut self, _chat: &mut Chat) -> Option<Value> {

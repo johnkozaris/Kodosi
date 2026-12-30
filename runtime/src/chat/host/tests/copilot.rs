@@ -1,5 +1,6 @@
 use super::*;
 use crate::chat::{
+    facts::ChatState,
     items::ChatBody,
     questions::ChatAnswer,
     steps::{ToolDetail, ToolState},
@@ -102,14 +103,38 @@ fn copilot_hears_only_what_a_person_allowed() {
         }}))
     );
 
-    for typed in ["/model gpt-6", "/permissions allow-all"] {
-        assert!(
-            play.agent.change(typed).is_empty(),
-            "it asks its own questions in the terminal"
+    assert!(
+        play.agent.change("/permissions allow-all").is_empty(),
+        "it asks its own questions in the terminal"
+    );
+}
+
+/// The model from before would answer them, and the next change would choose that one again.
+#[test]
+fn words_after_the_choice_of_a_model_wait_until_copilot_has_changed_it_or_not() {
+    for (outcome, change) in [
+        (json!({}), Change::Done),
+        (json!({"refused":true}), Change::Refused),
+        (json!({"error":"No such model"}), Change::Refused),
+    ] {
+        let mut play = Play::new("copilot");
+        let changes = play.agent.change("/model gpt-6");
+        assert_eq!(
+            play.goes(changes),
+            [json!({"do":"change","n":1,"text":"/model gpt-6"})]
         );
+        assert!(play.says("Go on").is_empty());
+        let mut compacts = json!({"trigger":"model_switch","compactionAttemptId":"one"});
+        play.take(event("session.compaction_start", compacts.clone()));
+        assert_eq!(play.view.state, ChatState::Working);
+        compacts["success"] = true.into();
+        play.take(event("session.compaction_complete", compacts));
+        assert_eq!(play.agent.changed(), None);
+        assert_eq!(play.got("Go on"), 0, "{outcome}");
+        play.did(outcome);
+        assert_eq!(play.agent.changed(), Some(change));
+        assert_eq!(play.got("Go on"), 1);
     }
-    let change = play.agent.change("/model --context=long_context");
-    assert_eq!(change[0]["text"], "/model --context=long_context");
 }
 
 #[test]

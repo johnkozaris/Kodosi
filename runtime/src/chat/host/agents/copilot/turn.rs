@@ -26,6 +26,11 @@ pub(super) struct Turn {
     pub(super) refuses_messages: bool,
 }
 
+/// Whether a person asked for a compaction, also by choosing a model that takes less.
+pub(super) fn is_asked_for(compaction: &Value) -> bool {
+    matches!(text(compaction, "trigger"), "manual" | "model_switch")
+}
+
 impl Copilot {
     /// The turn that runs, also when its beginning was not told.
     pub(super) fn turn(&mut self, at: u64) -> &mut Turn {
@@ -74,8 +79,8 @@ impl Copilot {
 
     /// Copilot makes room in its context by itself at a threshold, and nobody has to know of that.
     pub(super) fn compacts(&mut self, data: &Value) {
-        let asked = text(data, "trigger") == "manual";
-        if asked || (self.turn.is_some() && text(data, "trigger") != "threshold") {
+        let threshold = text(data, "trigger") == "threshold";
+        if is_asked_for(data) || (self.turn.is_some() && !threshold) {
             self.compacting = Some(words(data, "compactionAttemptId").unwrap_or_default());
         }
     }
@@ -83,14 +88,15 @@ impl Copilot {
     pub(super) fn compacted(&mut self, chat: &mut Chat, data: &Value, at: u64) {
         if self.compacting.as_deref() == Some(text(data, "compactionAttemptId")) {
             self.compacting = None;
-            if text(data, "trigger") == "manual" {
-                let note = if data["success"] == true {
-                    ChatNote::Compacted.into()
-                } else {
-                    failed_note(own_words(text(data, "error")), "/compact")
-                };
-                chat.push(at, note);
-            }
+            let note = if is_asked_for(data) && data["success"] == true {
+                ChatNote::Compacted.into()
+            } else if text(data, "trigger") == "manual" {
+                failed_note(own_words(text(data, "error")), "/compact")
+            } else {
+                // The change of the model says why it failed.
+                return;
+            };
+            chat.push(at, note);
         }
     }
 

@@ -30,7 +30,8 @@ use super::{
 use crate::{
     agents::{Agent, PlanReading, SessionFace},
     chat::{
-        AgentRuns, ChatAgent,
+        AgentRuns, Change, ChatAgent,
+        facts::ChatNow,
         frames::{ChatFrame, ChatRequest},
         items::ChatPerson,
         questions::{AskBody, ChatAnswer},
@@ -120,6 +121,8 @@ struct Room {
     told: Instant,
     text_due: Option<Instant>,
     stop: Option<Stop>,
+    /// Hears what becomes of the change that went to the agent last.
+    changing: Option<oneshot::Sender<Change>>,
     viewers: HashMap<u64, Viewer>,
     made: u64,
     taken: VecDeque<Taken>,
@@ -288,6 +291,7 @@ impl Room {
     }
 
     fn retire_link(&mut self) {
+        self.changing = None;
         if let Some(link) = self.link.take() {
             if self.retired.len() == MOST_RETIRED_LINKS {
                 self.retired.pop_front();
@@ -315,12 +319,18 @@ impl Room {
         }
     }
 
-    fn change(&mut self, line: &str) -> bool {
+    /// Gives the agent a line that changes how it works, and what hears of the outcome. Nothing when
+    /// only its terminal takes the line.
+    fn change(&mut self, line: &str) -> Option<oneshot::Receiver<Change>> {
         let agent = self.agent.as_mut().filter(|_| self.chat.linked);
         let commands = agent.map_or_default(|agent| agent.change(line));
-        let changes = !commands.is_empty();
+        if commands.is_empty() {
+            return None;
+        }
         self.command(commands);
-        changes
+        let (changing, outcome) = oneshot::channel();
+        self.changing = Some(changing);
+        Some(outcome)
     }
 
     /// Has commands wait for the link.
@@ -508,6 +518,7 @@ impl Room {
                 runs: runs(agent, &self.chat),
                 plan: agent.plan(),
                 asks: matches!(agent.does(), Doing::Rests) && !self.chat.asks.is_empty(),
+                compacts: matches!(agent.does(), Doing::Works(Some(ChatNow::Compacting))),
             });
         self.linked.send_if_modified(|current| {
             let changed = *current != linked;
@@ -519,6 +530,13 @@ impl Room {
             self.press(Key::Answered);
         }
         self.tell_answers();
+        // The session has heard by now how the agent works.
+        if self.changing.is_some()
+            && let Some(change) = self.agent.as_mut().and_then(|agent| agent.changed())
+            && let Some(changing) = self.changing.take()
+        {
+            drop(changing.send(change));
+        }
         let next = self.told + TEXT_PACE;
         if self.link.as_ref().is_some_and(|link| link.past) {
             // The viewers get it in one piece, without the steps that leave again at once.

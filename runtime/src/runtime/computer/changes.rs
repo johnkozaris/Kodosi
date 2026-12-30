@@ -16,6 +16,7 @@ use super::{
 use crate::{
     Error, Result,
     agents::AgentSettings,
+    chat::Change,
     terminal::{ProgramState, ProgramStatus},
 };
 
@@ -228,13 +229,14 @@ impl Runtime {
             let typed = rests && agent.is_none_or(|agent| agent.types(&line.1));
             let words = line.0.clone();
             let typing = async move {
-                if chat.change(words.clone()).await {
-                    return Ok(());
+                if let Some(change) = chat.change(words.clone()).await {
+                    return Ok(change);
                 }
                 if !typed {
                     return Err(Error::Busy);
                 }
-                type_line(&terminal, words, true).await
+                type_line(&terminal, words, true).await?;
+                Ok(Change::Went)
             };
             self.spawn(typing, move |runtime, result, current| {
                 runtime.agent_typed(id, line, result, current);
@@ -246,11 +248,11 @@ impl Runtime {
         &mut self,
         id: Uuid,
         line: (String, crate::agents::AgentSettings),
-        result: Result<()>,
+        result: Result<Change>,
         current: bool,
     ) {
         let done = match &result {
-            Ok(())
+            Ok(_)
             | Err(
                 Error::EnterHeld
                 | Error::Input {
@@ -269,14 +271,20 @@ impl Runtime {
         if !current {
             return;
         }
-        if result.is_ok()
+        if let Ok(change @ (Change::Went | Change::Done)) = result
             && let Some(local) = self.here.local.get_mut(&id)
         {
             local.program.changed = local.program.changed.changed(&part);
             local.conversation.choices_changed();
+            // The chat of an agent that says it is done knows more, such as the effort of the model.
+            let agent = local.agent().filter(|_| change == Change::Done);
             local.describe(|record| {
                 let settings = record.settings.get_or_insert_default();
-                **settings = settings.changed(&part);
+                let now = settings.changed(&part);
+                **settings = match agent {
+                    Some(agent) => local.ran(agent, now),
+                    None => now,
+                };
             });
         }
         self.show_pending(id);

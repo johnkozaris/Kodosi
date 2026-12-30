@@ -73,9 +73,11 @@ Kurzbefehle** anpassen:
 - Während ein Agent läuft, kannst du über den Aktionen-Button (zwei Regler) in der Kopfzeile ohne
   Neustart das Modell, den Denkaufwand, das Kontextfenster, den Schnellmodus und (bei unterstützten
   Agents) die Berechtigungen wechseln. Kodosi sendet dafür den eigenen Slash-Befehl des Agents,
-  sobald der laufende Schritt abgeschlossen ist; Copilot CLI ändert seinen Denkaufwand und sein
-  Kontextfenster über seinen Chat. Beachte, dass Claude Code Änderungen an Modell, Denkaufwand und
-  Schnellmodus auch für künftige Unterhaltungen speichert.
+  sobald der laufende Schritt abgeschlossen ist; Copilot CLI ändert Modell, Denkaufwand und
+  Kontextfenster über seinen Chat. Ist die Unterhaltung für das neue Modell zu lang, fragt
+  Copilot CLI im Chat und im Terminal, ob der Verlauf vorher gekürzt werden soll. Beachte, dass
+  Claude Code Änderungen an Modell, Denkaufwand und Schnellmodus auch für künftige Unterhaltungen
+  speichert.
 - Wenn du eine Session umbenennst, benennen Claude Code und Copilot CLI auch ihre Unterhaltung um,
   und in einer Session, die du benannt hast, starten sie gleich mit deren Namen, damit ihre eigenen
   Unterhaltungslisten dazu passen.

@@ -73,9 +73,11 @@ Los atajos siguen los predeterminados de Ghostty y se pueden personalizar en **A
 - Mientras un agente está en marcha, usa el botón de acciones (dos controles deslizantes) de la
   cabecera para cambiar su modelo, esfuerzo, ventana de contexto, modo rápido y, en los agentes
   compatibles, sus permisos sin reiniciarlo. Kodosi envía el comando con barra del propio agente en
-  cuanto termina el turno actual; Copilot CLI cambia su esfuerzo y su ventana de contexto a través
-  de su chat. Ten en cuenta que Claude Code recuerda los cambios de modelo, esfuerzo y modo rápido
-  también para conversaciones futuras.
+  cuanto termina el turno actual; Copilot CLI cambia su modelo, su esfuerzo y su ventana de
+  contexto a través de su chat. Si la conversación es demasiado larga para el nuevo modelo,
+  Copilot CLI pregunta en el chat y en el terminal si debe compactarla antes. Ten en cuenta que
+  Claude Code recuerda los cambios de modelo, esfuerzo y modo rápido también para conversaciones
+  futuras.
 - Cuando cambias el nombre de una sesión, Claude Code y Copilot CLI también cambian el de su
   conversación, y una sesión a la que has puesto nombre los inicia con ese nombre, para que sus
   propias listas de conversaciones coincidan.

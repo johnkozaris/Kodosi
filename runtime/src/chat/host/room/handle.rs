@@ -20,7 +20,7 @@ use crate::{
     Error,
     agents::{Agent, PlanReading},
     chat::{
-        ChatAgent,
+        Change, ChatAgent,
         frames::ChatRequest,
         host::{mention::Peers, pictures::Cache, senders::Senders, state::Chat},
         items::ChatPerson,
@@ -109,6 +109,7 @@ impl ChatHandle {
             told: Instant::now(),
             text_due: None,
             stop: None,
+            changing: None,
             viewers: HashMap::new(),
             made: 0,
             taken: VecDeque::new(),
@@ -227,9 +228,11 @@ impl ChatHandle {
         self.step(move |room| room.opens = agent).await;
     }
 
-    /// Has the agent take a command that changes how it works. `false` when only its terminal can.
-    pub(crate) async fn change(&self, line: String) -> bool {
-        self.ask(move |room| room.change(&line)).await == Some(true)
+    /// Has the agent take a line that changes how it works, and waits for the outcome. Nothing when only
+    /// its terminal takes the line.
+    pub(crate) async fn change(&self, line: String) -> Option<Change> {
+        let outcome = self.ask(move |room| room.change(&line)).await??;
+        Some(outcome.await.unwrap_or(Change::Refused))
     }
 
     /// Shows the chat to a visitor, or to the owner of the session.

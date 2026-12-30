@@ -66,8 +66,9 @@ Shortcuts match Ghostty defaults and can be customized in **Settings › Shortcu
 - While an agent is running, use the header's actions button (two sliders) to switch its model,
   effort, context window, fast mode, and (for supported agents) permissions without restarting.
   Kodosi sends the agent's own slash command once the current turn finishes; Copilot CLI changes
-  its effort and context window through its chat. Note that Claude Code remembers model, effort,
-  and fast mode changes for future conversations too.
+  its model, effort and context window through its chat. If the conversation is too long for the
+  new model, Copilot CLI asks in the chat and in the terminal whether to compact it first. Note
+  that Claude Code remembers model, effort, and fast mode changes for future conversations too.
 - When you rename a session, Claude Code and Copilot CLI rename their conversation too. A
   session that you named starts them with its name, so their own lists of conversations match.
 

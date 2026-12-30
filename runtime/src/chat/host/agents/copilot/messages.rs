@@ -18,8 +18,6 @@ use crate::{
     text::{Text, without_escapes},
 };
 
-const MOST_CHANGES: usize = 16;
-
 /// The message that went to Copilot last, until its conversation has it.
 pub(super) struct Handed {
     n: u64,
@@ -36,6 +34,8 @@ impl Copilot {
         if self.restoring
             || self.stopping
             || self.compacting.is_some()
+            // Words after the choice of a model are for that model.
+            || (self.changing.is_some() && self.turn.is_none())
             || chat.queue.any_out()
             || !chat.asks.is_empty()
         {
@@ -100,20 +100,12 @@ impl Copilot {
     }
 
     pub(super) fn change_to(&mut self, line: &str) -> Option<Value> {
-        let mut words = line.split_whitespace();
-        let runs = match words.next() {
-            Some("/rename") => true,
-            Some("/model") => words.any(|word| word.starts_with("--")),
-            _ => false,
-        };
-        if self.restoring || !runs {
+        let takes = matches!(line.split_whitespace().next(), Some("/rename" | "/model"));
+        if self.restoring || !takes {
             return None;
         }
         self.sent += 1;
-        self.changes.push_back(self.sent);
-        if self.changes.len() > MOST_CHANGES {
-            self.changes.pop_front();
-        }
+        self.changing = Some(self.sent);
         Some(json!({"do": "change", "n": self.sent, "text": line}))
     }
 
@@ -162,8 +154,9 @@ impl Copilot {
                 }
                 self.retire_handed(chat);
             }
-        } else if let Some(change) = self.changes.iter().position(|change| Some(*change) == n) {
-            self.changes.remove(change);
+        } else if n.is_some() && n == self.changing {
+            self.changing = None;
+            self.took_change = error.is_none() && event["refused"] != true;
         } else if n.is_some() {
             self.sent_message(chat, n, error, event, at);
             return;

@@ -73,9 +73,11 @@ Le scorciatoie riprendono quelle predefinite di Ghostty e si possono personalizz
 - Mentre un agente è in esecuzione, usa il pulsante delle azioni (due cursori) nell'intestazione
   per cambiare modello, livello di ragionamento, finestra di contesto, modalità veloce e (per gli
   agenti supportati) autorizzazioni senza riavviarlo. Kodosi invia il comando slash dell'agente
-  stesso al termine del turno in corso; Copilot CLI cambia livello di ragionamento e finestra di
-  contesto tramite la sua chat. Tieni presente che Claude Code ricorda le modifiche a modello,
-  livello di ragionamento e modalità veloce anche per le conversazioni future.
+  stesso al termine del turno in corso; Copilot CLI cambia modello, livello di ragionamento e
+  finestra di contesto tramite la sua chat. Se la conversazione è troppo lunga per il nuovo
+  modello, Copilot CLI chiede nella chat e nel terminale se compattarla prima. Tieni presente che
+  Claude Code ricorda le modifiche a modello, livello di ragionamento e modalità veloce anche per
+  le conversazioni future.
 - Quando rinomini una sessione, Claude Code e Copilot CLI rinominano anche la loro conversazione, e
   una sessione a cui hai dato un nome li avvia con quel nome, così anche i loro elenchi di
   conversazioni corrispondono.

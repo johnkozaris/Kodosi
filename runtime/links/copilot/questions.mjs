@@ -1,4 +1,4 @@
-// What Copilot asks a person: whether it may do something, a form, a plan.
+// What Copilot asks a person: whether it may do something, a form, a plan, how to fit into another model.
 import { answerTo, brief } from '../chat.mjs'
 import { copilot, delivery, isOpen, link, post, tell } from './link.mjs'
 
@@ -41,4 +41,23 @@ export async function plan(request) {
     }
   }
   return decision
+}
+
+// The question that Copilot's own `/model` asks only in the terminal, in its words. As a form it shows there and
+// in the chat, and the first answer counts.
+export async function fitting({ targetModelDisplayName: model, currentTokens, targetLimit, longContextLimit, historyConversionModelDisplayName: reader }) {
+  const count = tokens => tokens.toLocaleString()
+  const [title, message, options] = reader
+    ? [`Switch to ${model}?`,
+      `${reader} will summarize the earlier conversation as text so ${model} can read it, using one extra request.`,
+      { compact: 'Summarize and switch' }]
+    : ['Compact conversation before switching?',
+      `Your conversation is using ~${count(currentTokens)} tokens, which exceeds ${model}'s prompt limit of ${count(targetLimit)} tokens.`,
+      { compact: 'Compact and switch', ...longContextLimit && { long_context: `Switch with long context (${count(longContextLimit)}-token limit)` } }]
+  const oneOf = Object.entries({ ...options, cancel: 'Keep current model' }).map(([value, label]) => ({ const: value, title: label }))
+  const { action, content } = await copilot.session.ui.elicitation({
+    message,
+    requestedSchema: { type: 'object', properties: { decision: { type: 'string', title, oneOf } }, required: ['decision'] },
+  })
+  return action === 'accept' ? content.decision : 'cancel'
 }

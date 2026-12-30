@@ -75,9 +75,11 @@ Raccourcis** :
 - Pendant qu'un agent tourne, utilisez le bouton d'actions (deux curseurs) dans l'en-tête pour
   changer son modèle, son niveau d'effort, sa fenêtre de contexte, son mode rapide et (pour les
   agents pris en charge) ses autorisations sans le relancer. Kodosi envoie la commande slash propre
-  à l'agent dès que le tour en cours se termine ; Copilot CLI change son niveau d'effort et sa
-  fenêtre de contexte via son chat. Notez que Claude Code mémorise aussi les changements de modèle,
-  d'effort et de mode rapide pour les conversations suivantes.
+  à l'agent dès que le tour en cours se termine ; Copilot CLI change son modèle, son niveau
+  d'effort et sa fenêtre de contexte via son chat. Si la conversation est trop longue pour le
+  nouveau modèle, Copilot CLI demande dans le chat et dans le terminal s'il doit d'abord la
+  compacter. Notez que Claude Code mémorise aussi les changements de modèle, d'effort et de mode
+  rapide pour les conversations suivantes.
 - Quand vous renommez une session, Claude Code et Copilot CLI renomment aussi leur conversation, et
   une session que vous avez nommée les lance sous son nom, pour que leurs propres listes de
   conversations correspondent.

@@ -69,7 +69,10 @@ pub(super) static KNOWN: Known = Known {
     shown: |account, front, _| copilot_shown(account, front.group?),
     chat: Chat::Linked,
     chat_note: extension::chat_note,
-    questions: &["Do you trust the files in this folder?"],
+    questions: &[
+        "Do you trust the files in this folder?",
+        "Compact conversation before switching?",
+    ],
     model_named: |name| Some(name),
     note_words: |notes| copilot_words(&notes.folder),
     prepare: |_, account, folder| match account.zip(folder) {
