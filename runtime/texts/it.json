@@ -686,5 +686,6 @@
 "{name} is not a file.": "{name} non è un file.",
 "{name} has {size} MB. The canvas takes files up to {most} MB.": "{name} ha {size} MB. Il canvas accetta file fino a {most} MB.",
 "Copilot CLI doesn't offer this model right now.": "Al momento Copilot CLI non offre questo modello.",
-"Codex already has a goal. Use /goal clear to remove it first.": "Codex ha già un obiettivo. Rimuovilo prima con /goal clear."
+"Codex already has a goal. Use /goal clear to remove it first.": "Codex ha già un obiettivo. Rimuovilo prima con /goal clear.",
+"Codex turned goals off for this conversation. For a long task, choose the Persistent effort if the model has it.": "Codex ha disattivato gli obiettivi in questa conversazione. Per un'attività lunga, scegli il ragionamento «Persistente» se il modello lo offre."
 }

@@ -686,5 +686,6 @@
 "{name} is not a file.": "{name}은(는) 파일이 아니에요.",
 "{name} has {size} MB. The canvas takes files up to {most} MB.": "{name}은(는) {size} MB예요. 캔버스는 {most} MB까지의 파일을 받아요.",
 "Copilot CLI doesn't offer this model right now.": "지금은 Copilot CLI에서 이 모델을 제공하지 않아요.",
-"Codex already has a goal. Use /goal clear to remove it first.": "Codex에 이미 목표가 있어요. 먼저 /goal clear로 지우세요."
+"Codex already has a goal. Use /goal clear to remove it first.": "Codex에 이미 목표가 있어요. 먼저 /goal clear로 지우세요.",
+"Codex turned goals off for this conversation. For a long task, choose the Persistent effort if the model has it.": "이 대화에서는 Codex가 목표를 꺼 두었어요. 긴 작업에는 모델이 지원하면 추론 수준 ‘지속’을 고르세요."
 }

@@ -147,8 +147,10 @@ impl<'a> Input<'a> {
             ("goal", words) => match words.to_ascii_lowercase().as_str() {
                 "" => Self::Call("thread/goal/get", json!({})),
                 "clear" => Self::Call("thread/goal/clear", json!({"origin":"user"})),
-                "pause" => goal_status("paused"),
-                "resume" => goal_status("active"),
+                "pause" => {
+                    let params = json!({"origin":"user", "status":"paused"});
+                    Self::Call("thread/goal/set", params)
+                }
                 "edit" => Self::Terminal,
                 _ => Self::Goal(words),
             },
@@ -167,11 +169,6 @@ impl<'a> Input<'a> {
             _ => Self::Message,
         })
     }
-}
-
-fn goal_status(status: &str) -> Input<'static> {
-    let params = json!({"origin":"user", "status":status});
-    Input::Call("thread/goal/set", params)
 }
 
 impl Codex {
@@ -207,12 +204,46 @@ impl Codex {
             });
     }
 
-    /// Codex starts to work on a goal at once. One that is not complete stays until somebody clears it.
+    /// Codex starts to work on a new goal at once, and on a paused one that somebody resumes. With goals off
+    /// its server keeps the goal, and nobody works on it.
     pub(super) fn begin(&mut self, chat: &mut Chat, thread: &str, queued: &str, goal: &str) {
         chat.queue.goes_out(queued);
         chat.give(queued, ChatGiven::Turn);
+        let params = json!({"threadId":thread, "names":["goals"]});
+        let mut active = json!({"threadId":thread, "origin":"user", "status":"active"});
+        let resumes = goal.eq_ignore_ascii_case("resume");
+        if !resumes {
+            active["objective"] = json!(goal);
+        }
         let (thread, queued) = (json!(thread), queued.to_owned());
-        let goal = json!({"threadId":thread, "origin":"user", "objective":goal, "status":"active"});
+        self.calls.ask(
+            "experimentalFeature/list",
+            params,
+            move |codex, chat, _, reply| {
+                if !chat.queue.is_out(&queued) {
+                    return;
+                }
+                let features = match reply {
+                    Ok(features) => features,
+                    Err(error) => return chat.queue.give_back(&queued, refusal(error)),
+                };
+                if list(features, "data").any(|goals| goals["enabled"] == false) {
+                    let reason = text!(
+                        "Codex turned goals off for this conversation. For a long task, choose the Persistent effort if the model has it."
+                    );
+                    return chat.queue.give_back(&queued, reason);
+                }
+                if resumes {
+                    codex.call(queued, "thread/goal/set", active);
+                } else {
+                    codex.replace_goal(thread, queued, active);
+                }
+            },
+        );
+    }
+
+    /// A goal that is not complete stays until somebody clears it.
+    fn replace_goal(&mut self, thread: Value, queued: String, goal: Value) {
         let params = json!({"threadId":thread});
         self.calls
             .ask("thread/goal/get", params, move |codex, chat, _, reply| {

@@ -686,5 +686,6 @@
 "{name} is not a file.": "{name} 不是文件。",
 "{name} has {size} MB. The canvas takes files up to {most} MB.": "{name} 有 {size} MB。画布最多接受 {most} MB 的文件。",
 "Copilot CLI doesn't offer this model right now.": "Copilot CLI 目前不提供此模型。",
-"Codex already has a goal. Use /goal clear to remove it first.": "Codex 已有目标。请先使用 /goal clear 清除。"
+"Codex already has a goal. Use /goal clear to remove it first.": "Codex 已有目标。请先使用 /goal clear 清除。",
+"Codex turned goals off for this conversation. For a long task, choose the Persistent effort if the model has it.": "Codex 已在此对话中关闭目标。对于较长的任务，如果模型支持，请选择推理强度“持续”。"
 }

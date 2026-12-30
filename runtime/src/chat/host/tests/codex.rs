@@ -430,19 +430,28 @@ fn codex_gets_only_a_model_and_an_effort_of_its_list_and_then_the_next_message()
 fn a_goal_that_codex_works_on_stays_until_somebody_clears_it() {
     let mut play = Play::new("codex");
     let goal = |status: &str| json!({"goal":{"objective":"Old","status":status}});
+    let goals = |on: bool| json!({"data":[{"name":"goals","enabled":on}]});
+    for begins in ["/goal New", "/goal resume"] {
+        play.says(begins);
+        play.reply("experimentalFeature/list", goals(false));
+        assert_eq!(play.waiting().last(), Some(&(begins, true)));
+    }
     play.says("/goal New");
+    play.reply("experimentalFeature/list", goals(true));
     play.reply("thread/goal/get", goal("paused"));
-    assert_eq!(play.waiting(), [("/goal New", true)]);
+    assert_eq!(play.waiting().last(), Some(&("/goal New", true)));
     assert!(calls(&play, "thread/goal/set").is_empty());
 
     play.says("/goal clear");
     play.reply("thread/goal/clear", json!({"cleared":true}));
     play.says("/goal New");
+    play.reply("experimentalFeature/list", goals(true));
     play.reply("thread/goal/get", json!({"goal":null}));
     assert_eq!(calls(&play, "thread/goal/set")[0]["objective"], "New");
     play.reply("thread/goal/set", goal("active"));
 
     play.says("/goal Next");
+    play.reply("experimentalFeature/list", goals(true));
     play.reply("thread/goal/get", goal("complete"));
     assert_eq!(calls(&play, "thread/goal/set").len(), 1);
     play.reply("thread/goal/clear", json!({"cleared":true}));

@@ -686,5 +686,6 @@
 "{name} is not a file.": "{name} はファイルではありません。",
 "{name} has {size} MB. The canvas takes files up to {most} MB.": "{name} は {size} MB です。キャンバスで開けるファイルは {most} MB までです。",
 "Copilot CLI doesn't offer this model right now.": "Copilot CLI は現在このモデルを提供していません。",
-"Codex already has a goal. Use /goal clear to remove it first.": "Codex にはすでに目標があります。先に /goal clear で削除してください。"
+"Codex already has a goal. Use /goal clear to remove it first.": "Codex にはすでに目標があります。先に /goal clear で削除してください。",
+"Codex turned goals off for this conversation. For a long task, choose the Persistent effort if the model has it.": "Codex はこの会話で目標をオフにしています。長い作業には、モデルが対応していれば推論レベル「持続」を選んでください。"
 }
