@@ -1,11 +1,14 @@
 use std::time::Duration;
 
 use super::*;
-use crate::chat::{
-    facts::{ChatNow, ChatState},
-    items::ChatBody,
-    questions::{AskBody, ChatAnswer, PlanChoice},
-    steps::{ToolKind, ToolState},
+use crate::{
+    agents::{Agent, AgentSettings},
+    chat::{
+        facts::{ChatNow, ChatState},
+        items::ChatBody,
+        questions::{AskBody, ChatAnswer, PlanChoice},
+        steps::{ToolKind, ToolState},
+    },
 };
 
 fn texts(sent: &[Value]) -> Vec<&str> {
@@ -273,6 +276,34 @@ fn a_prompt_that_waits_goes_out_again_when_claude_comes_back_to_its_conversation
     play.take(json!({"k":"end","reason":"resume"}));
     play.greets("first");
     assert_eq!(texts(&play.sent), ["Before", "Before"]);
+}
+
+#[test]
+fn claude_says_which_model_and_effort_somebody_chose_in_it_also_in_another_conversation() {
+    let mut play = Play::new("claude");
+    play.take(json!({"k":"hello","agent":"claude","session":"one","model":"claude-opus-5-6"}));
+    let chosen = |play: &Play| {
+        let typed = play.agent.typed();
+        (typed.model, typed.effort)
+    };
+    assert_eq!(chosen(&play), (None, None), "it started so");
+    play.take(json!({"k":"model","model":"claude-haiku-5-5","typed":"haiku"}));
+    play.take(json!({"k":"effort","effort":"max"}));
+    play.take(json!({"k":"end","reason":"resume"}));
+    play.take(json!({"k":"hello","agent":"claude","session":"two","model":"claude-haiku-5-5"}));
+    play.take(json!({"k":"model","model":"claude-sonnet-5-6"}));
+    let now = (Some("haiku".to_owned()), Some("max".to_owned()));
+    assert_eq!(chosen(&play), now, "Claude itself went to Sonnet");
+    play.take(json!({"k":"effort","effort":"auto"}));
+    let started = AgentSettings {
+        effort: Some("high".to_owned()),
+        ..AgentSettings::default()
+    };
+    let runs = play.agent.runs(play.chat.facts());
+    assert_eq!(started.ran(Agent::Claude, &runs).effort, None);
+    assert_eq!(play.chat.facts().effort, None);
+    play.agent.relinked();
+    assert_eq!(chosen(&play), (None, None), "another Claude runs there");
 }
 
 #[test]

@@ -163,6 +163,11 @@ pub(super) trait Adapter: Send {
         AgentSettings::default()
     }
 
+    /// The model and the effort that somebody chose in the agent itself since it started.
+    fn typed(&self) -> AgentSettings {
+        AgentSettings::default()
+    }
+
     fn plan(&self) -> Option<Arc<GroupedPlan>> {
         None
     }

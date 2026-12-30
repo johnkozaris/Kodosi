@@ -1,11 +1,11 @@
 //! An agent that runs: what its command line says, the lines that change it, and the words that
 //! start it again as it runs.
 
-use super::{known::ModelLine, shell_word};
+use super::{Front, known::ModelLine, shell_word};
 use crate::{
     agents::{
         Agent, Permissions, SessionFace,
-        live::{AgentSettings, is_value},
+        live::{AgentSettings, USUAL_EFFORT, is_value},
     },
     paths,
 };
@@ -111,9 +111,8 @@ impl Agent {
     /// The words that start it again: what changed since its start, and else what they say now.
     pub(super) fn chosen(
         self,
-        arguments: &[String],
-        changed: &AgentSettings,
-        with_model: bool,
+        front: &Front,
+        unwritten: bool,
         with_permissions: bool,
     ) -> Vec<String> {
         fn words(now: Option<&[&str]>, said: Vec<String>) -> Vec<String> {
@@ -123,10 +122,11 @@ impl Agent {
         }
 
         let known = self.known();
+        let (arguments, changed) = (front.arguments.as_slice(), &front.changed);
+        let with_model = unwritten || !known.keeps_model;
         let mut chosen = Vec::new();
         if with_model {
-            let started = self.started_with(arguments);
-            chosen.extend(self.model_words(&started.changed(changed)));
+            chosen.extend(self.model_words(&self.comes_back_with(front, unwritten)));
         }
         if with_permissions {
             let mode = &known.permissions;
@@ -146,6 +146,24 @@ impl Agent {
             chosen.extend(words(now, known.fast.said(arguments)));
         }
         chosen
+    }
+
+    /// The model and the effort for its next start. Words that name another model than the running one
+    /// are out of date. Without them the agent finds the model of a written conversation by itself.
+    fn comes_back_with(self, front: &Front, unwritten: bool) -> AgentSettings {
+        let named = self.known().model_named;
+        let started = self.started_with(&front.arguments);
+        let mut next = started.changed(&front.changed);
+        let typed = |value: &Option<String>| value.clone().filter(|value| is_value(value));
+        let runs = front.runs.as_deref().filter(|_| !unwritten);
+        next.model = typed(&front.typed.model).or(next.model).filter(|model| {
+            let both = runs.zip(named(model));
+            both.is_none_or(|(runs, model)| runs == model)
+        });
+        next.effort = typed(&front.typed.effort)
+            .or(next.effort)
+            .filter(|effort| effort != USUAL_EFFORT);
+        next
     }
 
     /// Whether its terminal takes the line for this change. The chat can change more.

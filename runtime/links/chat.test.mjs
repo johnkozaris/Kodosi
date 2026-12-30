@@ -7,6 +7,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { MOST_BATCH, batches, brief, commandList, display, eventQueue } from './chat.mjs'
 import { earlier } from './claude/history.mjs'
+import { effortIn } from './claude/rows.mjs'
 import { run } from './copilot/commands.mjs'
 import { offered } from './copilot/facts.mjs'
 import { pictureJournal, restoredHistory } from './copilot/history.mjs'
@@ -154,6 +155,18 @@ test('an earlier conversation of Claude keeps every word of a person, and what c
     ['cut', 'response', 'Then I'],
     ['too', 'prompt', 'This too'], ['too', 'turnEnd', 'aborted'],
   ])
+})
+
+test('the words of Claude tell each way to set an effort', () => {
+  const said = [
+    'Set effort level to low (saved as your default for new sessions): Quick',
+    'Effort level set to auto',
+    'Set model to `Sonnet 5.6` and saved as your default for new sessions with `high` effort',
+    'Set model to `Opus 5.6` and saved as your default for new sessions · `max` effort for this session only',
+    'Set model to `Haiku 5.5` and saved as your default for new sessions',
+  ]
+  const efforts = said.map(words => effortIn(`<local-command-stdout>${words}</local-command-stdout>`))
+  assert.deepEqual(efforts, ['low', 'auto', 'high', 'max', undefined])
 })
 
 test('a message that waits for the Enter goes into no later conversation of Claude, which keeps its own draft', async () => {

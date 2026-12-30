@@ -29,6 +29,10 @@ pub(crate) struct Front {
     pub(crate) app_conversation: Option<String>,
     /// What changed since its start.
     pub(crate) changed: AgentSettings,
+    /// The model and the effort that somebody chose in the agent itself.
+    pub(crate) typed: AgentSettings,
+    /// The model that its chat names.
+    pub(crate) runs: Option<String>,
 }
 
 /// A line that starts an agent again.
@@ -94,9 +98,8 @@ impl Launcher {
             && conversation
                 .as_deref()
                 .is_some_and(|id| !(known.keeps)(&account, id));
-        let model = unwritten || !known.keeps_model;
         let permissions = unwritten || !(known.keeps_permissions)(&notes);
-        let words = agent.chosen(&front.arguments, &front.changed, model, permissions);
+        let words = agent.chosen(front, unwritten, permissions);
         let command = [vec![command], words].concat().join(" ");
         let line = if unwritten {
             agent.with_context(&command, &notes)

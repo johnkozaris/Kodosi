@@ -9,6 +9,8 @@ mod live;
 pub(crate) use answer::{Said, Spoken, last_words, no_answer};
 #[cfg(feature = "host")]
 pub use host::*;
+#[cfg(feature = "host")]
+pub(crate) use live::USUAL_EFFORT;
 pub(crate) use live::live_of;
 pub use live::{AgentLive, AgentSettings};
 

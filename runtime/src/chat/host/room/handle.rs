@@ -18,11 +18,11 @@ use tokio_util::sync::DropGuard;
 use super::{Key, Press, Room, STEPS};
 use crate::{
     Error,
-    agents::{Agent, PlanReading},
+    agents::{Agent, AgentSettings, PlanReading},
     chat::{
         Change, ChatAgent,
         frames::ChatRequest,
-        host::{mention::Peers, pictures::Cache, senders::Senders, state::Chat},
+        host::{agents::Adapter, mention::Peers, pictures::Cache, senders::Senders, state::Chat},
         items::ChatPerson,
     },
     files::Attached,
@@ -167,6 +167,12 @@ impl ChatHandle {
     pub(crate) async fn conversation(&self) -> Option<String> {
         self.ask(|room| room.linked_agent()?.conversation().map(str::to_owned))
             .await?
+    }
+
+    /// What somebody chose in the agent itself.
+    pub(crate) async fn typed(&self) -> AgentSettings {
+        let typed = self.ask(|room| room.linked_agent().map(Adapter::typed));
+        typed.await.flatten().unwrap_or_default()
     }
 
     /// Whether an agent is there to which nobody has said anything.

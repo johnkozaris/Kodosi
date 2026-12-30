@@ -69,6 +69,9 @@ pub(super) struct Claude {
     switches: bool,
     conversation: String,
     model: Option<String>,
+    /// The model that somebody chose in Claude, in their words. Claude keeps it when it loads another
+    /// conversation.
+    typed_model: Option<String>,
     /// The effort that a command has set. Claude does not say which one it started with.
     effort: Option<String>,
     ways: Ways,
@@ -123,6 +126,7 @@ impl Claude {
             handed: std::mem::take(&mut self.handed),
             sent: self.sent,
             conversation: std::mem::take(&mut self.conversation),
+            typed_model: self.typed_model.take(),
             effort: self.effort.take(),
             ways: self.ways.clone(),
             ..Self::default()
@@ -155,6 +159,14 @@ impl Adapter for Claude {
     fn runs(&self, _facts: &ChatFacts) -> AgentSettings {
         AgentSettings {
             model: self.model.clone(),
+            effort: self.effort.clone(),
+            ..AgentSettings::default()
+        }
+    }
+
+    fn typed(&self) -> AgentSettings {
+        AgentSettings {
+            model: self.typed_model.clone(),
             effort: self.effort.clone(),
             ..AgentSettings::default()
         }
@@ -250,6 +262,9 @@ impl Adapter for Claude {
 
     fn relinked(&mut self) {
         self.handed.clear();
+        // This is another Claude, which works as its own line says.
+        self.typed_model = None;
+        self.effort = None;
     }
 
     fn does(&self) -> Doing {

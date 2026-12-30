@@ -100,7 +100,9 @@ export function hearFacts(on) {
   })
 
   on('classic.PostModelSwitch', async ($, e, next) => {
-    tell('model', { model: e.to_model })
+    // For a plan and after a refusal Claude switches by itself. What somebody chose stays its setting.
+    const typed = e.source === 'auto' ? undefined : e.requested_model ?? e.to_model
+    tell('model', { model: e.to_model, typed })
     return next(e)
   })
 

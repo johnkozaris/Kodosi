@@ -5,6 +5,9 @@ use serde::{Deserialize, Serialize};
 use super::SessionFace;
 use super::{Agent, Output, Permissions};
 
+/// In place of an effort: the agent works with its usual one again.
+pub(crate) const USUAL_EFFORT: &str = "auto";
+
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AgentSettings {
@@ -69,9 +72,10 @@ impl AgentSettings {
             };
         }
         let same_model = self.model.as_ref() == Some(model);
+        let effort = runs.effort.clone().or_else(|| self.effort.clone());
         Self {
             model: Some(model.clone()),
-            effort: runs.effort.clone().or_else(|| self.effort.clone()),
+            effort: effort.filter(|effort| effort != USUAL_EFFORT),
             context: runs
                 .context
                 .clone()

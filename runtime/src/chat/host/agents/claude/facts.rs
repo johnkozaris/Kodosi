@@ -3,11 +3,14 @@
 use serde_json::Value;
 
 use super::{Claude, asks::mode};
-use crate::chat::{
-    facts::ChatContext,
-    host::{
-        json::{list, text, words},
-        state::Chat,
+use crate::{
+    agents::USUAL_EFFORT,
+    chat::{
+        facts::ChatContext,
+        host::{
+            json::{list, text, words},
+            state::Chat,
+        },
     },
 };
 
@@ -23,10 +26,14 @@ impl Claude {
                 }
             }
             "measure" => measure(chat, event),
-            "model" => self.switched(chat, event),
+            "model" => {
+                self.switched(chat, event);
+                self.typed_model = words(event, "typed").or_else(|| self.typed_model.take());
+            }
             "effort" => {
                 self.effort = words(event, "effort");
-                chat.change_facts(|facts| facts.effort.clone_from(&self.effort));
+                let effort = self.effort.clone().filter(|e| e != USUAL_EFFORT);
+                chat.change_facts(|facts| facts.effort = effort);
             }
             "cwd" => chat.change_facts(|facts| {
                 facts.folder = words(event, "cwd").or_else(|| facts.folder.take());

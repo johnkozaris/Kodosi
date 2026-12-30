@@ -15,7 +15,7 @@ use uuid::Uuid;
 use super::{Here, MAX_JOBS, Runtime, local::Local, restart};
 use crate::{
     Command,
-    agents::{Agent, AgentLine, Front, only_shows},
+    agents::{Agent, AgentLine, AgentSettings, Front, only_shows},
     canvas::SavedCanvas,
     network::Earlier,
     saver::{SaveState, Saver, read_json},
@@ -400,6 +400,7 @@ impl Here {
         let terminal = local.terminal.clone();
         let folder = local.record.directory.clone().map(PathBuf::from);
         let changed = local.program.changed.clone();
+        let runs = local.ran(agent, AgentSettings::default()).model;
         Some(async move {
             let shown = terminal.foreground(agent).await;
             let shown = shown.unwrap_or_default();
@@ -412,6 +413,8 @@ impl Here {
                 silent: terminal.chat.is_silent().await,
                 app_conversation: terminal.chat.app_conversation().await,
                 changed,
+                typed: terminal.chat.typed().await,
+                runs,
             };
             launcher.line_back(agent, front).await
         })

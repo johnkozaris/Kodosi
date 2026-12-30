@@ -66,9 +66,12 @@ export function resultOf(name, result) {
   return { result: brief({ backgroundTaskId, answers, old_source, new_source }) }
 }
 
-// Claude says only in words which effort a command has set.
+const SET_EFFORT = /^<local-command-stdout>(?:(?:Set effort level to|Effort level set to) (\w+)|Set model to .* `(\w+)` effort\b)/
+
+// Claude says only in words which effort a command has set. The list of `/model` can set one too.
 export function effortIn(content) {
-  return /^<local-command-stdout>Set effort level to (\w+)/.exec(wordsIn(content))?.[1]
+  const [, effort, withModel] = SET_EFFORT.exec(wordsIn(content)) ?? []
+  return effort ?? withModel
 }
 
 // Whether it is what `/context` shows, as Claude writes it once more for itself: with tables in place of signs.

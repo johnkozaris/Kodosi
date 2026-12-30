@@ -313,7 +313,7 @@ fn front(arguments: &[&str], conversation: Option<&str>) -> crate::agents::Front
 
 #[tokio::test]
 async fn a_restored_agent_continues_its_conversation_or_lists_them() {
-    use crate::agents::Agent;
+    use crate::agents::{Agent, AgentSettings};
     let id = "0198f0c4-5e6f-7a8b-9c0d-1e2f3a4b5c6d";
     let (launcher, _root) = agents_of_ana();
     let usual = |agent: Agent| agent.usual_line_back(&launcher.notes()).unwrap();
@@ -332,6 +332,38 @@ async fn a_restored_agent_continues_its_conversation_or_lists_them() {
         back(Agent::Claude, &["claude"], Some("$(id)")).await,
         "claude --resume '$(id)'"
     );
+    // Claude finds the model of its last answer by itself, but not one that somebody chose since then.
+    let typed = |model: Option<&str>, effort: Option<&str>, runs: &str| {
+        let words = AgentSettings {
+            model: model.map(str::to_owned),
+            effort: effort.map(str::to_owned),
+            ..AgentSettings::default()
+        };
+        let front = crate::agents::Front {
+            typed: words,
+            runs: Some(runs.to_owned()),
+            ..front(&claude, Some(id))
+        };
+        let line = launcher.line_back(Agent::Claude, front);
+        async move { line.await.unwrap().line }
+    };
+    assert_eq!(
+        typed(Some("haiku"), None, "haiku").await,
+        format!("claude --model haiku --effort high --resume {id}")
+    );
+    assert_eq!(
+        typed(Some("opusplan"), Some("max"), "sonnet").await,
+        format!("claude --model opusplan --effort max --resume {id}")
+    );
+    assert_eq!(
+        typed(Some("no model"), Some("low"), "opus").await,
+        format!("claude --model opus --effort low --resume {id}")
+    );
+    assert_eq!(
+        typed(None, Some("auto"), "sonnet").await,
+        format!("claude --resume {id}"),
+        "Claude itself went on with another model"
+    );
     // Copilot keeps the model and permissions of a conversation itself, so a restart neither loses
     // `/model` nor gives `--yolo` back after `/permissions default`.
     let copilot = [
@@ -347,9 +379,9 @@ async fn a_restored_agent_continues_its_conversation_or_lists_them() {
         format!("copilot --resume={id}")
     );
     let mut escalated = front(&copilot, Some(id));
-    escalated.changed = crate::agents::AgentSettings {
+    escalated.changed = AgentSettings {
         permissions: Some(crate::agents::Permissions::Unrestricted),
-        ..crate::agents::AgentSettings::default()
+        ..AgentSettings::default()
     };
     assert_eq!(
         launcher
