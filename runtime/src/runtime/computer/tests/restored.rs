@@ -332,7 +332,8 @@ async fn a_restored_agent_continues_its_conversation_or_lists_them() {
         back(Agent::Claude, &["claude"], Some("$(id)")).await,
         "claude --resume '$(id)'"
     );
-    // Copilot keeps the model of a conversation itself, also one that the person chose with `/model`.
+    // Copilot keeps the model and permissions of a conversation itself, so a restart neither loses
+    // `/model` nor gives `--yolo` back after `/permissions default`.
     let copilot = [
         "copilot",
         "--model",
@@ -343,7 +344,20 @@ async fn a_restored_agent_continues_its_conversation_or_lists_them() {
     ];
     assert_eq!(
         back(Agent::Copilot, &copilot, Some(id)).await,
-        format!("copilot --yolo --resume={id}")
+        format!("copilot --resume={id}")
+    );
+    let mut escalated = front(&copilot, Some(id));
+    escalated.changed = crate::agents::AgentSettings {
+        permissions: Some(crate::agents::Permissions::Unrestricted),
+        ..crate::agents::AgentSettings::default()
+    };
+    assert_eq!(
+        launcher
+            .line_back(Agent::Copilot, escalated)
+            .await
+            .unwrap()
+            .line,
+        format!("copilot --resume={id}")
     );
     // Claude has written nothing before the first message, so it cannot come back to this one.
     let silent = crate::agents::Front {
