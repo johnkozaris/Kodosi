@@ -684,5 +684,6 @@
 "The canvas cannot show {name}. It shows text, pages, pictures, documents, sheets, presentations and PDFs.": "캔버스에서 {name}을(를) 표시할 수 없어요. 텍스트, 페이지, 이미지, 문서, 시트, 프레젠테이션, PDF를 표시할 수 있어요.",
 "There is no file {name}.": "{name} 파일이 없어요.",
 "{name} is not a file.": "{name}은(는) 파일이 아니에요.",
-"{name} has {size} MB. The canvas takes files up to {most} MB.": "{name}은(는) {size} MB예요. 캔버스는 {most} MB까지의 파일을 받아요."
+"{name} has {size} MB. The canvas takes files up to {most} MB.": "{name}은(는) {size} MB예요. 캔버스는 {most} MB까지의 파일을 받아요.",
+"Copilot CLI doesn't offer this model right now.": "지금은 Copilot CLI에서 이 모델을 제공하지 않아요."
 }

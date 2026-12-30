@@ -27,6 +27,7 @@ let turns = 0
 let queued
 // Goes on with a change that waits for the end of the turn.
 let rested
+let changes = Promise.resolve()
 
 export function turnEnded() {
   turns += 1
@@ -84,7 +85,10 @@ async function obey({ text }) {
     const result = command && !works ? await invoke({ name, input }) : undefined
     if (result?.kind === 'text') return { said: display(result.text) }
     if (result?.kind === 'add-timeline-entry') return { said: display(result.entry.text) }
-    if (result?.kind === 'completed') {
+    // Copilot calls `/model` done and changes nothing. What is more than the name of a model is for its terminal.
+    const isLeft = command?.name === 'model' && result?.kind === 'completed'
+    if (isLeft && /^\S+$/.test(input) && input !== 'plan') return { said: '', ...await change({ text: `/model ${input}` }) }
+    if (result?.kind === 'completed' && !isLeft) {
       return result.message || await shows(text, BEGINS_MS) !== 'user.message' ? { said: display(result.message ?? '') } : {}
     }
     if (START_ANEW.includes(name) || ['agent-prompt', 'set-model', 'set-plan-model'].includes(result?.kind)) {
@@ -132,9 +136,15 @@ export function follow({ type, agentId, data }) {
   else if (type === 'session.idle' && queued.done) queued.resolve()
 }
 
-// `/rename name`, or `/model` with at least one of a name, `--effort=…` and `--context=…`. Kodosi sends the next
-// one after the end of this one, so a line without a name is for the model that the last one chose.
-async function change({ text }) {
+// One goes after the other, so a line without a name is for the model that the last one chose.
+function change(command) {
+  const change = changes.then(() => changeTo(command))
+  changes = change.catch(() => {})
+  return change
+}
+
+// `/rename name`, or `/model` with at least one of a name, `--effort=…` and `--context=…`.
+async function changeTo({ text }) {
   const { name, model } = copilot.session.rpc
   const [command, ...words] = text.split(/\s+/)
   if (command === '/rename') {
@@ -152,17 +162,18 @@ async function change({ text }) {
     modelId: modelId ?? (await model.getCurrent())?.modelId,
     ...(reasoningEffort ? { reasoningEffort } : modelId && { reasoningEffort: await usualEffort(modelId) }),
     ...(contextTier && { contextTier }),
+    requireAvailable: true,
   }
   try {
-    return { refused: !await switchTo(wanted) }
+    return await switchTo(wanted)
   } catch (error) {
     if (STOPPED.test(reason(error))) return { refused: true }
     throw error
   }
 }
 
-// Says whether Copilot works with that model now. When the conversation does not fit into it, Copilot changes
-// nothing until a person decides.
+// Says what kept Copilot from that model, if something did. When the conversation does not fit into it, Copilot
+// changes nothing until a person decides.
 async function switchTo(wanted) {
   const { model } = copilot.session.rpc
   for (;;) {
@@ -171,16 +182,16 @@ async function switchTo(wanted) {
     if (deferred) {
       // A turn began meanwhile, and Copilot changes the model at its end.
       if (running === turns) await new Promise(resolve => { rested = resolve })
-      return (await model.getCurrent())?.modelId === wanted.modelId
+      return { refused: (await model.getCurrent())?.modelId !== wanted.modelId }
     }
-    if (status !== 'confirmation_required') return status !== 'cancelled'
+    if (status !== 'confirmation_required') return { unavailable: status === 'cancelled' }
     const decision = await fitting(confirmation)
     if (decision === 'compact') {
       wanted = { ...wanted, compactionDecision: decision }
       continue
     }
     await model.switchTo({ ...wanted, compactionDecision: 'cancel' })
-    if (decision !== 'long_context') return false
+    if (decision !== 'long_context') return { refused: true }
     wanted = { ...wanted, contextTier: decision, compactionDecision: undefined }
   }
 }

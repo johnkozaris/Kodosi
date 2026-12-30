@@ -684,5 +684,6 @@
 "The canvas cannot show {name}. It shows text, pages, pictures, documents, sheets, presentations and PDFs.": "キャンバスは {name} を表示できません。表示できるのは、テキスト、ページ、画像、ドキュメント、シート、プレゼンテーション、PDF です。",
 "There is no file {name}.": "{name} というファイルはありません。",
 "{name} is not a file.": "{name} はファイルではありません。",
-"{name} has {size} MB. The canvas takes files up to {most} MB.": "{name} は {size} MB です。キャンバスで開けるファイルは {most} MB までです。"
+"{name} has {size} MB. The canvas takes files up to {most} MB.": "{name} は {size} MB です。キャンバスで開けるファイルは {most} MB までです。",
+"Copilot CLI doesn't offer this model right now.": "Copilot CLI は現在このモデルを提供していません。"
 }

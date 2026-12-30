@@ -684,5 +684,6 @@
 "The canvas cannot show {name}. It shows text, pages, pictures, documents, sheets, presentations and PDFs.": "画布无法显示 {name}。它可显示文本、页面、图片、文档、工作表、演示文稿和 PDF。",
 "There is no file {name}.": "没有 {name} 这个文件。",
 "{name} is not a file.": "{name} 不是文件。",
-"{name} has {size} MB. The canvas takes files up to {most} MB.": "{name} 有 {size} MB。画布最多接受 {most} MB 的文件。"
+"{name} has {size} MB. The canvas takes files up to {most} MB.": "{name} 有 {size} MB。画布最多接受 {most} MB 的文件。",
+"Copilot CLI doesn't offer this model right now.": "Copilot CLI 目前不提供此模型。"
 }

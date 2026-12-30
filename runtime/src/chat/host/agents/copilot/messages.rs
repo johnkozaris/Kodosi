@@ -136,6 +136,8 @@ impl Copilot {
             Some(text!(
                 "The request timed out. Kodosi did not send it again."
             ))
+        } else if event["unavailable"] == true {
+            Some(text!("Copilot CLI doesn't offer this model right now."))
         } else {
             words(event, "error").map(|words| own_words(&words))
         };

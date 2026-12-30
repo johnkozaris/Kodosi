@@ -684,5 +684,6 @@
 "The canvas cannot show {name}. It shows text, pages, pictures, documents, sheets, presentations and PDFs.": "Das Canvas kann {name} nicht zeigen. Es zeigt Text, Seiten, Bilder, Dokumente, Tabellen, Präsentationen und PDFs.",
 "There is no file {name}.": "Es gibt keine Datei {name}.",
 "{name} is not a file.": "{name} ist keine Datei.",
-"{name} has {size} MB. The canvas takes files up to {most} MB.": "{name} hat {size} MB. Das Canvas nimmt Dateien bis {most} MB."
+"{name} has {size} MB. The canvas takes files up to {most} MB.": "{name} hat {size} MB. Das Canvas nimmt Dateien bis {most} MB.",
+"Copilot CLI doesn't offer this model right now.": "Copilot CLI bietet dieses Modell gerade nicht an."
 }

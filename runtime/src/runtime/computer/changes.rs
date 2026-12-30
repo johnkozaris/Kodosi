@@ -274,18 +274,22 @@ impl Runtime {
         if let Ok(change @ (Change::Went | Change::Done)) = result
             && let Some(local) = self.here.local.get_mut(&id)
         {
-            local.program.changed = local.program.changed.changed(&part);
-            local.conversation.choices_changed();
             // The chat of an agent that says it is done knows more, such as the effort of the model.
             let agent = local.agent().filter(|_| change == Change::Done);
+            let now = |settings: &AgentSettings| {
+                let settings = settings.changed(&part);
+                match agent {
+                    Some(agent) => local.ran(agent, settings),
+                    None => settings,
+                }
+            };
+            let changed = now(&local.program.changed);
             local.describe(|record| {
                 let settings = record.settings.get_or_insert_default();
-                let now = settings.changed(&part);
-                **settings = match agent {
-                    Some(agent) => local.ran(agent, now),
-                    None => now,
-                };
+                **settings = now(settings);
             });
+            local.program.changed = changed;
+            local.conversation.choices_changed();
         }
         self.show_pending(id);
         self.spawn_for_person(tokio::time::sleep(SPACING), |runtime, ()| {

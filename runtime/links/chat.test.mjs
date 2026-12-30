@@ -8,6 +8,7 @@ import test from 'node:test'
 import { MOST_BATCH, batches, brief, commandList, display, eventQueue } from './chat.mjs'
 import { earlier } from './claude/history.mjs'
 import { run } from './copilot/commands.mjs'
+import { offered } from './copilot/facts.mjs'
 import { pictureJournal, restoredHistory } from './copilot/history.mjs'
 import { copilot } from './copilot/link.mjs'
 
@@ -210,9 +211,10 @@ test('a message that waits for the Enter goes into no later conversation of Clau
 })
 
 test('Copilot compacts a conversation for another model only after a person agrees', async () => {
-  const wants = { modelId: 'small', reasoningEffort: null }
+  const wants = { modelId: 'small', reasoningEffort: null, requireAvailable: true }
   const no = { ...wants, compactionDecision: 'cancel' }
-  for (const [answer, asked] of [
+  offered.set('model', { name: 'model', kind: 'builtin' })
+  for (const how of ['change', 'command']) for (const [answer, asked] of [
     [{ action: 'accept', content: { decision: 'compact' } }, [wants, { ...wants, compactionDecision: 'compact' }]],
     [{ action: 'accept', content: { decision: 'long_context' } }, [wants, no, { ...wants, contextTier: 'long_context' }]],
     [{ action: 'accept', content: { decision: 'cancel' } }, [wants, no]],
@@ -228,10 +230,13 @@ test('Copilot compacts a conversation for another model only after a person agre
         return calls.length === 1 ? { status: 'confirmation_required', confirmation } : { status: 'applied' }
       }
       copilot.session = {
-        rpc: { model: { switchTo, getSelectionPolicy: async () => ({ models: [] }) } },
+        rpc: {
+          model: { switchTo, getSelectionPolicy: async () => ({ models: [] }) },
+          commands: { invoke: async () => ({ kind: 'completed' }) },
+        },
         ui: { elicitation: async () => answer },
       }
-      run({ do: 'change', n: 1, text: '/model small' })
+      run({ do: how, n: 1, text: '/model small' })
     })
     assert.deepEqual(calls, asked)
   }
