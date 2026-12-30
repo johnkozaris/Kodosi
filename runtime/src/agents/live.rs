@@ -52,20 +52,26 @@ impl AgentSettings {
         }
     }
 
-    /// The same with what the agent says that it runs. Copilot names no effort for a model that has none.
+    /// The same with what the agent says that it runs. Copilot reports its model, effort, context
+    /// window and permissions as they are, including when an effort or context window is cleared.
     #[must_use]
     pub fn ran(&self, agent: Agent, runs: &Self) -> Self {
         let Some(model) = &runs.model else {
             return self.clone();
         };
+        if agent == Agent::Copilot {
+            return Self {
+                model: Some(model.clone()),
+                effort: runs.effort.clone(),
+                context: runs.context.clone(),
+                permissions: runs.permissions.or(self.permissions),
+                ..self.clone()
+            };
+        }
         let same_model = self.model.as_ref() == Some(model);
-        let keeps_effort = same_model || agent != Agent::Copilot;
         Self {
             model: Some(model.clone()),
-            effort: runs
-                .effort
-                .clone()
-                .or_else(|| self.effort.clone().filter(|_| keeps_effort)),
+            effort: runs.effort.clone().or_else(|| self.effort.clone()),
             context: runs
                 .context
                 .clone()

@@ -90,6 +90,19 @@ pub enum ChatMode {
     Unrestricted,
 }
 
+#[cfg(feature = "host")]
+impl ChatMode {
+    /// The permissions of this mode, as somebody chooses them for a new session.
+    pub(super) const fn permissions(self) -> Option<crate::agents::Permissions> {
+        match self {
+            Self::Ask => Some(crate::agents::Permissions::Ask),
+            Self::Auto => Some(crate::agents::Permissions::Auto),
+            Self::Unrestricted => Some(crate::agents::Permissions::Unrestricted),
+            Self::Edits | Self::Plan | Self::Rules => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, specta::Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatContext {

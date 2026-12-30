@@ -279,19 +279,15 @@ impl Runtime {
         {
             // The chat of an agent that says it is done knows more, such as the effort of the model.
             let agent = local.agent().filter(|_| change == Change::Done);
-            let now = |settings: &AgentSettings| {
-                let settings = settings.changed(&part);
-                match agent {
-                    Some(agent) => local.ran(agent, settings),
-                    None => settings,
-                }
-            };
-            let changed = now(&local.program.changed);
+            local.program.changed = local.program.changed.changed(&part);
             local.describe(|record| {
                 let settings = record.settings.get_or_insert_default();
-                **settings = now(settings);
+                let next = settings.changed(&part);
+                **settings = match agent {
+                    Some(agent) => local.ran(agent, next),
+                    None => next,
+                };
             });
-            local.program.changed = changed;
             local.conversation.choices_changed();
         }
         self.show_pending(id);

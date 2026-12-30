@@ -24,7 +24,7 @@ use super::{
 use crate::{
     agents::{Agent, AgentSettings},
     chat::{
-        facts::{ChatFacts, ChatNow},
+        facts::{ChatFacts, ChatMode, ChatNow},
         host::{
             json::{list, number, text, words},
             state::{Chat, Doing},
@@ -34,7 +34,7 @@ use crate::{
 };
 
 use commands::{Input, offer_commands};
-use facts::{limits, permissions, settings, used};
+use facts::{limits, settings, used};
 use helpers::Child;
 use messages::Handed;
 use threads::{Follows, Startup};
@@ -197,7 +197,7 @@ impl Adapter for Codex {
             model: facts.model.clone(),
             effort: facts.effort.clone(),
             // Its line does not tell them once it came back to a conversation.
-            permissions: permissions(facts.mode),
+            permissions: facts.mode.and_then(ChatMode::permissions),
             ..AgentSettings::default()
         }
     }

@@ -183,6 +183,7 @@ impl Adapter for Copilot {
             model: facts.model.clone(),
             effort: facts.effort.clone(),
             context: self.tier.clone(),
+            permissions: self.permissions.and_then(ChatMode::permissions),
             ..AgentSettings::default()
         }
     }

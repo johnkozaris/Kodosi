@@ -3,15 +3,12 @@
 use serde_json::{Value, json};
 
 use super::{Codex, refused};
-use crate::{
-    agents::Permissions,
-    chat::{
-        facts::{ChatContext, ChatMode},
-        host::{
-            command::slash,
-            json::{text, words},
-            state::Chat,
-        },
+use crate::chat::{
+    facts::{ChatContext, ChatMode},
+    host::{
+        command::slash,
+        json::{text, words},
+        state::Chat,
     },
 };
 
@@ -132,16 +129,6 @@ pub(super) fn settings(chat: &mut Chat, settings: &Value) {
         facts.folder = words(settings, "cwd").or_else(|| facts.folder.take());
         facts.mode = mode.or(facts.mode);
     });
-}
-
-/// The permissions of this mode, as somebody chooses them for a new session.
-pub(super) const fn permissions(mode: Option<ChatMode>) -> Option<Permissions> {
-    match mode {
-        Some(ChatMode::Ask) => Some(Permissions::Ask),
-        Some(ChatMode::Auto) => Some(Permissions::Auto),
-        Some(ChatMode::Unrestricted) => Some(Permissions::Unrestricted),
-        _ => None,
-    }
 }
 
 /// How full the context is.

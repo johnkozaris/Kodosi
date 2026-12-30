@@ -354,3 +354,34 @@ fn the_words_that_copilot_streamed_stay_when_its_last_event_has_none() {
         assert_eq!(play.words(), ["I found it.", "Done."]);
     }
 }
+
+#[test]
+fn copilot_reports_its_permissions_through_plan_mode() {
+    use crate::agents::Permissions;
+    let mut play = Play::new("copilot");
+    play.take(json!({
+        "k": "hello",
+        "session": "s1",
+        "model": "claude-haiku-5.5",
+        "permissions": "allow-all",
+        "mode": "interactive",
+    }));
+    assert_eq!(
+        play.agent.runs(play.chat.facts()).permissions,
+        Some(Permissions::Unrestricted)
+    );
+    play.take(event("session.mode_changed", json!({"newMode": "plan"})));
+    assert_eq!(
+        play.agent.runs(play.chat.facts()).permissions,
+        Some(Permissions::Unrestricted),
+        "plan mode does not hide the underlying permissions"
+    );
+    play.take(event(
+        "session.permissions_changed",
+        json!({"mode": "manual"}),
+    ));
+    assert_eq!(
+        play.agent.runs(play.chat.facts()).permissions,
+        Some(Permissions::Ask)
+    );
+}
