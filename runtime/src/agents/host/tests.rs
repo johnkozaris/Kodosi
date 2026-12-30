@@ -163,6 +163,8 @@ fn the_server_of_codex_gets_the_settings_that_its_terminal_does_not_take() {
         ),
     ] {
         assert_eq!(Agent::Codex.with_context(command, &notes(shell)), line);
+        let command = without_variable(Path::new(shell), CODEX_SETTINGS, &line);
+        assert!(command.starts_with(own), "{command}");
     }
     assert_eq!(
         Agent::Codex.with_context("codex", &notes("pwsh.exe")),

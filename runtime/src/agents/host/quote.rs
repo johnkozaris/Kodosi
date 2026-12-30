@@ -14,11 +14,31 @@ pub(crate) fn variable_word(shell: &Path, prefix: &str, variable: &str) -> Strin
 /// A command with a variable for it alone, whose value has no quotes in it. PowerShell and cmd have no
 /// word for that. The variable stays there, so a command without a value takes the last one back.
 pub(super) fn with_variable(shell: &Path, variable: &str, value: &str, command: &str) -> String {
+    let (start, end, stays) = around_value(shell, variable);
+    if value.is_empty() && !stays {
+        return command.to_owned();
+    }
+    format!("{start}{value}{end}{command}")
+}
+
+/// The command alone.
+pub(super) fn without_variable<'line>(
+    shell: &Path,
+    variable: &str,
+    line: &'line str,
+) -> &'line str {
+    let (start, end, _) = around_value(shell, variable);
+    let command = line.strip_prefix(&start);
+    let command = command.and_then(|rest| rest.split_once(end));
+    command.map_or(line, |(_, command)| command)
+}
+
+/// What stands around the value, and whether the variable stays in the shell.
+fn around_value(shell: &Path, variable: &str) -> (String, &'static str, bool) {
     match shell_name(shell).as_str() {
-        "pwsh" | "powershell" => format!("$env:{variable}='{value}'; {command}"),
-        "cmd" => format!("set \"{variable}={value}\"& {command}"),
-        _ if value.is_empty() => command.to_owned(),
-        _ => format!("{variable}='{value}' {command}"),
+        "pwsh" | "powershell" => (format!("$env:{variable}='"), "'; ", true),
+        "cmd" => (format!("set \"{variable}="), "\"& ", true),
+        _ => (format!("{variable}='"), "' ", false),
     }
 }
 

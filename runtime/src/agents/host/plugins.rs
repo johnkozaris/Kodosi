@@ -9,8 +9,11 @@ use std::{
 
 use serde_json::json;
 
-use super::{Launch, Launcher, Runner, runner, shell::facts};
-use crate::{agents::Agent, skills};
+use super::{Launch, Launcher, Runner, runner, shell::facts, without_variable};
+use crate::{
+    agents::{Agent, AgentAccount},
+    skills,
+};
 
 pub(crate) const CONTEXT_VARIABLE: &str = "KODOSI_AGENT_CONTEXT";
 /// The server that Codex works with in a session, so that its chat can follow it.
@@ -252,10 +255,9 @@ impl Launcher {
     async fn codex_of(self: &Arc<Self>, line: &str) -> Option<Runner> {
         let catalog = self.known_catalog(false).await;
         let accounts = catalog.get(Agent::Codex).map(|here| &here.accounts);
-        // The settings can stand before the command. That of another account has the usual one in it.
-        let named = accounts.into_iter().flatten();
-        let named = named.filter(|account| line.contains(&account.command));
-        match named.max_by_key(|account| account.command.len()) {
+        let command = without_variable(&self.shell, CODEX_SETTINGS, line);
+        let named = |account: &&AgentAccount| command.starts_with(&account.command);
+        match accounts.and_then(|accounts| accounts.iter().find(named)) {
             Some(account) => runner(&self.shell, &self.home, Agent::Codex, account).await,
             None => Runner::usual(&facts(&self.shell, false).await, Agent::Codex),
         }
