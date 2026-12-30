@@ -383,7 +383,10 @@ fn models() -> Value {
         json!({"model":name, "defaultReasoningEffort":usual,
             "supportedReasoningEfforts":levels.collect::<Vec<_>>()})
     };
-    json!({"data":[model("small", "low", &["low", "high"]), model("large", "medium", &["medium", "high"])]})
+    json!({"data":[
+        model("small", "low", &["low", "high", "max"]),
+        model("large", "medium", &["medium", "high"]),
+    ]})
 }
 
 /// The server of Codex takes any name, and only the next message would fail.
@@ -407,7 +410,7 @@ fn codex_gets_only_a_model_and_an_effort_of_its_list_and_then_the_next_message()
 
     play.note(
         "thread/settings/updated",
-        json!({"threadSettings":{"model":"small","effort":"high","serviceTier":"priority"}}),
+        json!({"threadSettings":{"model":"small","effort":"max","serviceTier":"priority"}}),
     );
     let commands = play.agent.change("/model large");
     play.goes(commands);
@@ -417,13 +420,30 @@ fn codex_gets_only_a_model_and_an_effort_of_its_list_and_then_the_next_message()
         "it waits for the model"
     );
     play.reply("model/list", models());
-    assert_eq!(updates(&play)[1], large("high"), "the menu keeps an effort");
+    assert_eq!(updates(&play)[1], large("high"), "the most that both have");
     assert_eq!(play.command()["m"], "turn/start");
     play.reply("thread/settings/update", json!({}));
     assert_eq!(play.agent.changed(), Some(agents::Change::Done));
     let runs = play.agent.runs(play.chat.facts());
     let runs = (runs.model.as_deref(), runs.effort.as_deref());
     assert_eq!(runs, (Some("large"), Some("high")), "also before the news");
+
+    for (own, effort) in [("persistent", "persistent"), ("high", "medium")] {
+        let mut play = Play::new("codex");
+        let mut models = models();
+        for (model, level) in [(0, "persistent"), (1, own)] {
+            let levels = models["data"][model]["supportedReasoningEfforts"].as_array_mut();
+            levels.unwrap().push(json!({"reasoningEffort":level}));
+        }
+        play.note(
+            "thread/settings/updated",
+            json!({"threadSettings":{"model":"small","effort":"persistent"}}),
+        );
+        let commands = play.agent.change("/model large");
+        play.goes(commands);
+        play.reply("model/list", models);
+        assert_eq!(updates(&play), [large(effort)], "it is no measure");
+    }
 }
 
 #[test]

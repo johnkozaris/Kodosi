@@ -40,7 +40,7 @@ impl Codex {
 
     pub(super) fn saw_settings(&mut self, settings: &Value) {
         if let Some(tier) = settings.get("serviceTier") {
-            self.fast = Some(tier == "priority");
+            self.fast = Some(matches!(tier.as_str(), Some("priority" | "ultrafast")));
         }
         if text(&settings["collaborationMode"], "mode") == "plan" {
             return;
@@ -72,9 +72,9 @@ impl Codex {
         true
     }
 
-    /// Has Codex work with these settings from now on. Its server takes any model and effort, and then the
-    /// next message fails. So its list decides first. `keeps_effort` is for an effort that another model
-    /// has too.
+    /// Has Codex work with these settings from now on. Its server takes any model, and the next message to
+    /// an unknown one fails. So its list decides first. `keeps_effort` says that another model comes with
+    /// the effort of the last one, as far as it has that.
     pub(super) fn choose(
         &mut self,
         settings: Value,
@@ -152,21 +152,33 @@ fn offered(
         };
     };
     let usual = words(model, "defaultReasoningEffort");
-    let has = |effort: &String| {
-        let mut levels = list(model, "supportedReasoningEfforts");
-        usual.as_ref() == Some(effort)
-            || levels.any(|level| text(level, "reasoningEffort") == effort)
-    };
+    let own = levels(model);
+    let has = |effort: &String| usual.as_ref() == Some(effort) || own.contains(effort);
     match words(&settings, "effort") {
         Some(effort) if !has(&effort) => return Err(unknown()),
         None if named.is_some() => {
-            let kept = facts.effort.clone();
-            let kept = kept.filter(|effort| keeps_effort && has(effort));
-            settings["effort"] = json!(kept.or(usual));
+            let last = list(models, "data").find(|row| words(row, "model") == facts.model);
+            let last = last.map_or_default(levels);
+            let now = facts.effort.as_ref();
+            let mut less = last.iter().rev().skip_while(|level| Some(*level) != now);
+            let kept = less.find(|level| {
+                // No lower effort is a part of this one. It is a way to work.
+                has(level) || now.is_some_and(|now| now == "persistent")
+            });
+            let kept = kept.filter(|level| keeps_effort && has(level));
+            settings["effort"] = json!(kept.or(usual.as_ref()));
         }
         _ => {}
     }
     Ok(settings)
+}
+
+/// The efforts of a model, from the least to the most.
+fn levels(model: &Value) -> Vec<String> {
+    let levels = list(model, "supportedReasoningEfforts");
+    levels
+        .filter_map(|level| words(level, "reasoningEffort"))
+        .collect()
 }
 
 /// The settings of a line that changes how Codex works. Typed into its terminal, the line would go to
