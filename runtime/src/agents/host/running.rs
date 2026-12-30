@@ -113,6 +113,7 @@ impl Agent {
         self,
         arguments: &[String],
         changed: &AgentSettings,
+        with_model: bool,
         with_permissions: bool,
     ) -> Vec<String> {
         fn words(now: Option<&[&str]>, said: Vec<String>) -> Vec<String> {
@@ -122,8 +123,11 @@ impl Agent {
         }
 
         let known = self.known();
-        let started = self.started_with(arguments);
-        let mut chosen = self.model_words(&started.changed(changed));
+        let mut chosen = Vec::new();
+        if with_model {
+            let started = self.started_with(arguments);
+            chosen.extend(self.model_words(&started.changed(changed)));
+        }
         if with_permissions {
             let mode = &known.permissions;
             let now = changed

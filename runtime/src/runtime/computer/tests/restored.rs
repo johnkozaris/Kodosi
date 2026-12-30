@@ -332,6 +332,19 @@ async fn a_restored_agent_continues_its_conversation_or_lists_them() {
         back(Agent::Claude, &["claude"], Some("$(id)")).await,
         "claude --resume '$(id)'"
     );
+    // Copilot keeps the model of a conversation itself, also one that the person chose with `/model`.
+    let copilot = [
+        "copilot",
+        "--model",
+        "gpt-6-luna",
+        "--context",
+        "default",
+        "--yolo",
+    ];
+    assert_eq!(
+        back(Agent::Copilot, &copilot, Some(id)).await,
+        format!("copilot --yolo --resume={id}")
+    );
     // Claude has written nothing before the first message, so it cannot come back to this one.
     let silent = crate::agents::Front {
         silent: true,

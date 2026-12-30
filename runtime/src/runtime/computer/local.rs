@@ -250,7 +250,7 @@ impl Local {
         match self.terminal.chat.linked().borrow().as_ref() {
             Some(ChatAgent {
                 runs: Some(runs), ..
-            }) if runs.agent == agent => settings.ran(&runs.settings),
+            }) if runs.agent == agent => settings.ran(agent, &runs.settings),
             _ => settings,
         }
     }

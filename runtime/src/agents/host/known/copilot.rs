@@ -65,6 +65,7 @@ pub(super) static KNOWN: Known = Known {
     },
     model_line: Some(ModelLine::Together("--effort=", "--context=")),
     resume: Some("--resume="),
+    keeps_model: true,
     lists_conversations: true,
     shown: |account, front, _| copilot_shown(account, front.group?),
     chat: Chat::Linked,

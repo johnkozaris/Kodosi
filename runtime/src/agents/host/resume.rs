@@ -94,8 +94,9 @@ impl Launcher {
             && conversation
                 .as_deref()
                 .is_some_and(|id| !(known.keeps)(&account, id));
+        let model = unwritten || !known.keeps_model;
         let permissions = unwritten || !(known.keeps_permissions)(&notes);
-        let words = agent.chosen(&front.arguments, &front.changed, permissions);
+        let words = agent.chosen(&front.arguments, &front.changed, model, permissions);
         let command = [vec![command], words].concat().join(" ");
         let line = if unwritten {
             agent.with_context(&command, &notes)

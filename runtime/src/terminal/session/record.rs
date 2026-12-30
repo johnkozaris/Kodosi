@@ -104,7 +104,7 @@ impl Record {
             let same = record.program.as_deref() == Some(runs.agent.name());
             if same {
                 let settings = record.settings.get_or_insert_default();
-                **settings = settings.ran(&runs.settings);
+                **settings = settings.ran(runs.agent, &runs.settings);
             }
             same
         });

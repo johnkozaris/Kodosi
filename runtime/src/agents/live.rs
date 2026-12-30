@@ -52,15 +52,20 @@ impl AgentSettings {
         }
     }
 
+    /// The same with what the agent says that it runs. Copilot names no effort for a model that has none.
     #[must_use]
-    pub fn ran(&self, runs: &Self) -> Self {
+    pub fn ran(&self, agent: Agent, runs: &Self) -> Self {
         let Some(model) = &runs.model else {
             return self.clone();
         };
         let same_model = self.model.as_ref() == Some(model);
+        let keeps_effort = same_model || agent != Agent::Copilot;
         Self {
             model: Some(model.clone()),
-            effort: runs.effort.clone().or_else(|| self.effort.clone()),
+            effort: runs
+                .effort
+                .clone()
+                .or_else(|| self.effort.clone().filter(|_| keeps_effort)),
             context: runs
                 .context
                 .clone()

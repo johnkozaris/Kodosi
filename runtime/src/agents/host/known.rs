@@ -85,6 +85,8 @@ pub(crate) struct Known {
     pub(super) keeps: fn(&Path, &str) -> bool,
     /// Whether it knows the permissions of a conversation by itself.
     pub(super) keeps_permissions: fn(&Notes) -> bool,
+    /// Whether it knows the model of a conversation by itself, with its effort and its context window.
+    pub(super) keeps_model: bool,
 
     pub(super) chat: Chat,
     /// Why its chat cannot open, by the folder of its account.
@@ -147,6 +149,7 @@ const PLAIN: Known = Known {
     background: None,
     keeps: |_, _| true,
     keeps_permissions: |_| false,
+    keeps_model: false,
     chat: Chat::None,
     chat_note: |_| None,
     questions: &[],
