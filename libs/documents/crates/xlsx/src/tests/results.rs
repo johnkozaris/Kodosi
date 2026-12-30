@@ -128,6 +128,35 @@ fn a_page_that_opens_after_an_edit_has_the_results_of_the_file() {
 }
 
 #[test]
+fn a_file_that_asks_for_its_results_has_them_from_the_start() {
+    // XlsxWriter writes 0 for each result and asks the program that opens the file for all of them.
+    let written_by_a_script = |amount: u32| {
+        let file = book_with_results(&[("SUM(C3:C4)", 0.0), ("B8*2", 0.0)]);
+        let ask = r#"</definedNames><calcPr calcId="124519" fullCalcOnLoad="1"/>"#;
+        let workbook = part(&file, WORKBOOK).replace("</definedNames>", ask);
+        let sheet = part(&file, SHEET).replace("<v>2</v>", &format!("<v>{amount}</v>"));
+        with(&file, &[(WORKBOOK, &*workbook), (SHEET, &*sheet)])
+    };
+    let file = written_by_a_script(2);
+    let mut open = Open::<Xlsx>::new(&file);
+    let shown = |open: &mut Open<Xlsx>| {
+        let row = &open.opened()["sheets"][0]["cells"]["7"];
+        ["1", "2"].map(|column| row[column]["value"].clone())
+    };
+    assert_eq!(shown(&mut open), [json!(5.0), json!(10.0)]);
+    // The script runs again while the sheet is open.
+    let again = written_by_a_script(4);
+    assert!(open.outside(&again));
+    assert_eq!(shown(&mut open), [json!(7.0), json!(14.0)]);
+    open.edit(ops(json!([set("A6", "Note")])));
+    let saved = open.save(&again);
+    assert_eq!(
+        (written(&saved, 2), asks(&saved)),
+        (vec![json!(7.0), json!(14.0)], false)
+    );
+}
+
+#[test]
 fn text_positions_in_the_saved_file_match_the_sheet_after_an_edit() {
     let file = book_with_results(&[
         ("LEN(A6)", 0.0),

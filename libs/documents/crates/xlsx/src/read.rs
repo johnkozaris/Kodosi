@@ -10,7 +10,9 @@ use package::{
 use roxmltree::Document;
 
 use crate::{
-    blank, formats,
+    blank,
+    calculate::{CALCULATION_TIME, calculated, without_results},
+    formats,
     formula::{MOST_COLUMNS, parse_cell, parse_range, translate_shared},
     model::{Cell, DefinedName, Frozen, Kept, Link, Look, Model, Sheet, Value},
     table::Table,
@@ -119,18 +121,28 @@ pub(crate) fn read(file: &[u8]) -> Result<Model, Unreadable> {
     let last_number = numbers.last().copied().unwrap_or(0);
     let styles = package.text(STYLES_PART);
     let looks = read_looks(styles.as_deref().unwrap_or(blank::STYLES))?;
-    let dates_from_1904 = child(workbook.root_element(), "workbookPr")
-        .and_then(|properties| properties.attribute("date1904"))
-        .is_some_and(|value| matches!(value, "1" | "true"));
-    Ok(Model {
+    let says = |element, attribute| {
+        child(workbook.root_element(), element)
+            .and_then(|properties| properties.attribute(attribute))
+            .is_some_and(|value| matches!(value, "1" | "true"))
+    };
+    let model = Model {
         sheets,
         looks,
         names,
         tables,
         moves: Vec::new(),
         last_number,
-        dates_from_1904,
-    })
+        dates_from_1904: says("workbookPr", "date1904"),
+    };
+    // Such a file can have a 0 for each result, as XlsxWriter writes it.
+    if says("calcPr", "fullCalcOnLoad") {
+        return Ok(calculated(&model, CALCULATION_TIME).map_or_else(
+            || without_results(&model),
+            |calculation| calculation.model.into_owned(),
+        ));
+    }
+    Ok(model)
 }
 
 /// A text of the workbook, and how the file has it if its words do not all look the same.
