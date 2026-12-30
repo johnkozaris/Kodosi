@@ -18,7 +18,6 @@ use crate::chat::{
 /// The commands of Codex with its own words for them, by its list of 0.180.0. Its server tells of none.
 const COMMANDS: &str = "\
 compact: summarize conversation to prevent hitting the context limit
-goal: set or view the goal for a long-running task
 plan: switch to Plan mode
 skills: use skills to improve how Codex performs specific tasks";
 
@@ -96,13 +95,22 @@ pub(super) fn offer_commands(chat: &mut Chat) {
         hint: "<name>".to_owned(),
         ..native_command(("rename", "rename the current thread"))
     };
-    let own = native_commands(COMMANDS).chain([rename, review]);
+    let goal = ChatCommand {
+        hint: "[<objective> | clear | pause | resume]".to_owned(),
+        ..native_command(("goal", "set or view the goal for a long-running task"))
+    };
+    let usage = ChatCommand {
+        opens: Some(ChatControl::Usage),
+        ..native_command(("usage", "view ChatGPT account analytics"))
+    };
+    let own = native_commands(COMMANDS).chain([goal, rename, review, usage]);
     chat.set_commands(own.chain(settings).chain(in_terminal));
 }
 
 pub(super) enum Input<'a> {
     Message,
     Plan(&'a str),
+    Goal(&'a str),
     Settings(Value),
     Call(&'static str, Value),
     Terminal,
@@ -136,7 +144,14 @@ impl<'a> Input<'a> {
                     json!({"delivery":"inline", "target":target}),
                 )
             }
-            ("goal", "") => Self::Call("thread/goal/get", json!({})),
+            ("goal", words) => match words.to_ascii_lowercase().as_str() {
+                "" => Self::Call("thread/goal/get", json!({})),
+                "clear" => Self::Call("thread/goal/clear", json!({"origin":"user"})),
+                "pause" => goal_status("paused"),
+                "resume" => goal_status("active"),
+                "edit" => Self::Terminal,
+                _ => Self::Goal(words),
+            },
             ("model", words) if !words.is_empty() => {
                 changed_settings(line).map_or(Self::Terminal, Self::Settings)
             }
@@ -152,6 +167,11 @@ impl<'a> Input<'a> {
             _ => Self::Message,
         })
     }
+}
+
+fn goal_status(status: &str) -> Input<'static> {
+    let params = json!({"origin":"user", "status":status});
+    Input::Call("thread/goal/set", params)
 }
 
 impl Codex {
@@ -176,12 +196,54 @@ impl Codex {
         }
         chat.queue.goes_out(queued);
         chat.give(queued, ChatGiven::Turn);
-        let queued = queued.to_owned();
+        self.call(queued.to_owned(), method, params);
+        true
+    }
+
+    fn call(&mut self, queued: String, method: &'static str, params: Value) {
         self.calls
             .ask(method, params, move |codex, chat, at, reply| {
                 codex.ran(chat, &queued, method, at, reply);
             });
-        true
+    }
+
+    /// Codex starts to work on a goal at once. One that is not complete stays until somebody clears it.
+    pub(super) fn begin(&mut self, chat: &mut Chat, thread: &str, queued: &str, goal: &str) {
+        chat.queue.goes_out(queued);
+        chat.give(queued, ChatGiven::Turn);
+        let (thread, queued) = (json!(thread), queued.to_owned());
+        let goal = json!({"threadId":thread, "origin":"user", "objective":goal, "status":"active"});
+        let params = json!({"threadId":thread});
+        self.calls
+            .ask("thread/goal/get", params, move |codex, chat, _, reply| {
+                if !chat.queue.is_out(&queued) {
+                    return;
+                }
+                let before = match reply {
+                    Ok(reply) => &reply["goal"],
+                    Err(error) => return chat.queue.give_back(&queued, refusal(error)),
+                };
+                if before.is_null() {
+                    return codex.call(queued, "thread/goal/set", goal);
+                }
+                if text(before, "status") != "complete" {
+                    let reason =
+                        text!("Codex already has a goal. Use /goal clear to remove it first.");
+                    return chat.queue.give_back(&queued, reason);
+                }
+                let params = json!({"threadId":thread, "origin":"user"});
+                codex
+                    .calls
+                    .ask("thread/goal/clear", params, move |codex, chat, _, reply| {
+                        if !chat.queue.is_out(&queued) {
+                            return;
+                        }
+                        match reply {
+                            Ok(_) => codex.call(queued, "thread/goal/set", goal),
+                            Err(error) => chat.queue.give_back(&queued, refusal(error)),
+                        }
+                    });
+            });
     }
 
     pub(super) fn pick(&mut self, chat: &mut Chat, queued: &str, settings: Value) {
@@ -233,7 +295,7 @@ impl Codex {
         chat.ran(queued, at);
         self.command_tail = Some(queued.to_owned());
         let reply = match method {
-            "thread/goal/get" => {
+            "thread/goal/get" | "thread/goal/set" | "thread/goal/clear" => {
                 let goal = &result["goal"];
                 if goal.is_null() {
                     text!("No goal is set.").to_string()

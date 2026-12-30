@@ -685,5 +685,6 @@
 "There is no file {name}.": "Le fichier {name} n’existe pas.",
 "{name} is not a file.": "{name} n’est pas un fichier.",
 "{name} has {size} MB. The canvas takes files up to {most} MB.": "{name} fait {size} Mo. Le canvas accepte les fichiers jusqu’à {most} Mo.",
-"Copilot CLI doesn't offer this model right now.": "Copilot CLI ne propose pas ce modèle pour le moment."
+"Copilot CLI doesn't offer this model right now.": "Copilot CLI ne propose pas ce modèle pour le moment.",
+"Codex already has a goal. Use /goal clear to remove it first.": "Codex a déjà un objectif. Supprimez-le d’abord avec /goal clear."
 }

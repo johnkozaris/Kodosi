@@ -427,6 +427,29 @@ fn codex_gets_only_a_model_and_an_effort_of_its_list_and_then_the_next_message()
 }
 
 #[test]
+fn a_goal_that_codex_works_on_stays_until_somebody_clears_it() {
+    let mut play = Play::new("codex");
+    let goal = |status: &str| json!({"goal":{"objective":"Old","status":status}});
+    play.says("/goal New");
+    play.reply("thread/goal/get", goal("paused"));
+    assert_eq!(play.waiting(), [("/goal New", true)]);
+    assert!(calls(&play, "thread/goal/set").is_empty());
+
+    play.says("/goal clear");
+    play.reply("thread/goal/clear", json!({"cleared":true}));
+    play.says("/goal New");
+    play.reply("thread/goal/get", json!({"goal":null}));
+    assert_eq!(calls(&play, "thread/goal/set")[0]["objective"], "New");
+    play.reply("thread/goal/set", goal("active"));
+
+    play.says("/goal Next");
+    play.reply("thread/goal/get", goal("complete"));
+    assert_eq!(calls(&play, "thread/goal/set").len(), 1);
+    play.reply("thread/goal/clear", json!({"cleared":true}));
+    assert_eq!(calls(&play, "thread/goal/set")[1]["objective"], "Next");
+}
+
+#[test]
 fn joining_codex_in_the_middle_shows_each_word_once_and_in_order() {
     let command =
         |id: &str| json!({"id":id,"type":"commandExecution","command":id,"status":"inProgress"});

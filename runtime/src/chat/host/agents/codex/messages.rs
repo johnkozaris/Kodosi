@@ -168,6 +168,10 @@ impl Codex {
         let plan = match Input::parse(&next.said, next.literal) {
             Ok(Input::Message) => None,
             Ok(Input::Plan(words)) => Some(words),
+            Ok(Input::Goal(goal)) => {
+                self.begin(chat, thread, queued, goal);
+                return true;
+            }
             Ok(Input::Settings(settings)) => {
                 self.pick(chat, queued, settings);
                 return true;

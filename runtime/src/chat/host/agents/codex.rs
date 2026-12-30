@@ -263,7 +263,7 @@ impl Adapter for Codex {
     fn route(&self, text: &str, literal: bool) -> Result<Route, crate::text::Text> {
         Ok(match Input::parse(text, literal)? {
             Input::Message | Input::Plan(_) => Route::Message,
-            Input::Call(..) | Input::Settings(_) => Route::Command,
+            Input::Call(..) | Input::Goal(_) | Input::Settings(_) => Route::Command,
             Input::Terminal => Route::Terminal,
         })
     }

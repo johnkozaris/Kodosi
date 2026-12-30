@@ -685,5 +685,6 @@
 "There is no file {name}.": "Δεν υπάρχει αρχείο {name}.",
 "{name} is not a file.": "Το {name} δεν είναι αρχείο.",
 "{name} has {size} MB. The canvas takes files up to {most} MB.": "Το {name} έχει {size} MB. Το canvas δέχεται αρχεία έως {most} MB.",
-"Copilot CLI doesn't offer this model right now.": "Το Copilot CLI δεν προσφέρει αυτό το μοντέλο αυτή τη στιγμή."
+"Copilot CLI doesn't offer this model right now.": "Το Copilot CLI δεν προσφέρει αυτό το μοντέλο αυτή τη στιγμή.",
+"Codex already has a goal. Use /goal clear to remove it first.": "Το Codex έχει ήδη στόχο. Καταργήστε τον πρώτα με /goal clear."
 }
