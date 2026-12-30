@@ -8,6 +8,8 @@ Window {
     id: root
 
     readonly property bool offered: Models.Notes.offered
+    /// The right side of a maximized window that is off the screen. Only Windows has one.
+    property real hiddenWidth: 0
 
     function open(): void {
         if (!root.offered)
@@ -50,6 +52,7 @@ Window {
 
         anchors.fill: parent
         anchors.topMargin: KodosiTheme.drawsTitleBar ? KodosiTheme.titleBarHeight : 0
+        anchors.rightMargin: root.hiddenWidth
         active: false
         focus: true
         sourceComponent: NotesPage {
@@ -62,6 +65,7 @@ Window {
         visible: KodosiTheme.drawsTitleBar
         anchors.left: parent.left
         anchors.right: parent.right
+        anchors.rightMargin: root.hiddenWidth
         height: KodosiTheme.titleBarHeight
 
         DragHandler {

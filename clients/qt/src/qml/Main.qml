@@ -11,12 +11,15 @@ ApplicationWindow {
     id: window
 
     readonly property bool modalOpen: Models.Windows.modalOpen || Models.DesktopFiles.busy
+    /// The right side of a maximized window that is off the screen. Only Windows has one.
+    property real hiddenWidth: 0
 
     color: KodosiTheme.ground
     flags: KodosiTheme.drawsTitleBar
         ? Qt.Window | Qt.ExpandedClientAreaHint | Qt.NoTitleBarBackgroundHint | Qt.CustomizeWindowHint
         : Qt.Window
     height: 820
+    rightPadding: hiddenWidth
     title: qsTr("Kodosi")
     topPadding: 0
     visible: true

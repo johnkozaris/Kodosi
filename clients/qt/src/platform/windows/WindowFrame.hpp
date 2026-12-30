@@ -25,6 +25,7 @@ private:
     QColor m_color = Qt::black;
 
     void alignClient();
+    void measureHidden();
     [[nodiscard]] bool fitClient(void* parameters) const;
     [[nodiscard]] qintptr hitTest(int x, int y) const;
     void paint() const;

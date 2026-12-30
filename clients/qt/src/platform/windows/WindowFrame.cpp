@@ -68,6 +68,7 @@ WindowFrame::WindowFrame(QWindow& window)
         SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOOWNERZORDER | SWP_NOACTIVATE);
     alignClient();
     connect(&window, &QWindow::screenChanged, this, [this] { QTimer::singleShot(0, this, &WindowFrame::alignClient); });
+    connect(&window, &QWindow::widthChanged, this, &WindowFrame::measureHidden);
 }
 
 WindowFrame::~WindowFrame()
@@ -173,6 +174,18 @@ void WindowFrame::alignClient()
         assumed.right() - actual.right(), assumed.bottom() - actual.bottom());
     if (!error.isNull())
         native->setCustomMargins(native->customMargins() + error);
+}
+
+// Qt 6.12 also lays out a maximized window wider than the screen. Margins would resize the window itself there, so its
+// content stays clear of the part that nobody sees.
+void WindowFrame::measureHidden()
+{
+    const auto hwnd = static_cast<HWND>(m_handle);
+    RECT client {};
+    qreal hidden = 0;
+    if (IsZoomed(hwnd) && GetClientRect(hwnd, &client))
+        hidden = qMax(0.0, m_window.width() - client.right / m_window.devicePixelRatio());
+    m_window.setProperty("hiddenWidth", hidden);
 }
 
 void WindowFrame::paint() const
