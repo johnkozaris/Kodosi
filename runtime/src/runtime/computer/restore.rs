@@ -401,7 +401,7 @@ impl Here {
         let folder = local.record.directory.clone().map(PathBuf::from);
         let changed = local.program.changed.clone();
         Some(async move {
-            let shown = terminal.foreground(agent.shown_variable()).await;
+            let shown = terminal.foreground(agent).await;
             let shown = shown.unwrap_or_default();
             let front = Front {
                 arguments: shown.arguments,

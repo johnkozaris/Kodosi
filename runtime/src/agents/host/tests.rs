@@ -137,6 +137,46 @@ fn a_prompt_reaches_the_program_as_one_word_and_types_no_line_break() {
     assert!(!crate::skills::CONTEXT.trim().contains(['"', '%', '\n']));
 }
 
+/// Its terminal warns about each of them behind `-c`.
+#[test]
+fn the_server_of_codex_gets_the_settings_that_its_terminal_does_not_take() {
+    let command = "codex -m gpt-6 -c model_reasoning_effort=high --approve-for-me -c tui.animations=false -c service_tier=priority";
+    let settings = "model_reasoning_effort=high service_tier=priority";
+    let own = "codex -m gpt-6 --approve-for-me -c tui.animations=false --remote";
+    let notes = |shell: &str| Notes {
+        shell: shell.into(),
+        codex_servers: Some("unix:///tmp/codex-".to_owned()),
+        ..Notes::default()
+    };
+    for (shell, line) in [
+        (
+            "/bin/zsh",
+            format!("KODOSI_CODEX_SETTINGS='{settings}' {own} \"$KODOSI_CODEX_SERVER\""),
+        ),
+        (
+            "pwsh.exe",
+            format!("$env:KODOSI_CODEX_SETTINGS='{settings}'; {own} \"$env:KODOSI_CODEX_SERVER\""),
+        ),
+        (
+            "cmd.exe",
+            format!("set \"KODOSI_CODEX_SETTINGS={settings}\"& {own} \"%KODOSI_CODEX_SERVER%\""),
+        ),
+    ] {
+        assert_eq!(Agent::Codex.with_context(command, &notes(shell)), line);
+    }
+    assert_eq!(
+        Agent::Codex.with_context("codex", &notes("pwsh.exe")),
+        "$env:KODOSI_CODEX_SETTINGS=''; codex --remote \"$env:KODOSI_CODEX_SERVER\"",
+        "PowerShell keeps the settings of the last one"
+    );
+    let words = ["codex", "-m", "gpt-6", "-c", "service_tier=default"].map(str::to_owned);
+    let runs = Agent::Codex.started_with(&codex_words(words.to_vec(), Some(settings)));
+    assert_eq!(
+        (runs.effort.as_deref(), runs.fast),
+        (Some("high"), Some(false))
+    );
+}
+
 #[test]
 fn a_value_of_a_running_agent_types_no_other_command() {
     let change = |model: &str| AgentSettings {

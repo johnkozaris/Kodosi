@@ -12,7 +12,10 @@ use std::sync::Arc;
 #[cfg(unix)]
 use super::NAME;
 use super::{END, address};
-use crate::agents::server::{CODEX_START, Lines};
+use crate::agents::{
+    CODEX_SETTINGS, codex_words,
+    server::{CODEX_START, Lines},
+};
 
 /// Codex gives up on its server after this long.
 #[cfg(target_os = "macos")]
@@ -181,7 +184,7 @@ impl Server {
             .arg("app-server")
             .arg("--listen")
             .arg(address(socket).unwrap_or_default())
-            .args(settings(&start.arguments))
+            .args(settings(&words_of(start)))
             .arg("-c")
             .arg(crate::agents::codex_instructions(
                 crate::skills::CONTEXT.trim(),
@@ -189,6 +192,7 @@ impl Server {
             .args(["-c", "tools.update_plan.enabled=true"])
             .env_clear()
             .envs(start.variables.iter().map(|(name, value)| (name, value)))
+            .env_remove(CODEX_SETTINGS)
             .current_dir(&start.directory)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -270,6 +274,16 @@ async fn last_line(pipe: Option<tokio::process::ChildStderr>) -> Option<String> 
             .or(last);
     }
     last.map(|line| String::from_utf8_lossy(&line).into_owned())
+}
+
+/// The words of the Codex that wants a server, with what its line has for the server beside them.
+fn words_of(start: &kodosi_pty::ProcessStart) -> Vec<String> {
+    let mut variables = start.variables.iter();
+    let settings = variables.find(|(name, _)| name == CODEX_SETTINGS);
+    codex_words(
+        start.arguments.clone(),
+        settings.map(|(_, value)| value.as_str()),
+    )
 }
 
 fn settings(arguments: &[String]) -> Vec<&str> {

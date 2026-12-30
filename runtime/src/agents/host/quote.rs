@@ -11,6 +11,17 @@ pub(crate) fn variable_word(shell: &Path, prefix: &str, variable: &str) -> Strin
     }
 }
 
+/// A command with a variable for it alone, whose value has no quotes in it. PowerShell and cmd have no
+/// word for that. The variable stays there, so a command without a value takes the last one back.
+pub(super) fn with_variable(shell: &Path, variable: &str, value: &str, command: &str) -> String {
+    match shell_name(shell).as_str() {
+        "pwsh" | "powershell" => format!("$env:{variable}='{value}'; {command}"),
+        "cmd" => format!("set \"{variable}={value}\"& {command}"),
+        _ if value.is_empty() => command.to_owned(),
+        _ => format!("{variable}='{value}' {command}"),
+    }
+}
+
 pub(crate) fn shell_name(shell: &Path) -> String {
     shell
         .file_stem()

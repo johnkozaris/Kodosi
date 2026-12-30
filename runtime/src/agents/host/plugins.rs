@@ -10,14 +10,13 @@ use std::{
 use serde_json::json;
 
 use super::{Launch, Launcher, Runner, runner, shell::facts};
-use crate::{
-    agents::{Agent, AgentAccount},
-    skills,
-};
+use crate::{agents::Agent, skills};
 
 pub(crate) const CONTEXT_VARIABLE: &str = "KODOSI_AGENT_CONTEXT";
 /// The server that Codex works with in a session, so that its chat can follow it.
 pub(crate) const CODEX_VARIABLE: &str = "KODOSI_CODEX_SERVER";
+/// What the line of a Codex has for that server, beside the command.
+pub(crate) const CODEX_SETTINGS: &str = "KODOSI_CODEX_SETTINGS";
 const COPILOT_INSTRUCTIONS: &str = "COPILOT_CUSTOM_INSTRUCTIONS_DIRS";
 const COPILOT_SKILLS: &str = "COPILOT_SKILLS_DIRS";
 /// The features that Copilot CLI turns on for one run. Its word `--experimental` would turn on more
@@ -253,8 +252,10 @@ impl Launcher {
     async fn codex_of(self: &Arc<Self>, line: &str) -> Option<Runner> {
         let catalog = self.known_catalog(false).await;
         let accounts = catalog.get(Agent::Codex).map(|here| &here.accounts);
-        let named = |account: &&AgentAccount| line.starts_with(&account.command);
-        match accounts.and_then(|accounts| accounts.iter().find(named)) {
+        // The settings can stand before the command. That of another account has the usual one in it.
+        let named = accounts.into_iter().flatten();
+        let named = named.filter(|account| line.contains(&account.command));
+        match named.max_by_key(|account| account.command.len()) {
             Some(account) => runner(&self.shell, &self.home, Agent::Codex, account).await,
             None => Runner::usual(&facts(&self.shell, false).await, Agent::Codex),
         }

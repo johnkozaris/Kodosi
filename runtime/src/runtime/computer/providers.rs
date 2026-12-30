@@ -116,10 +116,7 @@ impl Runtime {
         let launcher = Arc::clone(&self.here.launcher);
         let home = self.here.config.home.clone();
         let finding = async move {
-            let foreground = terminal
-                .foreground(agent.shown_variable())
-                .await
-                .unwrap_or_default();
+            let foreground = terminal.foreground(agent).await.unwrap_or_default();
             let outside = agent.started_without_note(
                 &foreground.arguments,
                 foreground.variable.as_deref(),

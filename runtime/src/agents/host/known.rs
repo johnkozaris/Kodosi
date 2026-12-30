@@ -30,7 +30,7 @@ pub(crate) use antigravity::{
     GroupedPlan, OwnTitle, antigravity_plan, antigravity_status, antigravity_title_command,
 };
 pub(crate) use claude::claude_limits;
-pub(crate) use codex::{codex_instructions, codex_limits};
+pub(crate) use codex::{codex_instructions, codex_limits, codex_words};
 pub(crate) use copilot::copilot_limits;
 
 pub(crate) struct Known {

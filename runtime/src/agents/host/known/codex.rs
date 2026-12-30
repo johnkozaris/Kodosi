@@ -9,14 +9,14 @@ use crate::{
     agents::{
         Agent, AgentModels, Output, Permissions, UsageLimit,
         host::{
-            CODEX_VARIABLE, CONTEXT_VARIABLE, Front, Launcher, Notes, Runner,
+            CODEX_SETTINGS, CODEX_VARIABLE, CONTEXT_VARIABLE, Front, Launcher, Notes, Runner,
             accounts::read_json,
             manage::{Program, newest_release},
             models::{Cli, MOST_MODELS, every_level, model},
             server::{CODEX_SERVER, CODEX_START, Process, codex_hello, in_time},
             shell::facts,
             usage::limit,
-            variable_word,
+            variable_word, with_variable,
         },
     },
     provider::{codex_keeps, codex_shown},
@@ -177,14 +177,58 @@ fn identity(_: &Path, folder: &Path) -> Option<String> {
     claims["email"].as_str().map(str::to_owned)
 }
 
+/// Codex warns in its terminal when `-c` gives it one of these, and it has no flag for them there. Its server
+/// takes them silently, and the terminal works as its server says.
+const OF_SERVER: [&str; 3] = [
+    "model_reasoning_effort=",
+    "model_reasoning_summary=",
+    "service_tier=",
+];
+
 fn noted(command: &str, notes: &Notes) -> Option<String> {
+    let shell = &notes.shell;
     Some(if notes.codex_servers.is_some() {
-        let server = variable_word(&notes.shell, "", CODEX_VARIABLE);
-        format!("{command} --remote {server}")
+        let server = variable_word(shell, "", CODEX_VARIABLE);
+        let (command, settings) = without_settings(command);
+        let line = format!("{command} --remote {server}");
+        with_variable(shell, CODEX_SETTINGS, &settings.join(" "), &line)
     } else {
-        let note = variable_word(&notes.shell, "developer_instructions=", CONTEXT_VARIABLE);
+        let note = variable_word(shell, "developer_instructions=", CONTEXT_VARIABLE);
         format!("{command} --no-daemon -c {note}")
     })
+}
+
+/// A command without the settings that go to the server, and these.
+fn without_settings(command: &str) -> (String, Vec<&str>) {
+    let mut parts = command.split(" -c ");
+    let mut own = parts.next().unwrap_or_default().to_owned();
+    let mut settings = Vec::new();
+    for part in parts {
+        let (setting, rest) = part.split_once(' ').unwrap_or((part, ""));
+        let (before, kept) = if OF_SERVER.iter().any(|key| setting.starts_with(key)) {
+            settings.push(setting);
+            (" ", rest)
+        } else {
+            (" -c ", part)
+        };
+        if !kept.is_empty() {
+            own.push_str(before);
+            own.push_str(kept);
+        }
+    }
+    (own, settings)
+}
+
+/// The words of a Codex with the settings that its line has for the server, as if they stood there too.
+/// What the words say themselves comes later and counts.
+pub(crate) fn codex_words(mut words: Vec<String>, settings: Option<&str>) -> Vec<String> {
+    let settings = settings.into_iter().flat_map(str::split_whitespace);
+    let settings = settings
+        .flat_map(|setting| ["-c", setting])
+        .map(str::to_owned);
+    let first = words.len().min(1);
+    words.splice(first..first, settings);
+    words
 }
 
 fn lacks_note(arguments: &[String], _: Option<&str>, notes: &Notes) -> bool {

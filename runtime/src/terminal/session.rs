@@ -19,7 +19,7 @@ use super::mailbox::{Answer, Mailbox, refused};
 use super::{Subscription, Terminal, TerminalMetadata, ViewSize};
 use crate::{
     Error, Result,
-    agents::Agent,
+    agents::{Agent, CODEX_SETTINGS, codex_words},
     canvas::CanvasHandle,
     chat::ChatHandle,
     files::{self, SentFile},
@@ -225,8 +225,16 @@ impl TerminalSession {
         })
     }
 
-    pub(crate) fn foreground(&self, variable: &'static str) -> Answer<Foreground> {
-        self.ask(|task| Box::pin(ready(Ok(task.pty.foreground(variable)))))
+    /// What the system shows of the agent in front.
+    pub(crate) fn foreground(&self, agent: Agent) -> Answer<Foreground> {
+        self.ask(move |task| {
+            let mut shown = task.pty.foreground(agent.shown_variable());
+            if agent == Agent::Codex {
+                let settings = task.pty.foreground(CODEX_SETTINGS).variable;
+                shown.arguments = codex_words(shown.arguments, settings.as_deref());
+            }
+            Box::pin(ready(Ok(shown)))
+        })
     }
 
     pub(crate) fn close(&self) -> impl Future<Output = Result<()>> + Send + use<> {

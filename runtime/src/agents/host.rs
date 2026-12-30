@@ -25,7 +25,7 @@ mod usage;
 pub(crate) use accounts::{AgentCatalog, account_command};
 pub(crate) use known::{
     GroupedPlan, OwnTitle, antigravity_plan, antigravity_status, antigravity_title_command,
-    claude_limits, codex_instructions, codex_limits, copilot_limits,
+    claude_limits, codex_instructions, codex_limits, codex_words, copilot_limits,
 };
 pub use launch::Launcher;
 pub(crate) use resume::{AgentLine, Front, only_shows};
