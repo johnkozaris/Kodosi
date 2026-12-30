@@ -1,7 +1,8 @@
 # Kodosi
 
-Read the [product decisions](docs/PRODUCT.md) first. For UI changes, read the client's
-`PRODUCT.md` and `DESIGN.md`. For Ghostty, start with its [provenance](third_party/ghostty/PROVENANCE.md).
+Read the [design decisions](docs/PRODUCT.md#design-decisions) first, then the section of the
+feature you change. For UI changes, read the client's `PRODUCT.md` and `DESIGN.md`. For Ghostty,
+start with its [provenance](third_party/ghostty/PROVENANCE.md).
 Kodosi ships the manuals and workspace templates in `runtime/skills/` to customers.
 
 A Kodosi session has a terminal. A provider owns a conversation. A device session is a sign-in.
@@ -22,6 +23,8 @@ A Kodosi session has a terminal. A provider owns a conversation. A device sessio
 - Keep dependencies local to the project. Use a fresh worktree from `origin/main` unless your own
   is clean, merged and idle with no unpublished work. Keep at most four idle worktrees per machine.
   Leave other people's worktrees alone. Stop simulators, emulators and containers you start.
+  When you are done and your work is on `main`, delete your branch and your worktree with its
+  build output.
 - Use the [affected checks](docs/DEVELOPMENT.md#commands). Verify UI changes in the target app
   and contract changes with a consumer. Keep tests only for security, encryption, consent,
   auth/sharing boundaries, protocol/FFI contracts, provider-data safety, or data loss. Avoid
