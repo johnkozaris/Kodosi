@@ -2,14 +2,16 @@ import KodosiBridge
 import KodosiDesign
 import SwiftUI
 
-/// A question about a session, or the sheet that renames it.
+/// A question about a session, or the alert that renames it.
 struct SessionPrompt: Equatable {
     enum Kind { case rename, close, offline, leave }
 
     let kind: Kind
     let session: RuntimeSession
+    /// What the person types as the new name. An alert reads its text when it opens, so the prompt brings it along.
+    var name = ""
 
-    static func rename(_ session: RuntimeSession) -> Self { Self(kind: .rename, session: session) }
+    static func rename(_ session: RuntimeSession) -> Self { Self(kind: .rename, session: session, name: session.name) }
     static func leave(_ session: RuntimeSession) -> Self { Self(kind: .leave, session: session) }
     /// One whose computer is away can also hide until it is back.
     static func closing(_ session: RuntimeSession) -> Self { Self(kind: session.hostOffline ? .offline : .close, session: session) }
@@ -21,24 +23,32 @@ private struct SessionPrompts: ViewModifier {
     let onEnd: () -> Void
 
     private func asks(_ kind: SessionPrompt.Kind) -> Binding<Bool> {
-        Binding(get: { prompt?.kind == kind }, set: { if !$0 { prompt = nil } })
+        Binding(get: { prompt?.kind == kind }, set: { if !$0, prompt?.kind == kind { prompt = nil } })
     }
 
-    private var renaming: Binding<RuntimeSession?> {
-        Binding(get: { prompt?.kind == .rename ? prompt?.session : nil }, set: { if $0 == nil { prompt = nil } })
+    private var name: Binding<String> {
+        Binding(get: { prompt?.name ?? "" }, set: { prompt?.name = $0 })
     }
 
     func body(content: Content) -> some View {
         content
-            .sheet(item: renaming) { session in
-                RenameSheet(title: "Rename session", field: "Name", name: session.name, identifier: "terminal.rename") { name in
-                    sessions.rename(session, to: name)
+            .alert(
+                "Rename session",
+                isPresented: asks(.rename),
+                presenting: prompt,
+            ) { current in
+                TextField("Name", text: name)
+                Button("Rename") {
+                    sessions.rename(current.session, to: name.wrappedValue)
                 }
+                .disabled(name.wrappedValue.allSatisfy(\.isWhitespace))
+                .accessibilityIdentifier("terminal.rename.save")
+                Button("Cancel", role: .cancel) {}
+                    .accessibilityIdentifier("terminal.rename.cancel")
             }
-            .confirmationDialog(
+            .alert(
                 prompt.map { String(localized: "Close \($0.session.name)?") } ?? "",
                 isPresented: asks(.close),
-                titleVisibility: .visible,
                 presenting: prompt,
             ) { current in
                 Button("Close session", role: .destructive) {
@@ -46,13 +56,13 @@ private struct SessionPrompts: ViewModifier {
                     onEnd()
                 }
                 .accessibilityIdentifier("terminal.close.confirm")
+                Button("Cancel", role: .cancel) {}
             } message: { _ in
                 Text("Its programs stop.")
             }
-            .confirmationDialog(
+            .alert(
                 prompt.map { String(localized: "\($0.session.hostLabel) is offline") } ?? "",
                 isPresented: asks(.offline),
-                titleVisibility: .visible,
                 presenting: prompt,
             ) { current in
                 Button("Hide until it's back") {
@@ -65,11 +75,11 @@ private struct SessionPrompts: ViewModifier {
                     onEnd()
                 }
                 .accessibilityIdentifier("terminal.offline.close")
+                Button("Cancel", role: .cancel) {}
             }
-            .confirmationDialog(
+            .alert(
                 prompt.map { String(localized: "Leave \($0.session.name)?") } ?? "",
                 isPresented: asks(.leave),
-                titleVisibility: .visible,
                 presenting: prompt,
             ) { current in
                 Button("Leave", role: .destructive) {
@@ -77,6 +87,7 @@ private struct SessionPrompts: ViewModifier {
                     onEnd()
                 }
                 .accessibilityIdentifier("terminal.leave.confirm")
+                Button("Cancel", role: .cancel) {}
             } message: { _ in
                 Text("You lose access until the owner shares it again. The session keeps running.")
             }

@@ -51,7 +51,7 @@ struct ProjectsHome: View {
         .sheet(isPresented: $showsNewProject, onDismiss: openCreated) {
             ProjectCreateSheet { created = $0 }
         }
-        .confirmationDialog(confirmationTitle, item: $confirming, titleVisibility: .visible) { project in
+        .alert(confirmationTitle, item: $confirming) { project in
             if projects.isOwner(of: project.id) {
                 Button("Delete project", role: .destructive) { model.commands.attempt { try await projects.delete(project.id) } }
                     .accessibilityIdentifier("projects.delete.confirm")
@@ -59,6 +59,7 @@ struct ProjectsHome: View {
                 Button("Leave project", role: .destructive) { model.commands.attempt { try await projects.leave(project.id) } }
                     .accessibilityIdentifier("projects.leave.confirm")
             }
+            Button("Cancel", role: .cancel) {}
         } message: { project in
             if projects.isOwner(of: project.id) {
                 Text("Kodosi deletes the chat and tasks for everyone. The sessions keep running.")
@@ -108,8 +109,9 @@ struct ProjectsHome: View {
         let owner = projects.isOwner(of: project.id)
         return ProjectCard(project: project) { openRoute(ProjectRoute(projectId: project.id)) }
             .cardRow(top: 6, bottom: 6)
+            // Only the confirmation button removes the project. A destructive role here makes UIKit remove the row first.
             .swipeKeys(edge: .trailing, allowsFullSwipe: false) {
-                Button(role: .destructive) { confirming = project } label: {
+                Button { confirming = project } label: {
                     if owner {
                         Label("Delete", icon: .trash)
                     } else {

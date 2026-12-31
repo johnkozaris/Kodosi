@@ -91,21 +91,23 @@ struct SessionsHome: View {
         ) {
             openRoute(SessionRoute(sessionId: session.id))
         }
-        .swipeKeys(edge: .leading) {
+        .swipeKeys(edge: .leading, allowsFullSwipe: false) {
             if session.isOwner {
                 Button("Rename", icon: .edit) { prompt = .rename(session) }
                     .tint(TileTint.graphite)
                     .accessibilityIdentifier("\(identifier).rename")
             }
         }
+        // Only the confirmation button removes the session. A destructive role here makes UIKit remove the row first.
         .swipeKeys(edge: .trailing, allowsFullSwipe: false) {
             if session.isOwner {
-                Button("Close", icon: .close, role: .destructive) { prompt = .closing(session) }
-                    .tint(theme.colors.danger)
+                // Without a key, a swipe over the card counts as a tap and opens the session.
+                Button("Close", icon: .close) { prompt = .closing(session) }
+                    .tint(session.canClose ? theme.colors.danger : TileTint.graphite)
                     .disabled(!session.canClose)
                     .accessibilityIdentifier("\(identifier).close")
             } else if session.canLeave {
-                Button("Leave", icon: .leave, role: .destructive) { prompt = .leave(session) }
+                Button("Leave", icon: .leave) { prompt = .leave(session) }
                     .tint(theme.colors.danger)
                     .accessibilityIdentifier("\(identifier).leave")
             }
