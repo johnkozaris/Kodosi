@@ -43,9 +43,10 @@ private struct FriendRemovalQuestion: ViewModifier {
     @Binding var friend: FriendEntry?
 
     func body(content: Content) -> some View {
-        content.confirmationDialog("Remove \(friend?.personName ?? "")?", item: $friend, titleVisibility: .visible) { friend in
+        content.alert("Remove \(friend?.personName ?? "")?", item: $friend) { friend in
             Button("Remove", role: .destructive) { people.remove(friend) }
                 .accessibilityIdentifier("people.confirmRemove")
+            Button("Cancel", role: .cancel) {}
         } message: { _ in
             Text("You stop sharing sessions and leave each other’s projects. Kodosi does not undo the commands they already ran.")
         }
@@ -57,8 +58,9 @@ private struct BlockQuestion: ViewModifier {
     @Binding var person: PersonEntry?
 
     func body(content: Content) -> some View {
-        content.confirmationDialog("Block \(person?.personName ?? "")?", item: $person, titleVisibility: .visible) { person in
+        content.alert("Block \(person?.personName ?? "")?", item: $person) { person in
             Button("Block", role: .destructive) { people.block(handle: person.handle) }
+            Button("Cancel", role: .cancel) {}
         } message: { _ in
             Text("""
             They cannot send you friend requests. \

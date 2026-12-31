@@ -10,6 +10,7 @@ struct ProjectInfoSheet: View {
     let left: () -> Void
     @State private var invited: Set<String> = []
     @State private var renaming = false
+    @State private var renameDraft = ""
     @State private var confirmingEnd = false
     @State private var confirmingClear = false
     @State private var removing: ProjectMemberEntry?
@@ -51,7 +52,10 @@ struct ProjectInfoSheet: View {
             }
             ListGroup {
                 if owner {
-                    Button { renaming = true } label: {
+                    Button {
+                        renameDraft = name
+                        renaming = true
+                    } label: {
                         ListRow(String(localized: "Rename"), symbol: .edit, tint: TileTint.graphite)
                     }
                     .buttonStyle(ListRowButtonStyle())
@@ -73,16 +77,22 @@ struct ProjectInfoSheet: View {
             }
             .disabled(changing.running)
         }
-        .sheet(isPresented: $renaming) {
-            RenameSheet(title: "Rename project", field: "Project name", name: name, identifier: "projects.rename") { newName in
-                changing.run { try await projects.rename(projectId, to: newName) }
+        .alert("Rename project", isPresented: $renaming) {
+            TextField("Project name", text: $renameDraft)
+            Button("Rename") {
+                changing.run { try await projects.rename(projectId, to: renameDraft) }
             }
+            .disabled(renameDraft.allSatisfy(\.isWhitespace))
+            .accessibilityIdentifier("projects.rename.save")
+            Button("Cancel", role: .cancel) {}
+                .accessibilityIdentifier("projects.rename.cancel")
         }
-        .confirmationDialog(
+        .alert(
             owner ? String(localized: "Delete \(name)?") : String(localized: "Leave \(name)?"),
-            isPresented: $confirmingEnd, titleVisibility: .visible,
+            isPresented: $confirmingEnd,
         ) {
             Button(owner ? "Delete project" : "Leave project", role: .destructive, action: end)
+            Button("Cancel", role: .cancel) {}
         } message: {
             if owner {
                 Text("Kodosi deletes the chat and tasks for everyone. The sessions keep running.")
@@ -90,17 +100,19 @@ struct ProjectInfoSheet: View {
                 Text("You lose its sessions and conversation until someone invites you again.")
             }
         }
-        .confirmationDialog("Clear the chat for you?", isPresented: $confirmingClear, titleVisibility: .visible) {
+        .alert("Clear the chat for you?", isPresented: $confirmingClear) {
             Button("Clear chat", role: .destructive) {
                 changing.run { try await projects.clearConversation(projectId) }
             }
+            Button("Cancel", role: .cancel) {}
         } message: {
             Text("The messages up to now disappear from all your devices. Everyone else keeps them.")
         }
-        .confirmationDialog(String(localized: "Remove \(removing?.personName ?? "")?"), item: $removing, titleVisibility: .visible) { member in
+        .alert(String(localized: "Remove \(removing?.personName ?? "")?"), item: $removing) { member in
             Button("Remove from project", role: .destructive) {
                 changing.run { try await projects.remove(member, from: projectId) }
             }
+            Button("Cancel", role: .cancel) {}
         } message: { _ in
             Text("They lose its sessions and conversation until you invite them again.")
         }
