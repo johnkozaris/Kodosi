@@ -210,6 +210,22 @@ class UpdateSiteTest(unittest.TestCase):
                 self.assertFalse((self.release / "SHA256SUMS").exists())
 
 
+    def test_rsa4096_archive_keyring_signs_and_verifies_apt_and_checksums(self) -> None:
+        subprocess.run(
+            ["gpg", "--batch", "--pinentry-mode", "loopback", "--passphrase", "", "--quick-gen-key", "rsa4096-apt", "rsa4096", "sign"],
+            env=self.env, check=True, capture_output=True,
+        )
+        listed = subprocess.check_output(["gpg", "--batch", "--with-colons", "--list-secret-keys", "rsa4096-apt"], env=self.env, text=True)
+        fpr = next(line.split(":")[9] for line in listed.splitlines() if line.startswith("fpr:"))
+        (self.checkout / KEYRING).write_bytes(subprocess.check_output(["gpg", "--export", fpr], env=self.env))
+
+        site = self.root / "site-rsa4096"
+        result = self.generate(site, fpr)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(self.signed(self.release / "SHA256SUMS.asc", self.release / "SHA256SUMS"))
+        self.assertTrue(self.signed(site / "apt/dists/stable/InRelease"))
+
+
 class SignatureTest(unittest.TestCase):
     def test_signatures_are_verified_as_the_standard_says(self) -> None:
         # RFC 8032, section 7.1, test 3.
