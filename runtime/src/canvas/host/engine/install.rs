@@ -12,7 +12,7 @@ use std::{
 
 use aws_lc_rs::{
     digest::{Context, SHA256},
-    signature::{ED25519, UnparsedPublicKey},
+    signature::{ED25519, ML_DSA_65, UnparsedPublicKey},
 };
 use base64::Engine as _;
 use serde::{Deserialize, Serialize};
@@ -249,12 +249,22 @@ async fn get(client: &reqwest::Client, url: &str) -> Result<Vec<u8>, Text> {
 }
 
 fn check_signature(feed: &[u8], signature: &str) -> Result<(), Text> {
+    check_signature_with_key(feed, signature, FEED_KEY)
+}
+
+fn check_signature_with_key(feed: &[u8], signature: &str, key_b64: &str) -> Result<(), Text> {
     let decode = |text: &str| base64::engine::general_purpose::STANDARD.decode(text);
-    let key = decode(FEED_KEY).map_err(|_| no_engine())?;
+    let key = decode(key_b64).map_err(|_| no_engine())?;
     let signature = decode(signature).map_err(|_| no_engine())?;
-    UnparsedPublicKey::new(&ED25519, key)
-        .verify(feed, &signature)
-        .map_err(|_| no_engine())
+    match key.len() {
+        32 => UnparsedPublicKey::new(&ED25519, key)
+            .verify(feed, &signature)
+            .map_err(|_| no_engine()),
+        1952 => UnparsedPublicKey::new(&ML_DSA_65, key)
+            .verify(feed, &signature)
+            .map_err(|_| no_engine()),
+        _ => Err(no_engine()),
+    }
 }
 
 async fn download(
@@ -368,5 +378,29 @@ mod tests {
             let kept = kept(folder.path(), offered).await;
             assert_eq!(kept.is_some(), keeps, "{offered}");
         }
+    }
+
+    #[test]
+    fn browser_engine_feed_verifies_ml_dsa_65_and_rejects_tampering_or_foreign_key() {
+        use aws_lc_rs::signature::{KeyPair as _, ML_DSA_65_SIGNING, PqdsaKeyPair};
+
+        let signer = PqdsaKeyPair::generate(&ML_DSA_65_SIGNING).unwrap();
+        let other = PqdsaKeyPair::generate(&ML_DSA_65_SIGNING).unwrap();
+        let body = br#"{"version":"156.0-0.2.0","link":12,"engines":{}}"#;
+        let mut sig = vec![0_u8; ML_DSA_65_SIGNING.signature_len()];
+        let len = signer.sign(body, &mut sig).unwrap();
+        sig.truncate(len);
+
+        let key_b64 =
+            base64::engine::general_purpose::STANDARD.encode(signer.public_key().as_ref());
+        let other_b64 =
+            base64::engine::general_purpose::STANDARD.encode(other.public_key().as_ref());
+        let sig_b64 = base64::engine::general_purpose::STANDARD.encode(&sig);
+
+        assert!(check_signature_with_key(body, &sig_b64, &key_b64).is_ok());
+        assert!(
+            check_signature_with_key(br#"{"version":"156.0-0.2.1"}"#, &sig_b64, &key_b64).is_err()
+        );
+        assert!(check_signature_with_key(body, &sig_b64, &other_b64).is_err());
     }
 }
